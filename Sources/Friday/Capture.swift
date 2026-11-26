@@ -401,10 +401,10 @@ final class Capture: @unchecked Sendable {
             editorName = name
             shared.start(testFixture: fixtureName)
             try await holdFixture(app, title: fixtureName)
-            guard ws.open(folder) else { throw FridayError("Could not open the fixture folder in Finder") }
-            guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            guard let finderURL = ws.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
                 throw FridayError("Finder not found")
             }
+            let finder = try await ws.open([folder], withApplicationAt: finderURL, configuration: .init())
             try await holdFixture(finder, title: fixtureName)
         } catch {
             print("Capture fixture failed: \(error.localizedDescription)")
