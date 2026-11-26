@@ -21,13 +21,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.kristianvastveit.friday</string>
     <key>CFBundleExecutable</key><string>Friday</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>CFBundleURLTypes</key>
     <array><dict>
         <key>CFBundleURLName</key><string>com.kristianvastveit.friday.auth</string>
         <key>CFBundleURLSchemes</key><array><string>friday</string></array>
     </dict></array>
+    <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.us-central1.run.app</string>
+    <key>FirebaseAPIKey</key><string>AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

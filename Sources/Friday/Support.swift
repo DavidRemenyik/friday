@@ -20,7 +20,8 @@ enum Config {
     enum Mode { case account, developer }
 
     static var gatewayURL: URL? {
-        guard let value = UserDefaults.standard.string(forKey: "gatewayURL"),
+        guard let value = UserDefaults.standard.string(forKey: "gatewayURL")
+                ?? Bundle.main.object(forInfoDictionaryKey: "FridayGatewayURL") as? String,
               let parts = URLComponents(string: value), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
