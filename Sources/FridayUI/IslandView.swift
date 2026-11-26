@@ -454,8 +454,9 @@ struct IslandRootView: View {
                 Color.clear.frame(width: min(notchW, layout.contentWidth))
 
                 if wingW > 4 {
-                    trailingWing(palette: .dark)
-                        .frame(width: wingW, height: notchH, alignment: .center)
+                    Color.clear
+                        .frame(width: wingW, height: notchH)
+                        .overlay { trailingWing(palette: .dark) }
                 }
             }
             .frame(height: notchH)

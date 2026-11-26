@@ -368,7 +368,7 @@ struct FridayFace: View {
     var body: some View {
         GeometryReader { geo in
             let local = geo.frame(in: .global)
-            TimelineView(.animation(minimumInterval: inputs.phase == .idle ? 1.0 / 30.0 : nil, paused: reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: inputs.phase == .idle ? 1.0 / 20.0 : nil, paused: reduceMotion)) { timeline in
                 let center = Self.screenPoint(local)
                 Canvas { context, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
