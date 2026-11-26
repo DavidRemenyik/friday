@@ -278,6 +278,8 @@ enum MCPRegistration {
         - `friday_snapshots`: Full captured text by id. Open these before quoting wording, numbers or times; search results are an index, not evidence.
         - `friday_chronicle`: Summaries for today, yesterday, a week, a month or a date.
         - `friday_time_report`: Tracked screen time by project or app. Frame it as screen time, not a timesheet.
+        - `friday_wiki`: Pages on the people, projects, organisations, tools and topics in the user's life, for "who is X" and "what do I know about Y".
+        - `friday_about_me`: The profile of who the user is and how they work.
         - `friday_core_memory`: Read Friday's short standing notes about the user.
         - `friday_recall`: Search saved facts, preferences and procedures. An empty result is not evidence that something didn't happen.
         - `friday_remember`: Save one durable fact, preference or procedure when asked. Do not use it for temporary notes or secrets.

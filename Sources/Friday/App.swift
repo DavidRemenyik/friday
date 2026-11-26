@@ -154,9 +154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Connections.shared.start()
         Today.shared.start(state: agent.state)
         Capture.shared.start()
-        chronicleTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick() } }
-        Task { await Chronicle.tick() }
+        Extensive.shared.start()
+        chronicleTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }
+        Task { await Chronicle.tick(); await Personal.tick() }
         let state = agent.state
+        Proactive.shared.start(deliver: { state.nudge = $0 })
         state.perform = { [weak self] action in self?.perform(action) }
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }

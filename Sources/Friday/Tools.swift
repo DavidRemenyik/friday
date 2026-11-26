@@ -2,7 +2,8 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        var list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Connections.shared.declarations()
+        var list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
+            + Extensive.toolDeclarations + Proactive.toolDeclarations + Connections.shared.declarations()
         if live { list += liveOnly }
         guard live else { return list }
         return list.map { declaration in
@@ -43,6 +44,13 @@ enum Tools {
         case "time_report": return "Adding up your time"
         case "add_time_rule": return "Saving a time rule"
         case "pause_capture": return "Pausing memory"
+        case "wiki_search", "wiki_page": return "Checking what I know"
+        case "about_me", "update_about_me": return "Checking your profile"
+        case "search_screen", "screen_events": return "Checking your screen history"
+        case "set_reminder": return "Setting a reminder"
+        case "list_reminders", "nudge_history": return "Checking reminders"
+        case "cancel_reminder": return "Cancelling a reminder"
+        case "set_briefs": return "Updating your briefs"
         default: return name
         }
     }
@@ -53,6 +61,9 @@ enum Tools {
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
         if let result = await Chronicle.runTool(name, arguments) { return result }
+        if let result = await Personal.runTool(name, arguments) { return result }
+        if let result = await Extensive.runTool(name, arguments) { return result }
+        if let result = await Proactive.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
         case "open_app": return await input { computer.openApp(text("name")) }

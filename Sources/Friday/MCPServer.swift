@@ -171,6 +171,13 @@ final class MCPServer {
             withExtendedLifetime(workers) {}
             guard job.status == "done" else { throw FridayError(job.result.isEmpty ? job.status : job.result) }
             return ["result": job.result]
+        case "friday_wiki":
+            let page = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).isEmpty ? "wiki_search" : "wiki_page"
+            guard let result = await Personal.runTool(page, args) else { throw FridayError("Unknown tool \(name)") }
+            if let error = result["error"] as? String { throw FridayError(error) }
+            return result
+        case "friday_about_me":
+            return await Personal.runTool("about_me", [:]) ?? [:]
         default:
             guard let tool = Self.activityTools[name] else { throw FridayError("Unknown tool \(name)") }
             var arguments = args
@@ -220,5 +227,8 @@ final class MCPServer {
              fields: ["period": "today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD"], required: ["period"]),
         Tool(name: "friday_time_report", description: "Tracked screen time by project or app for a period. This is sampled foreground time, not a timesheet.",
              fields: ["range": "today, yesterday, this week, or last week"], required: ["range"]),
+        Tool(name: "friday_wiki", description: "Friday's pages on the people, projects, organisations, tools and topics in the user's life. Pass query to search (empty lists the latest), or name to read one page with its dated facts.",
+             fields: ["query": "Words to search for", "name": "Exact page name to open", "type": "person, project, org, tool or topic"]),
+        Tool(name: "friday_about_me", description: "Friday's profile of the user: who they are, what they work on and how they like to work."),
     ]
 }

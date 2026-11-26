@@ -29,6 +29,9 @@ final class Selftest {
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
         case "capture": passed = await Capture.selftest()
+        case "personal": passed = await Personal.selftest()
+        case "extensive": passed = await Extensive.selftest()
+        case "reminders": passed = await Proactive.selftest()
         case "dashboard-shots": passed = await DashboardSelftest.run(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
@@ -99,6 +102,11 @@ final class Selftest {
 
     private func doctor(_ arguments: [String]) async -> Bool {
         print("project: \(Config.project)")
+        if let seen = Capture.front() {
+            print("capture: \(seen.app) | \(seen.title) | \(seen.url) | focus \(seen.focusRole) | \(seen.content.count) characters")
+        } else {
+            print("capture: nothing (the front window is excluded, private or unreadable)")
+        }
         if let app = arguments.dropFirst().first {
             let find = arguments.dropFirst(2).first
             let started = Date()
