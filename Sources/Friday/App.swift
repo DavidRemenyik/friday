@@ -74,8 +74,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        agent.toggle()
+        if !Onboarding.shared.isNeeded { agent.toggle() }
         return false
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where Account.shared.handle(url: url) {
+            agent.stopEverything()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Connections.shared.shutdown()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -94,12 +104,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                          released: { [weak self] in self?.agent.talkKeyUp() })
         Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })
 
-        if !Computer.isTrusted {
-            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        }
-        if !Screen.hasPermission { CGRequestScreenCaptureAccess() }
+        do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
+        Connections.shared.start()
+        Today.shared.start(state: agent.state)
+        Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
+                                isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
-        if !launchedAtLogin { agent.start() }
+        if !launchedAtLogin && !Onboarding.shared.isNeeded { agent.start() }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -115,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         menu.addItem(permission("Microphone", granted: microphone, pane: "Privacy_Microphone"))
-        menu.addItem(permission("Screen Recording", granted: Screen.hasPermission, pane: "Privacy_ScreenCapture"))
+        menu.addItem(permission("Screen Recording", granted: Onboarding.screenGranted, pane: "Privacy_ScreenCapture"))
         menu.addItem(permission("Accessibility", granted: Computer.isTrusted, pane: "Privacy_Accessibility"))
         menu.addItem(.separator())
 
@@ -131,6 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
         menu.addItem(item("Open Memory Folder", #selector(openMemory)))
+        menu.addItem(item("Replay Onboarding", #selector(replayOnboarding)))
+        let account = Account.shared
+        menu.addItem(disabled(account.usageText))
+        if account.isSignedIn {
+            menu.addItem(item("Sign Out", #selector(signOut)))
+        } else if Config.gatewayURL != nil {
+            menu.addItem(item("Sign In to Friday", #selector(signIn)))
+        }
         menu.addItem(disabled("Google Cloud project: \(Config.project.isEmpty ? "not set" : Config.project)"))
         menu.addItem(.separator())
         menu.addItem(item("Quit Friday", #selector(quit), key: "q", modifiers: [.command]))
@@ -173,6 +192,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openMemory() { NSWorkspace.shared.open(Config.home) }
+    @objc private func replayOnboarding() { Onboarding.shared.replay() }
+    @objc private func signIn() { Account.shared.signIn() }
+    @objc private func signOut() {
+        agent.stopEverything()
+        Account.shared.signOut()
+    }
 
     @objc private func openPrivacyPane(_ sender: NSMenuItem) {
         guard let pane = sender.representedObject as? String,
