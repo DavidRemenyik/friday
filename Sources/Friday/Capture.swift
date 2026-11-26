@@ -132,7 +132,7 @@ final class Capture: @unchecked Sendable {
                                        "protonpass", "proton pass", "com.apple.passwords", "enpass", "keeper password"]
     private static let browserNames = ["chrome", "chromium", "safari", "firefox", "brave", "edge", "opera",
                                        "vivaldi", "browser", "company.thebrowser", "torbrowser", "waterfox", "duckduckgo"]
-    private static let sensitive = try! NSRegularExpression(pattern: #"(?i)\b(?:incognito|inprivate|private (?:browsing|window)|sign[\s_-]*in|log[\s_-]*in|log[\s_-]*on|auth(?:enticate|entication)?|oauth2?|sso|passwords?|passcode|checkout|payments?|wallet|online[\s_-]*banking)\b"#)
+    private static let sensitive = try! NSRegularExpression(pattern: #"(?i)\b(?:incognito|inkognito|inprivate|private (?:browsing|window)|sign[\s_-]*in|log[\s_-]*in|log[\s_-]*on|auth(?:enticate|entication)?|oauth2?|sso|passwords?|passcode|checkout|payments?|wallet|online[\s_-]*banking)\b"#)
     private static let finance = try! NSRegularExpression(pattern: #"(?i)(?:bank|creditunion|paypal|stripe|venmo|klarna|affirm|mastercard|visa\.|amex|americanexpress|chase\.|fidelity|schwab|citi\.|capitalone|wellsfargo|discover\.|dnb\.|nordea|sparebank|wise\.|revolut|adyen|cash\.app|applecash|squareup|zellepay|vipps|coinbase|robinhood|bnymellon|barclays|sofi\.|santander|hsbc|monzo|lloyds|natwest|starling)"#)
 
     private static func read(ignoring ignored: [String], testFixture: String?) -> Reading? {
@@ -167,9 +167,12 @@ final class Capture: @unchecked Sendable {
               !matches(sensitive, "\(rawTitle) \(label)") else { return nil }
         var url = ""; var domain = ""; var content = ""
         if browserNames.contains(where: appKey.contains) || ["company.thebrowser.browser", "org.mozilla.firefox"].contains(id) {
-            guard id == "com.google.chrome", let address = chromeAddress(title: rawTitle),
+            guard id == "com.google.chrome" else { return nil }
+            let chrome = chromeWindow(window)
+            guard !chrome.isPrivate, let address = chromeAddress(title: rawTitle) ?? chrome.address,
                   let safe = safeAddress(address, ignoring: ignored) else { return nil }
             (url, domain) = safe
+            content = chrome.page.map(windowText) ?? ""
         } else {
             if let document = attribute(window, kAXDocumentAttribute) as? String,
                let scheme = URLComponents(string: document)?.scheme?.lowercased(), scheme != "file" {
@@ -185,6 +188,40 @@ final class Capture: @unchecked Sendable {
                        url: clean(url, limit: 1500), domain: clean(domain, limit: 300),
                        content: clean(content, limit: 12000), focusRole: clean(role, limit: 60),
                        focusName: clean(label, limit: 200))
+    }
+
+    private static func chromeWindow(_ window: AXUIElement) -> (address: String?, page: AXUIElement?, isPrivate: Bool) {
+        var address: String?
+        var page: AXUIElement?
+        var queue = [window]
+        var index = 0
+        while index < queue.count, index < 800 {
+            let node = queue[index]
+            index += 1
+            let role = attribute(node, kAXRoleAttribute) as? String ?? ""
+            if role == "AXWebArea" {
+                if page == nil {
+                    page = node
+                    let location = attribute(node, "AXURL")
+                    if let link = (location as? URL)?.absoluteString ?? location as? String { address = link }
+                }
+                continue
+            }
+            if role.hasSuffix("Button") {
+                let label = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { attribute(node, $0) as? String }.joined(separator: " ")
+                if label.range(of: "incognito|inkognito", options: [.regularExpression, .caseInsensitive]) != nil {
+                    return (nil, nil, true)
+                }
+            }
+            if address == nil, role == "AXTextField",
+               let value = (attribute(node, kAXValueAttribute) as? String)?.trimmingCharacters(in: .whitespaces),
+               !value.isEmpty, !value.contains(" ") {
+                let full = value.contains("://") ? value : "https://" + value
+                if URLComponents(string: full)?.host?.contains(".") == true { address = full }
+            }
+            if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: children.prefix(120)) }
+        }
+        return (address, page, false)
     }
 
     private static func windowText(_ window: AXUIElement) -> String {
