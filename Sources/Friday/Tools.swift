@@ -2,7 +2,7 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        var list = shared
+        var list = shared + [Guide.declaration] + Connections.shared.declarations()
         if live { list += liveOnly }
         guard live else { return list }
         return list.map { declaration in
@@ -32,6 +32,7 @@ enum Tools {
         case "delegate_task": return "Starting a background task"
         case "task_status": return "Checking tasks"
         case "cancel_tasks": return "Stopping tasks"
+        case Guide.name: return "Checking Friday's guide"
         default: return name
         }
     }
@@ -41,6 +42,7 @@ enum Tools {
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
+        if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
         case "open_app": return await input { computer.openApp(text("name")) }
         case "open_url": return await input { computer.openURL(text("url")) }
@@ -68,6 +70,7 @@ enum Tools {
         case "update_core_memory":
             Memory.shared.core = text("content")
             return ["ok": true]
+        case Guide.name: return Guide.run(arguments)
         default:
             return ["error": "Unknown tool \(name)"]
         }

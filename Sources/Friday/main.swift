@@ -1,5 +1,6 @@
 import AppKit
 
+MCPCommandLine.runIfRequested()
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 

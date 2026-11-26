@@ -20,6 +20,7 @@ final class Selftest {
 
     static func run(_ arguments: [String]) async -> Int32 {
         let name = arguments.first ?? ""
+        if name == "mcp" { return await MCPSelftest.run(Array(arguments.dropFirst())) }
         let test = Selftest()
         let passed: Bool
         switch name {
