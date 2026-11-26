@@ -268,7 +268,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .aboutYou: return "Your editable profile refreshed weekly from your activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
-        case .privacy: return "macOS permissions, memory capture, Mail to-dos, and login startup."
+        case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Manage your Friday free-tier sign-in or Google Cloud developer project."
         case .help: return "What’s new, Friday’s manual, and quick controls."
         }

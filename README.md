@@ -10,7 +10,7 @@ open build/Friday.app
 ```
 
 - Opening the app (double-click, Spotlight or the Dock) starts a conversation; opening it again ends it. Launch at login starts it quietly; only the on-device wake word listens.
-- **Tap right Option** to open a conversation with the microphone on; tap again to end it.
+- **Tap right Option** to open a conversation with the microphone on; tap again to end it. While the cursor is in a text field of another app, the tap writes there instead (see Write anywhere).
 - **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. Option shortcuts such as Option-2 for @ still type normally. The conversation stays open for the next hold; a tap ends it. Use this when other people are talking nearby.
 - **Say "Hey Friday"** to open a conversation hands-free. The wake word runs on the Mac with Apple's on-device speech model (macOS 26 or later, English); no audio leaves the Mac until she wakes. Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or toggle it from the menu.
 - A conversation closes by itself after 30 seconds of quiet, or after three turns of only background noise (TV, music, other people).
@@ -18,6 +18,14 @@ open build/Friday.app
 - The menu bar icon shows status, permissions, voice and the memory folder.
 
 Friday needs three macOS permissions: Microphone, Screen Recording and Accessibility. The menu shows which are missing.
+
+## Write anywhere
+
+Put the cursor in any text field and tap right Option. In an empty field Friday drafts a reply to the conversation around it; with a draft she fixes it, or continues it when it stops mid-sentence; with a selection she rewrites only the selection; a typed instruction is replaced by its result, and a line starting with `/f` is a question to her. Tap twice quickly for the edit bar, where you type or (holding right Option) say what to change, as many rounds as you like. Small eyes by the cursor show she is working; click them or press Esc to cancel. She never reads or writes password fields, and if the field changed while she worked the result is left on the clipboard.
+
+## Today
+
+The Today widget shows your top three open to-dos. Friday fills it from what she saw on your screen (mail, calendar and chat windows you had open), from conversations with her, and from what you add. She does not read mail or calendars directly. An automatic item needs a quote from the window it came from, at most six are kept, and one is ticked off only when a later window shows it was done.
 
 ## Google Cloud
 

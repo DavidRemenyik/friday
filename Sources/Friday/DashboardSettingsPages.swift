@@ -1017,7 +1017,7 @@ struct HelpPage: View {
         ("drop.fill", "Screen-edge drop", "Move Friday to any edge or the notch for quick Talk, Chat, Dashboard, and Today."),
         ("sidebar.left", "Dashboard", "Manage voice, memory, MCP connections, permissions, and account in one window."),
         ("bubble.left.and.bubble.right.fill", "Floating Chat", "Text-chat with Friday above any app with full tool access and markdown replies."),
-        ("checklist", "Today to-dos", "Automatic to-dos captured from conversations and optional Apple Mail scanning."),
+        ("checklist", "Today to-dos", "Automatic to-dos from conversations and from what Friday saw on your screen."),
         ("point.3.connected.trianglepath.dotted", "Two-way MCP", "Use external MCP servers and register Friday in Claude Code, Codex, VS Code, and Cursor."),
         ("person.crop.circle.badge.checkmark", "Friday Accounts", "Sign in for free with the Friday gateway or keep using your Google Cloud project."),
     ]

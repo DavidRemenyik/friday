@@ -7,7 +7,7 @@ enum Guide {
         "description": "Read Friday's own manual before answering how to use or troubleshoot Friday. Omit topic to see the available sections.",
         "parameters": [
             "type": "OBJECT",
-            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, setup, drop, chat, desktop, tasks, today, memory, activity, wiki, profile, reminders, extensive, connections, account, or settings."]],
+            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, tasks, today, memory, activity, wiki, profile, reminders, extensive, connections, account, or settings."]],
         ],
     ]
 
@@ -19,7 +19,21 @@ enum Guide {
             Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \
             or after a few turns of only background noise. \
             Option shortcuts like ⌥2 for @ still type normally. \
+            While the cursor is in a text field of another app, a tap writes there instead (see the write section); \
+            hold the key to talk, or use Talk on the drop. \
             Use ⌃⌥Esc to stop the conversation and all running background tasks.
+            """,
+        "write": """
+            Put the cursor in any text field and tap the right ⌥ Option key: Friday writes there. In an empty field she \
+            drafts a reply to the conversation or page around it, in your tone. With a draft she fixes it; if the draft \
+            stops mid-sentence she continues it. With text selected she rewrites only the selection. If the field holds \
+            an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
+            starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
+            works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
+            Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
+            right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
+            Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
+            left on the clipboard instead. Writing uses the text of the front window and your recent activity as context.
             """,
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \
@@ -38,9 +52,13 @@ enum Guide {
             Use ⌃⌥Esc when you want to stop everything. Background tasks are distinct from the to-dos in Today.
             """,
         "today": """
-            Open Today from the drop to see to-dos pulled from conversation and, when enabled on the Privacy page, recent \
-            unread messages in Apple Mail while Mail is running. Mail automation requires permission; excerpts are sent to \
-            the AI service for extraction. Tick an item to finish it, click its text to edit it, or add one on the last line. \
+            Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
+            drag it anywhere. Items come from what Friday saw on your screen (mail, calendar, chats and documents you had \
+            open, through the activity memory), from conversations with her, and from what you add yourself. She keeps at \
+            most six automatic items, each backed by a quote from the window it came from, drops them after a few days, \
+            and ticks one off only when a later window shows it was done. Mail and calendars are not read directly, so \
+            something you never had on screen is not picked up. Click an item to tick it off and click again within a \
+            few seconds to undo; use the pencil to rename it, or add one on the last line. \
             Friday does not carry out the items automatically; a dot indicates a new nudge.
             """,
         "drop": """
@@ -104,7 +122,7 @@ enum Guide {
         "settings": """
             Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and Today), Memory, \
             Timeline, Wiki, About you, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
-            (memory capture pause, ignore list, extensive capture, Mail to-dos, Launch at Login), Account, and Help \
+            (memory capture pause, ignore list, extensive capture, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay does not overwrite the earlier identity consent \
             choice. Launch at login starts quietly without opening the microphone.
             """,
