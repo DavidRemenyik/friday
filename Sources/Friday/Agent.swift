@@ -91,7 +91,7 @@ final class Agent {
     private func wakeSettingsChanged() {
         wake.stop()
         wakeAudio = Data()
-        if Config.wakeWord {
+        if Config.wakeWord || transcribing {
             listenForWakeWord()
         } else if session == nil {
             audio.stop()
@@ -99,8 +99,10 @@ final class Agent {
         }
     }
 
+    private var transcribing: Bool { Extensive.shared.enabled && Extensive.shared.transcribeMicrophone }
+
     private func listenForWakeWord() {
-        guard !headless, session == nil, Config.wakeWord,
+        guard !headless, session == nil, Config.wakeWord || transcribing,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         do {
             try audio.start()
@@ -109,7 +111,7 @@ final class Agent {
             Log.write("wake: microphone could not start: \(error.localizedDescription)")
             return
         }
-        wake.start(phrase: Config.wakePhrase)
+        if Config.wakeWord { wake.start(phrase: Config.wakePhrase) }
     }
 
     private func woke() {
@@ -226,6 +228,7 @@ final class Agent {
 
     private func hear(_ pcm: Data, level: Float) -> Bool {
         if session == nil {
+            Extensive.shared.feedMicrophone(pcm)
             guard wake.isListening else { return false }
             wakeAudio.append(pcm)
             if wakeAudio.count > Agent.wakePreroll { wakeAudio.removeFirst(wakeAudio.count - Agent.wakePreroll) }

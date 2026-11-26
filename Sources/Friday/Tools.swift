@@ -47,6 +47,7 @@ enum Tools {
         case "wiki_search", "wiki_page": return "Checking what I know"
         case "about_me", "update_about_me": return "Checking your profile"
         case "search_screen", "screen_events": return "Checking your screen history"
+        case "search_audio": return "Checking what was said"
         case "set_reminder": return "Setting a reminder"
         case "list_reminders", "nudge_history": return "Checking reminders"
         case "cancel_reminder": return "Cancelling a reminder"
@@ -127,7 +128,7 @@ enum Tools {
     private static let shared: [JSON] = [
         declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
         declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
-        declaration("read_ui", "List the controls and text of an app's front window with references like e12. Chrome does not expose web page contents here; use the screen image for those. Use before press_element or set_text. Long lists are shortened; pass find to search everything.",
+        declaration("read_ui", "List the controls and text of an app's front window with references like e12. A web page in Chrome may come back with little or no text; use the screen image when it does. Use before press_element or set_text. Long lists are shortened; pass find to search everything.",
                     ["app": string("App name; leave empty for the frontmost app"),
                      "find": string("Only list items whose label or text contains this, for example 'message' or a tab title")]),
         declaration("press_element", "Press a control by its reference from the latest read_ui.", ["ref": string("Reference such as e12")], required: ["ref"]),

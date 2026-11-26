@@ -10,6 +10,8 @@ final class Extensive {
     private struct Settings: Codable {
         var enabled = false
         var retentionDays = 14
+        var transcribeMicrophone: Bool?
+        var transcribeSystemAudio: Bool?
     }
 
     private let settingsFile = Config.home.appendingPathComponent("extensive.json")
@@ -27,6 +29,7 @@ final class Extensive {
     private var previousHash: SHA256.Digest?
     private lazy var schemaReady = Self.createTables()
     private var store: ActivityStore { .shared }
+    private let audio = ExtensiveAudio()
 
     private init() {
         settings = (try? JSONDecoder().decode(Settings.self, from: Data(contentsOf: settingsFile))) ?? Settings()
@@ -36,10 +39,41 @@ final class Extensive {
         get { settings.enabled }
         set {
             settings.enabled = newValue
-            do { try JSONEncoder().encode(settings).write(to: settingsFile, options: .atomic) }
-            catch { Log.write("Could not persist extensive capture settings") }
+            saveSettings()
             if newValue { start() } else { stop() }
         }
+    }
+
+    var transcribeMicrophone: Bool {
+        get { settings.transcribeMicrophone ?? false }
+        set {
+            settings.transcribeMicrophone = newValue
+            saveSettings()
+            updateAudio()
+        }
+    }
+
+    var transcribeSystemAudio: Bool {
+        get { settings.transcribeSystemAudio ?? false }
+        set {
+            settings.transcribeSystemAudio = newValue
+            saveSettings()
+            updateAudio()
+        }
+    }
+
+    private func saveSettings() {
+        do { try JSONEncoder().encode(settings).write(to: settingsFile, options: .atomic) }
+        catch { Log.write("Could not persist extensive capture settings") }
+    }
+
+    private func updateAudio() {
+        audio.configure(microphone: observer != nil && transcribeMicrophone,
+                        system: observer != nil && transcribeSystemAudio)
+    }
+
+    func feedMicrophone(_ pcm: Data) {
+        audio.feedMicrophone(pcm)
     }
 
     func start() {
@@ -67,7 +101,10 @@ final class Extensive {
         clipboardCount = NSPasteboard.general.changeCount
         timers = [
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.pollClipboard() }
+                MainActor.assumeIsolated {
+                    self?.audio.checkPrivacy()
+                    self?.pollClipboard()
+                }
             },
             Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.trigger("idle") }
@@ -77,11 +114,13 @@ final class Extensive {
             }
         ]
         prune()
+        updateAudio()
     }
 
     func stop() {
         if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         observer = nil
+        updateAudio()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         timers.forEach { $0.invalidate() }
@@ -246,7 +285,7 @@ final class Extensive {
                 "CREATE TABLE IF NOT EXISTS ui_events(at REAL, kind TEXT, app TEXT, detail TEXT)",
                 "CREATE INDEX IF NOT EXISTS frames_at ON frames(captured_at)",
                 "CREATE INDEX IF NOT EXISTS ui_events_at ON ui_events(at)"
-            ].allSatisfy { store.write($0) }
+            ].allSatisfy { store.write($0) } && ExtensiveAudio.createTables(in: store)
         }
     }
 
@@ -260,6 +299,7 @@ final class Extensive {
             }
         }
         store.write("DELETE FROM ui_events WHERE at<?", [cutoff])
+        store.write("DELETE FROM audio_transcripts WHERE ended_at<?", [cutoff])
     }
 
     nonisolated static let toolDeclarations: [JSON] = [
@@ -267,11 +307,12 @@ final class Extensive {
          "parameters": ["type": "OBJECT", "properties": ["query": ["type": "STRING"], "days": ["type": "INTEGER"]],
                         "required": ["query"]]],
         ["name": "screen_events", "description": "Read recent opt-in screen events, including app switches and clipboard copies.",
-         "parameters": ["type": "OBJECT", "properties": ["minutes": ["type": "INTEGER"]], "required": [String]()]]
+         "parameters": ["type": "OBJECT", "properties": ["minutes": ["type": "INTEGER"]], "required": [String]()]],
+        ExtensiveAudio.toolDeclaration
     ]
 
     static func runTool(_ name: String, _ arguments: JSON) async -> JSON? {
-        guard name == "search_screen" || name == "screen_events" else { return nil }
+        guard name == "search_screen" || name == "screen_events" || name == "search_audio" else { return nil }
         guard shared.enabled else { return ["error": "Extensive capture is off. Turn it on in Dashboard > Privacy."] }
         guard shared.schemaReady else { return ["error": "Could not open extensive capture storage."] }
         let now = Date().timeIntervalSince1970
@@ -286,6 +327,9 @@ final class Extensive {
         guard !tokens.isEmpty else { return ["error": "Enter a word or phrase to search."] }
         let match = tokens.map { "\"\($0.prefix(60))\"" }.joined(separator: " AND ")
         let days = max(1, arguments["days"] as? Int ?? shared.settings.retentionDays)
+        if name == "search_audio" {
+            return ["transcripts": ExtensiveAudio.search(match, since: now - Double(days) * 86400)]
+        }
         return ["frames": shared.store.rows("""
             SELECT f.frame_id AS id,f.captured_at AS time,f.app,f.window_title AS title,f.trigger,f.text_source,
                 snippet(frames_fts,-1,'','',' ... ',27) AS excerpt,f.path
@@ -349,10 +393,11 @@ final class Extensive {
             print("ignore: app=\(front) result=\(blocked) frames_before=\(before ?? -1) frames_after=\(after ?? -1)")
         } else { print("ignore: no frontmost app") }
 
+        let audioPassed = await mode.audio.selftest(mode)
         mode.enabled = false
         let stopped = mode.observer == nil && mode.monitor == nil && mode.timers.isEmpty && mode.pending.isEmpty
         print("disabled: enabled=\(mode.enabled) observer=\(mode.observer != nil) monitor=\(mode.monitor != nil) timers=\(mode.timers.count) pending=\(mode.pending.count)")
         return text.contains("4711") && rows.count == 1 && jpegExists && !source.isEmpty
-            && permissions == 0o600 && ignored && !mode.enabled && stopped
+            && permissions == 0o600 && ignored && audioPassed && !mode.enabled && stopped
     }
 }
