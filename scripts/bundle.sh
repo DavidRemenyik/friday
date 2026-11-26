@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IDENTITY="${FRIDAY_SIGN_IDENTITY:-Apple Development: Kristian Vastveit (ZDX5PWZ3D7)}"
+IDENTITY="${FRIDAY_SIGN_IDENTITY:-Developer ID Application: Kristian Vastveit (CVJWS3US42)}"
 APP=".build/Friday.app"
 INSTALL="/Applications/Friday.app"
 
@@ -50,7 +50,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
+codesign --force --options runtime --timestamp --entitlements scripts/Friday.entitlements \
+    --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
 codesign --verify --deep --strict "$APP"
 rm -rf "$INSTALL"
 ditto "$APP" "$INSTALL"
