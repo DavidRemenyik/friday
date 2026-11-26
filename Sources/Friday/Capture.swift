@@ -1,0 +1,418 @@
+import AppKit
+import ApplicationServices
+import CryptoKit
+import IOKit.pwr_mgt
+
+final class Capture: @unchecked Sendable {
+    static let shared = Capture()
+
+    private struct Reading: Equatable {
+        let app: String, title: String, url: String, domain: String, content: String
+        var fingerprint: String {
+            SHA256.hash(data: encodeJSON([app, title, url, domain, content])).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    private struct Settings: Codable {
+        var ignored: [String] = []
+        var pausedUntil: Date?
+    }
+
+    private let queue = DispatchQueue(label: "friday.capture", qos: .utility)
+    private let lock = NSLock()
+    private let settingsFile = Config.home.appendingPathComponent("capture.json")
+    private var settings: Settings
+    private var timer: DispatchSourceTimer?
+    private var generation = 0
+    private var previous: (Reading, Date)?
+    private var testFixture: String?
+    private var tickAfter = Date.distantPast
+
+    private init() {
+        settings = (try? JSONDecoder().decode(Settings.self, from: Data(contentsOf: settingsFile))) ?? Settings()
+    }
+
+    var paused: Bool { lock.withLock { (settings.pausedUntil ?? .distantPast) > Date() } }
+    var isRunning: Bool { lock.withLock { timer != nil } }
+
+    var ignoreList: [String] {
+        get { lock.withLock { settings.ignored } }
+        set {
+            lock.withLock {
+                settings.ignored = newValue.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                saveSettings()
+            }
+        }
+    }
+
+    func pause(minutes: Int?) {
+        lock.withLock {
+            settings.pausedUntil = minutes.map { Date().addingTimeInterval(Double(max(0, $0)) * 60) } ?? .distantFuture
+            saveSettings()
+        }
+    }
+
+    private func saveSettings() {
+        generation += 1
+        previous = nil
+        if let data = try? JSONEncoder().encode(settings) {
+            do { try data.write(to: settingsFile, options: .atomic) }
+            catch { Log.write("Could not persist capture settings") }
+        }
+    }
+
+    func start() { start(testFixture: nil) }
+
+    private func start(testFixture: String?) {
+        lock.withLock {
+            guard timer == nil else { return }
+            self.testFixture = testFixture
+            let source = DispatchSource.makeTimerSource(queue: queue)
+            source.schedule(deadline: .now(), repeating: .seconds(6), leeway: .milliseconds(400))
+            source.setEventHandler { [weak self] in self?.sample() }
+            timer = source
+            source.resume()
+        }
+    }
+
+    func stop() {
+        lock.withLock {
+            timer?.cancel()
+            timer = nil
+            generation += 1
+            previous = nil
+        }
+    }
+
+    private func sample() {
+        let now = Date()
+        let state: (Int, [String], String?)? = lock.withLock {
+            guard timer != nil, (settings.pausedUntil ?? .distantPast) <= now else { return nil }
+            if testFixture == nil, now >= tickAfter {
+                tickAfter = now.addingTimeInterval(60)
+                Task(priority: .utility) { await Chronicle.tick() }
+            }
+            return (generation, settings.ignored, testFixture)
+        }
+        guard let (version, ignored, testFixture) = state else { return }
+        let reading = Self.read(ignoring: ignored, testFixture: testFixture)
+        lock.withLock {
+            guard timer != nil, version == generation else { return }
+            guard let reading, Self.unlocked else { previous = nil; return }
+            let since = previous.flatMap { old, date -> Date? in
+                guard old.app == reading.app, old.domain == reading.domain, old.title == reading.title,
+                      old.url == reading.url, (0...9).contains(now.timeIntervalSince(date)) else { return nil }
+                return date
+            }
+            ActivityStore.shared.record(app: reading.app, title: reading.title, url: reading.url, domain: reading.domain,
+                                        content: reading.content, fingerprint: reading.fingerprint, at: now, since: since,
+                                        sameContent: previous?.0 == reading)
+            previous = (reading, now)
+        }
+    }
+
+    private static var unlocked: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? JSON,
+              session[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
+    private static let meetingApps: Set<String> = [
+        "us.zoom.xos", "com.microsoft.teams", "com.microsoft.teams2", "com.apple.facetime",
+        "com.cisco.webexmeetingsapp", "com.google.meet", "com.apple.tv", "com.apple.quicktimeplayerx",
+        "org.videolan.vlc", "com.colliderli.iina"
+    ]
+    private static let passwordApps = ["1password", "bitwarden", "keychain", "lastpass", "dashlane", "keepass",
+                                       "protonpass", "proton pass", "com.apple.passwords", "enpass", "keeper password"]
+    private static let browserNames = ["chrome", "chromium", "safari", "firefox", "brave", "edge", "opera",
+                                       "vivaldi", "browser", "company.thebrowser", "torbrowser", "waterfox", "duckduckgo"]
+    private static let sensitive = try! NSRegularExpression(pattern: #"(?i)\b(?:incognito|inprivate|private (?:browsing|window)|sign[\s_-]*in|log[\s_-]*in|log[\s_-]*on|auth(?:enticate|entication)?|oauth2?|sso|passwords?|passcode|checkout|payments?|wallet|online[\s_-]*banking)\b"#)
+    private static let finance = try! NSRegularExpression(pattern: #"(?i)(?:bank|creditunion|paypal|stripe|venmo|klarna|affirm|mastercard|visa\.|amex|americanexpress|chase\.|fidelity|schwab|citi\.|capitalone|wellsfargo|discover\.|dnb\.|nordea|sparebank|wise\.|revolut|adyen|cash\.app|applecash|squareup|zellepay|vipps|coinbase|robinhood|bnymellon|barclays|sofi\.|santander|hsbc|monzo|lloyds|natwest|starling)"#)
+
+    private static func read(ignoring ignored: [String], testFixture: String?) -> Reading? {
+        guard Computer.isTrusted, unlocked, let front = NSWorkspace.shared.frontmostApplication,
+              front.activationPolicy == .regular, front.processIdentifier != getpid(),
+              let name = front.localizedName, let id = front.bundleIdentifier?.lowercased(),
+              testFixture == nil || ["com.apple.textedit", "com.apple.finder"].contains(id) else { return nil }
+        let appKey = "\(id) \(name.lowercased())"
+        guard !passwordApps.contains(where: appKey.contains),
+              !ignored.contains(where: { $0.caseInsensitiveCompare(id) == .orderedSame || $0.caseInsensitiveCompare(name) == .orderedSame })
+        else { return nil }
+        if testFixture == nil,
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!) > 300 {
+            var preventSleep: Unmanaged<CFDictionary>?
+            guard meetingApps.contains(id), IOPMCopyAssertionsStatus(&preventSleep) == kIOReturnSuccess,
+                  let assertions = preventSleep?.takeRetainedValue() as? [String: NSNumber],
+                  (assertions[kIOPMAssertionTypePreventUserIdleDisplaySleep]?.intValue ?? 0) > 0 else { return nil }
+        }
+        let application = AXUIElementCreateApplication(front.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.25)
+        guard let window = element(application, kAXFocusedWindowAttribute) else { return nil }
+        let rawTitle = attribute(window, kAXTitleAttribute) as? String ?? ""
+        guard testFixture.map({ rawTitle.hasPrefix($0) }) != false else { return nil }
+        let focus = element(application, kAXFocusedUIElementAttribute)
+        let role = focus.flatMap { attribute($0, kAXRoleAttribute) as? String } ?? ""
+        let subrole = focus.flatMap { attribute($0, kAXSubroleAttribute) as? String } ?? ""
+        let label = focus.map { node in
+            [kAXTitleAttribute, kAXDescriptionAttribute, "AXHelp", "AXPlaceholderValue"]
+                .compactMap { attribute(node, $0) as? String }.joined(separator: " ")
+        } ?? ""
+        guard !role.localizedCaseInsensitiveContains("secure"), !subrole.localizedCaseInsensitiveContains("secure"),
+              !matches(sensitive, "\(rawTitle) \(label)") else { return nil }
+        var url = ""; var domain = ""; var content = ""
+        if browserNames.contains(where: appKey.contains) || ["company.thebrowser.browser", "org.mozilla.firefox"].contains(id) {
+            guard id == "com.google.chrome", let address = chromeAddress(title: rawTitle),
+                  let safe = safeAddress(address, ignoring: ignored) else { return nil }
+            (url, domain) = safe
+        } else {
+            if let document = attribute(window, kAXDocumentAttribute) as? String,
+               let scheme = URLComponents(string: document)?.scheme?.lowercased(), scheme != "file" {
+                guard let safe = safeAddress(document, ignoring: ignored) else { return nil }
+                (url, domain) = safe
+            }
+            let valueRoles = ["AXTextArea", "AXStaticText"]
+            let value = valueRoles.contains(role) ? focus.flatMap { attribute($0, kAXValueAttribute) as? String } : nil
+            content = [label, value ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier,
+              let current = element(application, kAXFocusedWindowAttribute), CFEqual(window, current),
+              (attribute(current, kAXTitleAttribute) as? String ?? "") == rawTitle else { return nil }
+        return Reading(app: clean(name, limit: 200), title: clean(rawTitle, limit: 500),
+                       url: clean(url, limit: 1500), domain: clean(domain, limit: 300),
+                       content: clean(content, limit: 6000))
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+        var value: AnyObject?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    private static func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let value = attribute(parent, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    private static func chromeAddress(title: String) -> String? {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", """
+            with timeout of 2 seconds
+                tell application id "com.google.Chrome"
+                    if (count windows) is 0 then return ""
+                    if mode of front window is not "normal" then return ""
+                    tell active tab of front window to return title & linefeed & URL
+                end tell
+            end timeout
+            """]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        guard (try? process.run()) != nil else { return nil }
+        guard finished.wait(timeout: .now() + 3) == .success else { process.terminate(); return nil }
+        guard process.terminationStatus == 0,
+              let reply = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) else { return nil }
+        let fields = reply.trimmingCharacters(in: .newlines).split(separator: "\n")
+        guard fields.count == 2, !fields[0].isEmpty,
+              title == fields[0] || title == "\(fields[0]) - Google Chrome" else { return nil }
+        return String(fields[1])
+    }
+
+    private static func safeAddress(_ raw: String, ignoring ignored: [String]) -> (String, String)? {
+        guard var parts = URLComponents(string: raw), ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
+              let host = parts.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              !host.isEmpty, parts.user == nil, parts.password == nil,
+              !matches(sensitive, parts.string?.removingPercentEncoding ?? raw), !matches(finance, host),
+              !ignored.contains(where: {
+                  let key = $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                  return host == key || host.hasSuffix("." + key)
+              }) else { return nil }
+        parts.query = nil
+        parts.fragment = nil
+        parts.path = maskSecrets(parts.path)
+        parts.host = host
+        return (parts.string ?? "", host)
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    private static let secrets = [
+        #"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)"#,
+        #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#,
+        #"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"#,
+        #"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}\b"#,
+        #"\bxox[a-zA-Z0-9]*-[A-Za-z0-9-]{10,}\b"#,
+        #"\bAIza[A-Za-z0-9_-]{35}\b"#,
+        #"\bya29\.[A-Za-z0-9_.-]{10,}"#,
+        #"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b"#
+    ].map { try! NSRegularExpression(pattern: $0) }
+    private static let cards = try! NSRegularExpression(pattern: #"(?<![0-9])(?:[0-9][ -]?){12,18}[0-9](?![0-9])"#)
+
+    static func maskSecrets(_ text: String) -> String {
+        var result = text
+        for regex in secrets {
+            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result),
+                                                    withTemplate: "[redacted]")
+        }
+        let original = result as NSString
+        for match in cards.matches(in: result, range: NSRange(location: 0, length: original.length)).reversed() {
+            let digits = original.substring(with: match.range).compactMap(\.wholeNumberValue)
+            let total = digits.reversed().enumerated().reduce(0) { sum, pair in
+                let value = pair.offset.isMultiple(of: 2) ? pair.element : pair.element * 2
+                return sum + (value > 9 ? value - 9 : value)
+            }
+            if total.isMultiple(of: 10), let range = Range(match.range, in: result) {
+                result.replaceSubrange(range, with: "[redacted]")
+            }
+        }
+        return result
+    }
+
+    private static func clean(_ text: String, limit: Int) -> String {
+        String(maskSecrets(text.replacingOccurrences(of: "\0", with: "")).prefix(limit))
+    }
+
+    @MainActor
+    static func selftest() async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+            print("Capture selftest needs a scratch FRIDAY_HOME")
+            return false
+        }
+        let samples = [
+            "JWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJkdW1teSJ9.fakeSignature",
+            "AWS AKIAABCDEFGHIJKLMNOP",
+            "GitHub ghp_abcd1234efgh5678 github_pat_abcd1234efgh5678",
+            "Slack xoxb-1234567890-sample",
+            "Google AIza" + String(repeating: "A", count: 35) + " ya29.fakeToken123456",
+            "Key -----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----",
+            "Card 4111 1111 1111 1111",
+            "IBAN GB82 WEST 1234 5698 7654 32"
+        ]
+        let expected = ["JWT", "AWS", "GitHub", "Slack", "Google", "Key", "Card", "IBAN"]
+        var maskingOK = true
+        for (before, label) in zip(samples, expected) {
+            let after = maskSecrets(before)
+            print("mask before: \(before)\nmask after:  \(after)")
+            let second = ["GitHub", "Google"].contains(label) ? " [redacted]" : ""
+            maskingOK = maskingOK && after == "\(label) [redacted]\(second)"
+        }
+        let control = "Not a card: 4111 1111 1111 1112"
+        print("mask control: \(maskSecrets(control))")
+        maskingOK = maskingOK && maskSecrets(control) == control
+        guard Computer.isTrusted, unlocked else {
+            print("Capture selftest requires Accessibility and an unlocked console (AX=\(Computer.isTrusted), unlocked=\(unlocked))")
+            return false
+        }
+        let ws = NSWorkspace.shared
+        let original = ws.frontmostApplication
+        let fixtureName = "Friday Capture Fixture \(UUID().uuidString.prefix(8))"
+        let folder = Config.home.appendingPathComponent(fixtureName)
+        let document = folder.appendingPathComponent("\(fixtureName).txt")
+        let editorName: String
+        defer {
+            shared.stop()
+            _ = closeFixture(bundle: "com.apple.TextEdit", title: fixtureName)
+            _ = closeFixture(bundle: "com.apple.finder", title: fixtureName)
+            try? FileManager.default.removeItem(at: folder)
+            original?.activate()
+        }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try """
+                Capture verification with synthetic activity.
+                TODO: Audit the fixture snapshots tomorrow.
+                I committed to sending the capture verification report Friday.
+                """.write(to: document, atomically: true, encoding: .utf8)
+            guard let editor = ws.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
+                throw FridayError("TextEdit not found")
+            }
+            let app = try await ws.open([document], withApplicationAt: editor, configuration: .init())
+            guard let name = app.localizedName else { throw FridayError("TextEdit has no localized app name") }
+            editorName = name
+            shared.start(testFixture: fixtureName)
+            try await holdFixture(app, title: fixtureName)
+            guard ws.open(folder) else { throw FridayError("Could not open the fixture folder in Finder") }
+            guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+                throw FridayError("Finder not found")
+            }
+            try await holdFixture(finder, title: fixtureName)
+        } catch {
+            print("Capture fixture failed: \(error.localizedDescription)")
+            return false
+        }
+        shared.stop()
+        let editorClosed = closeFixture(bundle: "com.apple.TextEdit", title: fixtureName)
+        _ = closeFixture(bundle: "com.apple.finder", title: fixtureName)
+        print("TextEdit fixture closed without saving: \(editorClosed)")
+        original?.activate()
+        let store = ActivityStore.shared
+        let snapshots = store.rows("SELECT app,window_title AS title,sighting_count,duration_s FROM snapshots ORDER BY snapshot_id")
+        print("snapshots:")
+        for row in snapshots { print(String(decoding: encodeJSON(row), as: UTF8.self)) }
+        let ledger = store.rows("SELECT * FROM time_ledger ORDER BY hour_ts,app,title")
+        print("time_ledger:")
+        for row in ledger { print(String(decoding: encodeJSON(row), as: UTF8.self)) }
+        let results = await Chronicle.runTool("recall_activity", ["query": fixtureName])
+        let hits = (results?["snapshots"] as? [JSON])?.count ?? 0
+        print("FTS snapshot matches: \(hits)")
+        let rule = await Chronicle.runTool("add_time_rule", ["project": "Fixture Project", "app": editorName])
+        let time = await Chronicle.runTool("time_report", ["range": "today"])
+        if let time { print("time report: \(String(decoding: encodeJSON(time), as: UTF8.self))") }
+        let groups = time?["time"] as? [JSON] ?? []
+        let summarized = await Chronicle.tickForSelftest()
+        let summaries = store.rows("SELECT summary_text FROM chronicle WHERE level='hour' ORDER BY period_key")
+        let flags = store.rows("SELECT kind,text,snapshot_id,status FROM salient_flags ORDER BY rowid")
+        for row in summaries { print("summary: \(row["summary_text"] ?? "")") }
+        print("flags: \(String(decoding: encodeJSON(flags), as: UTF8.self))")
+        let apps = Set(snapshots.compactMap { $0["app"] as? String })
+        let ledgerApps = Set(ledger.compactMap { $0["app"] as? String })
+        let deduped = snapshots.contains { ($0["sighting_count"] as? Int ?? 0) > 1 }
+        print("masking=\(maskingOK) distinct_apps=\(apps.count) deduped=\(deduped) ledger_apps=\(ledgerApps.count) summarized=\(summarized)")
+        return maskingOK && editorClosed && apps.count >= 2 && deduped && ledgerApps.count >= 2 && hits >= 2
+            && rule?["ok"] as? Bool == true && groups.contains { $0["name"] as? String == "Fixture Project" }
+            && summarized && !summaries.isEmpty
+    }
+
+    @MainActor
+    private static func holdFixture(_ app: NSRunningApplication, title: String) async throws {
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.25)
+        var foreground = 0
+        for _ in 0..<20 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+                app.activate()
+            }
+            if let fixture = fixtureWindows(application, title: title).first {
+                let focused = element(application, kAXFocusedWindowAttribute)
+                if focused.map({ CFEqual($0, fixture) }) == true,
+                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
+                    foreground += 1
+                } else {
+                    _ = AXUIElementPerformAction(fixture, kAXRaiseAction as CFString)
+                }
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        print("\(app.localizedName ?? "App") confirmed foreground fixture checks: \(foreground)/20")
+    }
+
+    private static func fixtureWindows(_ application: AXUIElement, title: String) -> [AXUIElement] {
+        (attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []).filter {
+            (attribute($0, kAXTitleAttribute) as? String)?.hasPrefix(title) == true
+        }
+    }
+
+    private static func closeFixture(bundle: String, title: String) -> Bool {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return true }
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.25)
+        for window in fixtureWindows(application, title: title) {
+            guard let button = element(window, kAXCloseButtonAttribute),
+                  AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else { return false }
+        }
+        return fixtureWindows(application, title: title).isEmpty
+    }
+}

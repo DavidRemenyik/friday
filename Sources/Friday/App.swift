@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
     private var launchedAtLogin = false
+    private var chronicleTimer: Timer?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -107,6 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
         Today.shared.start(state: agent.state)
+        Capture.shared.start()
+        chronicleTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick() } }
+        Task { await Chronicle.tick() }
+        let state = agent.state
+        state.perform = { [weak self] action in self?.perform(action) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
                                 isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
@@ -193,6 +199,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openMemory() { NSWorkspace.shared.open(Config.home) }
     @objc private func replayOnboarding() { Onboarding.shared.replay() }
+
+    private func perform(_ action: DropAction) {
+        let state = agent.state
+        switch action {
+        case .talk: if !Onboarding.shared.isNeeded { agent.toggle() }
+        case .chat: state.nudge = ""
+        case .dashboard: break
+        case .today:
+            Today.shared.clearNudge()
+            TodayPanelController.shared.toggle(state: state)
+        }
+    }
     @objc private func signIn() { Account.shared.signIn() }
     @objc private func signOut() {
         agent.stopEverything()

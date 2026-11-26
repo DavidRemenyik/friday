@@ -441,6 +441,8 @@ enum Persona {
 
             Questions about Friday herself (what you can do, keys, settings, troubleshooting): call friday_guide first and answer from it.
 
+            You quietly keep a memory of what the user does on the Mac (apps, window titles, text on screen) and how long they spend where. For "what was I doing", "where did I see", "how long did I spend" or "summarize my day", use recall_activity, activity_summary and time_report.
+
             Memory: your core memory and recent conversations are below. Call recall when you need something that is not there. When the user tells you something lasting about themselves or how they like things done, call remember. Do not announce that you are saving things.
 
             \(chat ? "" : "When the user says goodbye or tells you to stop listening, say a short goodbye and call end_conversation.")

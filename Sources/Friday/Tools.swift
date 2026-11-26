@@ -2,7 +2,7 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        var list = shared + [Guide.declaration] + Connections.shared.declarations()
+        var list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Connections.shared.declarations()
         if live { list += liveOnly }
         guard live else { return list }
         return list.map { declaration in
@@ -33,6 +33,10 @@ enum Tools {
         case "task_status": return "Checking tasks"
         case "cancel_tasks": return "Stopping tasks"
         case Guide.name: return "Checking Friday's guide"
+        case "recall_activity", "activity_summary": return "Looking back at your day"
+        case "time_report": return "Adding up your time"
+        case "add_time_rule": return "Saving a time rule"
+        case "pause_capture": return "Pausing memory"
         default: return name
         }
     }
@@ -42,6 +46,7 @@ enum Tools {
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
+        if let result = await Chronicle.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
         case "open_app": return await input { computer.openApp(text("name")) }
