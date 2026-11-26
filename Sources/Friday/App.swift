@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agent = Agent(headless: false)
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
+    private var chatWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
     private var chronicleTimer: Timer?
     private let menuIcons = MenuAnimator()
@@ -160,6 +161,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
         state.perform = { [weak self] action in self?.perform(action) }
+        state.sendChat = { Chat.shared.send($0) }
+        state.newChat = { Chat.shared.newChat() }
+        Chat.shared.$messages.sink { state.chat = $0.map { ChatLine(id: $0.id, fromUser: $0.fromUser, text: $0.text) } }.store(in: &chatWatch)
+        Chat.shared.$replying.sink { state.chatReplying = $0 }.store(in: &chatWatch)
+        Chat.shared.$actionText.sink { state.chatAction = $0 }.store(in: &chatWatch)
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },

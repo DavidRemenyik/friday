@@ -31,6 +31,18 @@ public struct TodoItem: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct ChatLine: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public var fromUser: Bool
+    public var text: String
+
+    public init(id: UUID = UUID(), fromUser: Bool, text: String) {
+        self.id = id
+        self.fromUser = fromUser
+        self.text = text
+    }
+}
+
 /// One row of the first-run checklist. Ids: microphone, screen, accessibility, account, memory, lesson.
 public struct OnboardingItem: Identifiable, Equatable, Sendable {
     public let id: String
@@ -79,7 +91,15 @@ public final class AppState: ObservableObject {
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
 
+    /// The text chat, mirrored from the app so the drop can show it.
+    @Published public var chat: [ChatLine] = []
+    @Published public var chatReplying: Bool = false
+    /// What the chat is doing while it replies, e.g. "Reading Safari".
+    @Published public var chatAction: String = ""
+
     public var perform: (DropAction) -> Void = { _ in }
+    public var sendChat: (String) -> Void = { _ in }
+    public var newChat: () -> Void = {}
     /// Called with an OnboardingItem id when its button is pressed.
     public var onboardingAction: (String) -> Void = { _ in }
     /// Called with a TodoItem id when it is ticked or unticked.
