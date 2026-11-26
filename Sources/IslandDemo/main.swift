@@ -7,6 +7,12 @@ private struct DemoOptions {
     var edge: DropEdge?
     var fraction: CGFloat = 0.5
     var hover = false
+    var hoverAction: DropAction?
+    var compose = false
+    var replying = false
+    var draftOverride: String?
+    var animateHoverDelay: TimeInterval?
+    var animateComposeDelay: TimeInterval?
     var onboarding = false
     var today = false
     var nudge = false
@@ -23,7 +29,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || onboarding || today || nudge || micClosed
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || today || nudge || micClosed
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -58,6 +64,38 @@ private struct DemoOptions {
                 }
             case "--hover":
                 opts.hover = true
+            case "--hover-action":
+                if let name = next, let action = DropAction(rawValue: name.lowercased()) {
+                    opts.hoverAction = action
+                    i += 1
+                } else {
+                    let valid = DropAction.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown hover action. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--compose":
+                opts.compose = true
+            case "--replying":
+                opts.replying = true
+            case "--draft":
+                if let val = next {
+                    opts.draftOverride = val
+                    i += 1
+                }
+            case "--animate-hover", "--hover-after":
+                if let val = next, let num = Double(val) {
+                    opts.animateHoverDelay = max(0.05, num)
+                    i += 1
+                } else {
+                    opts.animateHoverDelay = 1.5
+                }
+            case "--animate-compose", "--compose-after":
+                if let val = next, let num = Double(val) {
+                    opts.animateComposeDelay = max(0.05, num)
+                    i += 1
+                } else {
+                    opts.animateComposeDelay = 1.5
+                }
             case "--onboarding":
                 opts.onboarding = true
             case "--today":
@@ -205,6 +243,29 @@ MainActor.assumeIsolated {
         }
     }
 
+    state.sendChat = { text in
+        print("DEMO_CHAT_SEND \(text)")
+        fflush(stdout)
+        state.chat.append(ChatLine(fromUser: true, text: text))
+        state.chatReplying = true
+        state.chatAction = "Checking open windows…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            MainActor.assumeIsolated {
+                state.chatReplying = false
+                state.chatAction = ""
+                state.chat.append(ChatLine(fromUser: false, text: "Got it — I checked your open windows and updated your notes."))
+            }
+        }
+    }
+
+    state.newChat = {
+        print("DEMO_NEW_CHAT")
+        fflush(stdout)
+        state.chat = []
+        state.chatReplying = false
+        state.chatAction = ""
+    }
+
     state.onboardingAction = { id in
         print("DEMO_ONBOARDING \(id)")
         fflush(stdout)
@@ -238,6 +299,20 @@ MainActor.assumeIsolated {
 
     if options.nudge {
         state.nudge = "Gate changed to B14 for your 3:20 PM flight."
+    }
+
+    if options.compose || options.animateComposeDelay != nil {
+        state.chat = [
+            ChatLine(fromUser: true, text: "What’s left on my list before 3 PM?"),
+            ChatLine(fromUser: false, text: "Two things: **Review Q2 pricing sheet** and reply to Sara about the Thursday launch notes."),
+            ChatLine(fromUser: true, text: "Check if Chrome still has the pricing sheet open.")
+        ]
+        if options.replying {
+            state.chatReplying = true
+            state.chatAction = options.actionOverride ?? "Reading Google Chrome"
+        } else {
+            state.chat.append(ChatLine(fromUser: false, text: "Yes — it’s open in your second Chrome tab right next to GitHub."))
+        }
     }
 
     if options.onboarding {
@@ -315,8 +390,18 @@ MainActor.assumeIsolated {
     if options.holdsStaticState {
         let phase = options.fixedPhase ?? .idle
         applyFixedPhase(phase)
-        if options.hover {
-            IslandController.shared.setForcedHover(true, action: .talk)
+        if let delay = options.animateHoverDelay {
+            IslandController.shared.triggerAnimatedHover(after: delay, action: options.hoverAction)
+            print("DEMO_ARMED")
+            fflush(stdout)
+        } else if let delay = options.animateComposeDelay {
+            IslandController.shared.triggerAnimatedCompose(after: delay, draft: options.draftOverride ?? "")
+            print("DEMO_ARMED")
+            fflush(stdout)
+        } else if options.compose {
+            IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
+        } else if options.hover {
+            IslandController.shared.setForcedHover(true, action: options.hoverAction ?? .chat, showTooltip: true)
         }
         if options.today {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {

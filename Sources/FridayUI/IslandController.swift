@@ -2,16 +2,38 @@ import AppKit
 import Combine
 import SwiftUI
 
+enum DropCanvasMode: Equatable {
+    case compact
+    case hover
+    case compose
+    case nudge
+    case onboarding
+    case dragging
+}
+
 @MainActor
 final class IslandModel: ObservableObject {
     @Published var placement: DropPlacement
     @Published var screen: ScreenMetrics
+    @Published var canvasMode: DropCanvasMode = .compact
+    @Published var isPointerOver: Bool = false
     @Published var isHovered: Bool = false
+    @Published var hoverIconsShown: Bool = false
     @Published var hoveredAction: DropAction? = nil
+    @Published var visibleTooltipAction: DropAction? = nil
+    @Published var isComposing: Bool = false
+    @Published var composeContentShown: Bool = false
+    @Published var bubblesVisible: Bool = false
+    @Published var bubblesExiting: Bool = false
+    @Published var composeDraft: String = ""
+    @Published var shouldFocusComposeInput: Bool = true
+    @Published var composeFocusTick: Int = 0
     @Published var isDragging: Bool = false
     @Published var isHoveringNotchTarget: Bool = false
     @Published var showsBriefError: Bool = false
     @Published var measuredOnboardingHeight: CGFloat = 220
+    @Published var measuredComposerHeight: CGFloat = IslandTheme.Size.composerMinHeight
+    @Published var lastTransitionWasClose: Bool = false
 
     init(placement: DropPlacement, screen: ScreenMetrics) {
         self.placement = placement
@@ -20,185 +42,293 @@ final class IslandModel: ObservableObject {
 }
 
 struct IslandSurfaceLayout: Equatable {
-    let contentWidth: CGFloat
-    let contentHeight: CGFloat
-    let topCornerRadius: CGFloat
-    let bottomCornerRadius: CGFloat
+    let dropWidth: CGFloat
+    let dropHeight: CGFloat
+    let earRadius: CGFloat
+    let outerCornerRadius: CGFloat
+    let panelSize: CGSize
+    let dropOriginInPanel: CGPoint
     let isHardwareNotch: Bool
     let isFakeNotch: Bool
+    let isVerticalEdge: Bool
+    let stackUp: Bool
+    let bubbleColumnWidth: CGFloat
+    let bubbleMaxHeight: CGFloat
     let showsExtraHoverInfo: Bool
+    let hoverGrowsUp: Bool
 
-    var totalWidth: CGFloat {
-        isHardwareNotch ? contentWidth + topCornerRadius * 2 : contentWidth
-    }
-
-    var panelSize: CGSize {
-        CGSize(width: ceil(totalWidth), height: ceil(contentHeight))
+    var effectiveEdge: DropEdge {
+        if isHardwareNotch || isFakeNotch { return .notch }
+        return .top
     }
 
     @MainActor
     static func resolve(state: AppState, model: IslandModel) -> IslandSurfaceLayout {
         let screen = model.screen
-        let isNotchEdge = model.placement.edge == .notch
+        let edge = model.placement.edge
+        let isNotchEdge = edge == .notch
         let isHardwareNotch = isNotchEdge && screen.hasNotch
         let isFakeNotch = isNotchEdge && !screen.hasNotch
+        let isVerticalEdge = (edge == .left || edge == .right) && !model.isDragging
         let hasOnboarding = state.showsOnboarding
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let showsExtra = hasErrorText || hasNudge || hasActionText
+        let hoverGrowsUp = isVerticalEdge ? model.placement.fraction >= 0.22 : false
+
+        let stackUp: Bool = {
+            if isHardwareNotch || isFakeNotch || edge == .top { return false }
+            if edge == .bottom { return true }
+            return model.placement.fraction >= 0.25
+        }()
+
+        let notchH = max(screen.notchHeight, 32)
+        let composerH = max(IslandTheme.Size.composerMinHeight, min(140, model.measuredComposerHeight))
+        let bubbleColW = isHardwareNotch
+            ? max(IslandTheme.Size.composerWidth, screen.notchWidth + 84)
+            : IslandTheme.Size.composerWidth
 
         if model.isDragging {
-            let d = IslandTheme.Size.dropDiameter
+            let d: CGFloat = 44
             return IslandSurfaceLayout(
-                contentWidth: d,
-                contentHeight: d,
-                topCornerRadius: 0,
-                bottomCornerRadius: d * 0.5,
+                dropWidth: d,
+                dropHeight: d,
+                earRadius: 0,
+                outerCornerRadius: d * 0.5,
+                panelSize: CGSize(width: d, height: d),
+                dropOriginInPanel: .zero,
                 isHardwareNotch: false,
                 isFakeNotch: false,
-                showsExtraHoverInfo: false
+                isVerticalEdge: false,
+                stackUp: stackUp,
+                bubbleColumnWidth: bubbleColW,
+                bubbleMaxHeight: 0,
+                showsExtraHoverInfo: false,
+                hoverGrowsUp: false
             )
         }
 
         if hasOnboarding {
+            let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
             let w = IslandTheme.Size.onboardingWidth
             let estimatedRows = CGFloat(state.onboarding.count) * 48
             let hintH: CGFloat = state.onboardingHint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 38
-            let headerH: CGFloat = isHardwareNotch ? max(screen.notchHeight, 32) + 32 : 38
+            let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
             let fallbackH = headerH + estimatedRows + hintH + 22
-            let h = max(fallbackH, model.measuredOnboardingHeight)
+            let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)
+            let totalW = isVerticalEdge ? w : w + ear * 2
+            let totalH = isVerticalEdge ? h + ear * 2 : h
             return IslandSurfaceLayout(
-                contentWidth: w,
-                contentHeight: min(h, screen.visibleFrame.height - 40),
-                topCornerRadius: isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 0,
-                bottomCornerRadius: isHardwareNotch ? IslandTheme.Radius.bottomExpanded : IslandTheme.Radius.card,
+                dropWidth: totalW,
+                dropHeight: totalH,
+                earRadius: ear,
+                outerCornerRadius: isHardwareNotch ? IslandTheme.Radius.bottomExpanded : IslandTheme.Radius.card,
+                panelSize: CGSize(width: ceil(totalW), height: ceil(totalH)),
+                dropOriginInPanel: .zero,
                 isHardwareNotch: isHardwareNotch,
                 isFakeNotch: isFakeNotch,
-                showsExtraHoverInfo: false
+                isVerticalEdge: isVerticalEdge,
+                stackUp: stackUp,
+                bubbleColumnWidth: bubbleColW,
+                bubbleMaxHeight: 0,
+                showsExtraHoverInfo: false,
+                hoverGrowsUp: false
             )
         }
 
-        if model.isHovered {
-            let showsExtra = hasErrorText || hasNudge || hasActionText
+        let dropW: CGFloat
+        let dropH: CGFloat
+        let ear: CGFloat
+        let outR: CGFloat
+
+        if model.isComposing {
+            ear = 11
+            outR = IslandTheme.Radius.composer
             if isHardwareNotch {
-                let w = max(screen.notchWidth + 32, showsExtra ? 252 : 216)
-                let h = max(screen.notchHeight, 32) + (showsExtra ? 82 : 58)
-                return IslandSurfaceLayout(
-                    contentWidth: w,
-                    contentHeight: h,
-                    topCornerRadius: IslandTheme.Radius.notchTopExpanded,
-                    bottomCornerRadius: IslandTheme.Radius.bottomExpanded,
-                    isHardwareNotch: true,
-                    isFakeNotch: false,
-                    showsExtraHoverInfo: showsExtra
-                )
+                dropW = bubbleColW + ear * 2
+                dropH = notchH + composerH
+            } else if isVerticalEdge {
+                dropW = bubbleColW
+                dropH = composerH + ear * 2
+            } else {
+                dropW = bubbleColW + ear * 2
+                dropH = composerH
             }
-            let w: CGFloat = showsExtra ? 236 : 186
-            let h: CGFloat = showsExtra ? 82 : IslandTheme.Size.hoverBarLabeledHeight
-            return IslandSurfaceLayout(
-                contentWidth: w,
-                contentHeight: h,
-                topCornerRadius: 0,
-                bottomCornerRadius: IslandTheme.Radius.pill,
-                isHardwareNotch: false,
-                isFakeNotch: isFakeNotch,
-                showsExtraHoverInfo: showsExtra
-            )
+        } else if model.isHovered {
+            ear = 10
+            if isHardwareNotch {
+                let wingW: CGFloat = 112
+                dropW = screen.notchWidth + wingW * 2 + ear * 2
+                dropH = notchH + (showsExtra ? 22 : 0)
+                outR = 14
+            } else if isVerticalEdge {
+                dropW = 36
+                dropH = 158 + ear * 2
+                outR = 18
+            } else {
+                dropW = 158 + ear * 2
+                dropH = 36 + (showsExtra ? 20 : 0)
+                outR = 18
+            }
+        } else {
+            ear = 10
+            if isHardwareNotch {
+                if state.phase == .error && model.showsBriefError && hasErrorText {
+                    dropW = max(screen.notchWidth + 68, 252) + ear * 2
+                    dropH = notchH + 26
+                    outR = 16
+                } else {
+                    let extraW: CGFloat
+                    switch state.phase {
+                    case .listening where state.micClosed:
+                        extraW = 112
+                    case .acting:
+                        extraW = state.runningTasks > 0 ? 92 : 72
+                    default:
+                        extraW = 68
+                    }
+                    dropW = screen.notchWidth + extraW + ear * 2
+                    dropH = notchH
+                    outR = 14
+                }
+            } else if isVerticalEdge {
+                if state.phase == .error && model.showsBriefError && hasErrorText {
+                    dropW = 220
+                    dropH = 40 + ear * 2
+                    outR = 18
+                } else if state.phase == .listening && state.micClosed {
+                    dropW = 86
+                    dropH = 38 + ear * 2
+                    outR = 18
+                } else if state.phase == .acting && state.runningTasks > 0 {
+                    dropW = 68
+                    dropH = 38 + ear * 2
+                    outR = 18
+                } else {
+                    dropW = 36
+                    dropH = 46 + ear * 2
+                    outR = 18
+                }
+            } else {
+                if state.phase == .error && model.showsBriefError && hasErrorText {
+                    dropW = 224 + ear * 2
+                    dropH = 36
+                    outR = 18
+                } else if state.phase == .listening && state.micClosed {
+                    dropW = 112 + ear * 2
+                    dropH = 36
+                    outR = 18
+                } else if state.phase == .acting && state.runningTasks > 0 {
+                    dropW = 92 + ear * 2
+                    dropH = 36
+                    outR = 18
+                } else {
+                    dropW = 46 + ear * 2
+                    dropH = 36
+                    outR = 18
+                }
+            }
         }
 
-        if isHardwareNotch {
-            let notchH = max(screen.notchHeight, 32)
-            let topR = IslandTheme.Radius.notchTopCompact
-            let botR = IslandTheme.Radius.bottomCompact
-            let baseW = screen.notchWidth
-            if state.phase == .error && model.showsBriefError && hasErrorText {
-                return IslandSurfaceLayout(
-                    contentWidth: max(baseW + 52, 244),
-                    contentHeight: notchH + 28,
-                    topCornerRadius: IslandTheme.Radius.notchTopExpanded,
-                    bottomCornerRadius: IslandTheme.Radius.bottomExpanded,
-                    isHardwareNotch: true,
-                    isFakeNotch: false,
-                    showsExtraHoverInfo: false
-                )
+        let panelW: CGFloat
+        let panelH: CGFloat
+        let originX: CGFloat
+        let originY: CGFloat
+        var bubbleMaxH: CGFloat = 0
+
+        switch model.canvasMode {
+        case .compose:
+            let hasBubbles = !state.chat.isEmpty || state.chatReplying || hasNudge
+            bubbleMaxH = hasBubbles ? min(IslandTheme.Size.bubbleStackMaxHeight, screen.visibleFrame.height * 0.42) : 0
+            let stackReserve: CGFloat = hasBubbles ? (bubbleMaxH + IslandTheme.Spacing.bubbleStackOffset + 12) : 14
+            let baseComposerH = isHardwareNotch ? (notchH + composerH) : (isVerticalEdge ? (composerH + 22) : composerH)
+
+            if isVerticalEdge {
+                panelW = bubbleColW + 38
+                panelH = baseComposerH + stackReserve + 28
+                originX = edge == .right ? (panelW - dropW) : 0
+                originY = stackUp ? (panelH - dropH - 6) : 6
+            } else if edge == .bottom {
+                panelW = bubbleColW + 44
+                panelH = baseComposerH + stackReserve + 18
+                originX = (panelW - dropW) * 0.5
+                originY = panelH - dropH
+            } else {
+                panelW = bubbleColW + 44
+                panelH = baseComposerH + stackReserve + 18
+                originX = (panelW - dropW) * 0.5
+                originY = 0
             }
-            let w: CGFloat
-            switch state.phase {
-            case .listening where state.micClosed:
-                w = baseW + 112
-            case .acting:
-                w = state.runningTasks > 0 ? baseW + 92 : baseW + 72
-            default:
-                w = baseW + 64
+
+        case .hover:
+            if isHardwareNotch {
+                let hoverW = screen.notchWidth + 224 + 20
+                let hoverH = notchH + (showsExtra ? 22 : 0)
+                panelW = hoverW + 32
+                panelH = hoverH + 38
+                originX = (panelW - dropW) * 0.5
+                originY = 0
+            } else if isVerticalEdge {
+                let hoverH: CGFloat = 178
+                panelW = 36 + 118
+                panelH = hoverH + 24
+                originX = edge == .right ? (panelW - dropW) : 0
+                originY = hoverGrowsUp ? (panelH - dropH - 12) : 12
+            } else if edge == .bottom {
+                panelW = 178 + 32
+                panelH = (showsExtra ? 56 : 36) + 38
+                originX = (panelW - dropW) * 0.5
+                originY = panelH - dropH
+            } else {
+                panelW = 178 + 32
+                panelH = (showsExtra ? 56 : 36) + 38
+                originX = (panelW - dropW) * 0.5
+                originY = 0
             }
-            return IslandSurfaceLayout(
-                contentWidth: w,
-                contentHeight: notchH,
-                topCornerRadius: topR,
-                bottomCornerRadius: botR,
-                isHardwareNotch: true,
-                isFakeNotch: false,
-                showsExtraHoverInfo: false
-            )
+
+        case .nudge:
+            bubbleMaxH = 120
+            let stackReserve: CGFloat = bubbleMaxH + IslandTheme.Spacing.bubbleStackOffset + 8
+            if isVerticalEdge {
+                panelW = bubbleColW + 18
+                panelH = max(dropH, 66) + stackReserve + 8
+                originX = edge == .right ? (panelW - dropW) : 0
+                originY = stackUp ? (panelH - dropH - 4) : 4
+            } else if edge == .bottom {
+                panelW = max(dropW, bubbleColW + 20)
+                panelH = dropH + stackReserve
+                originX = (panelW - dropW) * 0.5
+                originY = panelH - dropH
+            } else {
+                panelW = max(dropW, bubbleColW + 20)
+                panelH = dropH + stackReserve
+                originX = (panelW - dropW) * 0.5
+                originY = 0
+            }
+
+        case .compact, .onboarding, .dragging:
+            panelW = dropW
+            panelH = dropH
+            originX = 0
+            originY = 0
         }
 
-        if isFakeNotch {
-            if state.phase == .error && model.showsBriefError && hasErrorText {
-                return IslandSurfaceLayout(
-                    contentWidth: 224,
-                    contentHeight: 32,
-                    topCornerRadius: 0,
-                    bottomCornerRadius: 16,
-                    isHardwareNotch: false,
-                    isFakeNotch: true,
-                    showsExtraHoverInfo: false
-                )
-            }
-            let h = IslandTheme.Size.fakeNotchHeight
-            let w: CGFloat
-            switch state.phase {
-            case .idle where hasNudge:
-                w = IslandTheme.Size.fakeNotchIdleWidth + 26
-            case .listening where state.micClosed:
-                w = 132
-            case .idle:
-                w = IslandTheme.Size.fakeNotchIdleWidth
-            case .acting where state.runningTasks > 0:
-                w = 112
-            default:
-                w = 100
-            }
-            return IslandSurfaceLayout(
-                contentWidth: w,
-                contentHeight: h,
-                topCornerRadius: 0,
-                bottomCornerRadius: h * 0.5,
-                isHardwareNotch: false,
-                isFakeNotch: true,
-                showsExtraHoverInfo: false
-            )
-        }
-
-        let d = IslandTheme.Size.dropDiameter
-        let w: CGFloat
-        switch state.phase {
-        case .listening where state.micClosed:
-            w = 86
-        case .acting where state.runningTasks > 0:
-            w = 70
-        case .error where model.showsBriefError && hasErrorText:
-            w = 216
-        default:
-            w = d
-        }
         return IslandSurfaceLayout(
-            contentWidth: w,
-            contentHeight: d,
-            topCornerRadius: 0,
-            bottomCornerRadius: d * 0.5,
-            isHardwareNotch: false,
-            isFakeNotch: false,
-            showsExtraHoverInfo: false
+            dropWidth: dropW,
+            dropHeight: dropH,
+            earRadius: ear,
+            outerCornerRadius: outR,
+            panelSize: CGSize(width: ceil(panelW), height: ceil(panelH)),
+            dropOriginInPanel: CGPoint(x: originX, y: originY),
+            isHardwareNotch: isHardwareNotch,
+            isFakeNotch: isFakeNotch,
+            isVerticalEdge: isVerticalEdge,
+            stackUp: stackUp,
+            bubbleColumnWidth: bubbleColW,
+            bubbleMaxHeight: bubbleMaxH,
+            showsExtraHoverInfo: showsExtra,
+            hoverGrowsUp: hoverGrowsUp
         )
     }
 }
@@ -208,13 +338,27 @@ private final class DropPanel: NSPanel {
     var onDragMove: ((CGPoint) -> Void)?
     var onDragEnd: ((CGPoint) -> Void)?
     var onCompactClick: (() -> Void)?
+    var onEscape: (() -> Void)?
     var canStartDrag: (() -> Bool)?
+    var allowsKeyFocus: Bool = false
 
     private var mouseDownScreen: CGPoint?
     private var dragActive = false
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { allowsKeyFocus }
     override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 53, allowsKeyFocus {
+            onEscape?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
@@ -271,14 +415,20 @@ public final class IslandController {
     private var model: IslandModel?
     private var screenObserver: NSObjectProtocol?
     private var globalMouseMonitor: Any?
+    private var globalClickMonitor: Any?
     private var localMouseMonitor: Any?
+    private var localKeyMonitor: Any?
     private var cancellables: Set<AnyCancellable> = []
 
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
+    private var tooltipTimer: Timer?
     private var errorPeekTimer: Timer?
+    private var canvasShrinkTimer: Timer?
+    private var composeRevealTimer: Timer?
     private var springTimer: Timer?
     private var forcedHover = false
+    private var forcedCompose = false
     private var persistPlacement = true
 
     public init() {}
@@ -288,7 +438,9 @@ public final class IslandController {
     }
 
     public var currentFrame: CGRect {
-        panel?.frame ?? .zero
+        guard let panel, let state, let model else { return panel?.frame ?? .zero }
+        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
+        return dropScreenRect(panelFrame: panel.frame, layout: layout)
     }
 
     public func install(state: AppState) {
@@ -304,7 +456,7 @@ public final class IslandController {
         self.model = model
 
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let frame = computeFrame(size: layout.panelSize, placement: initialPlacement, screen: resolvedScreen, isHardwareNotch: layout.isHardwareNotch, isFakeNotch: layout.isFakeNotch)
+        let frame = computeFrame(layout: layout, placement: initialPlacement, screen: resolvedScreen)
 
         let panel = DropPanel(
             contentRect: frame,
@@ -314,7 +466,7 @@ public final class IslandController {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 3)
         panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
@@ -322,8 +474,8 @@ public final class IslandController {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
         panel.canStartDrag = { [weak self] in
-            guard let self, let state = self.state else { return true }
-            return !state.showsOnboarding
+            guard let self, let state = self.state, let model = self.model else { return true }
+            return !state.showsOnboarding && !model.isComposing
         }
         panel.onDragStart = { [weak self] pt in
             self?.beginDrag(at: pt)
@@ -337,10 +489,26 @@ public final class IslandController {
         panel.onCompactClick = { [weak self] in
             self?.handleCompactClick()
         }
-
-        let rootView = IslandRootView(state: state, model: model) { [weak self] in
-            self?.relayout(animated: false)
+        panel.onEscape = { [weak self] in
+            self?.closeCompose()
         }
+
+        let rootView = IslandRootView(
+            state: state,
+            model: model,
+            onLayoutNeeded: { [weak self] in
+                self?.relayout(animated: false)
+            },
+            onFaceClick: { [weak self] in
+                self?.openCompose(animated: true, focus: true)
+            },
+            onHoverActionChanged: { [weak self] action in
+                self?.handleHoveredActionChanged(action)
+            },
+            onCloseCompose: { [weak self] in
+                self?.closeCompose()
+            }
+        )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -373,14 +541,235 @@ public final class IslandController {
         setPlacement(DropPlacement(edge: edge, fraction: fraction, screenID: screenID), animated: false, persist: persist)
     }
 
-    public func setForcedHover(_ hovered: Bool, action: DropAction? = nil) {
+    public func setForcedHover(_ hovered: Bool, action: DropAction? = nil, showTooltip: Bool = true) {
         forcedHover = hovered
-        hoverOpenTimer?.invalidate()
-        hoverCloseTimer?.invalidate()
+        forcedCompose = false
+        cancelTimers()
         guard let model else { return }
+        model.isComposing = false
+        model.composeContentShown = false
+        model.bubblesVisible = false
+        model.bubblesExiting = false
+        panel?.allowsKeyFocus = false
+        model.isPointerOver = hovered
+        model.canvasMode = hovered ? .hover : desiredRestCanvasMode()
         model.isHovered = hovered
-        model.hoveredAction = hovered ? (action ?? .talk) : nil
+        model.hoverIconsShown = hovered
+        model.hoveredAction = hovered ? action : nil
+        model.visibleTooltipAction = (hovered && showTooltip) ? action : nil
         relayout(animated: false)
+    }
+
+    public func setForcedCompose(_ open: Bool, draft: String = "", focus: Bool = false) {
+        forcedCompose = open
+        forcedHover = false
+        cancelTimers()
+        guard let model else { return }
+        model.isHovered = false
+        model.hoverIconsShown = false
+        model.hoveredAction = nil
+        model.visibleTooltipAction = nil
+        model.isPointerOver = open
+        model.composeDraft = draft
+        model.shouldFocusComposeInput = focus
+        if open {
+            model.canvasMode = .compose
+            model.isComposing = true
+            model.composeContentShown = true
+            model.bubblesExiting = false
+            model.bubblesVisible = true
+            panel?.allowsKeyFocus = focus
+        } else {
+            model.isComposing = false
+            model.composeContentShown = false
+            model.bubblesVisible = false
+            model.bubblesExiting = false
+            model.canvasMode = desiredRestCanvasMode()
+            panel?.allowsKeyFocus = false
+        }
+        relayout(animated: false)
+    }
+
+    public func triggerAnimatedHover(after delay: TimeInterval, action: DropAction? = nil) {
+        forcedHover = true
+        forcedCompose = false
+        cancelTimers()
+        guard let model else { return }
+        model.isHovered = false
+        model.hoverIconsShown = false
+        model.isComposing = false
+        model.isPointerOver = false
+        model.hoveredAction = nil
+        model.visibleTooltipAction = nil
+        model.canvasMode = .hover
+        relayout(animated: false)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let model = self.model else { return }
+                model.isPointerOver = true
+                model.lastTransitionWasClose = false
+                withAnimation(IslandTheme.Motion.hoverSpring) {
+                    model.isHovered = true
+                }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let model = self.model, model.isHovered else { return }
+                        model.hoverIconsShown = true
+                    }
+                }
+                if let action {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                        MainActor.assumeIsolated {
+                            self?.model?.hoveredAction = action
+                            self?.model?.visibleTooltipAction = action
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public func triggerAnimatedCompose(after delay: TimeInterval, draft: String = "") {
+        forcedCompose = true
+        forcedHover = false
+        cancelTimers()
+        guard let model else { return }
+        model.isHovered = false
+        model.isComposing = false
+        model.composeContentShown = false
+        model.bubblesVisible = false
+        model.bubblesExiting = false
+        model.composeDraft = draft
+        model.shouldFocusComposeInput = false
+        model.canvasMode = .compose
+        relayout(animated: false)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.openCompose(animated: true, focus: false)
+            }
+        }
+    }
+
+    public func openCompose(animated: Bool = true, focus: Bool = true) {
+        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding else { return }
+        hoverOpenTimer?.invalidate()
+        hoverOpenTimer = nil
+        hoverCloseTimer?.invalidate()
+        hoverCloseTimer = nil
+        tooltipTimer?.invalidate()
+        tooltipTimer = nil
+        canvasShrinkTimer?.invalidate()
+        canvasShrinkTimer = nil
+        composeRevealTimer?.invalidate()
+        composeRevealTimer = nil
+
+        model.hoveredAction = nil
+        model.visibleTooltipAction = nil
+        model.isPointerOver = true
+        model.shouldFocusComposeInput = focus
+        model.lastTransitionWasClose = false
+        model.bubblesExiting = false
+
+        let needsCanvasGrow = model.canvasMode != .compose
+        if needsCanvasGrow {
+            model.canvasMode = .compose
+            relayout(animated: false)
+        }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let enterCompose: () -> Void = { [weak self] in
+            guard let self, let model = self.model else { return }
+            model.isHovered = false
+            model.hoverIconsShown = false
+            withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.composeOpenSpring) {
+                model.isComposing = true
+            }
+            if animated && !reduceMotion {
+                model.composeContentShown = false
+                model.bubblesVisible = false
+                self.composeRevealTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.contentRevealDelay, repeats: false) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, let model = self.model, model.isComposing else { return }
+                        model.composeContentShown = true
+                        model.bubblesVisible = true
+                    }
+                }
+            } else {
+                model.composeContentShown = true
+                model.bubblesVisible = true
+            }
+
+            if focus {
+                panel.allowsKeyFocus = true
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+                model.composeFocusTick += 1
+            } else {
+                panel.orderFrontRegardless()
+            }
+        }
+
+        if needsCanvasGrow && animated {
+            Task { @MainActor in
+                enterCompose()
+            }
+        } else {
+            enterCompose()
+        }
+    }
+
+    public func closeCompose() {
+        guard let panel, let model, model.isComposing else { return }
+        guard !forcedCompose else { return }
+        composeRevealTimer?.invalidate()
+        composeRevealTimer = nil
+        canvasShrinkTimer?.invalidate()
+        canvasShrinkTimer = nil
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        model.lastTransitionWasClose = true
+        model.composeContentShown = false
+        model.bubblesExiting = true
+        model.bubblesVisible = false
+        panel.allowsKeyFocus = false
+        panel.resignKey()
+
+        withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.composeCloseSpring) {
+            model.isComposing = false
+        }
+
+        let settleDelay = reduceMotion ? 0.24 : 0.48
+        canvasShrinkTimer = Timer.scheduledTimer(withTimeInterval: settleDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let model = self.model, !model.isComposing, !model.isHovered else { return }
+                model.bubblesExiting = false
+                model.isPointerOver = false
+                model.canvasMode = self.desiredRestCanvasMode()
+                self.relayout(animated: false)
+            }
+        }
+    }
+
+    private func desiredRestCanvasMode() -> DropCanvasMode {
+        guard let state else { return .compact }
+        if state.showsOnboarding { return .onboarding }
+        if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nudge }
+        return .compact
+    }
+
+    private func cancelTimers() {
+        hoverOpenTimer?.invalidate()
+        hoverOpenTimer = nil
+        hoverCloseTimer?.invalidate()
+        hoverCloseTimer = nil
+        tooltipTimer?.invalidate()
+        tooltipTimer = nil
+        canvasShrinkTimer?.invalidate()
+        canvasShrinkTimer = nil
+        composeRevealTimer?.invalidate()
+        composeRevealTimer = nil
     }
 
     private func bindState(_ state: AppState, model: IslandModel) {
@@ -393,12 +782,20 @@ public final class IslandController {
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
             state.$runningTasks.map { _ in () }.eraseToAnyPublisher(),
-            model.$measuredOnboardingHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
+            state.$chat.map { _ in () }.eraseToAnyPublisher(),
+            state.$chatReplying.map { _ in () }.eraseToAnyPublisher(),
+            state.$chatAction.map { _ in () }.eraseToAnyPublisher(),
+            model.$measuredOnboardingHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.$measuredComposerHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
         ]
         Publishers.MergeMany(triggers)
             .receive(on: RunLoop.main)
             .sink { [weak self] in
-                self?.relayout(animated: false)
+                guard let self, let model = self.model else { return }
+                if !model.isHovered && !model.isComposing && !model.isDragging && !self.forcedHover && !self.forcedCompose {
+                    model.canvasMode = self.desiredRestCanvasMode()
+                }
+                self.relayout(animated: false)
             }
             .store(in: &cancellables)
 
@@ -455,9 +852,29 @@ public final class IslandController {
                 self?.handlePointerMoved()
             }
         }
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleGlobalClick()
+            }
+        }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
             self?.handlePointerMoved()
             return event
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == 53, let self, let model = self.model, model.isComposing, !self.forcedCompose {
+                self.closeCompose()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func handleGlobalClick() {
+        guard let panel, let model, model.isComposing, !forcedCompose else { return }
+        let mouse = NSEvent.mouseLocation
+        if !panel.frame.contains(mouse) {
+            closeCompose()
         }
     }
 
@@ -474,7 +891,7 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let model, !model.isDragging, !model.isHovered, !model.screen.screenFrame.contains(mouse),
+        guard let model, !model.isDragging, !model.isHovered, !model.isComposing, !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
         model.screen = ScreenMetrics.from(screen: target)
@@ -483,18 +900,34 @@ public final class IslandController {
         panel?.orderFrontRegardless()
     }
 
+    private func dropScreenRect(panelFrame: CGRect, layout: IslandSurfaceLayout) -> CGRect {
+        let appKitY = panelFrame.maxY - layout.dropOriginInPanel.y - layout.dropHeight
+        return CGRect(
+            x: panelFrame.minX + layout.dropOriginInPanel.x,
+            y: appKitY,
+            width: layout.dropWidth,
+            height: layout.dropHeight
+        )
+    }
+
     private func handlePointerMoved() {
         followPointerScreen(NSEvent.mouseLocation)
-        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !forcedHover else { return }
+        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
-        let hitRect = model.isHovered ? panel.frame.insetBy(dx: -8, dy: -8) : panel.frame
+        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
+        let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
+        let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
         let inside = hitRect.contains(mouse)
+
+        if model.isPointerOver != inside {
+            model.isPointerOver = inside
+        }
 
         if inside {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
             if !model.isHovered && hoverOpenTimer == nil {
-                hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: false) { [weak self] _ in
+                hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.hoverOpenDelay, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         self?.openHover()
                     }
@@ -504,7 +937,7 @@ public final class IslandController {
             hoverOpenTimer?.invalidate()
             hoverOpenTimer = nil
             if model.isHovered && hoverCloseTimer == nil {
-                hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
+                hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.hoverCloseDelay, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         self?.closeHover()
                     }
@@ -513,49 +946,120 @@ public final class IslandController {
         }
     }
 
+    private func handleHoveredActionChanged(_ action: DropAction?) {
+        guard let model else { return }
+        tooltipTimer?.invalidate()
+        tooltipTimer = nil
+        model.hoveredAction = action
+
+        guard let action else {
+            model.visibleTooltipAction = nil
+            return
+        }
+
+        if model.visibleTooltipAction != nil {
+            model.visibleTooltipAction = action
+        } else {
+            tooltipTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.tooltipDelay, repeats: false) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let model = self.model, model.hoveredAction == action else { return }
+                    model.visibleTooltipAction = action
+                }
+            }
+        }
+    }
+
     private func openHover() {
         hoverOpenTimer = nil
-        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding else { return }
-        guard panel.frame.contains(NSEvent.mouseLocation) else { return }
-        model.isHovered = true
-        relayout(animated: false)
+        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !model.isComposing else { return }
+        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
+        let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
+        guard dropRect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        canvasShrinkTimer?.invalidate()
+        canvasShrinkTimer = nil
+
+        model.lastTransitionWasClose = false
+        let needsCanvas = model.canvasMode != .hover
+        if needsCanvas {
+            model.canvasMode = .hover
+            relayout(animated: false)
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let trigger = { [weak self] in
+            guard let model = self?.model else { return }
+            model.hoverIconsShown = false
+            withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.hoverSpring) {
+                model.isHovered = true
+            }
+            Task { @MainActor [weak self] in
+                guard let model = self?.model, model.isHovered else { return }
+                model.hoverIconsShown = true
+            }
+        }
+        if needsCanvas {
+            Task { @MainActor in
+                trigger()
+            }
+        } else {
+            trigger()
+        }
     }
 
     private func closeHover() {
         hoverCloseTimer = nil
-        guard let model, !forcedHover else { return }
-        model.isHovered = false
+        tooltipTimer?.invalidate()
+        tooltipTimer = nil
+        guard let model, !forcedHover, !model.isComposing else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        model.lastTransitionWasClose = true
         model.hoveredAction = nil
-        relayout(animated: false)
+        model.visibleTooltipAction = nil
+        model.hoverIconsShown = false
+        withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.hoverSpring) {
+            model.isHovered = false
+        }
+        canvasShrinkTimer?.invalidate()
+        canvasShrinkTimer = Timer.scheduledTimer(withTimeInterval: reduceMotion ? 0.24 : 0.52, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let model = self.model, !model.isHovered, !model.isComposing else { return }
+                model.canvasMode = self.desiredRestCanvasMode()
+                self.relayout(animated: false)
+            }
+        }
     }
 
     private func handleCompactClick() {
         guard let model, let state else { return }
-        guard !model.isHovered && !state.showsOnboarding else { return }
-        if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            state.perform(.chat)
-        }
+        guard !model.isHovered && !model.isComposing && !state.showsOnboarding else { return }
+        openCompose(animated: true, focus: true)
     }
 
     private func beginDrag(at point: CGPoint) {
         guard let panel, let model else { return }
         stopSpring()
-        hoverOpenTimer?.invalidate()
-        hoverCloseTimer?.invalidate()
+        cancelTimers()
         model.isHovered = false
+        model.hoverIconsShown = false
         model.hoveredAction = nil
+        model.visibleTooltipAction = nil
+        model.isComposing = false
+        model.composeContentShown = false
+        model.bubblesVisible = false
+        model.bubblesExiting = false
+        model.isPointerOver = true
         model.isDragging = true
+        model.canvasMode = .dragging
+        panel.allowsKeyFocus = false
 
-        let d = IslandTheme.Size.dropDiameter
+        let d: CGFloat = 44
         let dragFrame = CGRect(x: point.x - d * 0.5, y: point.y - d * 0.5, width: d, height: d)
         panel.setFrame(dragFrame, display: true)
-        panel.invalidateShadow()
         updateNotchTargetState(at: point)
     }
 
     private func updateDrag(to point: CGPoint) {
         guard let panel, let model, model.isDragging else { return }
-        let d = IslandTheme.Size.dropDiameter
+        let d: CGFloat = 44
         panel.setFrameOrigin(CGPoint(x: point.x - d * 0.5, y: point.y - d * 0.5))
         updateNotchTargetState(at: point)
     }
@@ -573,20 +1077,16 @@ public final class IslandController {
 
         model.isDragging = false
         model.isHoveringNotchTarget = false
+        model.isPointerOver = false
         model.screen = targetScreen
         model.placement = latched
+        model.canvasMode = desiredRestCanvasMode()
         if persistPlacement {
             Self.savePlacement(latched)
         }
 
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let targetFrame = computeFrame(
-            size: layout.panelSize,
-            placement: latched,
-            screen: targetScreen,
-            isHardwareNotch: layout.isHardwareNotch,
-            isFakeNotch: layout.isFakeNotch
-        )
+        let targetFrame = computeFrame(layout: layout, placement: latched, screen: targetScreen)
         animatePanel(panel, to: targetFrame)
     }
 
@@ -608,10 +1108,10 @@ public final class IslandController {
             return DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID)
         }
 
-        let usable = screen.visibleFrame.insetBy(dx: IslandTheme.Spacing.edgeInset, dy: IslandTheme.Spacing.edgeInset)
-        let dLeft = abs(point.x - usable.minX)
-        let dRight = abs(usable.maxX - point.x)
-        let dTop = abs(usable.maxY - point.y)
+        let usable = screen.visibleFrame
+        let dLeft = abs(point.x - screen.screenFrame.minX)
+        let dRight = abs(screen.screenFrame.maxX - point.x)
+        let dTop = abs(screen.screenFrame.maxY - point.y)
         let dBottom = abs(point.y - usable.minY)
         let minDist = min(dLeft, dRight, dTop, dBottom)
 
@@ -632,8 +1132,8 @@ public final class IslandController {
         }
 
         fraction = min(1, max(0, fraction))
-        if fraction < 0.06 { fraction = 0 }
-        else if fraction > 0.94 { fraction = 1 }
+        if fraction < 0.08 { fraction = 0.08 }
+        else if fraction > 0.92 { fraction = 0.92 }
 
         return DropPlacement(edge: edge, fraction: fraction, screenID: screen.screenID)
     }
@@ -641,70 +1141,64 @@ public final class IslandController {
     private func relayout(animated: Bool) {
         guard let panel, let state, let model, !model.isDragging else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let target = computeFrame(
-            size: layout.panelSize,
-            placement: model.placement,
-            screen: model.screen,
-            isHardwareNotch: layout.isHardwareNotch,
-            isFakeNotch: layout.isFakeNotch
-        )
+        let target = computeFrame(layout: layout, placement: model.placement, screen: model.screen)
         if animated {
             animatePanel(panel, to: target)
         } else {
             stopSpring()
             panel.setFrame(target, display: true)
-            panel.invalidateShadow()
         }
     }
 
     private func computeFrame(
-        size: CGSize,
+        layout: IslandSurfaceLayout,
         placement: DropPlacement,
-        screen: ScreenMetrics,
-        isHardwareNotch: Bool,
-        isFakeNotch: Bool
+        screen: ScreenMetrics
     ) -> CGRect {
-        let w = size.width
-        let h = size.height
+        let w = layout.panelSize.width
+        let h = layout.panelSize.height
 
-        if isHardwareNotch {
+        if layout.isHardwareNotch {
             let x = screen.notchCenterX - w * 0.5
             let y = screen.screenFrame.maxY - h
             return CGRect(x: round(x), y: round(y), width: w, height: h)
         }
 
-        if isFakeNotch {
+        if layout.isFakeNotch {
             let x = screen.screenFrame.midX - w * 0.5
-            let y = screen.screenFrame.maxY - IslandTheme.Spacing.fakeNotchTopInset - h
+            let y = screen.screenFrame.maxY - h
             return CGRect(x: round(x), y: round(y), width: w, height: h)
         }
 
-        let inset = IslandTheme.Spacing.edgeInset
-        let usable = screen.visibleFrame.insetBy(dx: inset, dy: inset)
+        let visible = screen.visibleFrame
         let frac = min(1, max(0, placement.fraction))
 
         let x: CGFloat
         let y: CGFloat
         switch placement.edge {
         case .left:
-            x = usable.minX
-            let centerY = usable.maxY - frac * usable.height
-            y = min(max(centerY - h * 0.5, usable.minY), max(usable.minY, usable.maxY - h))
+            x = screen.screenFrame.minX
+            let anchorY = visible.maxY - frac * visible.height
+            let dropCenterFromTop = layout.dropOriginInPanel.y + layout.dropHeight * 0.5
+            let rawY = anchorY - (h - dropCenterFromTop)
+            y = min(max(rawY, visible.minY + 4), max(visible.minY + 4, visible.maxY - h - 4))
         case .right:
-            x = usable.maxX - w
-            let centerY = usable.maxY - frac * usable.height
-            y = min(max(centerY - h * 0.5, usable.minY), max(usable.minY, usable.maxY - h))
+            x = screen.screenFrame.maxX - w
+            let anchorY = visible.maxY - frac * visible.height
+            let dropCenterFromTop = layout.dropOriginInPanel.y + layout.dropHeight * 0.5
+            let rawY = anchorY - (h - dropCenterFromTop)
+            y = min(max(rawY, visible.minY + 4), max(visible.minY + 4, visible.maxY - h - 4))
         case .top:
-            let centerX = usable.minX + frac * usable.width
-            x = min(max(centerX - w * 0.5, usable.minX), max(usable.minX, usable.maxX - w))
-            y = usable.maxY - h
+            let centerX = visible.minX + frac * visible.width
+            x = min(max(centerX - w * 0.5, visible.minX + 4), max(visible.minX + 4, visible.maxX - w - 4))
+            y = screen.screenFrame.maxY - h
         case .bottom:
-            let centerX = usable.minX + frac * usable.width
-            x = min(max(centerX - w * 0.5, usable.minX), max(usable.minX, usable.maxX - w))
-            y = usable.minY
+            let centerX = visible.minX + frac * visible.width
+            x = min(max(centerX - w * 0.5, visible.minX + 4), max(visible.minX + 4, visible.maxX - w - 4))
+            y = visible.minY
         case .notch:
             x = screen.screenFrame.midX - w * 0.5
-            y = screen.screenFrame.maxY - IslandTheme.Spacing.fakeNotchTopInset - h
+            y = screen.screenFrame.maxY - h
         }
 
         return CGRect(x: round(x), y: round(y), width: w, height: h)
@@ -712,13 +1206,21 @@ public final class IslandController {
 
     private func animatePanel(_ panel: DropPanel, to target: CGRect) {
         stopSpring()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            panel.setFrame(target, display: true)
+            return
+        }
         var current = panel.frame
         var vx: CGFloat = 0
         var vy: CGFloat = 0
         var vw: CGFloat = 0
         var vh: CGFloat = 0
-        let stiffness: CGFloat = 290
-        let damping: CGFloat = 26
+        let duration: CGFloat = 0.42
+        let bounce: CGFloat = 0.32
+        let omega = 2 * .pi / duration
+        let stiffness = omega * omega
+        let damping = 2 * (1 - bounce) * omega
         let dt: CGFloat = 1.0 / 60.0
         var steps = 0
 
@@ -749,15 +1251,13 @@ public final class IslandController {
                     && abs(target.size.width - current.size.width) < 0.4
                     && abs(target.size.height - current.size.height) < 0.4
                     && hypot(vx, vy) < 4
-                    || steps >= 48
+                    || steps >= 60
 
                 if done {
                     panel.setFrame(target, display: true)
-                    panel.invalidateShadow()
                     self?.stopSpring()
                 } else {
                     panel.setFrame(current, display: true)
-                    panel.invalidateShadow()
                 }
             }
         }

@@ -1,0 +1,162 @@
+import SwiftUI
+
+enum DropIconKind: Equatable {
+    case talk
+    case chat
+    case dashboard
+    case today
+    case newChat
+    case openWindow
+    case sendArrow
+    case latest
+    case close
+
+    init(action: DropAction) {
+        switch action {
+        case .talk: self = .talk
+        case .chat: self = .chat
+        case .dashboard: self = .dashboard
+        case .today: self = .today
+        }
+    }
+}
+
+struct DropIconShape: Shape {
+    let kind: DropIconKind
+
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 16
+        let sy = rect.height / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        switch kind {
+        case .talk:
+            let capsule = CGRect(
+                x: rect.minX + 6.1 * sx,
+                y: rect.minY + 2.2 * sy,
+                width: 3.8 * sx,
+                height: 6.8 * sy
+            )
+            path.addRoundedRect(in: capsule, cornerSize: CGSize(width: 1.9 * sx, height: 1.9 * sy))
+            path.move(to: p(4.1, 7.6))
+            path.addCurve(to: p(8, 11.4), control1: p(4.1, 9.8), control2: p(5.8, 11.4))
+            path.addCurve(to: p(11.9, 7.6), control1: p(10.2, 11.4), control2: p(11.9, 9.8))
+            path.move(to: p(8, 11.4))
+            path.addLine(to: p(8, 13.7))
+            path.move(to: p(5.8, 13.7))
+            path.addLine(to: p(10.2, 13.7))
+
+        case .chat:
+            path.move(to: p(13.4, 7.9))
+            path.addCurve(to: p(8, 2.5), control1: p(13.4, 4.9), control2: p(11, 2.5))
+            path.addCurve(to: p(2.6, 7.9), control1: p(5, 2.5), control2: p(2.6, 4.9))
+            path.addCurve(to: p(3.4, 10.7), control1: p(2.6, 8.9), control2: p(2.9, 9.9))
+            path.addLine(to: p(2.6, 13.4))
+            path.addLine(to: p(5.4, 12.6))
+            path.addCurve(to: p(8, 13.3), control1: p(6.2, 13.05), control2: p(7.1, 13.3))
+            path.addCurve(to: p(13.4, 7.9), control1: p(11, 13.3), control2: p(13.4, 10.9))
+            path.closeSubpath()
+
+        case .dashboard:
+            let r = CGSize(width: 1.0 * sx, height: 1.0 * sy)
+            for (x, y) in [(2.6, 2.6), (8.9, 2.6), (2.6, 8.9), (8.9, 8.9)] {
+                path.addRoundedRect(
+                    in: CGRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: 4.5 * sx, height: 4.5 * sy),
+                    cornerSize: r
+                )
+            }
+
+        case .today:
+            path.addEllipse(in: CGRect(x: rect.minX + 2.5 * sx, y: rect.minY + 2.5 * sy, width: 11 * sx, height: 11 * sy))
+            path.move(to: p(5.5, 8.2))
+            path.addLine(to: p(7.3, 10.0))
+            path.addLine(to: p(10.6, 6.2))
+
+        case .newChat:
+            path.move(to: p(8, 3.0))
+            path.addLine(to: p(8, 13.0))
+            path.move(to: p(3.0, 8))
+            path.addLine(to: p(13.0, 8))
+
+        case .openWindow:
+            path.move(to: p(9.5, 2.5))
+            path.addLine(to: p(13.5, 2.5))
+            path.addLine(to: p(13.5, 6.5))
+            path.move(to: p(13.5, 2.5))
+            path.addLine(to: p(9.0, 7.0))
+            path.move(to: p(6.5, 13.5))
+            path.addLine(to: p(2.5, 13.5))
+            path.addLine(to: p(2.5, 9.5))
+            path.move(to: p(2.5, 13.5))
+            path.addLine(to: p(7.0, 9.0))
+
+        case .sendArrow:
+            path.move(to: p(8, 12.4))
+            path.addLine(to: p(8, 3.6))
+            path.move(to: p(4.3, 7.1))
+            path.addLine(to: p(8, 3.4))
+            path.addLine(to: p(11.7, 7.1))
+
+        case .latest:
+            path.move(to: p(8, 3.5))
+            path.addLine(to: p(8, 12.0))
+            path.move(to: p(4.2, 8.2))
+            path.addLine(to: p(8, 12.0))
+            path.addLine(to: p(11.8, 8.2))
+
+        case .close:
+            path.move(to: p(4.5, 4.5))
+            path.addLine(to: p(11.5, 11.5))
+            path.move(to: p(11.5, 4.5))
+            path.addLine(to: p(4.5, 11.5))
+        }
+        return path
+    }
+}
+
+struct DropIcon: View {
+    let kind: DropIconKind
+    var size: CGFloat = IslandTheme.Size.hoverIconGlyph
+    var lineWidth: CGFloat = 1.5
+
+    var body: some View {
+        DropIconShape(kind: kind)
+            .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+    }
+}
+
+struct DropTooltipBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(IslandTheme.Typography.tooltip)
+            .foregroundStyle(IslandTheme.Colors.tooltipText)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.vertical, IslandTheme.Spacing.tooltipV)
+            .padding(.horizontal, IslandTheme.Spacing.tooltipH)
+            .background(
+                RoundedRectangle(cornerRadius: IslandTheme.Radius.tooltip, style: .continuous)
+                    .fill(IslandTheme.Colors.tooltipFill)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: IslandTheme.Radius.tooltip, style: .continuous)
+                            .strokeBorder(IslandTheme.Colors.tooltipBorder, lineWidth: 0.5)
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 5, x: 0, y: 2)
+    }
+}
+
+struct PressScaleButtonStyle: ButtonStyle {
+    var pressedScale: CGFloat = 0.92
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}

@@ -7,6 +7,7 @@ struct FaceInputs {
     var micLevel: Float = 0
     var outLevel: Float = 0
     var dragging = false
+    var awake = false
 }
 
 enum EyeShape {
@@ -99,6 +100,7 @@ final class FaceBrain {
     private var trickStart: TimeInterval = 0
     private var nextTrick: TimeInterval = 0
     private var phase: AgentPhase = .idle
+    private var wasAsleep = true
     private var wakeStart: TimeInterval = -10
     private let mic = LevelSmoother()
     private let voice = LevelSmoother()
@@ -121,9 +123,10 @@ final class FaceBrain {
             cursor = CGPoint(x: dx / distance * reach, y: dy / distance * reach)
         }
 
-        let asleep = inputs.phase == .idle && !inputs.dragging
-        if inputs.phase != phase {
-            if phase == .idle { wakeStart = t }
+        let asleep = inputs.phase == .idle && !inputs.dragging && !inputs.awake
+        if inputs.phase != phase || asleep != wasAsleep {
+            if wasAsleep && !asleep { wakeStart = t }
+            wasAsleep = asleep
             phase = inputs.phase
             trick = nil
             nextTrick = t + 3
@@ -141,9 +144,15 @@ final class FaceBrain {
 
         switch inputs.phase {
         case .idle:
-            targetOpen = 0
-            rate = 2
-            pose.offset.y = sin(t * 1.3) * 0.6
+            if inputs.awake {
+                target = cursor
+                targetOpen = 1.0
+                rate = 13
+            } else {
+                targetOpen = 0
+                rate = 2
+                pose.offset.y = sin(t * 1.3) * 0.6
+            }
         case .connecting:
             target = CGPoint(x: sin(t * 3.2) * 0.75, y: -0.15)
             rate = 9
@@ -169,7 +178,7 @@ final class FaceBrain {
         case .error:
             shape = .cross
         }
-        if inputs.phase != .idle && shape == .open {
+        if (!asleep || inputs.phase != .idle) && shape == .open {
             targetOpen += mood.openBoost
         }
 
@@ -502,7 +511,7 @@ struct FridayFace: View {
         let mood = FaceMood(rawValue: moodRaw) ?? .happy
         GeometryReader { geo in
             let local = geo.frame(in: .global)
-            TimelineView(.animation(minimumInterval: inputs.phase == .idle ? 1.0 / 20.0 : nil, paused: reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: (inputs.phase == .idle && !inputs.awake) ? 1.0 / 20.0 : nil, paused: reduceMotion)) { timeline in
                 let center = tracksPointer ? Self.screenPoint(local) : nil
                 Canvas { context, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
