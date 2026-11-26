@@ -3,14 +3,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 IDENTITY="${FRIDAY_SIGN_IDENTITY:-Apple Development: Kristian Vastveit (ZDX5PWZ3D7)}"
-APP="build/Friday.app"
+APP=".build/Friday.app"
+INSTALL="/Applications/Friday.app"
 
 swift build -c release --product Friday
 BIN="$(swift build -c release --show-bin-path)/Friday"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for size in 16 32 128 256 512; do
+    sips -z $size $size Assets/AppIcon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) Assets/AppIcon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$(dirname "$ICONSET")"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -20,6 +29,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>Friday</string>
     <key>CFBundleIdentifier</key><string>com.kristianvastveit.friday</string>
     <key>CFBundleExecutable</key><string>Friday</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.2.0</string>
     <key>CFBundleVersion</key><string>2</string>
@@ -42,4 +52,7 @@ PLIST
 
 codesign --force --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
 codesign --verify --deep --strict "$APP"
-echo "BUNDLED $APP"
+rm -rf "$INSTALL"
+ditto "$APP" "$INSTALL"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
+echo "INSTALLED $INSTALL"

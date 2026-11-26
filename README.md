@@ -6,7 +6,7 @@ Talk to your Mac instead of using the keyboard and mouse. Friday listens, sees t
 
 ```
 scripts/bundle.sh
-open build/Friday.app
+open /Applications/Friday.app
 ```
 
 - Opening the app (double-click, Spotlight or the Dock) starts a conversation; opening it again ends it. Launch at login starts it quietly; only the on-device wake word listens.
