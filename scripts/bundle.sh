@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+IDENTITY="${FRIDAY_SIGN_IDENTITY:-Apple Development: Kristian Vastveit (ZDX5PWZ3D7)}"
+APP="build/Friday.app"
+
+swift build -c release --product Friday
+BIN="$(swift build -c release --show-bin-path)/Friday"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN" "$APP/Contents/MacOS/Friday"
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Friday</string>
+    <key>CFBundleDisplayName</key><string>Friday</string>
+    <key>CFBundleIdentifier</key><string>com.kristianvastveit.friday</string>
+    <key>CFBundleExecutable</key><string>Friday</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Friday listens while a conversation is open so you can talk to your Mac.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Friday controls apps on your behalf when you ask it to.</string>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
+codesign --verify --deep --strict "$APP"
+echo "BUNDLED $APP"

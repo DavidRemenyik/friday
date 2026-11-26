@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="54" data-width="1920" data-height="1080">
+      <div id="screen" data-composition-id="screen" data-composition-src="compositions/screen.html" data-start="0" data-duration="54" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <audio id="vo-h1" class="clip" src="assets/voice/h1.mp3" data-start="1.4" data-duration="4.96" data-track-index="2" data-volume="1.64059" data-audio-group="voiceover"></audio>
+      <audio id="vo-f1" class="clip" src="assets/voice/f1.mp3" data-start="7.2" data-duration="3.2" data-track-index="2" data-volume="1.462177" data-audio-group="voiceover"></audio>
+      <audio id="vo-f2" class="clip" src="assets/voice/f2.mp3" data-start="15.4" data-duration="5.68" data-track-index="2" data-volume="1.428894" data-audio-group="voiceover"></audio>
+      <audio id="vo-h2" class="clip" src="assets/voice/h2.mp3" data-start="21.7" data-duration="1.36" data-track-index="2" data-volume="2.264644" data-audio-group="voiceover"></audio>
+      <audio id="vo-f3" class="clip" src="assets/voice/f3.mp3" data-start="27" data-duration="2.16" data-track-index="2" data-volume="1" data-audio-group="voiceover"></audio>
+      <audio id="vo-h3" class="clip" src="assets/voice/h3.mp3" data-start="30.1" data-duration="4.08" data-track-index="2" data-volume="1" data-audio-group="voiceover"></audio>
+      <audio id="vo-f4" class="clip" src="assets/voice/f4.mp3" data-start="34.6" data-duration="0.72" data-track-index="2" data-volume="1" data-audio-group="voiceover"></audio>
+      <audio id="vo-f5" class="clip" src="assets/voice/f5.mp3" data-start="42.2" data-duration="3.92" data-track-index="2" data-volume="1" data-audio-group="voiceover"></audio>
+      <audio id="vo-h4" class="clip" src="assets/voice/h4.mp3" data-start="46.9" data-duration="1.28" data-track-index="2" data-volume="1" data-audio-group="voiceover"></audio>
+      <audio id="sfx-0-talk" class="clip" src="assets/sfx/talk.mp3" data-start="1" data-duration="0.68" data-track-index="3" data-volume="0.5" data-audio-group="sfx"></audio>
+      <audio id="sfx-1-talk" class="clip" src="assets/sfx/talk.mp3" data-start="21.4" data-duration="0.68" data-track-index="3" data-volume="0.45" data-audio-group="sfx"></audio>
+      <audio id="sfx-2-talk" class="clip" src="assets/sfx/talk.mp3" data-start="29.8" data-duration="0.68" data-track-index="3" data-volume="0.45" data-audio-group="sfx"></audio>
+      <audio id="sfx-3-talk" class="clip" src="assets/sfx/talk.mp3" data-start="46.6" data-duration="0.68" data-track-index="3" data-volume="0.45" data-audio-group="sfx"></audio>
+      <audio id="sfx-4-click1" class="clip" src="assets/sfx/click1.mp3" data-start="12" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-5-click2" class="clip" src="assets/sfx/click2.mp3" data-start="13.35" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-6-click1" class="clip" src="assets/sfx/click1.mp3" data-start="14.2" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-7-click2" class="clip" src="assets/sfx/click2.mp3" data-start="23.9" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-8-pay" class="clip" src="assets/sfx/pay.mp3" data-start="25.8" data-duration="0.6" data-track-index="3" data-volume="0.6" data-audio-group="sfx"></audio>
+      <audio id="sfx-9-click1" class="clip" src="assets/sfx/click1.mp3" data-start="35.35" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-10-click2" class="clip" src="assets/sfx/click2.mp3" data-start="36.55" data-duration="0.48" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-11-click1" class="clip" src="assets/sfx/click1.mp3" data-start="37.05" data-duration="0.48" data-track-index="3" data-volume="0.6" data-audio-group="sfx"></audio>
+      <audio id="sfx-12-send" class="clip" src="assets/sfx/send.mp3" data-start="39.1" data-duration="0.6" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-13-receive" class="clip" src="assets/sfx/receive.mp3" data-start="41.6" data-duration="0.8" data-track-index="3" data-volume="0.7" data-audio-group="sfx"></audio>
+      <audio id="sfx-typing-url" class="clip" src="assets/sfx/typing.mp3" data-start="8.6" data-duration="0.95" data-fade-out="0.15" data-track-index="5" data-volume="0.35" data-audio-group="sfx"></audio>
+      <audio id="sfx-typing-msg" class="clip" src="assets/sfx/typing.mp3" data-start="37.25" data-duration="1.8" data-fade-out="0.2" data-track-index="5" data-volume="0.35" data-audio-group="sfx"></audio>
+      <audio id="music" class="clip" src="assets/music/bed.mp3" data-start="0" data-duration="54" data-fade-in="0.8" data-fade-out="2.5" data-track-index="4" data-volume="1" data-audio-group="music" data-automation='{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.3},{"t":1.1,"v":0.13},{"t":48.4,"v":0.13},{"t":49.4,"v":0.36},{"t":54,"v":0.36}]}]}'></audio>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

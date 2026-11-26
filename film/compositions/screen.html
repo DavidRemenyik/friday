@@ -1,0 +1,512 @@
+<template>
+<style>
+@font-face{font-family:"SF Pro";src:url('assets/fonts/SFNS.ttf');font-weight:100 900;}
+@font-face{font-family:"SF Pro Rounded";src:url('assets/fonts/SFNSRounded.ttf');font-weight:100 900;}
+#root{position:absolute;inset:0;overflow:hidden;background:#0b0f14;font-family:"SF Pro";-webkit-font-smoothing:antialiased;}
+#root *{box-sizing:border-box;}
+#cam{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;}
+#wall{position:absolute;left:0;top:0;width:1920px;height:1200px;object-fit:cover;}
+/* menu bar */
+#mb{position:absolute;left:0;top:0;width:1920px;height:40px;background:linear-gradient(rgba(0,0,0,.42),rgba(0,0,0,.30));color:#fff;font-size:16px;font-weight:500;text-shadow:0 0 6px rgba(0,0,0,.25);}
+.mb-l{position:absolute;left:26px;top:0;height:40px;display:flex;align-items:center;gap:26px;white-space:nowrap;}
+.mb-l b{font-weight:700;}
+.mb-apple{font-size:19px;margin-right:4px;}
+.mb-menus{position:absolute;left:70px;top:0;height:40px;display:flex;align-items:center;gap:26px;}
+.mb-r{position:absolute;right:26px;top:0;height:40px;display:flex;align-items:center;gap:22px;white-space:nowrap;}
+#notch{position:absolute;left:842px;top:0;width:236px;height:40px;background:#000;border-radius:0 0 13px 13px;}
+/* island */
+#isl{position:absolute;left:460px;top:0;width:1000px;height:440px;filter:drop-shadow(0 12px 22px rgba(0,0,0,.5));}
+#isl-shape{position:absolute;left:0;top:0;width:1000px;height:440px;background:#000;}
+.ig{position:absolute;top:0;height:140px;opacity:0;color:#fff;}
+.ig canvas.bc{position:absolute;left:16px;top:9px;width:22px;height:22px;}
+.ig .wing{position:absolute;right:22px;top:11px;font:600 14px "SF Pro Rounded";letter-spacing:.01em;}
+.ig canvas.wv{position:absolute;left:15px;top:46px;height:43px;}
+.ig .cap{position:absolute;left:20px;right:20px;top:95px;text-align:center;font:400 16px "SF Pro";white-space:nowrap;overflow:hidden;color:rgba(255,255,255,.68);}
+#ig-speak .cap{color:rgba(255,255,255,.96);}
+#ig-act canvas.sp{position:absolute;left:22px;top:51px;width:23px;height:23px;}
+#ig-act .at{position:absolute;left:56px;right:20px;top:50px;font:600 17px "SF Pro Rounded";white-space:nowrap;overflow:hidden;color:rgba(255,255,255,.96);}
+/* dock */
+#dock{position:absolute;left:499px;top:986px;width:922px;height:84px;border-radius:26px;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.38);backdrop-filter:blur(30px) saturate(1.6);box-shadow:0 10px 30px rgba(0,0,0,.25);}
+.dk-i{position:absolute;top:9px;width:64px;height:64px;}
+.dk-i img{width:64px;height:64px;display:block;}
+.dk-sep{position:absolute;top:14px;width:1.5px;height:56px;background:rgba(255,255,255,.4);}
+.dk-dot{position:absolute;top:76px;width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.85);}
+/* windows */
+.win{position:absolute;border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 28px 70px rgba(0,0,0,.42),0 8px 20px rgba(0,0,0,.2);}
+.tl{position:absolute;left:20px;top:22px;display:flex;gap:9px;}
+.tl i{display:block;width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.15);}
+#saf{left:250px;top:62px;width:1420px;height:900px;}
+#saf-tb{position:absolute;left:0;top:0;width:1420px;height:60px;background:#f6f5f4;border-bottom:1px solid #dcdcdc;}
+#saf-tb .ic{position:absolute;top:0;height:60px;display:flex;align-items:center;}
+#url{position:absolute;left:430px;top:12px;width:560px;height:36px;border-radius:10px;background:#e8e8ea;font:400 15.5px "SF Pro";color:#1d1d1f;}
+#url-ring{position:absolute;inset:-3px;border-radius:12px;box-shadow:0 0 0 3.5px rgba(10,132,255,.55);opacity:0;}
+#url-ph{position:absolute;left:14px;top:0;line-height:36px;color:#8e8e93;}
+#url-typed{position:absolute;left:14px;top:0;line-height:36px;white-space:nowrap;}
+#url-caret{display:inline-block;width:1.5px;height:19px;background:#0a84ff;vertical-align:-4px;margin-left:1px;}
+#url-dom{position:absolute;left:0;right:0;top:0;line-height:36px;text-align:center;opacity:0;}
+#url-prog{position:absolute;left:6px;bottom:0;height:2.5px;width:548px;border-radius:2px;background:#0a84ff;transform-origin:0 50%;opacity:0;}
+#saf-ct{position:absolute;left:0;top:60px;width:1420px;height:840px;background:#f4f4f6;overflow:hidden;font-family:Inter;color:#1a1a1a;}
+.pg{position:absolute;left:0;top:0;width:1420px;height:840px;background:#fbfaf8;opacity:0;}
+.shop-h{position:absolute;left:0;top:0;width:1420px;height:72px;border-bottom:1px solid #ebe7e1;background:#fff;}
+.logo{position:absolute;left:48px;top:18px;font:800 21px Inter;letter-spacing:.2em;}
+.logo small{display:block;font:600 9.5px Inter;letter-spacing:.32em;color:#8b857c;margin-top:2px;}
+.nav{position:absolute;left:470px;top:0;height:72px;display:flex;align-items:center;gap:40px;font:500 15px Inter;color:#3b3833;}
+.acct{position:absolute;right:48px;top:0;height:72px;display:flex;align-items:center;gap:26px;font:500 15px Inter;}
+.badge{position:absolute;right:-9px;top:-7px;min-width:19px;height:19px;border-radius:10px;background:#1a1a1a;color:#fff;font:700 11px Inter;text-align:center;line-height:19px;padding:0 5px;}
+h2.t{position:absolute;left:48px;top:104px;margin:0;font:700 34px Inter;letter-spacing:-.02em;}
+.sub{position:absolute;left:48px;top:152px;font:400 15px Inter;color:#79736a;}
+.ord{position:absolute;left:48px;width:1324px;height:150px;border-radius:14px;background:#fff;border:1px solid #ebe7e1;}
+.ord img{position:absolute;left:20px;top:20px;width:110px;height:110px;border-radius:10px;object-fit:cover;object-position:50% 62%;background:#ecebe7;}
+.ord .m{position:absolute;left:156px;top:26px;font:500 13.5px Inter;color:#8b857c;}
+.ord .n{position:absolute;left:156px;top:52px;font:600 20px Inter;}
+.ord .s{position:absolute;left:156px;top:90px;font:500 14px Inter;color:#2f7d4f;}
+.ord .p{position:absolute;right:236px;top:62px;font:600 19px Inter;}
+.btn{position:absolute;border-radius:10px;font:600 15.5px Inter;display:flex;align-items:center;justify-content:center;}
+.btn.dark{background:#1a1a1a;color:#fff;}
+.btn.line{border:1.5px solid #cfc9c0;color:#1a1a1a;background:#fff;}
+/* product */
+#pd-img{position:absolute;left:48px;top:100px;width:620px;height:620px;border-radius:18px;object-fit:cover;object-position:50% 60%;}
+.crumb{position:absolute;left:720px;top:104px;font:500 13.5px Inter;color:#8b857c;}
+.pt{position:absolute;left:720px;top:132px;font:700 40px Inter;letter-spacing:-.02em;}
+.pm{position:absolute;left:720px;top:190px;font:400 15.5px Inter;color:#6d675e;}
+.pp{position:absolute;left:720px;top:232px;font:600 26px Inter;}
+.notes{position:absolute;left:720px;top:286px;display:flex;gap:10px;}
+.notes span{border-radius:20px;background:#eef3f8;color:#3a5873;font:500 13.5px Inter;padding:7px 14px;}
+.lab{position:absolute;left:720px;font:600 13px Inter;letter-spacing:.06em;color:#6d675e;}
+.opt{position:absolute;height:48px;border-radius:10px;border:1.5px solid #d8d2c9;background:#fff;font:500 15px Inter;display:flex;align-items:center;justify-content:center;}
+.opt.on{border:2px solid #1a1a1a;}
+#qty{position:absolute;left:720px;top:568px;width:160px;height:52px;border-radius:10px;border:1.5px solid #d8d2c9;background:#fff;font:600 17px Inter;}
+#qty span{position:absolute;top:0;line-height:50px;text-align:center;}
+.desc{position:absolute;left:720px;top:650px;width:640px;font:400 15px/1.55 Inter;color:#6d675e;}
+/* drawer */
+#dim{position:absolute;inset:0;background:rgba(20,18,15,.28);opacity:0;}
+#drawer{position:absolute;right:0;top:0;width:470px;height:840px;background:#fff;box-shadow:-20px 0 50px rgba(0,0,0,.12);}
+#drawer .h{position:absolute;left:28px;top:26px;font:700 22px Inter;}
+#drawer .x{position:absolute;right:28px;top:26px;font:400 24px Inter;color:#8b857c;}
+.li{position:absolute;left:28px;top:90px;width:414px;height:120px;border-bottom:1px solid #ebe7e1;}
+.li img{position:absolute;left:0;top:0;width:96px;height:96px;border-radius:10px;object-fit:cover;object-position:50% 62%;}
+.li .n{position:absolute;left:114px;top:6px;font:600 17px Inter;}
+.li .v{position:absolute;left:114px;top:32px;font:400 14px Inter;color:#79736a;}
+.li .q{position:absolute;left:114px;top:60px;font:500 14px Inter;border:1.5px solid #d8d2c9;border-radius:8px;padding:5px 12px;}
+.li .p{position:absolute;right:0;top:6px;font:600 17px Inter;}
+.row{position:absolute;left:28px;width:414px;font:400 15.5px Inter;color:#4a463f;}
+.row b{position:absolute;right:0;font-weight:600;color:#1a1a1a;}
+/* apple pay */
+#ap{position:absolute;left:430px;top:60px;width:560px;height:520px;border-radius:0 0 16px 16px;background:#f2f2f4;box-shadow:0 22px 60px rgba(0,0,0,.35),0 0 0 .5px rgba(0,0,0,.25);font-family:"SF Pro";color:#1d1d1f;opacity:0;}
+#ap .hd{position:absolute;left:24px;top:20px;font:600 23px "SF Pro";}
+#ap .cancel{position:absolute;right:24px;top:24px;font:400 16px "SF Pro";color:#0a84ff;}
+.ar{position:absolute;left:24px;width:512px;border-top:1px solid #d9d9de;padding-top:14px;}
+.ar .k{position:absolute;left:0;top:16px;font:600 12px "SF Pro";letter-spacing:.05em;color:#8e8e93;}
+.ar .v{position:absolute;left:120px;top:13px;font:400 16px/1.4 "SF Pro";}
+.card{position:absolute;left:120px;top:14px;width:46px;height:30px;border-radius:5px;background:linear-gradient(135deg,#fafafa,#d9d9dc);box-shadow:0 0 0 .5px rgba(0,0,0,.25);}
+#ap .tot{position:absolute;left:24px;top:350px;width:512px;border-top:1px solid #d9d9de;}
+#ap .tot .k{position:absolute;left:0;top:18px;font:600 12px "SF Pro";letter-spacing:.05em;color:#8e8e93;}
+#ap .tot .v{position:absolute;right:0;top:10px;font:600 26px "SF Pro";}
+#fp{position:absolute;left:248px;top:410px;}
+#fp svg{position:absolute;left:0;top:0;}
+#fp-done{position:absolute;left:248px;top:410px;width:64px;height:64px;border-radius:50%;background:#0a84ff;opacity:0;}
+#ap .tid{position:absolute;left:0;right:0;top:482px;text-align:center;font:400 15px "SF Pro";color:#3a3a3c;}
+/* done page */
+.ck{position:absolute;left:560px;top:120px;width:84px;height:84px;border-radius:50%;background:#2f7d4f;}
+/* messages */
+#msg{left:330px;top:110px;width:1260px;height:840px;}
+#ms-side{position:absolute;left:0;top:0;width:330px;height:840px;background:#ececef;border-right:1px solid #d6d6da;}
+#ms-search{position:absolute;left:16px;top:62px;width:298px;height:36px;border-radius:9px;background:#dcdce0;font:400 15.5px "SF Pro";color:#8e8e93;}
+.cv{position:absolute;left:10px;width:310px;height:76px;border-radius:10px;}
+.cv img,.cv .mono{position:absolute;left:12px;top:12px;width:52px;height:52px;border-radius:50%;object-fit:cover;}
+.cv .mono{background:linear-gradient(#a3a6ad,#82868d);color:#fff;font:500 21px "SF Pro Rounded";text-align:center;line-height:52px;}
+.cv .nm{position:absolute;left:78px;top:13px;font:600 16px "SF Pro";color:#1d1d1f;}
+.cv .tm{position:absolute;right:12px;top:15px;font:400 13.5px "SF Pro";color:#8e8e93;}
+.cv .pv{position:absolute;left:78px;right:14px;top:37px;font:400 14.5px/1.3 "SF Pro";color:#6e6e73;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cv[data-w] .nm,.cv[data-w] .pv,.cv[data-w] .tm{color:#fff;}
+#cv-sel{position:absolute;left:10px;top:120px;width:310px;height:76px;border-radius:10px;background:#0a84ff;opacity:0;}
+#cv-gray{position:absolute;left:10px;top:120px;width:310px;height:76px;border-radius:10px;background:#d8d8dc;}
+#ms-main{position:absolute;left:330px;top:0;width:930px;height:840px;background:#fff;overflow:hidden;}
+#ms-head{position:absolute;left:0;top:0;width:930px;height:64px;border-bottom:1px solid #e5e5ea;background:rgba(255,255,255,.96);z-index:3;}
+#thread{position:absolute;left:0;top:592px;width:930px;height:340px;font:400 16.5px/1.35 "SF Pro";}
+.ts{position:absolute;left:0;right:0;text-align:center;font:500 12.5px "SF Pro";color:#8e8e93;}
+.bub{position:absolute;max-width:470px;padding:9px 15px;border-radius:20px;}
+.bub.in{left:28px;background:#e9e9eb;color:#1d1d1f;}
+.bub.out{right:28px;background:#0a84ff;color:#fff;}
+.rd{position:absolute;right:32px;font:500 12px "SF Pro";color:#8e8e93;}
+#typing{position:absolute;left:28px;top:262px;width:74px;height:40px;border-radius:20px;background:#e9e9eb;opacity:0;}
+#typing i{position:absolute;top:16px;width:9px;height:9px;border-radius:50%;background:#8e8e93;}
+#ms-comp{position:absolute;left:0;top:770px;width:930px;height:70px;background:#fff;z-index:3;}
+#ms-field{position:absolute;left:64px;top:14px;width:840px;height:40px;border-radius:20px;border:1px solid #d1d1d6;font:400 16.5px "SF Pro";}
+#ms-ph{position:absolute;left:16px;top:0;line-height:38px;color:#aeaeb2;}
+#ms-typed{position:absolute;left:16px;top:0;line-height:38px;color:#1d1d1f;white-space:nowrap;}
+#ms-caret{display:inline-block;width:1.5px;height:20px;background:#0a84ff;vertical-align:-4px;margin-left:1px;}
+#ms-ring{position:absolute;inset:-3px;border-radius:23px;box-shadow:0 0 0 3.5px rgba(10,132,255,.45);opacity:0;}
+/* cursor */
+#cur{position:absolute;left:0;top:0;width:1px;height:1px;}
+#cur-a,#cur-h{position:absolute;left:0;top:0;filter:drop-shadow(0 1.5px 2px rgba(0,0,0,.45));}
+#cur-h{left:-15px;top:-10px;width:40px;height:40px;opacity:0;}
+/* keys hud */
+#keys{position:absolute;left:760px;top:888px;width:400px;height:78px;border-radius:20px;background:rgba(28,28,30,.82);box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;}
+.kc{position:absolute;top:15px;height:48px;border-radius:9px;background:linear-gradient(#fdfdfd,#e4e4e8);box-shadow:0 2px 0 #9b9ba3,0 0 0 .5px rgba(0,0,0,.3);color:#1d1d1f;font:500 15px "SF Pro";text-align:center;}
+.kc b{display:block;font:500 21px "SF Pro";line-height:26px;margin-top:3px;}
+.kc s{display:block;text-decoration:none;font:500 10.5px "SF Pro";color:#3a3a3c;}
+#keys .lbl{position:absolute;left:282px;top:0;font:600 17px/78px "SF Pro Rounded";color:rgba(255,255,255,.9);}
+/* end */
+#end-dim{position:absolute;inset:0;background:#05070a;opacity:0;}
+#end{position:absolute;left:460px;top:0;width:1000px;height:1080px;opacity:0;}
+#end-shape{position:absolute;inset:0;background:#000;}
+#end-c{position:absolute;inset:0;opacity:0;color:#fff;text-align:center;}
+#end-c .wm{position:absolute;left:0;right:0;top:384px;font:700 104px "SF Pro Rounded";letter-spacing:.06em;}
+#end-c canvas{position:absolute;left:250px;top:518px;width:500px;height:56px;}
+#end-c .tg{position:absolute;left:0;right:0;top:596px;font:500 34px "SF Pro";color:rgba(255,255,255,.92);}
+#end-c .ht{position:absolute;left:0;right:0;top:658px;font:500 21px "SF Pro Rounded";color:rgba(255,255,255,.55);}
+</style>
+<div id="root" data-composition-id="screen" data-width="1920" data-height="1080" data-start="0" data-duration="54">
+ <div id="cam">
+  <img id="wall" src="assets/img/wallpaper.jpg" alt="">
+  <div class="win" id="saf" data-layout-allow-occlusion>
+   <div id="saf-tb">
+ <div class="tl"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+    <div class="ic" style="left:104px"><svg width="24" height="19" viewBox="0 0 24 19"><rect x="1" y="1" width="22" height="17" rx="3.5" stroke="#6e6e73" stroke-width="1.7" fill="none"/><path d="M8.5 1.5 V17.5" stroke="#6e6e73" stroke-width="1.7"/></svg></div><div class="ic" style="left:160px"><svg width="12" height="20" viewBox="0 0 12 20"><path d="M10 2 L2 10 L10 18" stroke="#6e6e73" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="ic" style="left:196px"><svg width="12" height="20" viewBox="0 0 12 20"><path d="M2 2 L10 10 L2 18" stroke="#c7c7cc" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div id="url"><div id="url-ring"></div><div id="url-ph">Search or enter website name</div><div id="url-typed"></div><div id="url-dom"><svg width="11" height="14" viewBox="0 0 11 14"><rect x="1" y="6" width="9" height="7" rx="1.6" fill="#8a8a8e"/><path d="M3 6V4.2a2.5 2.5 0 0 1 5 0V6" stroke="#8a8a8e" stroke-width="1.5" fill="none"/></svg>&nbsp; northboundcoffee.com</div><div id="url-prog"></div></div>
+    <div class="ic" style="left:1300px"><svg width="18" height="23" viewBox="0 0 18 23"><path d="M9 14 V2 M4.5 6 L9 1.6 L13.5 6" stroke="#6e6e73" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9 H3 a1.5 1.5 0 0 0 -1.5 1.5 V20 a1.5 1.5 0 0 0 1.5 1.5 H15 a1.5 1.5 0 0 0 1.5 -1.5 V10.5 A1.5 1.5 0 0 0 15 9 H12.5" stroke="#6e6e73" stroke-width="1.8" fill="none"/></svg></div><div class="ic" style="left:1340px"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M9 2 V16 M2 9 H16" stroke="#6e6e73" stroke-width="2" stroke-linecap="round"/></svg></div><div class="ic" style="left:1376px"><svg width="22" height="20" viewBox="0 0 22 20"><rect x="1" y="5" width="15" height="14" rx="3" stroke="#6e6e73" stroke-width="1.7" fill="none"/><path d="M6 1.5 H18 a3 3 0 0 1 3 3 V14" stroke="#6e6e73" stroke-width="1.7" fill="none"/></svg></div>
+   </div>
+   <div id="saf-ct">
+    <div class="pg" id="p-orders" data-layout-allow-occlusion style="background:#fbfaf8"><div class="shop-h"><div class="logo">NORTHBOUND<small>COFFEE ROASTERS</small></div><div class="nav" data-layout-allow-overlap><span data-layout-allow-overlap>Shop</span><span data-layout-allow-overlap>Subscriptions</span><span data-layout-allow-overlap>Brew Guides</span><span data-layout-allow-overlap>Wholesale</span></div><div class="acct"><span>Account</span><span style="position:relative;display:inline-block"><svg width="24" height="22" viewBox="0 0 24 22"><path d="M1.5 2 H5 L7.6 14.5 H19.5 L22 5.5 H6" stroke="#1a1a1a" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/><circle cx="9" cy="19" r="1.7" fill="#1a1a1a"/><circle cx="18" cy="19" r="1.7" fill="#1a1a1a"/></svg><span class="badge" >0</span></span></div></div>
+     <h2 class="t">Your orders</h2><div class="sub">Signed in as Alex Rivera</div>
+     <div class="ord" style="top:196px"><img src="assets/img/bag_yirg.jpg" alt=""><div class="m">Order #NB-20417 · Placed Oct 29, 2026</div><div class="n">Ethiopia Yirgacheffe · 12 oz, Whole bean × 2</div><div class="s">Delivered Nov 2</div><div class="p">$34.00</div><div class="btn dark" id="buy-again" style="right:24px;top:51px;width:180px;height:48px">Buy it again</div></div>
+     <div class="ord" style="top:366px"><img src="assets/img/bag_house.jpg" alt=""><div class="m">Order #NB-19806 · Placed Sep 30, 2026</div><div class="n">House Espresso · 2 lb, Whole bean × 1</div><div class="s">Delivered Oct 3</div><div class="p">$36.00</div><div class="btn line"  style="right:24px;top:51px;width:180px;height:48px">Buy it again</div></div>
+     <div class="ord" style="top:536px"><img src="assets/img/bag_huila.jpg" alt=""><div class="m">Order #NB-18872 · Placed Aug 21, 2026</div><div class="n">Colombia Huila · 12 oz, Whole bean × 1</div><div class="s">Delivered Aug 25</div><div class="p">$17.50</div><div class="btn line"  style="right:24px;top:51px;width:180px;height:48px">Buy it again</div></div>
+    </div>
+    <div class="pg" id="p-prod" data-layout-allow-occlusion><div class="shop-h"><div class="logo">NORTHBOUND<small>COFFEE ROASTERS</small></div><div class="nav" data-layout-allow-overlap><span data-layout-allow-overlap>Shop</span><span data-layout-allow-overlap>Subscriptions</span><span data-layout-allow-overlap>Brew Guides</span><span data-layout-allow-overlap>Wholesale</span></div><div class="acct"><span>Account</span><span style="position:relative;display:inline-block"><svg width="24" height="22" viewBox="0 0 24 22"><path d="M1.5 2 H5 L7.6 14.5 H19.5 L22 5.5 H6" stroke="#1a1a1a" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/><circle cx="9" cy="19" r="1.7" fill="#1a1a1a"/><circle cx="18" cy="19" r="1.7" fill="#1a1a1a"/></svg><span class="badge" id="cart-n">0</span></span></div></div>
+     <img id="pd-img" src="assets/img/bag_yirg.jpg" alt="">
+     <div class="crumb">Coffee / Single origin</div><div class="pt">Ethiopia Yirgacheffe</div>
+     <div class="pm">Washed · Gedeo Zone · 1,900–2,200 m · Light roast</div><div class="pp">$17.00</div>
+     <div class="notes"><span>Jasmine</span><span>Lemon</span><span>Bergamot</span></div>
+     <div class="lab" style="top:346px">SIZE</div><div class="opt on" style="left:720px;top:370px;width:150px">12 oz</div><div class="opt" style="left:882px;top:370px;width:150px">2 lb</div>
+     <div class="lab" style="top:440px">GRIND</div><div class="opt on" style="left:720px;top:464px;width:150px">Whole bean</div><div class="opt" style="left:882px;top:464px;width:150px">Filter</div><div class="opt" style="left:1044px;top:464px;width:150px">Espresso</div>
+     <div id="qty"><span style="left:0;width:52px;color:#8b857c">−</span><span id="qty-n" style="left:52px;width:56px">1</span><span id="qty-plus" style="left:108px;width:52px">+</span></div>
+     <div class="btn dark" id="add" style="left:896px;top:568px;width:476px;height:52px"><span id="add-t">Add to cart · $17.00</span></div>
+     <div class="desc" data-layout-allow-overlap>Floral and bright, from smallholder farms around Gedeb. Roasted every Tuesday and shipped within 24 hours.</div>
+     <div id="dim" data-layout-allow-occlusion></div>
+     <div id="drawer" data-layout-allow-occlusion><div class="h">Your cart</div><div class="x">×</div>
+      <div class="li"><img src="assets/img/bag_yirg.jpg" alt=""><div class="n">Ethiopia Yirgacheffe</div><div class="v">12 oz · Whole bean</div><div class="q">Qty 2</div><div class="p">$34.00</div></div>
+      <div class="row" style="top:236px">Subtotal<b>$34.00</b></div><div class="row" style="top:270px">Shipping · Standard<b>$4.40</b></div>
+      <div class="row" style="top:316px;font-weight:700;font-size:19px;color:#1a1a1a">Total<b style="font-size:19px">$38.40</b></div>
+      <div class="row" style="top:356px;font-size:13.5px;color:#8b857c">Arrives Thursday, Dec 3</div>
+      <div class="btn line" style="left:28px;top:620px;width:414px;height:54px">Checkout</div>
+      <div class="btn dark" id="apbtn" style="left:28px;top:686px;width:414px;height:56px;background:#000;font:500 21px 'SF Pro'"><svg width="21" height="21" viewBox="0 0 24 24" style="vertical-align:-2px;display:inline-block"><path fill="#fff" d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>&thinsp;Pay</div>
+     </div>
+    </div>
+    <div class="pg" id="p-done" data-layout-allow-occlusion style="background:#fbfaf8"><div class="shop-h"><div class="logo">NORTHBOUND<small>COFFEE ROASTERS</small></div><div class="nav" data-layout-allow-overlap><span data-layout-allow-overlap>Shop</span><span data-layout-allow-overlap>Subscriptions</span><span data-layout-allow-overlap>Brew Guides</span><span data-layout-allow-overlap>Wholesale</span></div><div class="acct"><span>Account</span><span style="position:relative;display:inline-block"><svg width="24" height="22" viewBox="0 0 24 22"><path d="M1.5 2 H5 L7.6 14.5 H19.5 L22 5.5 H6" stroke="#1a1a1a" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/><circle cx="9" cy="19" r="1.7" fill="#1a1a1a"/><circle cx="18" cy="19" r="1.7" fill="#1a1a1a"/></svg><span class="badge" >0</span></span></div></div>
+     <div class="ck" style="left:668px;top:128px"><svg width="84" height="84" viewBox="0 0 84 84"><path d="M25 43 L37 55 L60 31" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+     <div data-layout-allow-overlap style="position:absolute;left:0;right:0;top:236px;text-align:center;font:700 38px Inter;letter-spacing:-.02em">Thank you, Alex.</div>
+     <div data-layout-allow-overlap style="position:absolute;left:0;right:0;top:292px;text-align:center;font:400 17px Inter;color:#6d675e">Order #NB-21893 is confirmed. We'll email tracking when it ships.</div>
+     <div data-layout-allow-overlap style="position:absolute;left:410px;top:352px;width:600px;height:300px;border-radius:16px;background:#fff;border:1px solid #ebe7e1">
+      <div data-layout-allow-overlap style="position:absolute;left:28px;top:24px;font:600 13px Inter;letter-spacing:.06em;color:#2f7d4f">ARRIVING THURSDAY, DEC 3</div>
+      <img src="assets/img/bag_yirg.jpg" alt="" style="position:absolute;left:28px;top:60px;width:84px;height:84px;border-radius:10px;object-fit:cover;object-position:50% 62%">
+      <div data-layout-allow-overlap style="position:absolute;left:130px;top:70px;font:600 17px Inter">Ethiopia Yirgacheffe × 2</div><div data-layout-allow-overlap style="position:absolute;left:130px;top:98px;font:400 14px Inter;color:#79736a">12 oz · Whole bean</div>
+      <div data-layout-allow-overlap style="position:absolute;right:28px;top:70px;font:600 17px Inter">$34.00</div>
+      <div class="row" data-layout-allow-overlap style="top:176px;left:28px;width:544px">Shipping<b>$4.40</b></div>
+      <div class="row" data-layout-allow-overlap style="top:212px;left:28px;width:544px;font-weight:700;color:#1a1a1a">Total<b>$38.40</b></div>
+      <div class="row" data-layout-allow-overlap style="top:250px;left:28px;width:544px;font-size:13.5px;color:#8b857c">Paid with Apple Pay · Apple Card •••• 4417</div>
+     </div>
+    </div>
+   </div>
+   <div id="ap" data-layout-allow-occlusion><div class="hd"><svg width="23" height="23" viewBox="0 0 24 24" style="vertical-align:-3px;display:inline-block"><path fill="#1d1d1f" d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>Pay</div><div class="cancel">Cancel</div>
+    <div class="ar" style="top:70px;height:62px"><div class="k">CARD</div><div class="card"></div><div class="v" style="left:180px">Apple Card<br><span style="color:#8e8e93;font-size:14px">•••• 4417</span></div></div>
+    <div class="ar" style="top:136px;height:100px"><div class="k">SHIPPING</div><div class="v">Alex Rivera<br><span style="color:#6e6e73;font-size:14.5px">2140 Larkin St, San Francisco, CA 94109<br>Standard · Arrives Thu, Dec 3</span></div></div>
+    <div class="ar" style="top:244px;height:56px"><div class="k">CONTACT</div><div class="v">alex@rivera.studio</div></div>
+        <div class="tot" style="top:296px"><div class="k">PAY NORTHBOUND COFFEE</div><div class="v">$38.40</div></div>
+    <div id="fp"><svg id="fp-base" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#c7c7cc" stroke-linecap="round" stroke-width="3">
+ <path d="M14 22 a22 22 0 0 1 36 0"/><path d="M10 34 a22 22 0 0 1 44 -6"/><path d="M18 50 c4-6 4-14 4-18 a10 10 0 0 1 20 0 c0 6 -1 12 -4 18"/><path d="M26 54 c3-6 4-12 4-20 a2 2 0 0 1 4 0 c0 8 -1 14 -3 20"/><path d="M12 42 c2-3 3-6 3-10 a17 17 0 0 1 34 0 c0 4 0 8 -1 12"/><path d="M44 52 c1-3 2-6 2-9"/>
+</svg><div id="fp-fillw" style="position:absolute;left:0;top:0;width:64px;height:64px;overflow:hidden;clip-path:inset(100% 0 0 0)"><svg id="fp-red" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#ff375f" stroke-linecap="round" stroke-width="3">
+ <path d="M14 22 a22 22 0 0 1 36 0"/><path d="M10 34 a22 22 0 0 1 44 -6"/><path d="M18 50 c4-6 4-14 4-18 a10 10 0 0 1 20 0 c0 6 -1 12 -4 18"/><path d="M26 54 c3-6 4-12 4-20 a2 2 0 0 1 4 0 c0 8 -1 14 -3 20"/><path d="M12 42 c2-3 3-6 3-10 a17 17 0 0 1 34 0 c0 4 0 8 -1 12"/><path d="M44 52 c1-3 2-6 2-9"/>
+</svg></div></div>
+    <div id="fp-done"><svg width="64" height="64" viewBox="0 0 64 64"><path d="M19 33 L28 42 L46 23" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="tid" id="tid-t">Pay with Touch ID</div><div class="tid" id="tid-d" style="opacity:0;color:#0a84ff;font-weight:600">Done</div>
+   </div>
+  </div>
+  <div class="win" id="msg" data-layout-allow-occlusion>
+   <div id="ms-side">
+ <div class="tl"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div><div style="position:absolute;right:18px;top:20px"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M10 3 H5 a2.5 2.5 0 0 0 -2.5 2.5 V17 A2.5 2.5 0 0 0 5 19.5 H16.5 A2.5 2.5 0 0 0 19 17 V12" stroke="#6e6e73" stroke-width="1.7" fill="none" stroke-linecap="round"/><path d="M9 13 L9.6 10.4 L17.6 2.4 a1.4 1.4 0 0 1 2 2 L11.6 12.4 Z" stroke="#6e6e73" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg></div>
+    <div id="ms-search"><span style="position:absolute;left:11px;top:10px"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="5.2" stroke="#8a8a8e" stroke-width="1.7" fill="none"/><path d="M10.8 10.8 L14.6 14.6" stroke="#8a8a8e" stroke-width="1.8" stroke-linecap="round"/></svg></span><span style="position:absolute;left:36px;line-height:36px">Search</span></div>
+    <div id="cv-gray"></div><div id="cv-sel"></div>
+    <div id="cv-maya-w"><div class="cv" data-layout-allow-overflow style="top:120px"><img src="assets/img/maya.jpg" alt=""><div class="nm">Maya Chen</div><div class="tm">5:14 PM</div><div class="pv">Yes! Can't wait 🙌</div></div></div>
+    <div id="cv-maya-s" style="opacity:0;position:absolute;left:0;top:0;width:330px;height:200px"><div class="cv" data-w="1" style="top:120px"><img src="assets/img/maya.jpg" alt=""><div class="nm">Maya Chen</div><div class="tm">5:14 PM</div><div class="pv">Yes! Can't wait 🙌</div></div></div>
+    <div class="cv" data-layout-allow-overflow style="top:200px"><img src="assets/img/jordan.jpg" alt=""><div class="nm">Jordan Lee</div><div class="tm">4:03 PM</div><div class="pv">lmk if you still want the tickets for Saturday</div></div>
+    <div class="cv" data-layout-allow-overflow style="top:280px"><div class="mono">M</div><div class="nm">Mom</div><div class="tm">Yesterday</div><div class="pv">Call me when you get a chance ❤️</div></div>
+    <div class="cv" data-layout-allow-overflow style="top:360px"><div class="mono">SO</div><div class="nm">Sam Okafor</div><div class="tm">Tuesday</div><div class="pv">haha yes. same time next week?</div></div>
+    <div class="cv" data-layout-allow-overflow style="top:440px"><div class="mono">CC</div><div class="nm">Climbing crew</div><div class="tm">Monday</div><div class="pv">Priya: Thursday 7am at Mission Cliffs?</div></div>
+    <div class="cv" data-layout-allow-overflow style="top:520px"><div class="mono">DR</div><div class="nm">Dr. Patel's Office</div><div class="tm">11/20</div><div class="pv">Reminder: your appointment is confirmed for Dec 8</div></div>
+   </div>
+   <div id="ms-main" data-layout-allow-occlusion>
+    <div id="ms-head"><img src="assets/img/maya.jpg" alt="" style="position:absolute;left:446px;top:6px;width:38px;height:38px;border-radius:50%;object-fit:cover"><div style="position:absolute;left:0;right:0;top:45px;text-align:center;font:500 12px 'SF Pro';color:#1d1d1f">Maya Chen ›</div><div style="position:absolute;right:62px;top:22px"><svg width="30" height="20" viewBox="0 0 30 20"><rect x="1" y="2" width="19" height="16" rx="4" stroke="#6e6e73" stroke-width="1.8" fill="none"/><path d="M20.5 8 L28 3.5 V16.5 L20.5 12" stroke="#6e6e73" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg></div><div style="position:absolute;right:22px;top:21px"><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9.3" stroke="#6e6e73" stroke-width="1.7" fill="none"/><path d="M11 10 V16" stroke="#6e6e73" stroke-width="1.9" stroke-linecap="round"/><circle cx="11" cy="6.6" r="1.2" fill="#6e6e73"/></svg></div></div>
+    <div id="thread">
+     <div class="ts" data-layout-allow-overlap style="top:-292px">Yesterday 9:48 PM</div>
+     <div class="bub in" data-layout-allow-overlap style="top:-262px">did you end up finishing the book?</div>
+     <div class="bub out" data-layout-allow-overlap style="top:-208px">almost! no spoilers 🙅</div>
+     <div class="bub in" data-layout-allow-overlap style="top:-154px">haha fine. dinner tomorrow? the new ramen place on Valencia</div>
+     <div class="ts" data-layout-allow-overlap style="top:0">Today 5:12 PM</div>
+     <div class="bub in" data-layout-allow-overlap style="top:30px">Dinner at 7 still good? 🍝</div>
+     <div class="bub out" data-layout-allow-overlap style="top:88px">Yes! Can't wait 🙌</div>
+     <div class="rd" data-layout-allow-overlap style="top:140px">Read 5:14 PM</div>
+     <div class="bub out" data-layout-allow-overlap id="b-new" style="top:176px;opacity:0">Running about 10 min late, sorry! See you soon</div>
+     <div class="rd" data-layout-allow-overlap id="b-del" style="top:228px;opacity:0">Delivered</div>
+     <div id="typing"><i style="left:16px"></i><i style="left:32px"></i><i style="left:48px"></i></div>
+     <div class="bub in" data-layout-allow-overlap id="b-rep" style="top:262px;opacity:0">No worries! I'll grab us a table 😊</div>
+    </div>
+    <div id="ms-comp"><div style="position:absolute;left:20px;top:20px"><svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#e5e5ea"/><path d="M15 9 V21 M9 15 H21" stroke="#6e6e73" stroke-width="2" stroke-linecap="round"/></svg></div><div id="ms-field"><div id="ms-ring"></div><div id="ms-ph">iMessage</div><div id="ms-typed"></div><div style="position:absolute;right:14px;top:9px"><svg width="16" height="22" viewBox="0 0 16 22"><rect x="4.5" y="1" width="7" height="12" rx="3.5" fill="#8a8a8e"/><path d="M1.5 10 a6.5 6.5 0 0 0 13 0 M8 16.5 V20.5" stroke="#8a8a8e" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg></div></div></div>
+   </div>
+  </div>
+  <div id="dock" data-layout-allow-occlusion><div class="dk-i" id="dk-finder" style="left:12px"><img src="assets/icons/finder.png" alt=""></div><div class="dk-i" id="dk-safari" style="left:86px"><img src="assets/icons/safari.png" alt=""></div><div class="dk-i" id="dk-messages" style="left:160px"><img src="assets/icons/messages.png" alt=""></div><div class="dk-i" id="dk-mail" style="left:234px"><img src="assets/icons/mail.png" alt=""></div><div class="dk-i" id="dk-maps" style="left:308px"><img src="assets/icons/maps.png" alt=""></div><div class="dk-i" id="dk-photos" style="left:382px"><img src="assets/icons/photos.png" alt=""></div><div class="dk-i" id="dk-facetime" style="left:456px"><img src="assets/icons/facetime.png" alt=""></div><div class="dk-i" id="dk-calendar" style="left:530px"><img src="assets/icons/calendar.png" alt=""></div><div class="dk-i" id="dk-notes" style="left:604px"><img src="assets/icons/notes.png" alt=""></div><div class="dk-i" id="dk-music" style="left:678px"><img src="assets/icons/music.png" alt=""></div><div class="dk-i" id="dk-settings" style="left:752px"><img src="assets/icons/settings.png" alt=""></div><div class="dk-sep" style="left:824px"></div><div class="dk-i" id="dk-trash" style="left:846px"><img src="assets/icons/trash.png" alt=""></div><div class="dk-dot" style="left:42px"></div><div class="dk-dot" id="dot-saf" style="left:116px;opacity:0"></div><div class="dk-dot" id="dot-msg" style="left:190px;opacity:0"></div></div>
+  <div id="mb">
+   <div class="mb-l"><span class="mb-apple"><svg width="19" height="19" viewBox="0 0 24 24" style="vertical-align:-3px;display:inline-block"><path fill="#fff" d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg></span></div>
+   <div class="mb-menus" id="mm-finder"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span></div>
+   <div class="mb-menus" id="mm-safari" style="opacity:0"><b>Safari</b><span>File</span><span>Edit</span><span>View</span><span>History</span><span>Bookmarks</span><span>Window</span><span>Help</span></div>
+   <div class="mb-menus" id="mm-msg" style="opacity:0"><b>Messages</b><span>File</span><span>Edit</span><span>View</span><span>Conversation</span><span>Window</span><span>Help</span></div>
+   <div class="mb-r"><svg width="22" height="16" viewBox="0 0 22 16"><path d="M2 6.5 V9.5 M6 4 V12 M10 1.5 V14.5 M14 4.5 V11.5 M18 6 V10" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><svg width="32" height="15" viewBox="0 0 32 15"><rect x="1" y="1" width="26" height="13" rx="4" stroke="#fff" stroke-opacity=".55" stroke-width="1.4" fill="none"/><rect x="3" y="3" width="17" height="9" rx="2.2" fill="#fff"/><path d="M29 5.2 a2.2 2.2 0 0 1 0 4.6" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" fill="none"/></svg><svg width="22" height="16" viewBox="0 0 22 16"><path d="M1.5 5.6 a13.5 13.5 0 0 1 19 0" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="round"/><path d="M5 9.2 a8.5 8.5 0 0 1 12 0" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="round"/><path d="M8.5 12.6 a3.6 3.6 0 0 1 5 0 L11 15 Z" fill="#fff" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg><svg width="18" height="18" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="5.2" stroke="#fff" stroke-width="1.8" fill="none"/><path d="M10.8 10.8 L14.6 14.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg><svg width="20" height="17" viewBox="0 0 20 17"><rect x="1" y="1" width="18" height="6.5" rx="3.25" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="14.6" cy="4.25" r="1.8" fill="#fff"/><rect x="1" y="9.5" width="18" height="6.5" rx="3.25" stroke="#fff" stroke-width="1.6" fill="none"/><circle cx="5.4" cy="12.75" r="1.8" fill="#fff"/></svg><span>Thu Nov 26&nbsp;&nbsp;6:41 PM</span></div>
+  </div>
+  <div id="notch" data-layout-allow-occlusion></div>
+  <div id="isl" data-layout-allow-occlusion><div id="isl-shape"></div>
+   <div class="ig" id="ig-listen" style="left:274px;width:452px">
+  <canvas class="bc" id="bc-listen" width="44" height="44"></canvas><div class="wing" id="wing-listen" style="color:rgba(143,222,255,.86)">Listening</div>
+  <canvas class="wv" id="wv-listen" width="844" height="86" style="width:422px"></canvas><div class="cap" id="cap-listen"></div>
+</div>
+   <div class="ig" id="ig-think" style="left:286.5px;width:427px">
+  <canvas class="bc" id="bc-think" width="44" height="44"></canvas><div class="wing" id="wing-think" style="color:rgba(255,255,255,.68)">Thinking</div>
+  <canvas class="wv" id="wv-think" width="794" height="86" style="width:397px"></canvas><div class="cap" id="cap-think"></div>
+</div>
+   <div class="ig" id="ig-speak" style="left:251px;width:498px">
+  <canvas class="bc" id="bc-speak" width="44" height="44"></canvas><div class="wing" id="wing-speak" style="color:rgba(255,232,158,.9)">Speaking</div>
+  <canvas class="wv" id="wv-speak" width="936" height="86" style="width:468px"></canvas><div class="cap" id="cap-speak"></div>
+</div>
+   <div class="ig" id="ig-act" style="left:264px;width:472px">
+  <canvas class="bc" id="bc-act" width="44" height="44"></canvas><div class="wing" id="wing-act" style="color:rgba(143,222,255,.86)">Working</div>
+  <canvas class="sp" id="sp-act" width="46" height="46"></canvas><div class="at" id="at-act"></div>
+</div>
+  </div>
+  <div id="cur" data-layout-allow-occlusion><div id="cur-a"><svg width="34" height="50" viewBox="0 0 26 38" style="position:absolute;left:-2px;top:-2px"><path d="M2 2 L2 29 L8.6 22.7 L12.8 32.6 L16.9 30.9 L12.8 21.2 L21.6 21.2 Z" fill="#000" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg></div><img id="cur-h" src="assets/img/cursor-hand.png" alt=""></div>
+ </div>
+ <div id="keys" data-layout-allow-occlusion><div class="kc" style="left:16px;width:66px"><b>⌃</b><s>control</s></div><div class="kc" style="left:90px;width:66px"><b>⌥</b><s>option</s></div><div class="kc" id="kc-sp" style="left:164px;width:104px"><b>&nbsp;</b><s>space</s></div><div class="lbl">Hold to talk</div></div>
+ <div id="end-dim" data-layout-allow-occlusion></div>
+ <div id="end" data-layout-allow-occlusion><div id="end-shape"></div><div id="end-c"><div class="wm">FRIDAY</div><canvas id="wv-end" width="1000" height="112"></canvas><div class="tg">Talk to your Mac.</div><div class="ht">Hold ⌃ ⌥ Space</div></div></div>
+</div>
+<script>
+(function(){
+const VO = [["h1",1.4,"h","Hey Friday, I'm almost out of coffee. Can you reorder the beans I got last time?"],["f1",7.2,"f","Sure. Pulling up your last order from Northbound."],["f2",15.4,"f","Two bags of the Yirgacheffe are in your cart. $38.40 with shipping. Want me to check out?"],["h2",21.7,"h","Yeah, go for it."],["f3",27,"f","Done. They'll arrive Thursday."],["h3",30.1,"h","Perfect. Oh, and text Maya that I'm running ten minutes late."],["f4",34.6,"f","On it."],["f5",42.2,"f","Sent. Maya says no worries, she'll grab a table."],["h4",46.9,"h","You're the best."]];
+const VDUR = {"h1":4.96,"f1":3.2,"f2":5.68,"h2":1.36,"f3":2.16,"h3":4.08,"f4":0.72,"f5":3.92,"h4":1.28};
+const LV = {"h1":[0,0,0.77,0.83,0.8,0.75,0.42,0.31,0.27,0.75,0.82,0.82,0.79,0.73,0.7,0.75,0.72,0.7,0.67,0.61,0.49,0.28,0.14,0,0,0,0.12,0.12,0,0.18,0.53,0.58,0.59,0.57,0.62,0.71,0.7,0.62,0.68,0.73,0.72,0.52,0.35,0.08,0.49,0.78,0.81,0.73,0.72,0.64,0.46,0.13,0.19,0.39,0.24,0.33,0.71,0.74,0.76,0.73,0.59,0.24,0.25,0.59,0.57,0.5,0.46,0.39,0.29,0.05,0,0,0,0,0,0,0,0,0,0,0,0.24,0.63,0.84,0.72,0.74,0.67,0.85,0.86,0.72,0.6,0.59,0.65,0.68,0.66,0.68,0.79,0.73,0.7,0.74,0.61,0.76,0.76,0.67,0.52,0.71,0.66,0.53,0.42,0.24,0.74,0.69,0.72,0.72,0.73,0.73,0.61,0.4,0.71,0.74,0.7,0.47,0.67,0.78,0.77,0.7,0.44,0.46,0.64,0.73,0.77,0.73,0.6,0.37,0.2,0.15,0.56,0.74,0.66,0.65,0.65,0.65,0.58,0.22,0,0,0,0,0],"f1":[0,0.27,0.3,0.38,0.67,0.75,0.73,0.7,0.76,0.79,0.77,0.68,0.57,0.38,0.09,0,0,0,0,0,0,0,0,0,0,0,0.16,0.51,0.86,0.81,0.78,0.74,0.59,0.63,0.8,0.78,0.18,0.29,0.39,0.72,0.82,0.84,0.75,0.72,0.66,0.8,0.78,0.69,0.69,0.72,0.41,0,0,0.62,0.71,0.73,0.82,0.7,0.64,0.84,0.7,0.36,0.26,0.34,0.79,0.67,0.68,0.67,0.68,0.69,0.76,0.74,0.71,0.62,0.37,0.1,0.11,0,0.73,0.73,0.62,0.58,0.52,0.52,0.48,0.46,0.41,0.12,0.18,0.17,0,0,0,0,0,0],"f2":[0,0.2,0.2,0.5,0.7,0.77,0.83,0.82,0.35,0.05,0.83,0.73,0.68,0.72,0.7,0.58,0.47,0.14,0.8,0.81,0.31,0.32,0.83,0.64,0.51,0.45,0.66,0.82,0.83,0.76,0.43,0.53,0.8,0.63,0.24,0.3,0.36,0.74,0.66,0.58,0.58,0.37,0.15,0.18,0.76,0.78,0.74,0.75,0.66,0.61,0.61,0.63,0.71,0.7,0.24,0,0.48,0.55,0.68,0.79,0.76,0.67,0.61,0.55,0.51,0.34,0.08,0.06,0.09,0,0,0,0,0,0,0,0,0.18,0,0,0.74,0.82,0.82,0.63,0.05,0.27,0.65,0.72,0.78,0.74,0.59,0.38,0.09,0.14,0.07,0,0.13,0.72,0.7,0.76,0.66,0.24,0.12,0.55,0.74,0.67,0.55,0.48,0.71,0.64,0.24,0.18,0.25,0.33,0.76,0.71,0.39,0,0.49,0.74,0.67,0.62,0.49,0.48,0.26,0,0,0,0,0,0,0,0,0,0,0.18,0.56,0.82,0.85,0.65,0.53,0.74,0.64,0.38,0.46,0.67,0.46,0,0.29,0.69,0.63,0.45,0,0.4,0.72,0.72,0.7,0.75,0.66,0.71,0.76,0.69,0.03,0.14,0.11,0.06,0,0,0,0,0],"h2":[0,0.6,0.79,0.82,0.77,0.75,0.67,0.67,0.59,0.47,0.21,0,0,0,0,0,0,0,0.31,0.77,0.77,0.75,0.65,0.44,0.27,0.42,0.76,0.74,0.72,0.62,0.55,0.47,0.45,0.31,0.14,0,0,0,0,0,0],"f3":[0.11,0.31,0.65,0.94,0.88,0.76,0.8,0.77,0.55,0.49,0.48,0.4,0.13,0,0,0,0,0,0,0,0,0,0,0.33,0.47,0.81,0.76,0.82,0.64,0.76,0.7,0.54,0.66,0.85,0.71,0.68,0.73,0.75,0.51,0.27,0.16,0,0.25,0.77,0.74,0.71,0.66,0.65,0.41,0,0,0.27,0.76,0.63,0.57,0.52,0.54,0.49,0.24,0,0,0,0,0,0],"h3":[0,0.3,0.34,0.56,0.87,0.8,0.74,0.58,0.36,0.35,0.59,0.48,0.28,0,0,0.23,0.14,0,0,0,0,0,0,0,0,0,0,0.8,0.85,0.78,0.71,0.58,0.26,0,0.02,0.01,0,0.2,0,0.28,0.64,0.78,0.77,0.76,0.73,0.78,0.69,0.47,0.18,0,0.16,0.39,0.35,0.72,0.76,0.45,0.18,0.28,0.19,0.09,0.4,0.75,0.75,0.74,0.76,0.77,0.74,0.75,0.69,0.7,0.71,0.72,0.69,0.57,0.45,0.72,0.72,0.6,0.74,0.72,0.65,0.67,0.66,0.73,0.76,0.68,0.63,0.69,0.72,0.66,0.39,0,0.35,0.27,0.4,0.76,0.7,0.69,0.7,0.68,0.68,0.63,0.64,0.57,0.33,0.14,0.18,0.03,0.5,0.56,0.59,0.56,0.44,0.42,0.32,0.15,0.05,0,0,0,0,0,0],"f4":[0,0.9,0.89,0.83,0.79,0.77,0.71,0.7,0.61,0.51,0.34,0,0,0.05,0.16,0.17,0.17,0.08,0,0,0,0],"f5":[0,0,0.02,0.16,0.85,0.86,0.8,0.65,0.54,0.5,0.29,0,0,0.11,0.16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.63,0.82,0.85,0.76,0.62,0.64,0.65,0.68,0.72,0.56,0.03,0,0.66,0.77,0.7,0.72,0.74,0.56,0.26,0.04,0,0,0,0.24,0.58,0.63,0.61,0.73,0.81,0.72,0.59,0.62,0.63,0.87,0.86,0.84,0.75,0.72,0.7,0.7,0.65,0.58,0.5,0.37,0.03,0.11,0.05,0,0,0,0,0,0,0.06,0.21,0.61,0.76,0.75,0.63,0.31,0.27,0.82,0.68,0.71,0.65,0.72,0.79,0.09,0.15,0.32,0.68,0.75,0.7,0.67,0.52,0.17,0.68,0.72,0.69,0.65,0.56,0.22,0.07,0,0,0,0,0,0],"h4":[0,0.45,0.64,0.78,0.85,0.81,0.8,0.77,0.54,0.68,0.73,0.6,0.48,0.29,0.04,0,0,0.36,0.74,0.73,0.62,0.56,0.51,0.4,0.27,0.24,0.32,0.33,0.13,0.01,0.35,0.16,0,0,0,0,0,0,0]};
+const $ = s => document.querySelector(s);
+const tl = gsap.timeline({ paused: true });
+
+// ---------- camera ----------
+function cam(t, s, fx, fy, d, ease){ let x = 960 - fx*s, y = 540 - fy*s; x = Math.min(0, Math.max(1920*(1-s), x)); y = Math.min(0, Math.max(1080*(1-s), y));
+  tl.to("#cam", { x, y, scale: s, duration: d||0.75, ease: ease||"power3.inOut" }, t); }
+gsap.set("#cam", { x:0, y:0, scale:1 });
+cam(0.2, 1.04, 960, 520, 1.0, "sine.inOut");
+cam(1.05, 1.9, 960, 150, 0.7);
+cam(7.0, 1.0, 960, 540, 0.8);
+cam(9.3, 1.3, 1000, 450, 0.7);
+cam(10.9, 1.35, 960, 470, 0.7);
+cam(12.4, 1.35, 960, 520, 0.6);
+cam(14.9, 1.18, 1100, 458, 0.7);
+cam(23.4, 1.5, 960, 400, 0.6);
+cam(26.6, 1.18, 960, 458, 0.6);
+cam(29.6, 1.9, 960, 150, 0.6);
+cam(34.4, 1.0, 960, 540, 0.6);
+cam(36.0, 1.3, 1000, 530, 0.6);
+cam(36.9, 1.4, 990, 560, 0.6);
+cam(42.0, 1.18, 960, 458, 0.6);
+cam(46.5, 1.6, 960, 150, 0.6);
+cam(48.3, 1.0, 960, 540, 0.6);
+
+// ---------- island ----------
+const PH = { idle:[236,40,13], listen:[452,99,28], listenc:[452,132,28], think:[427,99,28], speak:[498,132,28], act:[472,97,28] };
+function clip(p){ const [w,h,r] = PH[p]; return "inset(0px " + (1000-w)/2 + "px " + (440-h) + "px " + (1000-w)/2 + "px round 0px 0px " + r + "px " + r + "px)"; }
+gsap.set("#isl-shape", { clipPath: clip("idle") });
+const GROUP = { listen:"#ig-listen", listenc:"#ig-listen", think:"#ig-think", speak:"#ig-speak", act:"#ig-act", idle:null };
+const SCHED = [[1.0,"listenc"],[6.7,"think"],[7.2,"speak"],[10.4,"act"],[15.4,"speak"],[21.1,"listen"],[21.4,"listenc"],[23.2,"think"],[23.5,"act"],[27.0,"speak"],[29.2,"listen"],[29.8,"listenc"],[34.2,"think"],[34.6,"speak"],[35.32,"act"],[42.2,"speak"],[46.12,"listen"],[46.6,"listenc"],[48.4,"idle"]];
+let prev = "idle";
+SCHED.forEach(([t,p]) => {
+  const open = prev === "idle";
+  tl.to("#isl-shape", { clipPath: clip(p), duration: p==="idle" ? 0.34 : 0.42, ease: p==="idle" ? "power3.out" : "back.out(1.25)" }, t);
+  if (GROUP[prev] !== GROUP[p]) {
+    if (GROUP[prev]) tl.to(GROUP[prev], { opacity: 0, duration: 0.14, ease: "power1.out" }, t);
+    if (GROUP[p]) tl.fromTo(GROUP[p], { opacity: 0 }, { opacity: 1, duration: 0.22, ease: "power1.out" }, t + (open ? 0.14 : 0.1));
+  }
+  prev = p;
+});
+// key HUD
+[[1.0,6.7],[21.4,23.2],[29.8,34.2],[46.6,48.2]].forEach(([a,b]) => {
+  tl.fromTo("#keys", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, a - 0.25);
+  tl.to("#kc-sp", { y: 3, duration: 0.08 }, a); tl.to("#kc-sp", { y: 0, duration: 0.08 }, b);
+  tl.to("#keys", { opacity: 0, y: 6, duration: 0.25, ease: "power2.in" }, b + 0.1);
+});
+
+// ---------- cursor ----------
+const C = { x: 1380, y: 760 };
+gsap.set("#cur", { x: C.x, y: C.y });
+gsap.set("#keys", { scale: 1.3, transformOrigin: "50% 100%" });
+function move(t, x, y, d){ tl.to("#cur", { x, y, duration: d||0.6, ease: "power2.inOut" }, t); }
+function click(t){ tl.to("#cur-a,#cur-h", { scale: 0.86, duration: 0.07, ease: "power1.in", transformOrigin: "0 0" }, t); tl.to("#cur-a,#cur-h", { scale: 1, duration: 0.12, ease: "power1.out" }, t + 0.08); }
+function hand(t, on){ tl.set("#cur-h", { opacity: on?1:0 }, t); tl.set("#cur-a", { opacity: on?0:1 }, t); }
+
+// ---------- Safari ----------
+gsap.set("#p-orders,#p-prod,#p-done,#mm-safari,#mm-msg,#ap,#b-new,#b-del,#b-rep,#typing,#cv-maya-s", { visibility: "hidden" });
+gsap.set("#saf", { opacity: 0, scale: 0.92, transformOrigin: "50% 60%" });
+gsap.set("#msg", { opacity: 0, scale: 0.92, transformOrigin: "50% 60%" });
+tl.to("#dk-safari", { y: -26, duration: 0.18, ease: "power2.out", yoyo: true, repeat: 3 }, 7.5);
+tl.set("#dot-saf", { opacity: 1 }, 7.6);
+tl.to("#saf", { opacity: 1, scale: 1, duration: 0.32, ease: "power3.out" }, 8.0);
+tl.set("#mm-finder", { opacity: 0 }, 8.0); tl.set("#mm-safari", { opacity: 1 }, 8.0);
+tl.set("#url", { backgroundColor: "#ffffff" }, 8.3); tl.set("#url-ring", { opacity: 1 }, 8.3);
+tl.set("#url-ph", { opacity: 0 }, 8.55);
+tl.set("#url-ring", { opacity: 0 }, 9.7); tl.set("#url", { backgroundColor: "#e8e8ea" }, 9.7);
+tl.set("#url-typed", { opacity: 0 }, 9.7); tl.set("#url-dom", { opacity: 1 }, 9.7);
+tl.fromTo("#url-prog", { opacity: 1, scaleX: 0.05 }, { opacity: 1, scaleX: 1, duration: 0.5, ease: "power2.in" }, 9.7);
+tl.to("#url-prog", { opacity: 0, duration: 0.15 }, 10.2);
+tl.to("#p-orders", { opacity: 1, duration: 0.18 }, 10.05);
+// buy again
+move(11.0, 1510, 380, 0.75); hand(11.7, true); click(12.0);
+tl.to("#buy-again", { backgroundColor: "#3a3a3a", duration: 0.08 }, 12.0);
+tl.to("#p-prod", { opacity: 1, duration: 0.2 }, 12.3); tl.set("#p-orders", { opacity: 0 }, 12.5);
+hand(12.3, false);
+move(12.6, 1112, 717, 0.6); hand(13.15, true); click(13.35);
+tl.set("#qty-n", { innerText: "2" }, 13.42);
+tl.set("#add-t", { innerText: "Add to cart · $34.00" }, 13.42);
+move(13.6, 1390, 715, 0.5); click(14.2);
+tl.to("#add", { backgroundColor: "#2f7d4f", duration: 0.12 }, 14.25);
+tl.set("#add-t", { innerText: "✓ Added to cart" }, 14.27);
+tl.set("#cart-n", { innerText: "2" }, 14.3);
+tl.fromTo("#cart-n", { scale: 1.5 }, { scale: 1, duration: 0.3, ease: "back.out(3)" }, 14.3);
+tl.fromTo("#dim", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 14.6);
+tl.fromTo("#drawer", { x: 480 }, { x: 0, duration: 0.42, ease: "power3.out" }, 14.6);
+hand(14.4, false);
+move(17.2, 1450, 838, 1.2);
+hand(18.3, true);
+// apple pay
+click(23.9);
+tl.fromTo("#ap", { opacity: 0, y: -40 }, { opacity: 1, y: 0, duration: 0.32, ease: "power3.out" }, 24.05);
+hand(24.1, false); move(24.2, 1300, 700, 0.8);
+tl.fromTo("#fp-fillw", { clipPath: "inset(100% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.7, ease: "power1.inOut" }, 25.0);
+tl.to("#fp", { opacity: 0, duration: 0.12 }, 25.75);
+tl.fromTo("#fp-done", { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, 25.78);
+tl.to("#tid-t", { opacity: 0, duration: 0.1 }, 25.75); tl.to("#tid-d", { opacity: 1, duration: 0.15 }, 25.8);
+tl.to("#ap", { opacity: 0, y: -30, duration: 0.28, ease: "power2.in" }, 26.35);
+tl.to("#p-done", { opacity: 1, duration: 0.2 }, 26.6);
+tl.fromTo("#p-done .ck", { scale: 0.5 }, { scale: 1, duration: 0.4, ease: "back.out(2)" }, 26.65);
+
+// ---------- Messages ----------
+move(34.65, 691, 1030, 0.62); click(35.35);
+tl.to("#dk-messages", { y: -26, duration: 0.18, ease: "power2.out", yoyo: true, repeat: 3 }, 35.4);
+tl.set("#dot-msg", { opacity: 1 }, 35.5);
+tl.to("#msg", { opacity: 1, scale: 1, duration: 0.32, ease: "power3.out" }, 35.85);
+tl.set("#mm-safari", { opacity: 0 }, 35.85); tl.set("#mm-msg", { opacity: 1 }, 35.85);
+tl.set("#saf .tl i", { backgroundColor: "#d5d5d8" }, 35.85);
+move(35.95, 520, 262, 0.55); click(36.55);
+tl.to("#cv-gray", { opacity: 0, duration: 0.1 }, 36.6); tl.to("#cv-sel", { opacity: 1, duration: 0.1 }, 36.6);
+tl.set("#cv-maya-s", { opacity: 1 }, 36.6); tl.set("#cv-maya-w", { opacity: 0 }, 36.6);
+move(36.7, 1140, 902, 0.4); click(37.05);
+tl.set("#ms-ring", { opacity: 1 }, 37.1); tl.set("#ms-ph", { opacity: 0 }, 37.2);
+move(37.3, 1240, 820, 0.8);
+// send
+tl.set("#ms-typed", { opacity: 0 }, 39.1);
+tl.set("#ms-ph", { opacity: 1 }, 39.12);
+tl.to("#thread", { y: -88, duration: 0.32, ease: "power3.out" }, 39.1);
+tl.fromTo("#b-new", { opacity: 0, y: 70, scale: 0.92, transformOrigin: "100% 100%" }, { opacity: 1, y: 0, scale: 1, duration: 0.34, ease: "power3.out" }, 39.1);
+tl.to("#b-del", { opacity: 1, duration: 0.2 }, 39.6);
+tl.to("#thread", { y: -154, duration: 0.3, ease: "power3.out" }, 40.0);
+tl.fromTo("#typing", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2)" }, 40.0);
+tl.to("#typing", { opacity: 0, duration: 0.08 }, 41.6);
+tl.fromTo("#b-rep", { opacity: 0, scale: 0.9, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.6)" }, 41.6);
+
+// ---------- end ----------
+tl.to("#end-dim", { opacity: 0.62, duration: 0.6, ease: "power2.inOut" }, 48.7);
+tl.set("#end", { opacity: 1 }, 48.75);
+tl.set("#notch", { opacity: 1 }, 48.75);
+tl.fromTo("#end-shape", { clipPath: "inset(0px 382px 1040px 382px round 0px 0px 13px 13px)" }, { clipPath: "inset(330px 50px 330px 50px round 44px 44px 44px 44px)", duration: 0.85, ease: "expo.inOut" }, 48.8);
+tl.fromTo("#end-c", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power1.out" }, 49.5);
+tl.fromTo("#end-c .wm", { y: 14 }, { y: 0, duration: 0.6, ease: "power3.out" }, 49.5);
+tl.fromTo("#end-c .tg", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 50.1);
+tl.fromTo("#end-c .ht", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 50.5);
+tl.set("#mm-finder", { visibility: "hidden" }, 8.0);
+tl.set("#p-orders", { visibility: "visible" }, 10.049000000000001); tl.set("#p-orders", { visibility: "hidden" }, 12.5);
+tl.set("#p-prod", { visibility: "visible" }, 12.299000000000001); tl.set("#p-prod", { visibility: "hidden" }, 26.85);
+tl.set("#p-done", { visibility: "visible" }, 26.599);
+tl.set("#mm-safari", { visibility: "visible" }, 7.999); tl.set("#mm-safari", { visibility: "hidden" }, 35.85);
+tl.set("#mm-msg", { visibility: "visible" }, 35.849000000000004);
+tl.set("#ap", { visibility: "visible" }, 24.049); tl.set("#ap", { visibility: "hidden" }, 26.65);
+tl.set("#b-new", { visibility: "visible" }, 39.099000000000004);
+tl.set("#b-del", { visibility: "visible" }, 39.599000000000004);
+tl.set("#typing", { visibility: "visible" }, 39.999); tl.set("#typing", { visibility: "hidden" }, 41.7);
+tl.set("#b-rep", { visibility: "visible" }, 41.599000000000004);
+tl.set("#cv-maya-s", { visibility: "visible" }, 36.599000000000004);
+tl.set({}, {}, 54);
+window.__timelines["screen"] = tl;
+
+// ---------- procedural (seek-driven) ----------
+function lvl(who, t){ for (const [id,s,w] of VO){ if (w!==who) continue; const i = Math.floor((t - s)*30); if (i>=0 && i < LV[id].length) return LV[id][i]; } return 0; }
+function voAt(who, t, hold){ let best=null; for (const v of VO){ if (v[2]!==who) continue; if (t >= v[1] - 0.05 && t < v[1] + VDUR[v[0]] + hold) best = v; } return best; }
+function reveal(v, t){ if (!v) return ""; const p = Math.min(1, Math.max(0, (t - v[1]) / (VDUR[v[0]]*0.92))); const n = Math.round(v[3].length * p); let s = v[3].slice(0, n); if (n < v[3].length) s = s.replace(/\S*$/, ""); return s; }
+function tailFit(s, max){ if (s.length <= max) return s; const cut = s.slice(s.length - max + 1); return "…" + cut.replace(/^\S*\s/, ""); }
+const SMOOTH = {};
+function sm(key, target, t){ let v = 0; for (let k = 8; k >= 0; k--) { const tt = t - k/30; const x = key==="h" ? lvl("h", tt) : lvl("f", tt); const r = x > v ? 0.55 : 0.27; v += (x - v) * r; } return v; }
+const ctx = id => { const c = document.getElementById(id); return [c, c.getContext("2d")]; };
+function rgba(c,a){ return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
+const SYS=[56,189,247], SYSL=[143,222,255], THK=[130,140,250], VOI=[250,191,48], VOIL=[255,232,158];
+function drawListen(id, t, level){
+  const [c,g] = ctx(id); g.setTransform(2,0,0,2,0,0); const W = c.width/2, H = c.height/2; g.clearRect(0,0,W,H);
+  const n=25, ins=10, uw=W-ins*2, slot=uw/n, bw=Math.min(3.4,Math.max(2.2,slot*0.44)), mid=H/2, maxH=H-4, minH=3.5;
+  for (let i=0;i<n;i++){ const norm=i/(n-1)*2-1, bell=Math.exp(-norm*norm*2.05);
+    const w1=Math.sin(t*8.4+i*1.15)*.5+.5, w2=Math.sin(t*5.1-i*.73+1.1)*.5+.5, w3=Math.sin(t*13.2+i*1.85)*.5+.5; const raw=w1*.46+w2*.32+w3*.22; const bv=.16+.84*Math.pow(raw,1.45);
+    const idle=.08+.07*(Math.sin(t*2.6+i*.45)*.5+.5); const e=Math.min(1, idle+Math.pow(level,.78)*1.12*bv); const h=minH+(maxH-minH)*bell*e;
+    const x=ins+i*slot+(slot-bw)/2; const inten=Math.min(1,.36+.64*bell*(.4+.6*e));
+    const gr=g.createLinearGradient(0,mid-h/2,0,mid+h/2); gr.addColorStop(0,rgba(SYSL,inten)); gr.addColorStop(.5,rgba(SYS,inten*.94)); gr.addColorStop(1,rgba(SYSL,inten));
+    g.fillStyle=gr; g.beginPath(); g.roundRect(x,mid-h/2,bw,h,bw/2); g.fill(); }
+}
+function drawThink(id, t){
+  const [c,g] = ctx(id); g.setTransform(2,0,0,2,0,0); const W=c.width/2,H=c.height/2; g.clearRect(0,0,W,H);
+  const cx=W/2, cy=H/2, rx=Math.min(W*.31,99), ry=Math.min(H*.24,9.1);
+  g.beginPath(); for(let s=0;s<=84;s++){const u=s/84*Math.PI*2; const px=cx+Math.sin(u)*rx, py=cy+Math.sin(u*2)*ry; s?g.lineTo(px,py):g.moveTo(px,py);} g.strokeStyle=rgba(THK,.3); g.lineWidth=1.8; g.stroke();
+  [[0,SYSL,4.8],[Math.PI*2/3,THK,4.6],[Math.PI*4/3,SYS,4.3]].forEach(([off,col,hr])=>{ const ha=t*1.55+off;
+    for(let k=0;k<22;k++){const f0=k/22,f1=(k+1)/22; const a0=ha-1.05*(1-f0), a1=ha-1.05*(1-f1); g.beginPath(); g.moveTo(cx+Math.sin(a0)*rx, cy+Math.sin(a0*2)*ry); g.lineTo(cx+Math.sin(a1)*rx, cy+Math.sin(a1*2)*ry); const tp=Math.pow(f1,1.7); g.strokeStyle=rgba(col,.62*tp); g.lineWidth=Math.max(1,hr*1.45*tp); g.stroke(); }
+    const hx=cx+Math.sin(ha)*rx, hy=cy+Math.sin(ha*2)*ry; const rg=g.createRadialGradient(hx,hy,.5,hx,hy,hr*2.5); rg.addColorStop(0,rgba(col,.5)); rg.addColorStop(1,rgba(col,0)); g.fillStyle=rg; g.beginPath(); g.arc(hx,hy,hr*2.5,0,7); g.fill();
+    g.fillStyle="rgba(255,255,255,.92)"; g.beginPath(); g.arc(hx,hy,hr,0,7); g.fill(); g.fillStyle=rgba(col,.65); g.beginPath(); g.arc(hx,hy,hr,0,7); g.fill(); });
+}
+function drawSpeak(id, t, level){
+  const [c,g] = ctx(id); g.setTransform(2,0,0,2,0,0); const W=c.width/2,H=c.height/2; g.clearRect(0,0,W,H);
+  const mid=H/2, ins=12, uw=W-ins*2, maxA=(H-4)*.48;
+  [[2.3,4.8,0,.74,1.9,.36,0],[3.1,-6.2,1.4,.9,2.4,.62,0],[1.9,5.5,.7,1,3.2,.98,1]].forEach(([fr,sp,ph,as,lw,op,br])=>{
+    g.beginPath(); for(let s=0;s<=96;s++){const u=s/96; const x=ins+u*uw; const env=Math.pow(Math.sin(u*Math.PI),1.55); const be=.22+Math.pow(level,.78)*.86; const car=Math.sin(u*Math.PI*2*fr-t*sp+ph)+.34*Math.sin(u*Math.PI*2*fr*1.85+t*sp*.7); const v=Math.max(-1,Math.min(1,car*env*be*as)); const y=mid+v*maxA; s?g.lineTo(x,y):g.moveTo(x,y);}
+    const gr=g.createLinearGradient(ins,0,W-ins,0); gr.addColorStop(0,rgba(VOI,.1)); gr.addColorStop(.25,rgba(br?VOIL:VOI,op)); gr.addColorStop(.5,br?rgba([255,255,255],op):rgba(VOIL,op)); gr.addColorStop(.75,rgba(br?VOIL:VOI,op)); gr.addColorStop(1,rgba(VOI,.1));
+    g.strokeStyle=gr; g.lineWidth=lw; g.lineCap="round"; g.stroke(); });
+}
+function drawSpin(t){ const [c,g]=ctx("sp-act"); g.setTransform(2,0,0,2,0,0); g.clearRect(0,0,23,23); const cx=11.5,cy=11.5,r=9;
+  g.beginPath(); g.arc(cx,cy,r,0,7); g.strokeStyle="rgba(255,255,255,.14)"; g.lineWidth=2.5; g.stroke();
+  const b=t*4.2, sw=Math.PI*.92+.38*Math.sin(t*2.4); for(let s=0;s<24;s++){const f0=s/24,f1=(s+1)/24; g.beginPath(); g.arc(cx,cy,r,b+f0*sw,b+f1*sw); g.strokeStyle=rgba(SYS,.15+.85*f1); g.lineWidth=2.8; g.lineCap="round"; g.stroke();}
+  const ta=b+sw; g.fillStyle=rgba(SYSL,1); g.beginPath(); g.arc(cx+Math.cos(ta)*r, cy+Math.sin(ta)*r, 2.2, 0, 7); g.fill(); }
+function drawBeacon(id, col, energy, t){ const [c,g]=ctx(id); g.setTransform(2,0,0,2,0,0); g.clearRect(0,0,22,22); const br=.72+.28*Math.sin(t*3.2), hs=1+energy*.65;
+  const rr=8.9*hs; const rg=g.createRadialGradient(11,11,0,11,11,rr); rg.addColorStop(0,rgba(col,(.26+energy*.28)*br)); rg.addColorStop(1,rgba(col,0)); g.fillStyle=rg; g.beginPath(); g.arc(11,11,Math.min(11,rr),0,7); g.fill();
+  g.fillStyle=rgba(col,1); g.beginPath(); g.arc(11,11,4.1,0,7); g.fill(); }
+const ACT = [[10.4,"Finding your last order"],[11.9,"Buying it again"],[13.0,"Setting quantity to 2"],[14.1,"Adding to cart"],[23.5,"Checking out with Apple Pay"],[24.6,"Waiting for Touch ID"],[25.9,"Placing order"],[35.32,"Opening Messages"],[36.4,"Writing to Maya"],[39.0,"Sending message"],[40.0,"Reading Maya's reply"]];
+const URL_T = "northboundcoffee.com/account/orders", MSG_T = "Running about 10 min late, sorry! See you soon";
+function renderAt(t){
+  const hl = sm("h", 0, t), fl = sm("f", 0, t);
+  const hv = voAt("h", t, 30), fv = voAt("f", t, 30);
+  drawListen("wv-listen", t, hl); drawThink("wv-think", t); drawSpeak("wv-speak", t, fl); drawSpin(t);
+  drawBeacon("bc-listen", SYS, .2+hl*.8, t); drawBeacon("bc-think", THK, .35, t); drawBeacon("bc-speak", VOI, .25+fl*.75, t); drawBeacon("bc-act", SYS, .45, t);
+  const holding = [[1.0,6.7],[21.4,23.2],[29.8,34.2],[46.6,48.2]].some(([a,b]) => t>=a && t<b+0.3);
+  $("#wing-listen").textContent = holding ? "Listening" : "Hold to talk";
+  const lastH = holding ? voAt("h", t, 0.6) : null;
+  $("#cap-listen").textContent = lastH ? tailFit(reveal(lastH, t), 50) : "";
+  $("#cap-speak").textContent = fv ? tailFit(reveal(fv, t), 56) : "";
+  let at = ""; for (const [s,txt] of ACT) if (t >= s) at = txt; $("#at-act").textContent = at;
+  const un = Math.max(0, Math.min(URL_T.length, Math.floor((t - 8.6) / 0.026)));
+  $("#url-typed").innerHTML = URL_T.slice(0, un) + (t>8.3 && t<9.7 && (Math.floor(t*2)%2===0 || un<URL_T.length) ? '<span id="url-caret"></span>' : "");
+  const mn = Math.max(0, Math.min(MSG_T.length, Math.floor((t - 37.25) / 0.038)));
+  $("#ms-typed").innerHTML = MSG_T.slice(0, mn) + (t>37.1 && t<39.1 && (Math.floor(t*2)%2===0 || mn<MSG_T.length) ? '<span id="ms-caret"></span>' : "");
+  document.querySelectorAll("#typing i").forEach((d,i) => { d.style.opacity = (0.35 + 0.65*Math.max(0, Math.sin(t*6 - i*0.9))).toFixed(2); });
+  const ec = document.getElementById("wv-end"); if (ec) drawListen("wv-end", t, t > 49 ? 0.22 + 0.12*Math.sin(t*1.7) : 0);
+}
+window.addEventListener("hf-seek", e => renderAt(e.detail.time));
+renderAt(0);
+})();
+</script>
+</template>

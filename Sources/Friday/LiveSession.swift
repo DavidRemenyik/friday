@@ -1,0 +1,207 @@
+import Foundation
+
+@MainActor
+final class LiveSession {
+    enum Event {
+        case ready(resumed: Bool)
+        case audio(Data)
+        case inputText(String)
+        case outputText(String)
+        case userStoppedSpeaking
+        case interrupted
+        case turnComplete
+        case toolCalls([JSON])
+        case toolCallsCancelled([String])
+        case reconnecting
+        case closed(String)
+    }
+
+    var onEvent: (Event) -> Void = { _ in }
+    private(set) var reconnects = 0
+    private(set) var isReady = false
+
+    private let instruction: String
+    private let declarations: [JSON]
+    private var socket: URLSessionWebSocketTask?
+    private var handle: String?
+    private var wanted = false
+    private var epoch = 0
+    private var failures = 0
+    private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
+
+    init(instruction: String, declarations: [JSON]) {
+        self.instruction = instruction
+        self.declarations = declarations
+    }
+
+    func open() {
+        wanted = true
+        connect()
+    }
+
+    func close() {
+        wanted = false
+        epoch += 1
+        isReady = false
+        socket?.cancel(with: .normalClosure, reason: nil)
+        socket = nil
+    }
+
+    func dropConnection() {
+        socket?.cancel(with: .abnormalClosure, reason: nil)
+    }
+
+    func sendAudio(_ pcm: Data) {
+        guard isReady else { return }
+        send(["realtimeInput": ["audio": ["mimeType": "audio/pcm;rate=16000", "data": pcm.base64EncodedString()]]])
+    }
+
+    func endAudioStream() {
+        guard isReady else { return }
+        send(["realtimeInput": ["audioStreamEnd": true]])
+    }
+
+    func sendFrame(_ jpeg: Data) {
+        guard isReady else { return }
+        send(["realtimeInput": ["video": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]])
+    }
+
+    func sendText(_ text: String) {
+        guard isReady else { return }
+        send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true]])
+    }
+
+    func sendToolResponses(_ responses: [JSON]) {
+        guard isReady else { return }
+        send(["toolResponse": ["functionResponses": responses]])
+    }
+
+    private func setup() -> JSON {
+        let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
+        return [
+            "model": "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
+            "generationConfig": [
+                "responseModalities": ["AUDIO"],
+                "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
+            ],
+            "systemInstruction": ["parts": [["text": instruction]]],
+            "tools": [["functionDeclarations": declarations]],
+            "inputAudioTranscription": JSON(),
+            "outputAudioTranscription": JSON(),
+            "contextWindowCompression": ["slidingWindow": JSON()],
+            "sessionResumption": resumption,
+        ]
+    }
+
+    private func connect() {
+        epoch += 1
+        let mine = epoch
+        isReady = false
+        Task { [weak self] in
+            guard let self else { return }
+            var opened: URLSessionWebSocketTask?
+            do {
+                let token = try await GoogleAuth.shared.token()
+                guard mine == self.epoch, self.wanted else { return }
+                let address = "wss://\(Config.liveLocation)-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
+                var request = URLRequest(url: URL(string: address)!)
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
+                let socket = URLSession.shared.webSocketTask(with: request)
+                socket.maximumMessageSize = 32 * 1024 * 1024
+                opened = socket
+                self.socket = socket
+                socket.resume()
+                self.send(["setup": self.setup()])
+                while true {
+                    let message = try await socket.receive()
+                    guard mine == self.epoch else { return }
+                    switch message {
+                    case .data(let data): self.receive(data)
+                    case .string(let text): self.receive(Data(text.utf8))
+                    @unknown default: break
+                    }
+                }
+            } catch {
+                guard mine == self.epoch, self.wanted else { return }
+                let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                self.lost(reason.isEmpty ? error.localizedDescription : reason)
+            }
+        }
+    }
+
+    private func lost(_ reason: String) {
+        isReady = false
+        failures += 1
+        Log.write("live: connection lost (\(failures)): \(reason)")
+        if failures > 5 {
+            wanted = false
+            onEvent(.closed(reason))
+            return
+        }
+        if failures >= 2 { handle = nil }
+        reconnects += 1
+        onEvent(.reconnecting)
+        let delay = UInt64(failures) * 400_000_000
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard let self, self.wanted else { return }
+            self.connect()
+        }
+    }
+
+    private func receive(_ data: Data) {
+        guard let message = decodeJSON(data) else { return }
+        if LiveSession.traces {
+            let content = (message["serverContent"] as? JSON)?.keys.sorted().joined(separator: ",") ?? ""
+            Log.write("live trace: \(message.keys.sorted().joined(separator: ",")) [\(content)]")
+        }
+        if message["setupComplete"] != nil {
+            isReady = true
+            failures = 0
+            Log.write("live: ready (resumed: \(handle != nil))")
+            onEvent(.ready(resumed: handle != nil))
+        }
+        if let update = message["sessionResumptionUpdate"] as? JSON,
+           (update["resumable"] as? Bool) == true, let fresh = update["newHandle"] as? String, !fresh.isEmpty {
+            handle = fresh
+        }
+        if message["goAway"] != nil {
+            Log.write("live: server asked to reconnect")
+            reconnects += 1
+            socket?.cancel(with: .normalClosure, reason: nil)
+            connect()
+            return
+        }
+        if let activity = message["voiceActivity"] as? JSON, (activity["type"] as? String) == "ACTIVITY_END" {
+            onEvent(.userStoppedSpeaking)
+        }
+        if let call = message["toolCall"] as? JSON, let calls = call["functionCalls"] as? [JSON] {
+            onEvent(.toolCalls(calls))
+        }
+        if let cancellation = message["toolCallCancellation"] as? JSON, let ids = cancellation["ids"] as? [String] {
+            onEvent(.toolCallsCancelled(ids))
+        }
+        guard let content = message["serverContent"] as? JSON else { return }
+        if (content["interrupted"] as? Bool) == true { onEvent(.interrupted) }
+        if let heard = (content["inputTranscription"] as? JSON)?["text"] as? String { onEvent(.inputText(heard)) }
+        if let said = (content["outputTranscription"] as? JSON)?["text"] as? String { onEvent(.outputText(said)) }
+        for part in ((content["modelTurn"] as? JSON)?["parts"] as? [JSON]) ?? [] {
+            if let encoded = (part["inlineData"] as? JSON)?["data"] as? String, let audio = Data(base64Encoded: encoded) {
+                onEvent(.audio(audio))
+            }
+        }
+        if (content["turnComplete"] as? Bool) == true { onEvent(.turnComplete) }
+    }
+
+    private func send(_ message: JSON) {
+        guard let socket, let text = String(data: encodeJSON(message), encoding: .utf8) else { return }
+        if LiveSession.traces {
+            let inner = (message.values.first as? JSON)?.keys.sorted().joined(separator: ",") ?? ""
+            Log.write("live trace: send \(message.keys.first ?? "") [\(inner)] \(text.count) chars")
+        }
+        socket.send(.string(text)) { failure in
+            if let failure { Log.write("live: send failed: \(failure.localizedDescription)") }
+        }
+    }
+}

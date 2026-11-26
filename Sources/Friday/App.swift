@@ -1,0 +1,182 @@
+import AppKit
+import AVFoundation
+import Carbon
+import Combine
+import FridayUI
+import ServiceManagement
+
+enum Hotkeys {
+    private static var handlers: [UInt32: (key: Int, pressed: () -> Void, released: () -> Void)] = [:]
+    private static var down: Set<UInt32> = []
+    private static var installed = false
+
+    static func register(id: UInt32, key: Int, modifiers: Int, pressed: @escaping () -> Void, released: @escaping () -> Void = {}) {
+        if !installed {
+            installed = true
+            var specs = [
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+            ]
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var hotKey = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                  MemoryLayout<EventHotKeyID>.size, nil, &hotKey)
+                if GetEventKind(event) == UInt32(kEventHotKeyReleased) { Hotkeys.release(hotKey.id) } else { Hotkeys.press(hotKey.id) }
+                return noErr
+            }, specs.count, &specs, nil, nil)
+        }
+        handlers[id] = (key, pressed, released)
+        var reference: EventHotKeyRef?
+        RegisterEventHotKey(UInt32(key), UInt32(modifiers), EventHotKeyID(signature: OSType(0x4652_4459), id: id),
+                            GetApplicationEventTarget(), 0, &reference)
+    }
+
+    private static func press(_ id: UInt32) {
+        guard let handler = handlers[id], !down.contains(id) else { return }
+        down.insert(id)
+        handler.pressed()
+        watchForRelease(id, key: CGKeyCode(handler.key))
+    }
+
+    private static func release(_ id: UInt32) {
+        guard let handler = handlers[id], down.remove(id) != nil else { return }
+        handler.released()
+    }
+
+    private static func watchForRelease(_ id: UInt32, key: CGKeyCode) {
+        var seenDown = false
+        Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { timer in
+            guard down.contains(id) else {
+                timer.invalidate()
+                return
+            }
+            if CGEventSource.keyState(.combinedSessionState, key: key) {
+                seenDown = true
+            } else if seenDown {
+                timer.invalidate()
+                release(id)
+            }
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let agent = Agent(headless: false)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var phaseWatch: AnyCancellable?
+    private var launchedAtLogin = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        launchedAtLogin = launch?.eventID == AEEventID(kAEOpenApplication)
+            && launch?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        agent.toggle()
+        return false
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        IslandController.shared.install(state: agent.state)
+
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+        phaseWatch = agent.state.$phase.sink { [weak self] phase in
+            let symbol = phase == .idle ? "waveform.circle" : "waveform.circle.fill"
+            self?.statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Friday")
+        }
+
+        Hotkeys.register(id: 1, key: kVK_Space, modifiers: controlKey | optionKey,
+                         pressed: { [weak self] in self?.agent.talkKeyDown() },
+                         released: { [weak self] in self?.agent.talkKeyUp() })
+        Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })
+
+        if !Computer.isTrusted {
+            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        }
+        if !Screen.hasPermission { CGRequestScreenCaptureAccess() }
+        Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
+        if !launchedAtLogin { agent.start() }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let state = agent.state
+        let status = state.phase == .error ? "Error: \(state.errorText)" : "Friday is \(state.phase.rawValue)"
+        menu.addItem(disabled(state.runningTasks > 0 ? "\(status) · \(state.runningTasks) task(s) running" : status))
+        menu.addItem(.separator())
+        menu.addItem(item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation), key: " ", modifiers: [.control, .option]))
+        menu.addItem(disabled("Tap ⌃⌥Space to open or close · hold it to talk"))
+        menu.addItem(item("Stop Everything", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
+        menu.addItem(.separator())
+
+        let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        menu.addItem(permission("Microphone", granted: microphone, pane: "Privacy_Microphone"))
+        menu.addItem(permission("Screen Recording", granted: Screen.hasPermission, pane: "Privacy_ScreenCapture"))
+        menu.addItem(permission("Accessibility", granted: Computer.isTrusted, pane: "Privacy_Accessibility"))
+        menu.addItem(.separator())
+
+        let voices = NSMenuItem(title: "Voice", action: nil, keyEquivalent: "")
+        voices.submenu = NSMenu()
+        for voice in Config.voices {
+            let choice = item(voice, #selector(chooseVoice(_:)))
+            choice.state = voice == Config.voice ? .on : .off
+            voices.submenu?.addItem(choice)
+        }
+        menu.addItem(voices)
+        let login = item("Launch at Login", #selector(toggleLogin))
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+        menu.addItem(item("Open Memory Folder", #selector(openMemory)))
+        menu.addItem(disabled("Google Cloud project: \(Config.project.isEmpty ? "not set" : Config.project)"))
+        menu.addItem(.separator())
+        menu.addItem(item("Quit Friday", #selector(quit), key: "q", modifiers: [.command]))
+    }
+
+    private func item(_ title: String, _ action: Selector, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        item.target = self
+        return item
+    }
+
+    private func disabled(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    private func permission(_ name: String, granted: Bool, pane: String) -> NSMenuItem {
+        let item = item("\(granted ? "✓" : "✗")  \(name)\(granted ? "" : " — click to allow")", #selector(openPrivacyPane(_:)))
+        item.representedObject = pane
+        return item
+    }
+
+    @objc private func toggleConversation() { agent.toggle() }
+    @objc private func stopEverything() { agent.stopEverything() }
+    @objc private func quit() {
+        agent.stopEverything()
+        NSApp.terminate(nil)
+    }
+
+    @objc private func chooseVoice(_ sender: NSMenuItem) { Config.voice = sender.title }
+
+    @objc private func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+        } catch {
+            Log.write("app: launch at login failed: \(error.localizedDescription)")
+        }
+    }
+
+    @objc private func openMemory() { NSWorkspace.shared.open(Config.home) }
+
+    @objc private func openPrivacyPane(_ sender: NSMenuItem) {
+        guard let pane = sender.representedObject as? String,
+              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+}

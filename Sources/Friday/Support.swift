@@ -1,0 +1,82 @@
+import Foundation
+
+typealias JSON = [String: Any]
+
+struct FridayError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+func encodeJSON(_ value: Any) -> Data {
+    (try? JSONSerialization.data(withJSONObject: value)) ?? Data("{}".utf8)
+}
+
+func decodeJSON(_ data: Data) -> JSON? {
+    (try? JSONSerialization.jsonObject(with: data)) as? JSON
+}
+
+enum Config {
+    static let home: URL = {
+        let base: URL
+        if let override = ProcessInfo.processInfo.environment["FRIDAY_HOME"], !override.isEmpty {
+            base = URL(fileURLWithPath: override)
+        } else {
+            base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Friday")
+        }
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }()
+
+    static let gcloudDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/gcloud")
+
+    static let project: String = {
+        if let saved = UserDefaults.standard.string(forKey: "project"), !saved.isEmpty { return saved }
+        let configFile = gcloudDirectory.appendingPathComponent("configurations/config_default")
+        if let text = try? String(contentsOf: configFile, encoding: .utf8) {
+            for line in text.split(separator: "\n") {
+                let pair = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                if pair.count == 2, pair[0] == "project" { return pair[1] }
+            }
+        }
+        return ""
+    }()
+
+    static var voice: String {
+        get { UserDefaults.standard.string(forKey: "voice") ?? "Aoede" }
+        set { UserDefaults.standard.set(newValue, forKey: "voice") }
+    }
+
+    static let liveLocation = "us-central1"
+    static let liveModel = "gemini-3.8-live"
+    static let workerModel = "gemini-3.8-flash"
+    static let memoryModel = "gemini-3.5-flash-lite"
+    static let voices = ["Aoede", "Kore", "Leda", "Puck", "Charon", "Fenrir"]
+}
+
+enum Log {
+    private static let queue = DispatchQueue(label: "friday.log")
+    private static let file: FileHandle? = {
+        let url = Config.home.appendingPathComponent("friday.log")
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        let handle = try? FileHandle(forWritingTo: url)
+        handle?.seekToEndOfFile()
+        return handle
+    }()
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    static func write(_ text: String) {
+        queue.sync {
+            let line = Data("\(formatter.string(from: Date())) \(text)\n".utf8)
+            FileHandle.standardError.write(line)
+            file?.write(line)
+        }
+    }
+}

@@ -1,0 +1,47 @@
+[
+ {
+  "id": "h1",
+  "who": "human",
+  "text": "Hey Friday, I'm almost out of coffee. Can you reorder the beans I got last time?"
+ },
+ {
+  "id": "f1",
+  "who": "friday",
+  "text": "Sure. Pulling up your last order from Northbound."
+ },
+ {
+  "id": "f2",
+  "who": "friday",
+  "text": "Two bags of the Yirgacheffe are in your cart. Thirty-eight forty with shipping. Want me to check out?"
+ },
+ {
+  "id": "h2",
+  "who": "human",
+  "text": "Yeah, go for it."
+ },
+ {
+  "id": "f3",
+  "who": "friday",
+  "text": "Done. They'll arrive Thursday."
+ },
+ {
+  "id": "h3",
+  "who": "human",
+  "text": "Perfect. Oh, and text Maya that I'm running ten minutes late."
+ },
+ {
+  "id": "f4",
+  "who": "friday",
+  "text": "On it."
+ },
+ {
+  "id": "f5",
+  "who": "friday",
+  "text": "Sent. Maya says no worries, she'll grab a table."
+ },
+ {
+  "id": "h4",
+  "who": "human",
+  "text": "You're the best."
+ }
+]

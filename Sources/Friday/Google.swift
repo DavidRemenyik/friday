@@ -1,0 +1,81 @@
+import Foundation
+
+actor GoogleAuth {
+    static let shared = GoogleAuth()
+    private var cached: (token: String, expires: Date)?
+
+    func token() async throws -> String {
+        if let cached, cached.expires > Date().addingTimeInterval(120) { return cached.token }
+        let file = Config.gcloudDirectory.appendingPathComponent("application_default_credentials.json")
+        guard let data = try? Data(contentsOf: file), let credentials = decodeJSON(data),
+              let clientID = credentials["client_id"] as? String,
+              let clientSecret = credentials["client_secret"] as? String,
+              let refreshToken = credentials["refresh_token"] as? String
+        else {
+            throw FridayError("No gcloud user credentials found. Run: gcloud auth application-default login")
+        }
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "refresh_token"),
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "client_secret", value: clientSecret),
+            URLQueryItem(name: "refresh_token", value: refreshToken),
+        ]
+        request.httpBody = Data((form.percentEncodedQuery ?? "").utf8)
+        let (body, _) = try await URLSession.shared.data(for: request)
+        guard let reply = decodeJSON(body), let token = reply["access_token"] as? String else {
+            let detail = String(data: body, encoding: .utf8) ?? ""
+            throw FridayError("Google sign-in refresh failed: \(detail.prefix(200)). Run: gcloud auth application-default login")
+        }
+        let lifetime = (reply["expires_in"] as? Double) ?? 3000
+        cached = (token, Date().addingTimeInterval(lifetime))
+        return token
+    }
+}
+
+enum Vertex {
+    static func generate(model: String, body: JSON) async throws -> JSON {
+        let token = try await GoogleAuth.shared.token()
+        let address = "https://aiplatform.googleapis.com/v1/projects/\(Config.project)/locations/global/publishers/google/models/\(model):generateContent"
+        var request = URLRequest(url: URL(string: address)!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = encodeJSON(body)
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let reply = decodeJSON(data) else {
+            throw FridayError("Vertex \(model) returned an unreadable reply")
+        }
+        if let failure = reply["error"] as? JSON {
+            throw FridayError("Vertex \(model): \(failure["message"] as? String ?? "unknown error")")
+        }
+        return reply
+    }
+
+    static func content(of reply: JSON) -> JSON? {
+        ((reply["candidates"] as? [JSON])?.first)?["content"] as? JSON
+    }
+
+    static func text(of content: JSON?) -> String {
+        let parts = (content?["parts"] as? [JSON]) ?? []
+        return parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined()
+    }
+
+    static func structured(model: String, instruction: String, prompt: String) async throws -> JSON {
+        let reply = try await generate(model: model, body: [
+            "systemInstruction": ["parts": [["text": instruction]]],
+            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "generationConfig": ["responseMimeType": "application/json"],
+        ])
+        let raw = text(of: content(of: reply))
+        guard let parsed = decodeJSON(Data(raw.utf8)) else {
+            throw FridayError("Vertex \(model) did not return JSON: \(raw.prefix(200))")
+        }
+        return parsed
+    }
+}

@@ -1,0 +1,151 @@
+import AppKit
+import ScreenCaptureKit
+
+enum Screen {
+    static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
+
+    static func capture(maxWidth: Double = 1440) async throws -> Data {
+        try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth) } }
+    }
+
+    private static let queue = SerialQueue()
+    private static let lock = NSLock()
+    private static var pinned: (display: CGDirectDisplayID, pointerDisplay: CGDirectDisplayID)?
+
+    struct Display {
+        let id: CGDirectDisplayID
+        let number: Int
+        let frame: CGRect
+        let summary: String
+    }
+
+    static func displays() -> [Display] {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &ids, &count)
+        let sorted = ids.prefix(Int(count)).sorted { CGDisplayBounds($0).minX < CGDisplayBounds($1).minX }
+        let main = CGDisplayBounds(CGMainDisplayID())
+        return sorted.enumerated().map { index, id in
+            let frame = CGDisplayBounds(id)
+            var place = "main"
+            if id != CGMainDisplayID() {
+                let dx = frame.midX - main.midX
+                let dy = frame.midY - main.midY
+                place = abs(dx) >= abs(dy) ? (dx < 0 ? "left of the main one" : "right of the main one") : (dy < 0 ? "above the main one" : "below the main one")
+            }
+            let kind = CGDisplayIsBuiltin(id) != 0 ? "built-in" : "external"
+            return Display(id: id, number: index + 1, frame: frame, summary: "screen \(index + 1): \(kind), \(place)")
+        }
+    }
+
+    static func number(of point: CGPoint) -> Int? {
+        displays().first { $0.frame.contains(point) }?.number
+    }
+
+    static var shownNumber: Int {
+        let id = shownDisplay()
+        return displays().first { $0.id == id }?.number ?? 1
+    }
+
+    static func show(_ number: Int) -> JSON {
+        let list = displays()
+        lock.lock()
+        defer { lock.unlock() }
+        if number == 0 {
+            pinned = nil
+            Computer.shared.setCaptureFrame(CGDisplayBounds(pointerDisplay()))
+            return ["ok": true, "showing": "the screen with the pointer"]
+        }
+        guard let display = list.first(where: { $0.number == number }) else {
+            return ["error": "There is no screen \(number); screens: \(list.map(\.summary).joined(separator: "; "))"]
+        }
+        pinned = (display.id, pointerDisplay())
+        Computer.shared.setCaptureFrame(display.frame)
+        return ["ok": true, "showing": display.summary, "note": "The next screen image shows it. It switches back to following the pointer when the pointer moves to another screen."]
+    }
+
+    private static func pointerDisplay() -> CGDirectDisplayID {
+        let point = CGEvent(source: nil)?.location ?? .zero
+        var id: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        CGGetDisplaysWithPoint(point, 1, &id, &count)
+        return count > 0 ? id : CGMainDisplayID()
+    }
+
+    private static func shownDisplay() -> CGDirectDisplayID {
+        let pointer = pointerDisplay()
+        lock.lock()
+        defer { lock.unlock() }
+        guard let pin = pinned else { return pointer }
+        if pin.pointerDisplay == pointer { return pin.display }
+        pinned = nil
+        return pointer
+    }
+
+    private static func grab(maxWidth: Double) async throws -> Data {
+        let shown = shownDisplay()
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == shown }) ?? content.displays.first else {
+            throw FridayError("No display available for capture")
+        }
+        let own = content.applications.filter { $0.processID == getpid() }
+        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+        let scale = min(1, maxWidth / Double(display.width))
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(Double(display.width) * scale)
+        configuration.height = Int(Double(display.height) * scale)
+        configuration.showsCursor = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.6]) else {
+            throw FridayError("Could not encode the screen capture")
+        }
+        if shownDisplay() == display.displayID { Computer.shared.setCaptureFrame(display.frame) }
+        return jpeg
+    }
+}
+
+actor SerialQueue {
+    private var tail: Task<Void, Never>?
+
+    func next<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        let previous = tail
+        let current = Task { () throws -> Value in
+            await previous?.value
+            return try await work()
+        }
+        tail = Task { _ = try? await current.value }
+        return try await current.value
+    }
+}
+
+func withDeadline<Value: Sendable>(seconds: Double, _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
+    let once = Once()
+    return try await withCheckedThrowingContinuation { continuation in
+        Task {
+            do {
+                let value = try await work()
+                if once.claim() { continuation.resume(returning: value) }
+            } catch {
+                if once.claim() { continuation.resume(throwing: error) }
+            }
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if once.claim() { continuation.resume(throwing: FridayError("Timed out after \(Int(seconds)) seconds")) }
+        }
+    }
+}
+
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if claimed { return false }
+        claimed = true
+        return true
+    }
+}
