@@ -25,7 +25,7 @@ struct FacePose {
     var right = EyePose()
     var offset = CGPoint.zero
     var stretch: Double = 1
-    var sleeping = false
+    var snore: Double = 0
 }
 
 public enum FaceMood: String, CaseIterable, Identifiable, Sendable {
@@ -64,9 +64,9 @@ public enum FaceMood: String, CaseIterable, Identifiable, Sendable {
     fileprivate var tricks: [FaceTrick] {
         switch self {
         case .happy: return [.dream, .heart, .wink, .peek, .yawn, .snore]
-        case .playful: return [.wink, .lookAround, .roll, .heart, .startle, .peek, .dream]
+        case .playful: return [.wink, .lookAround, .roll, .heart, .startle, .peek, .dream, .snore]
         case .calm: return [.peek, .yawn, .snore, .dream]
-        case .sassy: return [.roll, .peek, .yawn, .lookAround]
+        case .sassy: return [.roll, .peek, .yawn, .lookAround, .snore]
         }
     }
 }
@@ -83,7 +83,7 @@ private enum FaceTrick {
         case .dream: return 2.4
         case .heart: return 1.8
         case .yawn: return 2.4
-        case .snore: return 2.4
+        case .snore: return 4.0
         case .startle: return 1.4
         }
     }
@@ -261,6 +261,7 @@ final class FaceBrain {
                         pose.offset.y += env * 0.8
                     case .snore:
                         pose.offset.y -= sin(p * .pi) * 1.6
+                        pose.snore = env
                     case .startle:
                         openL = max(openL, 1.3 * env)
                         openR = openL
@@ -271,7 +272,6 @@ final class FaceBrain {
             }
         }
 
-        pose.sleeping = asleep && openL < 0.2 && openR < 0.2 && shapeL != .heart
         pose.left = EyePose(open: openL, look: lookL, shape: shapeL, pupil: pupil)
         pose.right = EyePose(open: openR, look: lookR, shape: shapeR, pupil: pupil)
         return pose
@@ -347,13 +347,13 @@ enum FaceRenderer {
             drawEye(eye, avatar: avatar, mood: mood, at: CGPoint(x: ex, y: cy), width: w, height: h * pose.stretch, tint: tint, ink: ink, in: &context)
         }
 
-        if pose.sleeping {
+        if pose.snore > 0 {
             for k in 0..<2 {
                 let p = (t * 0.4 + Double(k) * 0.5).truncatingRemainder(dividingBy: 1)
                 let at = CGPoint(x: cx + gap / 2 + w * (0.7 + 0.5 * p), y: cy - h * (0.45 + 0.5 * p))
                 let letter = Text("z")
                     .font(.system(size: w * (0.6 + 0.4 * p), weight: .heavy, design: .rounded))
-                    .foregroundColor(tint.opacity(sin(p * .pi) * 0.8))
+                    .foregroundColor(tint.opacity(sin(p * .pi) * 0.8 * pose.snore))
                 context.draw(letter, at: at)
             }
         }
