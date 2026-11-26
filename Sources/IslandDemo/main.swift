@@ -4,10 +4,21 @@ import FridayUI
 
 private struct DemoOptions {
     var fixedPhase: AgentPhase?
+    var edge: DropEdge?
+    var fraction: CGFloat = 0.5
+    var hover = false
+    var onboarding = false
+    var today = false
+    var nudge = false
+    var micClosed = false
     var captionOverride: String?
     var actionOverride: String?
     var tasksOverride: Int?
     var errorOverride: String?
+
+    var holdsStaticState: Bool {
+        fixedPhase != nil || edge != nil || hover || onboarding || today || nudge || micClosed
+    }
 
     static func parse(arguments: [String]) -> DemoOptions {
         var opts = DemoOptions()
@@ -25,6 +36,30 @@ private struct DemoOptions {
                     fputs("Unknown phase. Valid values: \(valid)\n", stderr)
                     exit(2)
                 }
+            case "--edge":
+                if let name = next, let edge = DropEdge(rawValue: name.lowercased()) {
+                    opts.edge = edge
+                    i += 1
+                } else {
+                    let valid = DropEdge.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown edge. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--fraction":
+                if let val = next, let num = Double(val) {
+                    opts.fraction = CGFloat(min(1, max(0, num)))
+                    i += 1
+                }
+            case "--hover":
+                opts.hover = true
+            case "--onboarding":
+                opts.onboarding = true
+            case "--today":
+                opts.today = true
+            case "--nudge":
+                opts.nudge = true
+            case "--mic-closed":
+                opts.micClosed = true
             case "--caption":
                 if let val = next {
                     opts.captionOverride = val
@@ -83,7 +118,71 @@ private let options = DemoOptions.parse(arguments: CommandLine.arguments)
 
 MainActor.assumeIsolated {
     let state = AppState.shared
+
+    state.perform = { action in
+        print("DEMO_ACTION \(action.rawValue)")
+        fflush(stdout)
+        if action == .today {
+            TodayPanel.shared.toggle(state: state)
+        } else if action == .chat && !state.nudge.isEmpty {
+            state.nudge = ""
+        }
+    }
+
+    state.onboardingAction = { id in
+        print("DEMO_ONBOARDING \(id)")
+        fflush(stdout)
+        let targetID = id == "memory-skip" ? "memory" : id
+        if let idx = state.onboarding.firstIndex(where: { $0.id == targetID }) {
+            state.onboarding[idx].done.toggle()
+        }
+    }
+
+    state.toggleTodo = { id in
+        if let idx = state.today.firstIndex(where: { $0.id == id }) {
+            state.today[idx].done.toggle()
+        }
+    }
+
+    state.addTodo = { text in
+        state.today.append(TodoItem(id: UUID().uuidString, text: text, source: "Manual", done: false))
+    }
+
+    state.editTodo = { id, text in
+        if let idx = state.today.firstIndex(where: { $0.id == id }) {
+            state.today[idx].text = text
+        }
+    }
+
     IslandController.shared.install(state: state)
+
+    if let edge = options.edge {
+        IslandController.shared.setEdge(edge, fraction: options.fraction, persist: false)
+    }
+
+    if options.nudge {
+        state.nudge = "Gate changed to B14 for your 3:20 PM flight."
+    }
+
+    if options.onboarding {
+        state.onboarding = [
+            OnboardingItem(id: "microphone", title: "Microphone", detail: "Needed to hear you speak", done: true),
+            OnboardingItem(id: "screen", title: "Screen Recording", detail: "Lets Friday see what you're looking at", done: true),
+            OnboardingItem(id: "accessibility", title: "Accessibility", detail: "Allows clicking and typing in apps", done: false, actionTitle: "Grant"),
+            OnboardingItem(id: "account", title: "Sign in", detail: "Connect your Friday account", done: false, actionTitle: "Sign in"),
+            OnboardingItem(id: "memory", title: "Personalize memory", detail: "Seed from git, name and local projects", done: false, actionTitle: "Yes"),
+        ]
+        state.onboardingHint = "Hold ⌃⌥Space and ask me anything"
+    }
+
+    if options.today {
+        state.today = [
+            TodoItem(id: "t1", text: "Reply to Sara about Thursday launch notes", source: "Mail: Sara Berg", done: true),
+            TodoItem(id: "t2", text: "Review Q2 pricing sheet before 3 PM", source: "Slack: #product", done: false),
+            TodoItem(id: "t3", text: "Book dentist follow-up for next week", source: "Conversation", done: false),
+            TodoItem(id: "t4", text: "Send updated flight receipt to finance", source: "Mail: Travel", done: false),
+        ]
+    }
 
     let stages: [DemoStage] = [
         DemoStage(phase: .idle, duration: 2.2, caption: "", actionText: "", runningTasks: 0, errorText: ""),
@@ -101,6 +200,7 @@ MainActor.assumeIsolated {
     @MainActor
     func applyFixedPhase(_ phase: AgentPhase) {
         state.phase = phase
+        state.micClosed = options.micClosed
         state.micLevel = 0
         state.outLevel = 0
         switch phase {
@@ -109,23 +209,13 @@ MainActor.assumeIsolated {
             state.actionText = options.actionOverride ?? ""
             state.runningTasks = options.tasksOverride ?? 0
             state.errorText = options.errorOverride ?? ""
-        case .connecting:
-            state.caption = options.captionOverride ?? ""
-            state.actionText = ""
-            state.runningTasks = 0
-            state.errorText = ""
-        case .listening:
-            state.caption = options.captionOverride ?? ""
-            state.actionText = ""
-            state.runningTasks = 0
-            state.errorText = ""
-        case .thinking:
+        case .connecting, .listening, .thinking:
             state.caption = options.captionOverride ?? ""
             state.actionText = ""
             state.runningTasks = 0
             state.errorText = ""
         case .speaking:
-            state.caption = options.captionOverride ?? "On it. Your Tuesday afternoon is clear, and I pulled up three nonstop flights."
+            state.caption = options.captionOverride ?? "On it. Your Tuesday afternoon is clear."
             state.actionText = ""
             state.runningTasks = 0
             state.errorText = ""
@@ -146,10 +236,17 @@ MainActor.assumeIsolated {
     var elapsedInStage: TimeInterval = 0
     var simTime: Double = 0
 
-    if let fixed = options.fixedPhase {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            MainActor.assumeIsolated {
-                applyFixedPhase(fixed)
+    if options.holdsStaticState {
+        let phase = options.fixedPhase ?? .idle
+        applyFixedPhase(phase)
+        if options.hover {
+            IslandController.shared.setForcedHover(true, action: .talk)
+        }
+        if options.today {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                MainActor.assumeIsolated {
+                    TodayPanel.shared.show(state: state)
+                }
             }
         }
     } else {
@@ -165,7 +262,7 @@ MainActor.assumeIsolated {
         MainActor.assumeIsolated {
             simTime += 0.05
 
-            if options.fixedPhase == nil {
+            if !options.holdsStaticState {
                 elapsedInStage += 0.05
                 if elapsedInStage >= stages[stageIndex].duration {
                     elapsedInStage = 0
@@ -181,7 +278,7 @@ MainActor.assumeIsolated {
 
             switch state.phase {
             case .listening:
-                state.micLevel = SpeechEnvelope.level(at: simTime, seed: 0.4)
+                state.micLevel = state.micClosed ? 0 : SpeechEnvelope.level(at: simTime, seed: 0.4)
                 state.outLevel = 0
             case .speaking:
                 state.micLevel = 0

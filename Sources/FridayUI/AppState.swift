@@ -82,6 +82,8 @@ public final class AppState: ObservableObject {
     public var onboardingAction: (String) -> Void = { _ in }
     /// Called with a TodoItem id when it is ticked or unticked.
     public var toggleTodo: (String) -> Void = { _ in }
+    public var addTodo: (String) -> Void = { _ in }
+    public var editTodo: (String, String) -> Void = { _, _ in }
 
     public init() {}
 }
