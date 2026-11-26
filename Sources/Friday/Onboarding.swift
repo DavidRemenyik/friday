@@ -130,7 +130,7 @@ final class Onboarding {
             save()
         }
         if state.onboarding != rows { state.onboarding = rows }
-        let hint = ready ? "Hold ⌃⌥Space and ask me anything, for example “What can you do?” Then release to hear my answer." : ""
+        let hint = ready ? "Hold the right ⌥ key and ask me anything, for example “What can you do?” Then release to hear my answer." : ""
         if state.onboardingHint != hint { state.onboardingHint = hint }
         let justReady = ready && !lessonReady
         lessonReady = ready

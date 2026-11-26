@@ -60,6 +60,50 @@ enum Hotkeys {
     }
 }
 
+enum TalkKey {
+    private static var monitors: [Any] = []
+    private static var down = false
+    private static var chord = false
+    private static var started = false
+    private static var pending: DispatchWorkItem?
+
+    static func install(pressed: @escaping () -> Void, released: @escaping () -> Void, cancelled: @escaping () -> Void) {
+        let handle: (NSEvent) -> Void = { event in
+            if event.type == .keyDown {
+                guard down, !chord else { return }
+                chord = true
+                pending?.cancel()
+                if started { cancelled() }
+                return
+            }
+            guard event.keyCode == UInt16(kVK_RightOption) else { return }
+            if !down {
+                down = true
+                chord = false
+                started = false
+                let work = DispatchWorkItem {
+                    guard down, !chord else { return }
+                    started = true
+                    pressed()
+                }
+                pending = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            } else {
+                down = false
+                pending?.cancel()
+                if started {
+                    released()
+                } else if !chord {
+                    pressed()
+                    released()
+                }
+            }
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: handle) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: { handle($0); return $0 }) { monitors.append(local) }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agent = Agent(headless: false)
@@ -100,9 +144,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Friday")
         }
 
-        Hotkeys.register(id: 1, key: kVK_Space, modifiers: controlKey | optionKey,
-                         pressed: { [weak self] in self?.agent.talkKeyDown() },
-                         released: { [weak self] in self?.agent.talkKeyUp() })
+        TalkKey.install(pressed: { [weak self] in self?.agent.talkKeyDown() },
+                        released: { [weak self] in self?.agent.talkKeyUp() },
+                        cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
         Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
@@ -127,8 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = state.phase == .error ? "Error: \(state.errorText)" : "Friday is \(state.phase.rawValue)"
         menu.addItem(disabled(state.runningTasks > 0 ? "\(status) · \(state.runningTasks) task(s) running" : status))
         menu.addItem(.separator())
-        menu.addItem(item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation), key: " ", modifiers: [.control, .option]))
-        menu.addItem(disabled("Tap ⌃⌥Space to open or close · hold it to talk"))
+        menu.addItem(item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation)))
+        menu.addItem(disabled("Tap right ⌥ to open or close · hold it to talk"))
         menu.addItem(item("Stop Everything", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
         menu.addItem(item("Open Chat", #selector(openChat)))
         menu.addItem(item("Open Dashboard…", #selector(openDashboard), key: ",", modifiers: [.command]))

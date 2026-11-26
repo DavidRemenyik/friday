@@ -111,6 +111,14 @@ final class Agent {
         }
     }
 
+    func talkKeyCancelled() {
+        guard keyHeld else { return }
+        keyHeld = false
+        keyPressedAt = nil
+        if !activeAtPress { end(because: "the talk key was part of a shortcut") }
+        showMicrophone()
+    }
+
     private func finishHeldSpeech() {
         guard let session, session.isReady else { return }
         flushPendingAudio()

@@ -71,7 +71,7 @@ public final class AppState: ObservableObject {
     @Published public var micClosed: Bool = false
     /// First-run checklist; the island shows it while non-empty.
     @Published public var onboarding: [OnboardingItem] = []
-    /// Lesson line under the checklist, e.g. "Hold ⌃⌥Space and ask me anything".
+    /// Lesson line under the checklist, e.g. "Hold the right ⌥ key and ask me anything".
     @Published public var onboardingHint: String = ""
     @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.

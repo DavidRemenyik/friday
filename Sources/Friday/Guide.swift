@@ -13,14 +13,15 @@ enum Guide {
 
     private static let sections: [String: String] = [
         "talk": """
-            Hold ⌃⌥Space (Control–Option–Space), speak, and release to get a reply. In a hold-to-talk conversation, \
-            hold again to speak and tap to end it. Tap from idle to open an ongoing conversation with the microphone on. \
+            Hold the right ⌥ Option key, speak, and release to get a reply. In a hold-to-talk conversation, \
+            hold again to speak and tap to end it. Tap it from idle to open an ongoing conversation with the microphone on. \
+            Option shortcuts like ⌥2 for @ still type normally. \
             Use ⌃⌥Esc to stop the conversation and all running background tasks.
             """,
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \
             or use an existing Google Cloud project. You can say Yes or Skip when asked to seed memory from your \
-            Mac account, git config, and local GitHub CLI account. To finish the lesson, hold ⌃⌥Space and ask a real question. \
+            Mac account, git config, and local GitHub CLI account. To finish the lesson, hold the right ⌥ key and ask a real question. \
             If a permission was denied, reopen it from the checklist or System Settings → Privacy & Security.
             """,
         "desktop": """
@@ -94,7 +95,7 @@ enum Guide {
         let talk = run(["topic": " TALK "])
         return declaration["name"] as? String == name && properties?["topic"] != nil
             && index.contains("today") && index.contains("setup") && index == run(["topic": "unknown"])["topics"] as? [String]
-            && talk["topic"] as? String == "talk" && (talk["guide"] as? String)?.contains("⌃⌥Space") == true
+            && talk["topic"] as? String == "talk" && (talk["guide"] as? String)?.contains("right ⌥") == true
             && index.allSatisfy { run(["topic": $0])["guide"] as? String != nil }
     }
 }

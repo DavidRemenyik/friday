@@ -10,8 +10,8 @@ open build/Friday.app
 ```
 
 - Opening the app (double-click, Spotlight or the Dock) starts a conversation; opening it again ends it. Launch at login starts it quietly, without the microphone.
-- **Tap ctrl+opt+space** to open a conversation with the microphone on; tap again to end it.
-- **Hold ctrl+opt+space** to talk walkie-talkie style: Friday hears you only while the keys are down and answers when you let go. The conversation stays open for the next hold; a tap ends it. Use this when other people are talking nearby.
+- **Tap right Option** to open a conversation with the microphone on; tap again to end it.
+- **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. Option shortcuts such as Option-2 for @ still type normally. The conversation stays open for the next hold; a tap ends it. Use this when other people are talking nearby.
 - **ctrl+opt+escape** stops everything, including background tasks.
 - The menu bar icon shows status, permissions, voice and the memory folder.
 
