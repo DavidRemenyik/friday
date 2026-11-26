@@ -85,16 +85,19 @@ enum MenuGlyph {
             s.addPath(o)
             f.addRoundedRect(in: CGRect(x: 7.2, y: 7.2, width: 3.6, height: 3.6), cornerWidth: 0.8, cornerHeight: 0.8)
         case .chat:
-            s.move(to: p(6.2, 6))
-            s.addLine(to: p(4.4, 4))
-            s.addLine(to: p(4.6, 6.6))
-            s.addRoundedRect(in: CGRect(x: 3.6, y: 6, width: 10.8, height: 7.6), cornerWidth: 3, cornerHeight: 3)
-            for x in [6.4, 9.0, 11.6] { f.addEllipse(in: CGRect(x: x - 0.85, y: 8.95, width: 1.7, height: 1.7)) }
+            s.move(to: p(14.2, 9.1))
+            s.addCurve(to: p(9.0, 14.3), control1: p(14.2, 12.0), control2: p(11.9, 14.3))
+            s.addCurve(to: p(3.8, 9.1), control1: p(6.1, 14.3), control2: p(3.8, 12.0))
+            s.addCurve(to: p(4.5, 6.4), control1: p(3.8, 8.1), control2: p(4.0, 7.2))
+            s.addLine(to: p(3.7, 3.8))
+            s.addLine(to: p(6.4, 4.6))
+            s.addCurve(to: p(9.0, 3.9), control1: p(7.2, 4.15), control2: p(8.1, 3.9))
+            s.addCurve(to: p(14.2, 9.1), control1: p(11.9, 3.9), control2: p(14.2, 6.2))
+            s.closeSubpath()
         case .dashboard:
-            for (x, y) in [(3.8, 3.8), (10.0, 3.8), (3.8, 10.0)] {
-                s.addRoundedRect(in: CGRect(x: x, y: y, width: 4.2, height: 4.2), cornerWidth: 1.2, cornerHeight: 1.2)
+            for (x, y) in [(3.8, 3.8), (10.0, 3.8), (3.8, 10.0), (10.0, 10.0)] {
+                s.addRoundedRect(in: CGRect(x: x, y: y, width: 4.2, height: 4.2), cornerWidth: 1.1, cornerHeight: 1.1)
             }
-            f.addRoundedRect(in: CGRect(x: 10.0, y: 10.0, width: 4.2, height: 4.2), cornerWidth: 1.2, cornerHeight: 1.2)
         case .microphone:
             s.addRoundedRect(in: CGRect(x: 7, y: 7.6, width: 4, height: 7), cornerWidth: 2, cornerHeight: 2)
             s.move(to: p(4.8, 10))
