@@ -39,7 +39,7 @@ enum Tools {
         case "task_status": return "Checking tasks"
         case "cancel_tasks": return "Stopping tasks"
         case Guide.name: return "Checking Friday's guide"
-        case "recall_activity", "activity_summary": return "Looking back at your day"
+        case "recall_activity", "activity_summary", "recent_activity", "read_snapshots": return "Looking back at your day"
         case "time_report": return "Adding up your time"
         case "add_time_rule": return "Saving a time rule"
         case "pause_capture": return "Pausing memory"

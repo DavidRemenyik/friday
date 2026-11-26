@@ -172,9 +172,21 @@ final class MCPServer {
             guard job.status == "done" else { throw FridayError(job.result.isEmpty ? job.status : job.result) }
             return ["result": job.result]
         default:
-            throw FridayError("Unknown tool \(name)")
+            guard let tool = Self.activityTools[name] else { throw FridayError("Unknown tool \(name)") }
+            var arguments = args
+            for key in ["minutes", "days"] {
+                if let text = args[key] as? String { arguments[key] = Int(text.trimmingCharacters(in: .whitespaces)) }
+            }
+            guard let result = await Chronicle.runTool(tool, arguments) else { throw FridayError("Unknown tool \(name)") }
+            if let error = result["error"] as? String { throw FridayError(error) }
+            return result
         }
     }
+
+    private static let activityTools = [
+        "friday_recent_activity": "recent_activity", "friday_search_activity": "recall_activity",
+        "friday_snapshots": "read_snapshots", "friday_chronicle": "activity_summary", "friday_time_report": "time_report",
+    ]
 
     private struct Tool {
         let name: String
@@ -198,5 +210,15 @@ final class MCPServer {
         Tool(name: "friday_task", description: "Run a task on this Mac through Friday's background worker and wait for the result. The worker can see the screen, control apps, and run shell commands. Use only for a specific task the user has approved.",
              fields: ["goal": "Self-contained approved task and desired result"], required: ["goal"]),
         Tool(name: "friday_today", description: "Read Friday's current Today list, including done items."),
+        Tool(name: "friday_recent_activity", description: "What the user was just doing on this Mac: the windows seen in the last minutes, oldest first, with their on-screen text. Start here when they say 'this' or 'that thing'.",
+             fields: ["minutes": "How far back to look, default 30"]),
+        Tool(name: "friday_search_activity", description: "Full-text search over everything the user has had on screen (apps, documents, pages, chats) and Friday's period summaries. Excerpts are short; open the ids with friday_snapshots before quoting.",
+             fields: ["query": "Words that must all appear", "days": "How many days back, default 30"], required: ["query"]),
+        Tool(name: "friday_snapshots", description: "Read the full captured text of activity snapshots by id.",
+             fields: ["ids": "Comma-separated snapshot ids from a search or recent activity"], required: ["ids"]),
+        Tool(name: "friday_chronicle", description: "Read Friday's summaries of what the user did in a period.",
+             fields: ["period": "today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD"], required: ["period"]),
+        Tool(name: "friday_time_report", description: "Tracked screen time by project or app for a period. This is sampled foreground time, not a timesheet.",
+             fields: ["range": "today, yesterday, this week, or last week"], required: ["range"]),
     ]
 }

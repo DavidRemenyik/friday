@@ -6,8 +6,9 @@ import IOKit.pwr_mgt
 final class Capture: @unchecked Sendable {
     static let shared = Capture()
 
-    private struct Reading: Equatable {
+    struct Reading: Equatable {
         let app: String, title: String, url: String, domain: String, content: String
+        let focusRole: String, focusName: String
         var fingerprint: String {
             SHA256.hash(data: encodeJSON([app, title, url, domain, content])).map { String(format: "%02x", $0) }.joined()
         }
@@ -105,10 +106,15 @@ final class Capture: @unchecked Sendable {
                 return date
             }
             ActivityStore.shared.record(app: reading.app, title: reading.title, url: reading.url, domain: reading.domain,
-                                        content: reading.content, fingerprint: reading.fingerprint, at: now, since: since,
+                                        content: reading.content, focusRole: reading.focusRole, focusName: reading.focusName,
+                                        fingerprint: reading.fingerprint, at: now, since: since,
                                         sameContent: previous?.0 == reading)
             previous = (reading, now)
         }
+    }
+
+    static func front() -> Reading? {
+        shared.paused ? nil : read(ignoring: shared.ignoreList, testFixture: nil)
     }
 
     private static var unlocked: Bool {
@@ -170,16 +176,40 @@ final class Capture: @unchecked Sendable {
                 guard let safe = safeAddress(document, ignoring: ignored) else { return nil }
                 (url, domain) = safe
             }
-            let valueRoles = ["AXTextArea", "AXStaticText"]
-            let value = valueRoles.contains(role) ? focus.flatMap { attribute($0, kAXValueAttribute) as? String } : nil
-            content = [label, value ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            content = windowText(window)
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier,
               let current = element(application, kAXFocusedWindowAttribute), CFEqual(window, current),
               (attribute(current, kAXTitleAttribute) as? String ?? "") == rawTitle else { return nil }
         return Reading(app: clean(name, limit: 200), title: clean(rawTitle, limit: 500),
                        url: clean(url, limit: 1500), domain: clean(domain, limit: 300),
-                       content: clean(content, limit: 6000))
+                       content: clean(content, limit: 12000), focusRole: clean(role, limit: 60),
+                       focusName: clean(label, limit: 200))
+    }
+
+    private static func windowText(_ window: AXUIElement) -> String {
+        var lines: [String] = []
+        var seen = Set<String>()
+        var length = 0
+        var visited = 0
+        var stack = [window]
+        let deadline = Date().addingTimeInterval(0.4)
+        while let node = stack.popLast(), visited < 1200, length < 12000, Date() < deadline {
+            visited += 1
+            let role = attribute(node, kAXRoleAttribute) as? String ?? ""
+            let subrole = attribute(node, kAXSubroleAttribute) as? String ?? ""
+            if role.localizedCaseInsensitiveContains("secure") || subrole.localizedCaseInsensitiveContains("secure") { continue }
+            for name in [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute] {
+                guard let text = (attribute(node, name) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      text.count > 1, seen.insert(text).inserted else { continue }
+                lines.append(text)
+                length += text.count + 1
+            }
+            if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+                stack.append(contentsOf: children.prefix(300).reversed())
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private static func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {

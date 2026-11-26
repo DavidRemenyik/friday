@@ -2,14 +2,14 @@ import Foundation
 
 enum Chronicle {
     private enum Level: String, CaseIterable {
-        case hour, day, week
+        case hour, day, week, month
 
         var component: Calendar.Component {
-            switch self { case .hour: return .hour; case .day: return .day; case .week: return .weekOfYear }
+            switch self { case .hour: return .hour; case .day: return .day; case .week: return .weekOfYear; case .month: return .month }
         }
 
         var child: Level? {
-            switch self { case .hour: return nil; case .day: return .hour; case .week: return .day }
+            switch self { case .hour: return nil; case .day: return .hour; case .week, .month: return .day }
         }
     }
 
@@ -81,14 +81,15 @@ enum Chronicle {
             ON c.level='hour' AND c.period_key=h.hour_ts
             WHERE h.hour_ts<? AND (c.rowid IS NULL OR c.is_dirty=1)
             """, [cutoff])
-        var blocked = Set(remainingHours.compactMap { $0["period"] as? Double })
-        for level in [Level.day, .week] {
+        let blockedHours = Set(remainingHours.compactMap { $0["period"] as? Double })
+        var blockedDays = Set<Double>()
+        for level in [Level.day, .week, .month] {
             guard let child = level.child else { continue }
             let startOfOpen = calendar.dateInterval(of: level.component, for: now)!.start.timeIntervalSince1970
             func parent(_ key: Double) -> Double {
                 calendar.dateInterval(of: level.component, for: Date(timeIntervalSince1970: key))!.start.timeIntervalSince1970
             }
-            var blockers = Set(blocked.map(parent))
+            var blockers = Set((level == .day ? blockedHours : blockedDays).map(parent))
             let childKeys = store.rows("SELECT period_key FROM chronicle WHERE level=? AND period_key<?",
                                        [child.rawValue, startOfOpen]).compactMap { $0["period_key"] as? Double }
             let parents = Set(childKeys.map(parent))
@@ -109,7 +110,7 @@ enum Chronicle {
                     if firstFailure == nil { firstFailure = error }
                 }
             }
-            blocked = blockers
+            if level == .day { blockedDays = blockers }
         }
         if let firstFailure { throw firstFailure }
     }
@@ -146,11 +147,12 @@ enum Chronicle {
                     INSERT OR IGNORE INTO salient_flags(kind,text,snapshot_id,period_key) VALUES(?,?,?,?)
                     """, [kind, safeText(text, limit: 350), id, key]) { return false }
             }
-            if !partial, level != .week {
-                let parent: Level = level == .hour ? .day : .week
+            guard !partial else { return true }
+            let parents: [Level] = level == .hour ? [.day] : level == .day ? [.week, .month] : []
+            for parent in parents {
                 let parentKey = calendar.dateInterval(of: parent.component, for: Date(timeIntervalSince1970: key))!.start
-                return store.write("UPDATE chronicle SET is_dirty=1 WHERE level=? AND period_key=?",
-                                   [parent.rawValue, parentKey.timeIntervalSince1970])
+                if !store.write("UPDATE chronicle SET is_dirty=1 WHERE level=? AND period_key=?",
+                                [parent.rawValue, parentKey.timeIntervalSince1970]) { return false }
             }
             return true
         }
@@ -219,6 +221,10 @@ enum Chronicle {
         case "last week":
             let week = calendar.dateInterval(of: .weekOfYear, for: now)!
             return (calendar.dateInterval(of: .weekOfYear, for: week.start.addingTimeInterval(-1))!, .week)
+        case "this month": return (calendar.dateInterval(of: .month, for: now)!, .month)
+        case "last month":
+            let month = calendar.dateInterval(of: .month, for: now)!
+            return (calendar.dateInterval(of: .month, for: month.start.addingTimeInterval(-1))!, .month)
         default:
             let parser = DateFormatter()
             parser.locale = Locale(identifier: "en_US_POSIX")
@@ -246,7 +252,9 @@ enum Chronicle {
 
     static let toolDeclarations: [JSON] = [
         declaration("recall_activity", "Search recorded desktop activity and Chronicle summaries.", ["query": "STRING", "days": "INTEGER"], ["query"]),
-        declaration("activity_summary", "Read summaries for today, yesterday, this week, or YYYY-MM-DD.", ["period": "STRING"], ["period"]),
+        declaration("activity_summary", "Read summaries for today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD.", ["period": "STRING"], ["period"]),
+        declaration("recent_activity", "What the user was just doing: the windows seen in the last minutes, oldest first, with their on-screen text.", ["minutes": "INTEGER"], []),
+        declaration("read_snapshots", "Read the full captured text of activity snapshots by id, comma-separated. Use before quoting exact wording or numbers.", ["ids": "STRING"], ["ids"]),
         declaration("time_report", "Report sampled foreground time by project or app/domain, for today, yesterday, this week, or last week.", ["range": "STRING"], ["range"]),
         declaration("add_time_rule", "Group activity under a project by app, domain (optionally with a path), or title substring.", ["project": "STRING", "app": "STRING", "domain": "STRING", "title_contains": "STRING"], ["project"]),
         declaration("pause_capture", "Pause passive capture for a number of minutes, indefinitely if omitted, or resume with 0.", ["minutes": "INTEGER"], [])
@@ -267,7 +275,7 @@ enum Chronicle {
             let days = min(3650, max(1, arguments["days"] as? Int ?? 30))
             let after = Date().timeIntervalSince1970 - Double(days) * 86_400
             let hits = store.rows("""
-                SELECT s.app,s.window_title AS title,s.url,s.last_seen_at AS time,
+                SELECT s.snapshot_id AS id,s.app,s.window_title AS title,s.url,s.last_seen_at AS time,
                     snippet(snapshots_fts,-1,'','',' … ',27) AS excerpt
                 FROM snapshots_fts JOIN snapshots s ON s.snapshot_id=snapshots_fts.rowid
                 WHERE snapshots_fts MATCH ? AND s.last_seen_at>=? ORDER BY rank,s.last_seen_at DESC LIMIT 15
@@ -279,10 +287,24 @@ enum Chronicle {
                 """, [match, after])
             return ["snapshots": hits, "summaries": summaries]
         case "activity_summary":
-            guard let name = arguments["period"] as? String, name != "last week", let (interval, level) = range(name) else {
-                return ["error": "Use today, yesterday, this week, or YYYY-MM-DD."]
+            guard let name = arguments["period"] as? String, let (interval, level) = range(name) else {
+                return ["error": "Use today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD."]
             }
             return ["period": name, "summaries": summary(interval, level: level)]
+        case "recent_activity":
+            let minutes = min(720, max(1, arguments["minutes"] as? Int ?? 30))
+            return ["activity": Array(store.rows("""
+                SELECT snapshot_id AS id,app,window_title AS title,url,focused_name AS focus,captured_at,last_seen_at,
+                    substr(content,1,1500) AS content
+                FROM snapshots WHERE last_seen_at>=? ORDER BY last_seen_at DESC LIMIT 20
+                """, [Date().timeIntervalSince1970 - Double(minutes) * 60]).reversed())]
+        case "read_snapshots":
+            let ids = (arguments["ids"] as? String ?? "").split { !$0.isNumber }.compactMap { Int($0) }.prefix(8)
+            guard !ids.isEmpty else { return ["error": "Pass snapshot ids from a search, for example 12,15."] }
+            return ["snapshots": store.rows("""
+                SELECT snapshot_id AS id,app,window_title AS title,url,focused_role,focused_name,captured_at,last_seen_at,content
+                FROM snapshots WHERE snapshot_id IN (\(ids.map { _ in "?" }.joined(separator: ",")))
+                """, Array(ids))]
         case "time_report":
             guard let name = arguments["range"] as? String, ["today", "yesterday", "this week", "last week"].contains(name),
                   let (interval, _) = range(name) else { return ["error": "Use today, yesterday, this week, or last week."] }

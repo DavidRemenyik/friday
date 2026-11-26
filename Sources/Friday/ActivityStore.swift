@@ -29,6 +29,12 @@ final class ActivityStore: @unchecked Sendable {
                 INSERT INTO snapshots_fts(rowid,content,app,window_title,url,domain)
                 VALUES(new.snapshot_id,new.content,new.app,new.window_title,new.url,new.domain);
             END;
+            CREATE TRIGGER IF NOT EXISTS snapshot_update AFTER UPDATE OF content ON snapshots BEGIN
+                INSERT INTO snapshots_fts(snapshots_fts,rowid,content,app,window_title,url,domain)
+                VALUES('delete',old.snapshot_id,old.content,old.app,old.window_title,old.url,old.domain);
+                INSERT INTO snapshots_fts(rowid,content,app,window_title,url,domain)
+                VALUES(new.snapshot_id,new.content,new.app,new.window_title,new.url,new.domain);
+            END;
             CREATE TABLE IF NOT EXISTS time_ledger(hour_ts REAL, app TEXT, domain TEXT, title TEXT, seconds REAL NOT NULL,
                 PRIMARY KEY(hour_ts,app,domain,title)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS time_rules(project TEXT, app TEXT, domain TEXT, title_contains TEXT,
@@ -48,7 +54,11 @@ final class ActivityStore: @unchecked Sendable {
             CREATE TABLE IF NOT EXISTS salient_flags(kind TEXT, text TEXT, snapshot_id INTEGER REFERENCES snapshots,
                 period_key REAL, status TEXT NOT NULL DEFAULT 'open', UNIQUE(kind,text,snapshot_id));
             CREATE INDEX IF NOT EXISTS flags_open ON salient_flags(status,period_key DESC);
-            """) { close() }
+            """) { close(); return }
+        let columns = Set(rows("PRAGMA table_info(snapshots)").compactMap { $0["name"] as? String })
+        for column in ["focused_role", "focused_name"] where !columns.contains(column) {
+            if !exec("ALTER TABLE snapshots ADD COLUMN \(column) TEXT NOT NULL DEFAULT ''") { close(); return }
+        }
     }
 
     private func close() {
@@ -124,6 +134,7 @@ final class ActivityStore: @unchecked Sendable {
     }
 
     func record(app: String, title: String, url: String, domain: String, content: String,
+                focusRole: String, focusName: String,
                 fingerprint: String, at date: Date, since: Date?, sameContent: Bool) {
         let now = date.timeIntervalSince1970
         let elapsed = since.map { date.timeIntervalSince($0) } ?? 0
@@ -139,11 +150,20 @@ final class ActivityStore: @unchecked Sendable {
                     UPDATE snapshots SET last_seen_at=?, duration_s=duration_s+?, sighting_count=sighting_count+1
                     WHERE snapshot_id=?
                     """, [now, sameContent ? elapsed : 0, id]) else { return false }
+            } else if since != nil, let open = rows("""
+                SELECT snapshot_id FROM snapshots WHERE app=? AND window_title=? AND url=? AND captured_at>=?
+                ORDER BY last_seen_at DESC LIMIT 1
+                """, [app, title, url, now - 300]).first?["snapshot_id"] as? Int {
+                id = open
+                guard write("""
+                    UPDATE snapshots SET content=?, focused_role=?, focused_name=?, fingerprint=?, last_seen_at=?,
+                    sighting_count=sighting_count+1 WHERE snapshot_id=?
+                    """, [content, focusRole, focusName, fingerprint, now, id]) else { return false }
             } else {
                 guard write("""
-                    INSERT INTO snapshots(content,app,window_title,url,domain,captured_at,last_seen_at,duration_s,fingerprint)
-                    VALUES(?,?,?,?,?,?,?,?,?)
-                    """, [content, app, title, url, domain, now, now, 0, fingerprint]),
+                    INSERT INTO snapshots(content,app,window_title,url,domain,captured_at,last_seen_at,duration_s,fingerprint,
+                    focused_role,focused_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                    """, [content, app, title, url, domain, now, now, 0, fingerprint, focusRole, focusName]),
                     let inserted = rows("SELECT last_insert_rowid() AS id").first?["id"] as? Int else { return false }
                 id = inserted
             }
