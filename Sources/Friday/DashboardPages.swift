@@ -9,12 +9,21 @@ struct HomePage: View {
     let navigate: (DashboardPage) -> Void
     @ObservedObject private var appState = AppState.shared
     @ObservedObject private var account = Account.shared
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var newTodo = ""
     @State private var editingID: String?
     @State private var editingText = ""
     @State private var micOK = false
     @State private var screenOK = false
     @State private var axOK = false
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(
+            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
+            reduceTransparency: reduceTransparency
+        )
+    }
 
     private let suggestions: [(symbol: String, prompt: String)] = [
         ("sparkles.tv", "What’s on my screen right now?"),
@@ -24,8 +33,8 @@ struct HomePage: View {
     ]
 
     var body: some View {
-        Form {
-            Section("Status") {
+        DashboardScroll {
+            DashboardSection("Status") {
                 HStack(spacing: FridayStyle.Space.md) {
                     StatusDot(color: modeColor)
                     VStack(alignment: .leading, spacing: 2) {
@@ -41,10 +50,10 @@ struct HomePage: View {
                         .controlSize(.small)
                 }
 
+                DashboardDivider()
+
                 HStack(spacing: FridayStyle.Space.sm) {
-                    permissionBadge("Microphone", granted: micOK)
-                    permissionBadge("Screen", granted: screenOK)
-                    permissionBadge("Accessibility", granted: axOK)
+                    permissionBadges
                     Spacer()
                     Button("Permissions") { navigate(.privacy) }
                         .buttonStyle(.plain)
@@ -53,7 +62,16 @@ struct HomePage: View {
                 }
             }
 
-            Section {
+            DashboardSection {
+                HStack {
+                    Text("Today")
+                    Spacer()
+                    let openCount = appState.today.filter { !$0.done }.count
+                    Text(openCount == 0 ? "All clear" : "\(openCount) open")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } content: {
                 HStack(spacing: FridayStyle.Space.sm) {
                     Image(systemName: "plus.circle.fill")
                         .foregroundStyle(FridayStyle.accent)
@@ -68,27 +86,20 @@ struct HomePage: View {
                 }
 
                 if appState.today.isEmpty {
+                    DashboardDivider()
                     Text("Nothing on Today yet. Add one above or ask Friday to remind you.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 2)
                 } else {
                     ForEach(appState.today) { item in
+                        DashboardDivider()
                         todoRow(item)
                     }
                 }
-            } header: {
-                HStack {
-                    Text("Today")
-                    Spacer()
-                    let openCount = appState.today.filter { !$0.done }.count
-                    Text(openCount == 0 ? "All clear" : "\(openCount) open")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
 
-            Section("Try saying") {
+            DashboardSection("Try saying") {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
                     spacing: FridayStyle.Space.sm
@@ -106,25 +117,22 @@ struct HomePage: View {
                         }
                         .padding(FridayStyle.Space.sm + 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                                .fill(FridayStyle.subtleFill)
-                        )
+                        .background(DashboardTileBackground(selected: false))
                     }
                 }
-                .padding(.vertical, 2)
+
+                DashboardDivider()
 
                 HStack(spacing: FridayStyle.Space.sm) {
                     Text("Hold")
                         .foregroundStyle(.secondary)
-                    KeyCap(label: "⌃⌥Space")
+                    KeyCap(label: "Right ⌥")
                     Text("to talk, or tap to toggle an open conversation.")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)
             }
         }
-        .formStyle(.grouped)
         .onAppear {
             Today.shared.attach(state: AppState.shared)
             refreshPermissions()
@@ -197,8 +205,28 @@ struct HomePage: View {
         .padding(.vertical, 1)
     }
 
+    @ViewBuilder
+    private var permissionBadges: some View {
+        if #available(macOS 26, *), isGlassActive {
+            GlassEffectContainer(spacing: FridayStyle.Space.sm) {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    permissionBadge("Microphone", granted: micOK)
+                    permissionBadge("Screen", granted: screenOK)
+                    permissionBadge("Accessibility", granted: axOK)
+                }
+            }
+        } else {
+            HStack(spacing: FridayStyle.Space.sm) {
+                permissionBadge("Microphone", granted: micOK)
+                permissionBadge("Screen", granted: screenOK)
+                permissionBadge("Accessibility", granted: axOK)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func permissionBadge(_ name: String, granted: Bool) -> some View {
-        HStack(spacing: 5) {
+        let content = HStack(spacing: 5) {
             StatusDot(color: granted ? FridayStyle.statusOK : FridayStyle.statusWarn, size: 6)
             Text(name)
                 .font(.caption.weight(.medium))
@@ -206,7 +234,12 @@ struct HomePage: View {
         }
         .padding(.horizontal, FridayStyle.Space.sm)
         .padding(.vertical, 4)
-        .background(Capsule().fill(FridayStyle.subtleFill))
+
+        if #available(macOS 26, *), isGlassActive {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(Capsule().fill(FridayStyle.subtleFill))
+        }
     }
 
     private var modeTitle: String {
@@ -259,8 +292,8 @@ struct VoicePage: View {
     ]
 
     var body: some View {
-        Form {
-            Section("Voice") {
+        DashboardScroll {
+            DashboardSection("Voice") {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
                     spacing: FridayStyle.Space.sm
@@ -289,33 +322,27 @@ struct VoicePage: View {
                             }
                             .padding(FridayStyle.Space.md)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                                    .fill(selected ? FridayStyle.accentSoft : FridayStyle.subtleFill)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                                    .strokeBorder(selected ? FridayStyle.accent.opacity(0.45) : Color.clear, lineWidth: 1)
-                            )
+                            .background(DashboardTileBackground(selected: selected))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 2)
             }
 
-            Section("Talk Shortcuts") {
+            DashboardSection("Talk Shortcuts") {
                 shortcutRow(
-                    keys: "Hold ⌃⌥Space",
+                    keys: "Hold right ⌥",
                     title: "Push to talk",
                     detail: "Speak while holding the keys, then release to hear Friday’s reply. Best when others are nearby."
                 )
+                DashboardDivider()
                 shortcutRow(
-                    keys: "Tap ⌃⌥Space",
+                    keys: "Tap right ⌥",
                     title: "Toggle conversation",
                     detail: "Tap from idle to open an ongoing conversation with the microphone on. Tap again to close."
                 )
+                DashboardDivider()
                 shortcutRow(
                     keys: "⌃⌥Esc",
                     title: "Stop everything",
@@ -323,7 +350,6 @@ struct VoicePage: View {
                 )
             }
         }
-        .formStyle(.grouped)
         .onAppear { selectedVoice = Config.voice }
     }
 
@@ -344,6 +370,9 @@ struct VoicePage: View {
 }
 
 struct MemoryPage: View {
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var coreDraft = ""
     @State private var savedCore = ""
     @State private var showSaved = false
@@ -352,17 +381,31 @@ struct MemoryPage: View {
 
     private var hasUnsavedCore: Bool { coreDraft != savedCore }
 
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(
+            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
+            reduceTransparency: reduceTransparency
+        )
+    }
+
+    private var editorSurface: Color {
+        guard isGlassActive else { return FridayStyle.editorFill }
+        return colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.56)
+    }
+
     var body: some View {
-        Form {
-            Section("Core Memory (core.md)") {
+        DashboardScroll {
+            DashboardSection("Core Memory (core.md)") {
                 VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
                     TextEditor(text: $coreDraft)
                         .font(.system(.callout, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .scrollIndicators(.hidden)
                         .frame(minHeight: 120, maxHeight: 150)
                         .padding(FridayStyle.Space.xs)
                         .background(
                             RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                                .fill(FridayStyle.editorFill)
+                                .fill(editorSurface)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
@@ -397,10 +440,17 @@ struct MemoryPage: View {
                         .disabled(!hasUnsavedCore)
                     }
                 }
-                .padding(.vertical, 2)
             }
 
-            Section {
+            DashboardSection {
+                HStack {
+                    Text("Saved Memories")
+                    Spacer()
+                    Text("\(items.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } content: {
                 HStack(spacing: FridayStyle.Space.sm) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -419,38 +469,30 @@ struct MemoryPage: View {
                 }
 
                 if items.isEmpty {
+                    DashboardDivider()
                     Text(searchQuery.isEmpty ? "No saved memories yet." : "No memories match “\(searchQuery)”.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, FridayStyle.Space.xs)
                 } else {
                     ForEach(items, id: \.id) { item in
+                        DashboardDivider()
                         HStack(alignment: .top, spacing: FridayStyle.Space.md) {
                             Text(item.kind.capitalized)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(kindColor(item.kind))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(kindColor(item.kind).opacity(0.14)))
+                                .background(Capsule().fill(kindColor(item.kind).opacity(0.16)))
                                 .frame(minWidth: 74, alignment: .center)
                             Text(item.text)
                                 .font(.callout)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.vertical, 1)
                     }
-                }
-            } header: {
-                HStack {
-                    Text("Saved Memories")
-                    Spacer()
-                    Text("\(items.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .formStyle(.grouped)
         .onAppear {
             savedCore = Memory.shared.core
             coreDraft = savedCore
@@ -475,8 +517,8 @@ struct AccountPage: View {
     @ObservedObject private var account = Account.shared
 
     var body: some View {
-        Form {
-            Section("Friday Account") {
+        DashboardScroll {
+            DashboardSection("Friday Account") {
                 if account.isSignedIn {
                     HStack(spacing: FridayStyle.Space.md) {
                         Image(systemName: "person.crop.circle.fill")
@@ -493,7 +535,6 @@ struct AccountPage: View {
                         Button("Sign Out") { account.signOut() }
                             .buttonStyle(.bordered)
                     }
-                    .padding(.vertical, FridayStyle.Space.xs)
                 } else if Config.gatewayURL != nil {
                     HStack(spacing: FridayStyle.Space.md) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -507,7 +548,6 @@ struct AccountPage: View {
                         Button("Sign in for free") { account.signIn() }
                             .buttonStyle(.borderedProminent)
                     }
-                    .padding(.vertical, FridayStyle.Space.xs)
                 } else {
                     Text(account.usageText)
                         .font(.callout)
@@ -515,21 +555,29 @@ struct AccountPage: View {
                 }
             }
 
-            Section("Developer Mode") {
+            DashboardSection("Developer Mode") {
                 if !Config.project.isEmpty {
-                    LabeledContent("Status") {
+                    HStack {
+                        Text("Status")
+                        Spacer()
                         HStack(spacing: 6) {
                             StatusDot(color: Config.mode == .developer ? FridayStyle.statusOK : FridayStyle.statusMuted)
                             Text(Config.mode == .developer ? "Active" : "Standby (using Friday Account)")
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    LabeledContent("Google Cloud Project") {
+                    DashboardDivider()
+                    HStack {
+                        Text("Google Cloud Project")
+                        Spacer()
                         Text(Config.project)
                             .font(.body.monospaced())
                             .textSelection(.enabled)
                     }
-                    LabeledContent("Models") {
+                    DashboardDivider()
+                    HStack {
+                        Text("Models")
+                        Spacer()
                         Text("\(Config.liveModel) · \(Config.workerModel)")
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
@@ -545,6 +593,5 @@ struct AccountPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }

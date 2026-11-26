@@ -426,6 +426,13 @@ public final class IslandController {
                 self?.updateErrorPeek(phase: phase, errorText: errorText)
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.panel?.invalidateShadow()
+            }
+            .store(in: &cancellables)
     }
 
     private func updateErrorPeek(phase: AgentPhase, errorText: String) {

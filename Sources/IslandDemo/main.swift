@@ -11,6 +11,9 @@ private struct DemoOptions {
     var today = false
     var nudge = false
     var micClosed = false
+    var glassStyle: GlassStyle?
+    var clarity: Double?
+    var appearance: NSAppearance.Name?
     var captionOverride: String?
     var actionOverride: String?
     var tasksOverride: Int?
@@ -60,6 +63,36 @@ private struct DemoOptions {
                 opts.nudge = true
             case "--mic-closed":
                 opts.micClosed = true
+            case "--glass":
+                if let name = next, let style = GlassStyle(rawValue: name.lowercased()) {
+                    opts.glassStyle = style
+                    i += 1
+                } else {
+                    let valid = GlassStyle.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown glass style. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--clarity":
+                if let val = next, let num = Double(val) {
+                    opts.clarity = min(1, max(0, num))
+                    i += 1
+                } else {
+                    fputs("Invalid clarity value. Expected 0..1\n", stderr)
+                    exit(2)
+                }
+            case "--appearance":
+                if let name = next?.lowercased() {
+                    if name == "light" {
+                        opts.appearance = .aqua
+                        i += 1
+                    } else if name == "dark" {
+                        opts.appearance = .darkAqua
+                        i += 1
+                    } else {
+                        fputs("Unknown appearance. Valid values: light, dark\n", stderr)
+                        exit(2)
+                    }
+                }
             case "--caption":
                 if let val = next {
                     opts.captionOverride = val
@@ -115,6 +148,16 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
 private let options = DemoOptions.parse(arguments: CommandLine.arguments)
+
+if let appearanceName = options.appearance {
+    app.appearance = NSAppearance(named: appearanceName)
+}
+if let style = options.glassStyle {
+    GlassSettings.style = style
+}
+if let clarity = options.clarity {
+    GlassSettings.clarity = clarity
+}
 
 MainActor.assumeIsolated {
     let state = AppState.shared
@@ -172,7 +215,7 @@ MainActor.assumeIsolated {
             OnboardingItem(id: "account", title: "Sign in", detail: "Connect your Friday account", done: false, actionTitle: "Sign in"),
             OnboardingItem(id: "memory", title: "Personalize memory", detail: "Seed from git, name and local projects", done: false, actionTitle: "Yes"),
         ]
-        state.onboardingHint = "Hold ⌃⌥Space and ask me anything"
+        state.onboardingHint = "Hold right ⌥ and ask me anything"
     }
 
     if options.today {

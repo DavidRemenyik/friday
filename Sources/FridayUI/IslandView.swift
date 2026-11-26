@@ -26,12 +26,12 @@ private extension DropAction {
         }
     }
 
-    var accent: Color {
+    func accent(in palette: IslandPalette) -> Color {
         switch self {
-        case .talk: return IslandTheme.Colors.accentSystem
-        case .chat: return IslandTheme.Colors.accentVoice
-        case .dashboard: return IslandTheme.Colors.accentThinking
-        case .today: return IslandTheme.Colors.accentSuccess
+        case .talk: return palette.accentSystem
+        case .chat: return palette.accentVoice
+        case .dashboard: return palette.accentThinking
+        case .today: return palette.accentSuccess
         }
     }
 }
@@ -41,11 +41,38 @@ struct IslandRootView: View {
     @ObservedObject var model: IslandModel
     let onLayoutNeeded: () -> Void
 
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var shakeProgress: CGFloat = 1
 
     private var layout: IslandSurfaceLayout {
         IslandSurfaceLayout.resolve(state: state, model: model)
+    }
+
+    private var effectiveGlassStyle: GlassStyle {
+        GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
+    }
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(effectiveGlassStyle, reduceTransparency: reduceTransparency)
+    }
+
+    private var notchHeight: CGFloat {
+        max(model.screen.notchHeight, 32)
+    }
+
+    private var isNotchExtended: Bool {
+        layout.isHardwareNotch && layout.contentHeight > notchHeight + 1
+    }
+
+    private var palette: IslandPalette {
+        if layout.isHardwareNotch && !isNotchExtended {
+            return .dark
+        }
+        return IslandPalette.resolve(colorScheme: colorScheme, glassActive: isGlassActive)
     }
 
     private var hasNudge: Bool {
@@ -66,13 +93,13 @@ struct IslandRootView: View {
 
     private var accentColor: Color {
         if model.isDragging && model.isHoveringNotchTarget {
-            return IslandTheme.Colors.accentSystem
+            return palette.accentSystem
         }
         if state.phase != .idle {
-            return IslandTheme.Colors.accent(for: state.phase, micClosed: state.micClosed)
+            return palette.accent(for: state.phase, micClosed: state.micClosed)
         }
         if hasNudge {
-            return IslandTheme.Colors.accentNudge
+            return palette.accentNudge
         }
         return .clear
     }
@@ -85,7 +112,6 @@ struct IslandRootView: View {
                 .frame(width: layout.contentWidth, height: layout.contentHeight, alignment: .top)
         }
         .frame(width: layout.totalWidth, height: layout.contentHeight, alignment: .top)
-        .clipShape(clipMask)
         .modifier(
             IslandShakeEffect(
                 amplitude: reduceMotion ? 0 : 6.0,
@@ -114,16 +140,37 @@ struct IslandRootView: View {
         }
     }
 
-    private var clipMask: AnyShape {
-        if layout.isHardwareNotch {
-            return AnyShape(NotchShape(topCornerRadius: layout.topCornerRadius, bottomCornerRadius: layout.bottomCornerRadius))
-        }
-        return AnyShape(RoundedRectangle(cornerRadius: layout.bottomCornerRadius, style: .continuous))
-    }
-
     @ViewBuilder
     private var surfaceBackground: some View {
-        if layout.isHardwareNotch {
+        if layout.isHardwareNotch && isNotchExtended && isGlassActive {
+            let extensionH = max(0, layout.contentHeight - notchHeight)
+            let capShape = NotchShape(topCornerRadius: layout.topCornerRadius, bottomCornerRadius: 0)
+            let lowerShape = UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: layout.bottomCornerRadius,
+                bottomTrailingRadius: layout.bottomCornerRadius,
+                topTrailingRadius: 0,
+                style: .continuous
+            )
+            VStack(spacing: 0) {
+                capShape
+                    .fill(IslandTheme.Colors.surface)
+                    .frame(width: layout.totalWidth, height: notchHeight)
+
+                FridayGlassSurface(
+                    shape: lowerShape,
+                    style: effectiveGlassStyle,
+                    clarity: glassClarity,
+                    fallbackFill: IslandTheme.Colors.surface,
+                    fallbackBorder: IslandTheme.Colors.rimNeutral,
+                    interactive: model.isHovered || !state.onboarding.isEmpty,
+                    accentGlow: accentColor,
+                    accentGlowStrength: state.phase == .error ? 0.16 : 0.10,
+                    showsSpecularBorder: false
+                )
+                .frame(width: layout.contentWidth, height: extensionH)
+            }
+        } else if layout.isHardwareNotch {
             let shape = NotchShape(
                 topCornerRadius: layout.topCornerRadius,
                 bottomCornerRadius: layout.bottomCornerRadius
@@ -165,30 +212,21 @@ struct IslandRootView: View {
         } else {
             let shape = RoundedRectangle(cornerRadius: layout.bottomCornerRadius, style: .continuous)
             ZStack {
-                shape.fill(IslandTheme.Colors.surface)
-
-                if accentColor != .clear {
-                    shape.fill(
-                        RadialGradient(
-                            colors: [accentColor.opacity(state.phase == .error ? 0.22 : 0.12), Color.clear],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: max(layout.contentWidth, layout.contentHeight) * 0.65
-                        )
-                    )
-                }
-
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            model.isHoveringNotchTarget ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.rimNeutral,
-                            accentColor == .clear ? IslandTheme.Colors.rimSubtle : accentColor.opacity(0.55)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: model.isHoveringNotchTarget ? 1.4 : 0.8
+                FridayGlassSurface(
+                    shape: shape,
+                    style: effectiveGlassStyle,
+                    clarity: glassClarity,
+                    fallbackFill: IslandTheme.Colors.surface,
+                    fallbackBorder: model.isHoveringNotchTarget ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.rimNeutral,
+                    fallbackBorderWidth: model.isHoveringNotchTarget ? 1.4 : 0.8,
+                    interactive: model.isHovered || !state.onboarding.isEmpty,
+                    accentGlow: accentColor,
+                    accentGlowStrength: state.phase == .error ? 0.22 : 0.12
                 )
+
+                if model.isHoveringNotchTarget && isGlassActive {
+                    shape.strokeBorder(palette.accentSystem, lineWidth: 1.5)
+                }
             }
         }
     }
@@ -212,7 +250,7 @@ struct IslandRootView: View {
 
     private var draggingDropContent: some View {
         ZStack {
-            DropCoreMark(color: model.isHoveringNotchTarget ? IslandTheme.Colors.accentSystemLight : IslandTheme.Colors.textPrimary)
+            DropCoreMark(color: model.isHoveringNotchTarget ? palette.accentSystemLight : palette.textPrimary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -220,16 +258,12 @@ struct IslandRootView: View {
     private var hoverActionContent: some View {
         VStack(spacing: 0) {
             if layout.isHardwareNotch {
-                Color.clear.frame(height: max(model.screen.notchHeight, 32))
+                Color.clear.frame(height: notchHeight)
             }
 
-            HStack(spacing: 6) {
-                ForEach(DropAction.allCases, id: \.self) { action in
-                    hoverActionButton(for: action)
-                }
-            }
-            .padding(.top, layout.isHardwareNotch ? 5 : 7)
-            .padding(.horizontal, IslandTheme.Spacing.sm)
+            hoverActionRow
+                .padding(.top, layout.isHardwareNotch ? 5 : 7)
+                .padding(.horizontal, IslandTheme.Spacing.sm)
 
             Text(hoverLabelText)
                 .font(IslandTheme.Typography.microLabel)
@@ -246,6 +280,25 @@ struct IslandRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var hoverActionRow: some View {
+        if #available(macOS 26, *), isGlassActive {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(DropAction.allCases, id: \.self) { action in
+                        hoverActionButton(for: action)
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 6) {
+                ForEach(DropAction.allCases, id: \.self) { action in
+                    hoverActionButton(for: action)
+                }
+            }
+        }
     }
 
     private var hoverLabelText: String {
@@ -272,24 +325,25 @@ struct IslandRootView: View {
 
     private var hoverLabelColor: Color {
         if let hovered = model.hoveredAction {
-            return hovered.accent.opacity(0.95)
+            return hovered.accent(in: palette).opacity(0.96)
         }
-        return IslandTheme.Colors.textSecondary
+        return palette.textSecondary
     }
 
     private func hoverActionButton(for action: DropAction) -> some View {
         let isFocused = model.hoveredAction == action
         let showNudgeBadge = action == .chat && hasNudge
+        let actionAccent = action.accent(in: palette)
         return Button {
             state.perform(action)
         } label: {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                    .fill(isFocused ? IslandTheme.Colors.surfaceRowHover : IslandTheme.Colors.surfaceRow)
+                    .fill(isFocused ? palette.surfaceRowHover : palette.surfaceRow)
                     .overlay(
                         RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
                             .strokeBorder(
-                                isFocused ? action.accent.opacity(0.55) : IslandTheme.Colors.rimSubtle,
+                                isFocused ? actionAccent.opacity(0.60) : palette.rimSubtle,
                                 lineWidth: 0.75
                             )
                     )
@@ -297,12 +351,12 @@ struct IslandRootView: View {
                     .overlay(
                         Image(systemName: action.symbol)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isFocused ? action.accent : IslandTheme.Colors.textPrimary)
+                            .foregroundStyle(isFocused ? actionAccent : palette.textPrimary)
                     )
 
                 if showNudgeBadge {
                     Circle()
-                        .fill(IslandTheme.Colors.accentNudge)
+                        .fill(palette.accentNudge)
                         .frame(width: 6.5, height: 6.5)
                         .offset(x: -3, y: 3)
                 }
@@ -325,11 +379,11 @@ struct IslandRootView: View {
         if state.phase == .error && !trimmedError.isEmpty {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(IslandTheme.Colors.accentError)
+                    .fill(palette.accentError)
                     .frame(width: 6, height: 6)
                 Text(trimmedError)
                     .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(IslandTheme.Colors.accentErrorLight)
+                    .foregroundStyle(palette.accentErrorLight)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -340,11 +394,11 @@ struct IslandRootView: View {
             } label: {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(IslandTheme.Colors.accentNudge)
+                        .fill(palette.accentNudge)
                         .frame(width: 6, height: 6)
                     Text(trimmedNudge)
                         .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(IslandTheme.Colors.textPrimary)
+                        .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -353,10 +407,10 @@ struct IslandRootView: View {
             .buttonStyle(.plain)
         } else if state.phase == .acting && !trimmedAction.isEmpty {
             HStack(spacing: 5) {
-                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 11)
+                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 11, palette: palette)
                 Text(trimmedAction)
                     .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(IslandTheme.Colors.textSecondary)
+                    .foregroundStyle(palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -366,20 +420,20 @@ struct IslandRootView: View {
 
     private var hardwareNotchCompactContent: some View {
         let notchW = model.screen.notchWidth
-        let notchH = max(model.screen.notchHeight, 32)
+        let notchH = notchHeight
         let wingW = max(0, (layout.contentWidth - notchW) * 0.5)
 
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if wingW > 4 {
-                    notchLeadingWing
+                    leadingWing(palette: .dark)
                         .frame(width: wingW, height: notchH, alignment: .center)
                 }
 
                 Color.clear.frame(width: min(notchW, layout.contentWidth))
 
                 if wingW > 4 {
-                    notchTrailingWing
+                    trailingWing(palette: .dark)
                         .frame(width: wingW, height: notchH, alignment: .center)
                 }
             }
@@ -388,11 +442,11 @@ struct IslandRootView: View {
             if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(IslandTheme.Colors.accentError)
+                        .fill(palette.accentError)
                         .frame(width: 6, height: 6)
                     Text(trimmedError)
                         .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(IslandTheme.Colors.accentErrorLight)
+                        .foregroundStyle(palette.accentErrorLight)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -403,100 +457,100 @@ struct IslandRootView: View {
     }
 
     @ViewBuilder
-    private var notchLeadingWing: some View {
+    private func leadingWing(palette wingPalette: IslandPalette) -> some View {
         switch state.phase {
         case .idle:
             if hasNudge {
-                DropCoreMark(color: IslandTheme.Colors.textSecondary)
+                DropCoreMark(color: wingPalette.textSecondary)
             } else {
                 EmptyView()
             }
         case .connecting:
-            ReactiveBeaconDot(color: IslandTheme.Colors.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
+            ReactiveBeaconDot(color: wingPalette.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
         case .listening:
             Image(systemName: state.micClosed ? "mic.slash.fill" : "mic.fill")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(state.micClosed ? IslandTheme.Colors.accentMuted : IslandTheme.Colors.accentSystem)
-                .shadow(color: state.micClosed ? .clear : IslandTheme.Colors.accentSystem.opacity(0.6), radius: 3)
+                .foregroundStyle(state.micClosed ? wingPalette.accentMuted : wingPalette.accentSystem)
+                .shadow(color: state.micClosed ? .clear : wingPalette.accentSystem.opacity(0.6), radius: 3)
         case .thinking:
-            ReactiveBeaconDot(color: IslandTheme.Colors.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
+            ReactiveBeaconDot(color: wingPalette.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
         case .speaking:
             ReactiveBeaconDot(
-                color: IslandTheme.Colors.accentVoice,
+                color: wingPalette.accentVoice,
                 energy: 0.25 + Double(state.outLevel) * 0.75,
                 reduceMotion: reduceMotion
             )
         case .acting:
-            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 14)
+            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 14, palette: wingPalette)
         case .error:
-            ReactiveBeaconDot(color: IslandTheme.Colors.accentError, energy: 0.65, reduceMotion: reduceMotion)
+            ReactiveBeaconDot(color: wingPalette.accentError, energy: 0.65, reduceMotion: reduceMotion)
         }
     }
 
     @ViewBuilder
-    private var notchTrailingWing: some View {
+    private func trailingWing(palette wingPalette: IslandPalette) -> some View {
         switch state.phase {
         case .idle:
             if hasNudge {
-                NudgeDotView(reduceMotion: reduceMotion)
+                NudgeDotView(reduceMotion: reduceMotion, palette: wingPalette)
             } else {
                 EmptyView()
             }
         case .connecting:
-            ConnectingWingDots(reduceMotion: reduceMotion)
+            ConnectingWingDots(reduceMotion: reduceMotion, palette: wingPalette)
                 .frame(width: 24, height: 14)
         case .listening:
             if state.micClosed {
                 Text("Muted")
                     .font(IslandTheme.Typography.wingLabel)
-                    .foregroundStyle(IslandTheme.Colors.accentMuted)
+                    .foregroundStyle(wingPalette.accentMuted)
                     .lineLimit(1)
             } else {
-                MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion)
+                MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion, palette: wingPalette)
                     .frame(width: 28, height: 16)
             }
         case .thinking:
-            MiniThinkingShimmer(reduceMotion: reduceMotion)
+            MiniThinkingShimmer(reduceMotion: reduceMotion, palette: wingPalette)
                 .frame(width: 28, height: 14)
         case .speaking:
-            MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion)
+            MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion, palette: wingPalette)
                 .frame(width: 30, height: 16)
         case .acting:
             if state.runningTasks > 0 {
-                compactTaskBadge(count: state.runningTasks)
+                compactTaskBadge(count: state.runningTasks, palette: wingPalette)
             } else {
-                ReactiveBeaconDot(color: IslandTheme.Colors.accentSystemLight, energy: 0.4, reduceMotion: reduceMotion, dotSize: 5, frameSize: 14)
+                ReactiveBeaconDot(color: wingPalette.accentSystemLight, energy: 0.4, reduceMotion: reduceMotion, dotSize: 5, frameSize: 14)
             }
         case .error:
             Image(systemName: "exclamationmark")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(IslandTheme.Colors.accentErrorLight)
+                .foregroundStyle(wingPalette.accentErrorLight)
         }
     }
 
     private var fakeNotchCompactContent: some View {
         HStack(spacing: IslandTheme.Spacing.sm) {
             if state.phase == .idle {
-                DropCoreMark(color: IslandTheme.Colors.textSecondary)
+                DropCoreMark(color: palette.textSecondary)
                 Spacer(minLength: 4)
                 if hasNudge {
-                    NudgeDotView(reduceMotion: reduceMotion)
+                    NudgeDotView(reduceMotion: reduceMotion, palette: palette)
                 } else {
                     Circle()
-                        .fill(IslandTheme.Colors.rimNeutral)
+                        .fill(palette.rimNeutral)
                         .frame(width: 5, height: 5)
                 }
             } else if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
-                ReactiveBeaconDot(color: IslandTheme.Colors.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
+                ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
                 Text(trimmedError)
                     .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(IslandTheme.Colors.accentErrorLight)
+                    .foregroundStyle(palette.accentErrorLight)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {
-                notchLeadingWing
+                leadingWing(palette: palette)
                 Spacer(minLength: 4)
-                notchTrailingWing
+                trailingWing(palette: palette)
             }
         }
         .padding(.horizontal, IslandTheme.Spacing.md)
@@ -508,9 +562,9 @@ struct IslandRootView: View {
         switch state.phase {
         case .idle:
             ZStack {
-                DropCoreMark()
+                DropCoreMark(color: palette.textPrimary.opacity(0.90))
                 if hasNudge {
-                    NudgeDotView(reduceMotion: reduceMotion, size: 7.5)
+                    NudgeDotView(reduceMotion: reduceMotion, size: 7.5, palette: palette)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(.top, 3)
                         .padding(.trailing, 3)
@@ -520,8 +574,8 @@ struct IslandRootView: View {
 
         case .connecting:
             HStack(spacing: 6) {
-                ReactiveBeaconDot(color: IslandTheme.Colors.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
-                ConnectingWingDots(reduceMotion: reduceMotion)
+                ReactiveBeaconDot(color: palette.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
+                ConnectingWingDots(reduceMotion: reduceMotion, palette: palette)
                     .frame(width: 24, height: 14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -530,14 +584,14 @@ struct IslandRootView: View {
             HStack(spacing: 6) {
                 Image(systemName: state.micClosed ? "mic.slash.fill" : "mic.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(state.micClosed ? IslandTheme.Colors.accentMuted : IslandTheme.Colors.accentSystem)
+                    .foregroundStyle(state.micClosed ? palette.accentMuted : palette.accentSystem)
                 if state.micClosed {
                     Text("Muted")
                         .font(IslandTheme.Typography.wingLabel)
-                        .foregroundStyle(IslandTheme.Colors.accentMuted)
+                        .foregroundStyle(palette.accentMuted)
                         .lineLimit(1)
                 } else {
-                    MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion)
+                    MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion, palette: palette)
                         .frame(width: 30, height: 16)
                 }
             }
@@ -546,8 +600,8 @@ struct IslandRootView: View {
 
         case .thinking:
             HStack(spacing: 6) {
-                ReactiveBeaconDot(color: IslandTheme.Colors.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
-                MiniThinkingShimmer(reduceMotion: reduceMotion)
+                ReactiveBeaconDot(color: palette.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
+                MiniThinkingShimmer(reduceMotion: reduceMotion, palette: palette)
                     .frame(width: 28, height: 14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -555,20 +609,20 @@ struct IslandRootView: View {
         case .speaking:
             HStack(spacing: 6) {
                 ReactiveBeaconDot(
-                    color: IslandTheme.Colors.accentVoice,
+                    color: palette.accentVoice,
                     energy: 0.25 + Double(state.outLevel) * 0.75,
                     reduceMotion: reduceMotion
                 )
-                MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion)
+                MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion, palette: palette)
                     .frame(width: 32, height: 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .acting:
             HStack(spacing: 6) {
-                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 15)
+                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 15, palette: palette)
                 if state.runningTasks > 0 {
-                    compactTaskBadge(count: state.runningTasks)
+                    compactTaskBadge(count: state.runningTasks, palette: palette)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -576,10 +630,10 @@ struct IslandRootView: View {
         case .error:
             if model.showsBriefError && !trimmedError.isEmpty {
                 HStack(spacing: 6) {
-                    ReactiveBeaconDot(color: IslandTheme.Colors.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
+                    ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
                     Text(trimmedError)
                         .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(IslandTheme.Colors.accentErrorLight)
+                        .foregroundStyle(palette.accentErrorLight)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -587,25 +641,25 @@ struct IslandRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ZStack {
-                    ReactiveBeaconDot(color: IslandTheme.Colors.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 8, frameSize: 20)
+                    ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 8, frameSize: 20)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
-    private func compactTaskBadge(count: Int) -> some View {
+    private func compactTaskBadge(count: Int, palette badgePalette: IslandPalette) -> some View {
         Text("\(count)")
             .font(IslandTheme.Typography.badge)
-            .foregroundStyle(IslandTheme.Colors.accentSystemLight)
+            .foregroundStyle(badgePalette.accentSystemLight)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
                 Capsule(style: .continuous)
-                    .fill(IslandTheme.Colors.surfaceBadge)
+                    .fill(badgePalette.surfaceBadge)
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(IslandTheme.Colors.surfaceBadgeStroke, lineWidth: 0.6)
+                            .strokeBorder(badgePalette.surfaceBadgeStroke, lineWidth: 0.6)
                     )
             )
     }
@@ -617,31 +671,31 @@ struct IslandRootView: View {
 
         return VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
             if layout.isHardwareNotch {
-                Color.clear.frame(height: max(model.screen.notchHeight, 32) - 4)
+                Color.clear.frame(height: notchHeight)
             }
 
             HStack {
                 HStack(spacing: 6) {
-                    DropCoreMark(color: IslandTheme.Colors.accentSystemLight)
+                    DropCoreMark(color: palette.accentSystemLight)
                     Text("Set up Friday")
                         .font(IslandTheme.Typography.panelTitle)
-                        .foregroundStyle(IslandTheme.Colors.textPrimary)
+                        .foregroundStyle(palette.textPrimary)
                 }
 
                 Spacer()
 
                 Text("\(doneCount)/\(total)")
                     .font(IslandTheme.Typography.badge)
-                    .foregroundStyle(doneCount == total ? IslandTheme.Colors.accentSuccess : IslandTheme.Colors.textSecondary)
+                    .foregroundStyle(doneCount == total ? palette.accentSuccess : palette.textSecondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
                     .background(
                         Capsule(style: .continuous)
-                            .fill(doneCount == total ? IslandTheme.Colors.accentSuccess.opacity(0.16) : IslandTheme.Colors.surfaceBadge)
+                            .fill(doneCount == total ? palette.accentSuccess.opacity(0.18) : palette.surfaceBadge)
                     )
             }
             .padding(.horizontal, IslandTheme.Spacing.md)
-            .padding(.top, layout.isHardwareNotch ? 2 : IslandTheme.Spacing.md)
+            .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
 
             VStack(spacing: 6) {
                 ForEach(state.onboarding) { item in
@@ -652,7 +706,7 @@ struct IslandRootView: View {
 
             if !hint.isEmpty {
                 Rectangle()
-                    .fill(IslandTheme.Colors.divider)
+                    .fill(palette.divider)
                     .frame(height: 1)
                     .padding(.horizontal, IslandTheme.Spacing.md)
                     .padding(.top, 2)
@@ -660,10 +714,10 @@ struct IslandRootView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(IslandTheme.Colors.accentSystemLight)
+                        .foregroundStyle(palette.accentSystemLight)
                     Text(hint)
                         .font(IslandTheme.Typography.hint)
-                        .foregroundStyle(IslandTheme.Colors.textSecondary)
+                        .foregroundStyle(palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, IslandTheme.Spacing.md)
@@ -690,14 +744,14 @@ struct IslandRootView: View {
             ZStack {
                 if item.done {
                     Circle()
-                        .fill(IslandTheme.Colors.accentSuccess)
+                        .fill(palette.accentSuccess)
                         .frame(width: 18, height: 18)
                     Image(systemName: "checkmark")
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(palette.isLight ? Color.white : Color.black)
                 } else {
                     Circle()
-                        .strokeBorder(IslandTheme.Colors.rimNeutral, lineWidth: 1.5)
+                        .strokeBorder(palette.rimNeutral, lineWidth: 1.5)
                         .frame(width: 18, height: 18)
                 }
             }
@@ -705,13 +759,13 @@ struct IslandRootView: View {
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(item.title)
                     .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(item.done ? IslandTheme.Colors.textSecondary : IslandTheme.Colors.textPrimary)
+                    .foregroundStyle(item.done ? palette.textSecondary : palette.textPrimary)
                     .lineLimit(1)
 
                 if !item.detail.isEmpty {
                     Text(item.detail)
                         .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(IslandTheme.Colors.textMuted)
+                        .foregroundStyle(palette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -724,12 +778,12 @@ struct IslandRootView: View {
                     } label: {
                         Text("Skip")
                             .font(IslandTheme.Typography.actionButton)
-                            .foregroundStyle(IslandTheme.Colors.textSecondary)
+                            .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4.5)
                             .background(
                                 Capsule(style: .continuous)
-                                    .fill(IslandTheme.Colors.surfaceButton)
+                                    .fill(palette.surfaceButton)
                             )
                     }
                     .buttonStyle(.plain)
@@ -739,12 +793,12 @@ struct IslandRootView: View {
                     } label: {
                         Text(item.actionTitle?.isEmpty == false ? item.actionTitle! : "Yes")
                             .font(IslandTheme.Typography.actionButton)
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(palette.primaryButtonText)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4.5)
                             .background(
                                 Capsule(style: .continuous)
-                                    .fill(IslandTheme.Colors.textPrimary)
+                                    .fill(palette.textPrimary)
                             )
                     }
                     .buttonStyle(.plain)
@@ -755,12 +809,12 @@ struct IslandRootView: View {
                 } label: {
                     Text(actionTitle)
                         .font(IslandTheme.Typography.actionButton)
-                        .foregroundStyle(item.done ? IslandTheme.Colors.textSecondary : Color.black)
+                        .foregroundStyle(item.done ? palette.textSecondary : palette.primaryButtonText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(item.done ? IslandTheme.Colors.surfaceButton : IslandTheme.Colors.textPrimary)
+                                .fill(item.done ? palette.surfaceButton : palette.textPrimary)
                         )
                 }
                 .buttonStyle(.plain)
@@ -770,11 +824,11 @@ struct IslandRootView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(item.done ? IslandTheme.Colors.surfaceRowDone : IslandTheme.Colors.surfaceRow)
+                .fill(item.done ? palette.surfaceRowDone : palette.surfaceRow)
                 .overlay(
                     RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
                         .strokeBorder(
-                            item.done ? IslandTheme.Colors.accentSuccess.opacity(0.18) : IslandTheme.Colors.rimSubtle,
+                            item.done ? palette.accentSuccess.opacity(0.24) : palette.rimSubtle,
                             lineWidth: 0.75
                         )
                 )

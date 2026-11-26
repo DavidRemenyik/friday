@@ -1,4 +1,5 @@
 import AppKit
+import FridayUI
 import SwiftUI
 
 private final class ChatPanel: NSPanel {
@@ -49,6 +50,7 @@ final class ChatWindow: NSObject, NSWindowDelegate {
 
     private let preview = ChatPreviewModel()
     private var panel: ChatPanel?
+    private var defaultsObserver: NSObjectProtocol?
     private static let defaultSize = NSSize(width: 400, height: 540)
 
     var window: NSWindow? { panel }
@@ -84,15 +86,23 @@ final class ChatWindow: NSObject, NSWindowDelegate {
 
     private func ensurePanel() -> ChatPanel {
         if let panel { return panel }
-        let hosting = NSHostingController(rootView: ChatWindowView(preview: preview))
-        hosting.sizingOptions = []
+        var styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .utilityWindow]
+        if #available(macOS 26, *) {
+            styleMask.insert(.fullSizeContentView)
+        }
         let created = ChatPanel(
             contentRect: NSRect(origin: .zero, size: Self.defaultSize),
-            styleMask: [.titled, .closable, .resizable, .utilityWindow],
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
         created.title = "Friday Chat"
+        if #available(macOS 26, *) {
+            created.titlebarAppearsTransparent = true
+            created.titleVisibility = .hidden
+            created.isOpaque = false
+            created.backgroundColor = .clear
+        }
         created.isFloatingPanel = true
         created.level = .floating
         created.hidesOnDeactivate = false
@@ -103,9 +113,28 @@ final class ChatWindow: NSObject, NSWindowDelegate {
         created.delegate = self
         created.onDashboard = { DashboardWindow.shared.show(page: .home) }
         created.onNewChat = { Chat.shared.newChat() }
-        created.contentViewController = hosting
+        if #available(macOS 26, *) {
+            let host = GlassWindowHostView(rootView: ChatWindowView(preview: preview), cornerRadius: 16)
+            host.frame = NSRect(origin: .zero, size: Self.defaultSize)
+            created.contentView = host
+        } else {
+            let hosting = NSHostingController(rootView: ChatWindowView(preview: preview))
+            hosting.sizingOptions = []
+            created.contentViewController = hosting
+        }
         created.setContentSize(Self.defaultSize)
         panel = created
+        if defaultsObserver == nil {
+            defaultsObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.panel?.invalidateShadow()
+                }
+            }
+        }
         return created
     }
 
@@ -146,14 +175,38 @@ final class ChatWindow: NSObject, NSWindowDelegate {
 private struct ChatWindowView: View {
     @ObservedObject private var chat = Chat.shared
     @ObservedObject var preview: ChatPreviewModel
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
+
+    private var effectiveGlassStyle: GlassStyle {
+        GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
+    }
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(effectiveGlassStyle, reduceTransparency: reduceTransparency)
+    }
 
     private var displayedMessages: [Chat.Message] { preview.messages ?? chat.messages }
     private var isReplying: Bool { preview.actionText != nil || chat.replying }
     private var workingText: String {
         let text = preview.actionText ?? chat.actionText
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Thinking…" : text
+    }
+
+    private var glassSurfaceFill: Color {
+        colorScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.64)
+    }
+
+    private var glassInputFill: Color {
+        colorScheme == .dark ? Color.black.opacity(0.32) : Color.white.opacity(0.68)
+    }
+
+    private var glassHairline: Color {
+        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)
     }
 
     private let starters = [
@@ -170,7 +223,7 @@ private struct ChatWindowView: View {
             Divider()
             composer
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(isGlassActive ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .tint(FridayStyle.accent)
         .onAppear { inputFocused = true }
     }
@@ -183,31 +236,74 @@ private struct ChatWindowView: View {
             Text("Friday")
                 .font(.headline)
             Spacer()
-            Button {
-                chat.newChat()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 24, height: 22)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("New Chat (⌘N)")
-
-            Button {
-                DashboardWindow.shared.show(page: .home)
-            } label: {
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 11, weight: .medium))
-                    .frame(width: 24, height: 22)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("Open Dashboard (⌘,)")
+            headerButtons
         }
         .padding(.horizontal, FridayStyle.Space.md)
         .padding(.vertical, FridayStyle.Space.sm)
-        .background(.bar)
+        .background {
+            if isGlassActive {
+                Color.primary.opacity(0.03)
+            } else {
+                Rectangle().fill(.bar)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var headerButtons: some View {
+        if #available(macOS 26, *), isGlassActive {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    Button {
+                        chat.newChat()
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 28, height: 24)
+                            .glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help("New Chat (⌘N)")
+
+                    Button {
+                        DashboardWindow.shared.show(page: .home)
+                    } label: {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 28, height: 24)
+                            .glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Dashboard (⌘,)")
+                }
+            }
+        } else {
+            HStack(spacing: FridayStyle.Space.sm) {
+                Button {
+                    chat.newChat()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 24, height: 22)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("New Chat (⌘N)")
+
+                Button {
+                    DashboardWindow.shared.show(page: .home)
+                } label: {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(width: 24, height: 22)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Open Dashboard (⌘,)")
+            }
+        }
     }
 
     private var transcript: some View {
@@ -218,7 +314,7 @@ private struct ChatWindowView: View {
                         emptyState
                     } else {
                         ForEach(displayedMessages) { message in
-                            MessageBubble(message: message)
+                            MessageBubble(message: message, isGlassActive: isGlassActive)
                                 .id(message.id)
                         }
                         if isReplying {
@@ -229,6 +325,8 @@ private struct ChatWindowView: View {
                 }
                 .padding(FridayStyle.Space.md)
             }
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
             .onChange(of: displayedMessages.count) { _, _ in scrollToBottom(proxy) }
             .onChange(of: isReplying) { _, _ in scrollToBottom(proxy) }
             .onAppear { scrollToBottom(proxy) }
@@ -260,7 +358,11 @@ private struct ChatWindowView: View {
                             .padding(.vertical, FridayStyle.Space.sm)
                             .background(
                                 RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                                    .fill(FridayStyle.subtleFill)
+                                    .fill(isGlassActive ? glassSurfaceFill : FridayStyle.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+                                    .strokeBorder(isGlassActive ? glassHairline : .clear, lineWidth: 0.75)
                             )
                     }
                     .buttonStyle(.plain)
@@ -277,6 +379,7 @@ private struct ChatWindowView: View {
         HStack(spacing: FridayStyle.Space.sm) {
             ProgressView()
                 .controlSize(.small)
+                .id(colorScheme)
             Text(workingText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -287,14 +390,22 @@ private struct ChatWindowView: View {
         .padding(.vertical, FridayStyle.Space.sm)
         .background(
             RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                .fill(FridayStyle.subtleFill)
+                .fill(isGlassActive ? glassSurfaceFill : FridayStyle.subtleFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+                .strokeBorder(isGlassActive ? glassHairline : .clear, lineWidth: 0.75)
         )
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
             HStack(spacing: FridayStyle.Space.sm) {
-                TextField("Message Friday…", text: $draft)
+                TextField(
+                    "",
+                    text: $draft,
+                    prompt: Text("Message Friday…").foregroundStyle(Color.primary.opacity(0.50))
+                )
                     .textFieldStyle(.plain)
                     .focused($inputFocused)
                     .onSubmit(sendDraft)
@@ -302,11 +413,11 @@ private struct ChatWindowView: View {
                     .padding(.vertical, FridayStyle.Space.sm)
                     .background(
                         RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                            .fill(FridayStyle.cardFill)
+                            .fill(isGlassActive ? glassInputFill : FridayStyle.cardFill)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                            .strokeBorder(FridayStyle.border, lineWidth: 1)
+                            .strokeBorder(isGlassActive ? glassHairline : FridayStyle.border, lineWidth: 1)
                     )
 
                 Button(action: sendDraft) {
@@ -327,7 +438,13 @@ private struct ChatWindowView: View {
             }
         }
         .padding(FridayStyle.Space.md)
-        .background(.bar)
+        .background {
+            if isGlassActive {
+                Color.primary.opacity(0.03)
+            } else {
+                Rectangle().fill(.bar)
+            }
+        }
     }
 
     private var canSend: Bool {
@@ -352,6 +469,8 @@ private struct ChatWindowView: View {
 
 private struct MessageBubble: View {
     let message: Chat.Message
+    let isGlassActive: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack {
@@ -390,14 +509,24 @@ private struct MessageBubble: View {
         )
     }
 
+    private var assistantFill: Color {
+        guard isGlassActive else { return FridayStyle.cardFill }
+        return colorScheme == .dark ? Color.black.opacity(0.38) : Color.white.opacity(0.68)
+    }
+
+    private var assistantBorder: Color {
+        guard isGlassActive else { return FridayStyle.border }
+        return colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12)
+    }
+
     private var bubbleBackground: some View {
-        bubbleShape.fill(message.fromUser ? FridayStyle.accent : FridayStyle.cardFill)
+        bubbleShape.fill(message.fromUser ? FridayStyle.accent : assistantFill)
     }
 
     @ViewBuilder
     private var bubbleBorder: some View {
         if !message.fromUser {
-            bubbleShape.strokeBorder(FridayStyle.border, lineWidth: 1)
+            bubbleShape.strokeBorder(assistantBorder, lineWidth: 1)
         }
     }
 }

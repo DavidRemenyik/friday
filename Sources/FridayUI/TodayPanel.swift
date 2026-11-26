@@ -20,6 +20,7 @@ public final class TodayPanelController {
 
     private var panel: TodayFloatingPanel?
     private weak var boundState: AppState?
+    private var defaultsObserver: NSObjectProtocol?
 
     public init() {}
 
@@ -72,6 +73,18 @@ public final class TodayPanelController {
             hosting.layer?.backgroundColor = NSColor.clear.cgColor
             panel.contentView = hosting
             self.panel = panel
+
+            if defaultsObserver == nil {
+                defaultsObserver = NotificationCenter.default.addObserver(
+                    forName: UserDefaults.didChangeNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.panel?.invalidateShadow()
+                    }
+                }
+            }
         } else if let panel {
             let rect = computeAnchorFrame(height: estimatedHeight(for: state.today.count))
             panel.setFrame(rect, display: true)
@@ -134,6 +147,11 @@ private struct TodayPanelView: View {
     let onClose: () -> Void
     let onRequestFocus: () -> Void
 
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     @State private var draft: String = ""
     @State private var editingID: String? = nil
     @State private var editDraft: String = ""
@@ -141,48 +159,64 @@ private struct TodayPanelView: View {
     @FocusState private var addFocused: Bool
     @FocusState private var editFocused: Bool
 
+    private var effectiveGlassStyle: GlassStyle {
+        GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
+    }
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(effectiveGlassStyle, reduceTransparency: reduceTransparency)
+    }
+
+    private var palette: IslandPalette {
+        IslandPalette.resolve(colorScheme: colorScheme, glassActive: isGlassActive)
+    }
+
     private var remainingCount: Int {
         state.today.filter { !$0.done }.count
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous)
         VStack(spacing: 0) {
             header
-            Rectangle().fill(IslandTheme.Colors.divider).frame(height: 1)
+            Rectangle().fill(palette.divider).frame(height: 1)
             listBody
-            Rectangle().fill(IslandTheme.Colors.divider).frame(height: 1)
+            Rectangle().fill(palette.divider).frame(height: 1)
             addBar
         }
+        .clipShape(shape)
         .frame(width: IslandTheme.Size.todayWidth)
         .background(
-            RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous)
-                .fill(IslandTheme.Colors.surfacePanel)
-                .overlay(
-                    RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous)
-                        .strokeBorder(IslandTheme.Colors.rimNeutral, lineWidth: 0.85)
-                )
+            FridayGlassSurface(
+                shape: shape,
+                style: effectiveGlassStyle,
+                clarity: glassClarity,
+                fallbackFill: IslandTheme.Colors.surfacePanel,
+                fallbackBorder: IslandTheme.Colors.rimNeutral,
+                fallbackBorderWidth: 0.85,
+                interactive: true
+            )
         )
-        .clipShape(RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous))
     }
 
     private var header: some View {
         HStack(spacing: IslandTheme.Spacing.sm) {
             Image(systemName: "checklist")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(IslandTheme.Colors.accentSuccess)
+                .foregroundStyle(palette.accentSuccess)
 
             Text("Today")
                 .font(IslandTheme.Typography.panelTitle)
-                .foregroundStyle(IslandTheme.Colors.textPrimary)
+                .foregroundStyle(palette.textPrimary)
 
             Text(remainingCount == 0 ? "All done" : "\(remainingCount) left")
                 .font(IslandTheme.Typography.badge)
-                .foregroundStyle(remainingCount == 0 ? IslandTheme.Colors.accentSuccess : IslandTheme.Colors.textSecondary)
+                .foregroundStyle(remainingCount == 0 ? palette.accentSuccess : palette.textSecondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(remainingCount == 0 ? IslandTheme.Colors.accentSuccess.opacity(0.16) : IslandTheme.Colors.surfaceBadge)
+                        .fill(remainingCount == 0 ? palette.accentSuccess.opacity(0.18) : palette.surfaceBadge)
                 )
 
             Spacer()
@@ -190,9 +224,9 @@ private struct TodayPanelView: View {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(IslandTheme.Colors.textSecondary)
+                    .foregroundStyle(palette.textSecondary)
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(IslandTheme.Colors.surfaceRow))
+                    .background(Circle().fill(palette.surfaceRow))
             }
             .buttonStyle(.plain)
         }
@@ -206,10 +240,10 @@ private struct TodayPanelView: View {
             VStack(spacing: 4) {
                 Text("Nothing on Today yet")
                     .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(IslandTheme.Colors.textSecondary)
+                    .foregroundStyle(palette.textSecondary)
                 Text("Add a task below or let Friday capture one.")
                     .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(IslandTheme.Colors.textMuted)
+                    .foregroundStyle(palette.textMuted)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 22)
@@ -238,14 +272,14 @@ private struct TodayPanelView: View {
                 ZStack {
                     if item.done {
                         Circle()
-                            .fill(IslandTheme.Colors.accentSuccess)
+                            .fill(palette.accentSuccess)
                             .frame(width: 17, height: 17)
                         Image(systemName: "checkmark")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(palette.isLight ? Color.white : Color.black)
                     } else {
                         Circle()
-                            .strokeBorder(IslandTheme.Colors.rimNeutral, lineWidth: 1.5)
+                            .strokeBorder(palette.rimNeutral, lineWidth: 1.5)
                             .frame(width: 17, height: 17)
                     }
                 }
@@ -258,7 +292,7 @@ private struct TodayPanelView: View {
                     TextField("", text: $editDraft)
                         .textFieldStyle(.plain)
                         .font(IslandTheme.Typography.todoText)
-                        .foregroundStyle(IslandTheme.Colors.textPrimary)
+                        .foregroundStyle(palette.textPrimary)
                         .focused($editFocused)
                         .onSubmit { commitEdit(item) }
                         .onExitCommand { cancelEdit() }
@@ -266,17 +300,17 @@ private struct TodayPanelView: View {
                         .padding(.vertical, 3)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(IslandTheme.Colors.surfaceInput)
+                                .fill(palette.surfaceInput)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(IslandTheme.Colors.accentSystem.opacity(0.5), lineWidth: 0.75)
+                                        .strokeBorder(palette.accentSystem.opacity(0.55), lineWidth: 0.75)
                                 )
                         )
                 } else {
                     Text(item.text)
                         .font(IslandTheme.Typography.todoText)
-                        .foregroundStyle(item.done ? IslandTheme.Colors.textMuted : IslandTheme.Colors.textPrimary)
-                        .strikethrough(item.done, color: IslandTheme.Colors.textMuted)
+                        .foregroundStyle(item.done ? palette.textMuted : palette.textPrimary)
+                        .strikethrough(item.done, color: palette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -288,7 +322,7 @@ private struct TodayPanelView: View {
                 if !item.source.isEmpty {
                     Text(item.source)
                         .font(IslandTheme.Typography.todoSource)
-                        .foregroundStyle(IslandTheme.Colors.textMuted)
+                        .foregroundStyle(palette.textMuted)
                         .lineLimit(1)
                 }
             }
@@ -300,9 +334,9 @@ private struct TodayPanelView: View {
                 } label: {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(IslandTheme.Colors.accentSuccess)
+                        .foregroundStyle(palette.accentSuccess)
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(IslandTheme.Colors.accentSuccess.opacity(0.16)))
+                        .background(Circle().fill(palette.accentSuccess.opacity(0.18)))
                 }
                 .buttonStyle(.plain)
             } else if isHovered {
@@ -311,9 +345,9 @@ private struct TodayPanelView: View {
                 } label: {
                     Image(systemName: "pencil")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(IslandTheme.Colors.textSecondary)
+                        .foregroundStyle(palette.textSecondary)
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(IslandTheme.Colors.surfaceButton))
+                        .background(Circle().fill(palette.surfaceButton))
                 }
                 .buttonStyle(.plain)
             }
@@ -322,7 +356,7 @@ private struct TodayPanelView: View {
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(isHovered ? IslandTheme.Colors.surfaceRowHover : (item.done ? IslandTheme.Colors.surfaceRowDone : IslandTheme.Colors.surfaceRow))
+                .fill(isHovered ? palette.surfaceRowHover : (item.done ? palette.surfaceRowDone : palette.surfaceRow))
         )
         .onHover { inside in
             if inside {
@@ -338,12 +372,12 @@ private struct TodayPanelView: View {
         return HStack(spacing: IslandTheme.Spacing.sm) {
             Image(systemName: "plus")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(IslandTheme.Colors.textMuted)
+                .foregroundStyle(palette.textMuted)
 
             TextField("Add a task…", text: $draft)
                 .textFieldStyle(.plain)
                 .font(IslandTheme.Typography.todoText)
-                .foregroundStyle(IslandTheme.Colors.textPrimary)
+                .foregroundStyle(palette.textPrimary)
                 .focused($addFocused)
                 .onTapGesture {
                     onRequestFocus()
@@ -355,17 +389,17 @@ private struct TodayPanelView: View {
                 Button(action: submitDraft) {
                     Text("Add")
                         .font(IslandTheme.Typography.actionButton)
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(palette.primaryButtonText)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule(style: .continuous).fill(IslandTheme.Colors.textPrimary))
+                        .background(Capsule(style: .continuous).fill(palette.textPrimary))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, IslandTheme.Spacing.md)
         .padding(.vertical, 10)
-        .background(IslandTheme.Colors.surfaceInput.opacity(0.6))
+        .background(palette.surfaceInput.opacity(0.6))
     }
 
     private func startEdit(_ item: TodoItem) {

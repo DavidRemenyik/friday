@@ -43,28 +43,191 @@ struct StatusDot: View {
     }
 }
 
-struct KeyCap: View {
-    let label: String
+struct DashboardScroll<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        Text(label)
+        ScrollView {
+            VStack(alignment: .leading, spacing: FridayStyle.Space.lg) {
+                content
+            }
+            .padding(.horizontal, FridayStyle.Space.xl)
+            .padding(.vertical, FridayStyle.Space.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
+    }
+}
+
+struct DashboardSection<Header: View, Content: View>: View {
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var effectiveStyle: GlassStyle {
+        GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
+    }
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(effectiveStyle, reduceTransparency: reduceTransparency)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FridayStyle.Radius.lg, style: .continuous)
+        VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+            header
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .padding(.horizontal, FridayStyle.Space.xs)
+
+            VStack(alignment: .leading, spacing: FridayStyle.Space.md) {
+                content
+            }
+            .padding(FridayStyle.Space.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if #available(macOS 26, *), isGlassActive {
+                    let isDark = colorScheme == .dark
+                    let c = min(1, max(0, glassClarity))
+                    let cardTintAlpha: Double = {
+                        switch effectiveStyle {
+                        case .tinted:
+                            return isDark ? (0.58 - c * 0.24) : (0.76 - c * 0.24)
+                        case .clear:
+                            return isDark ? (0.42 - c * 0.14) : (0.62 - c * 0.18)
+                        case .solid:
+                            return 1.0
+                        }
+                    }()
+                    let baseTint = isDark
+                        ? Color(red: 0.08, green: 0.08, blue: 0.10)
+                        : Color(red: 0.98, green: 0.98, blue: 1.0)
+                    ZStack {
+                        Color.clear
+                            .glassEffect(.clear.tint(baseTint.opacity(cardTintAlpha)), in: shape)
+                        shape.fill(baseTint.opacity(cardTintAlpha * 0.72))
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(isDark ? 0.28 : 0.78),
+                                    isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.85
+                        )
+                    }
+                } else {
+                    shape
+                        .fill(FridayStyle.cardFill)
+                        .overlay(shape.strokeBorder(FridayStyle.border, lineWidth: 1))
+                }
+            }
+        }
+    }
+}
+
+extension DashboardSection where Header == Text {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.header = Text(title)
+        self.content = content()
+    }
+}
+
+extension DashboardSection where Header == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.header = EmptyView()
+        self.content = content()
+    }
+}
+
+struct DashboardDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.10))
+            .frame(height: 1)
+    }
+}
+
+struct DashboardTileBackground: View {
+    let selected: Bool
+
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(
+            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
+            reduceTransparency: reduceTransparency
+        )
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+        let fill: Color = {
+            if selected {
+                return FridayStyle.accent.opacity(isGlassActive ? 0.22 : 0.14)
+            }
+            if isGlassActive {
+                return colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.42)
+            }
+            return FridayStyle.subtleFill
+        }()
+        let stroke: Color = {
+            if selected {
+                return FridayStyle.accent.opacity(0.55)
+            }
+            if isGlassActive {
+                return colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)
+            }
+            return .clear
+        }()
+        shape
+            .fill(fill)
+            .overlay(shape.strokeBorder(stroke, lineWidth: selected ? 1.1 : 0.75))
+    }
+}
+
+struct KeyCap: View {
+    let label: String
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(
+            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
+            reduceTransparency: reduceTransparency
+        )
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+        let base = Text(label)
             .font(.system(.caption, design: .rounded, weight: .semibold))
             .padding(.horizontal, FridayStyle.Space.sm)
             .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                    .fill(FridayStyle.cardFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                    .strokeBorder(FridayStyle.border, lineWidth: 1)
-            )
+
+        if #available(macOS 26, *), isGlassActive {
+            base.glassEffect(.regular, in: shape)
+        } else {
+            base
+                .background(shape.fill(FridayStyle.cardFill))
+                .overlay(shape.strokeBorder(FridayStyle.border, lineWidth: 1))
+        }
     }
 }
 
 enum DashboardPage: String, CaseIterable, Identifiable {
     case home
     case voice
+    case appearance
     case memory
     case connections
     case privacy
@@ -77,6 +240,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Home"
         case .voice: return "Voice & Keys"
+        case .appearance: return "Appearance"
         case .memory: return "Memory"
         case .connections: return "Connections"
         case .privacy: return "Privacy & Permissions"
@@ -89,6 +253,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Status, Today’s to-dos, and quick voice ideas."
         case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
+        case .appearance: return "Liquid Glass style and see-through clarity across Friday."
         case .memory: return "Standing notes in core.md and facts Friday learned from conversations."
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
         case .privacy: return "macOS permissions, Mail to-do scanning, and login startup."
@@ -101,6 +266,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house"
         case .voice: return "waveform"
+        case .appearance: return "paintbrush"
         case .memory: return "brain.head.profile"
         case .connections: return "point.3.connected.trianglepath.dotted"
         case .privacy: return "hand.raised"
@@ -123,6 +289,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
 
     let model = DashboardModel()
     private(set) var window: NSWindow?
+    private var defaultsObserver: NSObjectProtocol?
 
     func show(page: DashboardPage = .home) {
         Today.shared.attach(state: AppState.shared)
@@ -138,33 +305,71 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
 
     private func ensureWindow() -> NSWindow {
         if let window { return window }
-        let hosting = NSHostingController(rootView: DashboardRootView(model: model))
-        hosting.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 920, height: 700)
         let created = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 690),
+            contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         created.title = "Friday"
+        if #available(macOS 26, *) {
+            created.titlebarAppearsTransparent = true
+            created.titleVisibility = .hidden
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            let host = GlassWindowHostView(rootView: DashboardRootView(model: model), cornerRadius: 16)
+            host.frame = frame
+            created.contentView = host
+        } else {
+            let hosting = NSHostingController(rootView: DashboardRootView(model: model))
+            hosting.sizingOptions = []
+            created.contentViewController = hosting
+        }
         created.minSize = NSSize(width: 760, height: 520)
         created.isReleasedWhenClosed = false
         created.delegate = self
-        created.contentViewController = hosting
         created.center()
         window = created
+        if defaultsObserver == nil {
+            defaultsObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.window?.invalidateShadow()
+                }
+            }
+        }
         return created
     }
 }
 
 private struct DashboardRootView: View {
     @ObservedObject var model: DashboardModel
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var effectiveStyle: GlassStyle {
+        GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
+    }
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(effectiveStyle, reduceTransparency: reduceTransparency)
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 204, ideal: 218, max: 240)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebarPane
+                .frame(width: 234)
+
+            if !isGlassActive {
+                Divider()
+            }
+
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -178,60 +383,143 @@ private struct DashboardRootView: View {
                 }
                 .padding(.horizontal, FridayStyle.Space.xl)
                 .padding(.top, FridayStyle.Space.md)
-                .padding(.bottom, FridayStyle.Space.sm)
+                .padding(.bottom, FridayStyle.Space.md)
 
-                Divider()
+                DashboardDivider()
 
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle("Friday")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(isGlassActive ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .tint(FridayStyle.accent)
     }
 
-    private var sidebar: some View {
-        List(selection: Binding<DashboardPage?>(
-            get: { model.page },
-            set: { if let selected = $0 { model.page = selected } }
-        )) {
-            Section {
-                sidebarRow(.home)
-                Button {
-                    ChatWindow.shared.show()
-                } label: {
-                    HStack(spacing: FridayStyle.Space.sm) {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                            .frame(width: 18)
-                            .foregroundStyle(FridayStyle.accent)
-                        Text("Chat")
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+    private var sidebarPane: some View {
+        let sidebarShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let listContent = VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
+            sidebarButton(.home)
 
-            Section("Settings") {
-                sidebarRow(.voice)
-                sidebarRow(.memory)
-                sidebarRow(.connections)
-                sidebarRow(.privacy)
-                sidebarRow(.account)
-                sidebarRow(.help)
+            Button {
+                ChatWindow.shared.show()
+            } label: {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .frame(width: 18)
+                        .foregroundStyle(FridayStyle.accent)
+                    Text("Chat")
+                        .font(.body)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Text("Settings")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.top, FridayStyle.Space.md)
+                .padding(.bottom, 2)
+
+            sidebarButton(.voice)
+            sidebarButton(.appearance)
+            sidebarButton(.memory)
+            sidebarButton(.connections)
+            sidebarButton(.privacy)
+            sidebarButton(.account)
+            sidebarButton(.help)
+
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, FridayStyle.Space.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+        return Group {
+            if #available(macOS 26, *), isGlassActive {
+                let isDark = colorScheme == .dark
+                let c = min(1, max(0, glassClarity))
+                let tintAlpha: Double = {
+                    switch effectiveStyle {
+                    case .tinted:
+                        return isDark ? (0.50 - c * 0.22) : (0.64 - c * 0.24)
+                    case .clear:
+                        return isDark ? (0.28 - c * 0.14) : (0.44 - c * 0.18)
+                    case .solid:
+                        return 1.0
+                    }
+                }()
+                let baseTint = isDark
+                    ? Color(red: 0.08, green: 0.08, blue: 0.10)
+                    : Color(red: 0.98, green: 0.98, blue: 1.0)
+                listContent
+                    .background {
+                        ZStack {
+                            Color.clear
+                                .glassEffect(.clear.tint(baseTint.opacity(tintAlpha)), in: sidebarShape)
+                            sidebarShape.fill(baseTint.opacity(tintAlpha * 0.55))
+                            sidebarShape.strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(isDark ? 0.26 : 0.72),
+                                        isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.8
+                            )
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            } else {
+                listContent
+                    .background(Color(nsColor: .underPageBackgroundColor))
             }
         }
-        .listStyle(.sidebar)
     }
 
-    private func sidebarRow(_ page: DashboardPage) -> some View {
-        Label(page.title, systemImage: page.symbol)
-            .tag(page)
+    private func sidebarButton(_ page: DashboardPage) -> some View {
+        let selected = model.page == page
+        let pillShape = RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+        return Button {
+            model.page = page
+        } label: {
+            HStack(spacing: FridayStyle.Space.sm) {
+                Image(systemName: page.symbol)
+                    .frame(width: 18)
+                    .foregroundStyle(FridayStyle.accent)
+                Text(page.title)
+                    .font(.body.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background {
+                if selected {
+                    if isGlassActive {
+                        pillShape
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10))
+                            .overlay(pillShape.strokeBorder(colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.08), lineWidth: 0.75))
+                    } else {
+                        pillShape.fill(Color.primary.opacity(0.10))
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -241,6 +529,8 @@ private struct DashboardRootView: View {
             HomePage(navigate: { model.page = $0 })
         case .voice:
             VoicePage()
+        case .appearance:
+            AppearancePage()
         case .memory:
             MemoryPage()
         case .connections:
@@ -275,23 +565,42 @@ enum DashboardSelftest {
         seedScratchState()
 
         let previousAppearance = NSApp.appearance
+        let previousGlassStyle = UserDefaults.standard.object(forKey: GlassSettings.styleKey)
+        let previousGlassClarity = UserDefaults.standard.object(forKey: GlassSettings.clarityKey)
         defer {
             NSApp.appearance = previousAppearance
+            if let previousGlassStyle {
+                UserDefaults.standard.set(previousGlassStyle, forKey: GlassSettings.styleKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: GlassSettings.styleKey)
+            }
+            if let previousGlassClarity {
+                UserDefaults.standard.set(previousGlassClarity, forKey: GlassSettings.clarityKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: GlassSettings.clarityKey)
+            }
             DashboardWindow.shared.model.previewConnections = nil
             ChatWindow.shared.setPreview(messages: nil, actionText: nil)
             ChatWindow.shared.close()
             DashboardWindow.shared.close()
         }
 
+        GlassSettings.style = .tinted
+        GlassSettings.clarity = GlassSettings.defaultClarity
+
         var shots: [(name: String, path: String)] = []
+        var lastAppearanceName: NSAppearance.Name? = NSApp.appearance?.name
 
         func capture(window: NSWindow?, filename: String) async -> Bool {
             guard let window else { return false }
+            let currentAppearanceName = NSApp.appearance?.name
+            let appearanceChanged = currentAppearanceName != lastAppearanceName
+            lastAppearanceName = currentAppearanceName
             window.displayIfNeeded()
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(appearanceChanged ? 900 : 450))
             let url = directory.appendingPathComponent(filename)
             try? FileManager.default.removeItem(at: url)
-            let ok = await captureWindow(window.windowNumber, to: url)
+            let ok = await captureWindow(window, to: url)
             if ok {
                 shots.append((filename, url.path))
                 print("shot: \(url.path)")
@@ -308,6 +617,35 @@ enum DashboardSelftest {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         DashboardWindow.shared.show(page: .home)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-dark.png") else { return false }
+
+        GlassSettings.style = .tinted
+        GlassSettings.clarity = 0.2
+        NSApp.appearance = NSAppearance(named: .aqua)
+        DashboardWindow.shared.show(page: .home)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-02-light.png") else { return false }
+
+        GlassSettings.style = .tinted
+        GlassSettings.clarity = 0.9
+        NSApp.appearance = NSAppearance(named: .aqua)
+        DashboardWindow.shared.show(page: .home)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-09-light.png") else { return false }
+
+        GlassSettings.style = .clear
+        GlassSettings.clarity = 0.9
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        DashboardWindow.shared.show(page: .home)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clear-dark.png") else { return false }
+
+        GlassSettings.style = .tinted
+        GlassSettings.clarity = GlassSettings.defaultClarity
+
+        NSApp.appearance = NSAppearance(named: .aqua)
+        DashboardWindow.shared.show(page: .appearance)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-light.png") else { return false }
+
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        DashboardWindow.shared.show(page: .appearance)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-dark.png") else { return false }
 
         NSApp.appearance = NSAppearance(named: .aqua)
         let otherPages: [(DashboardPage, String)] = [
@@ -344,7 +682,7 @@ enum DashboardSelftest {
         guard await capture(window: ChatWindow.shared.window, filename: "chat-dark.png") else { return false }
 
         ChatWindow.shared.close()
-        return shots.count == 10
+        return shots.count == 15
     }
 
     private static func seedScratchState() {
@@ -397,11 +735,19 @@ enum DashboardSelftest {
         }
     }
 
-    private static func captureWindow(_ windowNumber: Int, to url: URL) async -> Bool {
-        await Task.detached(priority: .userInitiated) {
+    private static func captureWindow(_ window: NSWindow, to url: URL) async -> Bool {
+        let frame = window.frame
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? frame.maxY
+        let pad: CGFloat = 18
+        let rectX = max(0, Int(floor(frame.minX - pad)))
+        let rectY = max(0, Int(floor(primaryHeight - frame.maxY - pad)))
+        let rectW = Int(ceil(frame.width + pad * 2))
+        let rectH = Int(ceil(frame.height + pad * 2))
+        let rectArg = "\(rectX),\(rectY),\(rectW),\(rectH)"
+        return await Task.detached(priority: .userInitiated) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", "-l", String(windowNumber), url.path]
+            process.arguments = ["-x", "-R", rectArg, url.path]
             process.standardError = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             do {

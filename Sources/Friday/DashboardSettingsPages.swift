@@ -11,6 +11,332 @@ private func openPrivacySettings(_ pane: String) {
     }
 }
 
+struct AppearancePage: View {
+    @AppStorage(GlassSettings.styleKey) private var styleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var clarity = GlassSettings.defaultClarity
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var selectedStyle: GlassStyle {
+        GlassStyle(rawValue: styleRaw) ?? GlassSettings.defaultStyle
+    }
+
+    private var reduceTransparencyOn: Bool {
+        reduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+
+    private var effectiveStyle: GlassStyle {
+        GlassSettings.effectiveStyle(selectedStyle, reduceTransparency: reduceTransparency)
+    }
+
+    private var styleBinding: Binding<GlassStyle> {
+        Binding(
+            get: { selectedStyle },
+            set: { styleRaw = $0.rawValue }
+        )
+    }
+
+    var body: some View {
+        DashboardScroll {
+            DashboardSection("Glass") {
+                GlassPreviewSwatch(style: effectiveStyle, clarity: clarity, reduceTransparencyOn: reduceTransparencyOn)
+
+                DashboardDivider()
+
+                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                    HStack {
+                        Text("Style")
+                            .font(.body)
+                        Spacer()
+                        Picker("Style", selection: styleBinding) {
+                            ForEach(GlassStyle.allCases) { style in
+                                Text(style.label).tag(style)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 260)
+                    }
+
+                    Text(selectedStyle.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                DashboardDivider()
+
+                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                    HStack {
+                        Text("See-through")
+                            .font(.body)
+                        Spacer()
+                        Text("\(Int(round(clarity * 100)))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Text("Opaque")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Slider(value: $clarity, in: 0...1)
+                            .disabled(effectiveStyle == .solid)
+                        Text("Clear")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .opacity(effectiveStyle == .solid ? 0.5 : 1)
+
+                if reduceTransparencyOn {
+                    DashboardDivider()
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Image(systemName: "accessibility")
+                            .foregroundStyle(FridayStyle.statusWarn)
+                        Text("Reduce Transparency is enabled in System Settings, so Friday uses Solid surfaces.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GlassPreviewSwatch: View {
+    let style: GlassStyle
+    let clarity: Double
+    let reduceTransparencyOn: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isGlassActive: Bool {
+        GlassSettings.isGlassActive(style, reduceTransparency: reduceTransparencyOn)
+    }
+
+    private var isLightGlass: Bool {
+        isGlassActive && colorScheme == .light
+    }
+
+    private var primaryInk: Color {
+        isLightGlass ? Color.black.opacity(0.90) : Color.white.opacity(0.95)
+    }
+
+    private var secondaryInk: Color {
+        isLightGlass ? Color.black.opacity(0.62) : Color.white.opacity(0.68)
+    }
+
+    private var chipFill: Color {
+        isLightGlass ? Color.black.opacity(0.08) : Color.white.opacity(0.11)
+    }
+
+    private var modeLabel: String {
+        if reduceTransparencyOn {
+            return "Solid · Reduce Transparency"
+        }
+        if style == .solid {
+            return "Solid"
+        }
+        return "\(style.label) · \(Int(round(clarity * 100)))%"
+    }
+
+    var body: some View {
+        ZStack {
+            swatchBackdrop
+
+            HStack(spacing: FridayStyle.Space.lg) {
+                VStack(alignment: .leading, spacing: FridayStyle.Space.md) {
+                    previewDrop
+                    previewHoverBar
+                }
+
+                previewCard
+            }
+            .padding(FridayStyle.Space.lg)
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Text(modeLabel)
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.45)))
+                }
+                Spacer()
+            }
+            .padding(FridayStyle.Space.sm)
+        }
+        .frame(height: 174)
+        .clipShape(RoundedRectangle(cornerRadius: FridayStyle.Radius.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: FridayStyle.Radius.lg, style: .continuous)
+                .strokeBorder(FridayStyle.border, lineWidth: 1)
+        )
+    }
+
+    private var swatchBackdrop: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.14, green: 0.38, blue: 0.88),
+                    Color(red: 0.62, green: 0.24, blue: 0.78),
+                    Color(red: 0.96, green: 0.44, blue: 0.22),
+                    Color(red: 0.98, green: 0.76, blue: 0.20),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            Circle()
+                .fill(Color(red: 0.12, green: 0.84, blue: 0.66).opacity(0.75))
+                .frame(width: 150, height: 150)
+                .blur(radius: 16)
+                .offset(x: -140, y: 55)
+
+            Circle()
+                .fill(Color(red: 1.0, green: 0.28, blue: 0.56).opacity(0.72))
+                .frame(width: 140, height: 140)
+                .blur(radius: 14)
+                .offset(x: 130, y: -45)
+
+            VStack(spacing: 14) {
+                HStack(spacing: 18) {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(0.28))
+                        .frame(width: 96, height: 18)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.yellow.opacity(0.42))
+                        .frame(width: 68, height: 18)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.cyan.opacity(0.45))
+                        .frame(width: 112, height: 18)
+                }
+                HStack(spacing: 16) {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.black.opacity(0.24))
+                        .frame(width: 130, height: 16)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.white.opacity(0.36))
+                        .frame(width: 84, height: 16)
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.orange.opacity(0.48))
+                        .frame(width: 72, height: 16)
+                }
+            }
+            .rotationEffect(.degrees(-8))
+        }
+    }
+
+    private var previewDrop: some View {
+        let shape = Circle()
+        return ZStack {
+            FridayGlassSurface(
+                shape: shape,
+                style: style,
+                clarity: clarity,
+                fallbackFill: Color.black,
+                fallbackBorder: Color.white.opacity(0.18),
+                fallbackBorderWidth: 0.8
+            )
+            HStack(spacing: 2.5) {
+                Capsule().fill(primaryInk.opacity(0.55)).frame(width: 2.2, height: 6)
+                Capsule().fill(primaryInk).frame(width: 2.2, height: 11)
+                Capsule().fill(primaryInk.opacity(0.55)).frame(width: 2.2, height: 6)
+            }
+        }
+        .frame(width: 34, height: 34)
+    }
+
+    private var previewHoverBar: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let symbols = ["mic.fill", "bubble.left.fill", "square.grid.2x2.fill", "checklist"]
+        return VStack(spacing: 3) {
+            HStack(spacing: 5) {
+                ForEach(symbols, id: \.self) { symbol in
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(chipFill)
+                        .frame(width: 30, height: 26)
+                        .overlay(
+                            Image(systemName: symbol)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(symbol == "mic.fill" ? FridayStyle.accent : primaryInk)
+                        )
+                }
+            }
+            Text("Talk")
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(secondaryInk)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(
+            FridayGlassSurface(
+                shape: shape,
+                style: style,
+                clarity: clarity,
+                fallbackFill: Color.black,
+                fallbackBorder: Color.white.opacity(0.16),
+                fallbackBorderWidth: 0.8
+            )
+        )
+        .clipShape(shape)
+    }
+
+    private var previewCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(FridayStyle.accent)
+                    .frame(width: 7, height: 7)
+                Text("Friday")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(primaryInk)
+                Spacer()
+                Text("2 left")
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(secondaryInk)
+            }
+
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(chipFill)
+                .frame(height: 24)
+                .overlay(alignment: .leading) {
+                    Text("Send the signed lease")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(primaryInk)
+                        .padding(.horizontal, 8)
+                        .lineLimit(1)
+                }
+
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(chipFill)
+                .frame(height: 24)
+                .overlay(alignment: .leading) {
+                    Text("Review launch notes")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(secondaryInk)
+                        .padding(.horizontal, 8)
+                        .lineLimit(1)
+                }
+        }
+        .padding(11)
+        .frame(width: 196)
+        .background(
+            FridayGlassSurface(
+                shape: shape,
+                style: style,
+                clarity: clarity,
+                fallbackFill: Color(red: 0.06, green: 0.06, blue: 0.07),
+                fallbackBorder: Color.white.opacity(0.16),
+                fallbackBorderWidth: 0.85
+            )
+        )
+        .clipShape(shape)
+    }
+}
+
 
 struct ConnectionsPage: View {
     let preview: (servers: [Connections.Server], statuses: [String: Connections.Status])?
@@ -24,9 +350,9 @@ struct ConnectionsPage: View {
     private var statuses: [String: Connections.Status] { preview?.statuses ?? connections.statuses }
 
     var body: some View {
-        Form {
+        DashboardScroll {
             if let errorText {
-                Section {
+                DashboardSection {
                     HStack(spacing: FridayStyle.Space.sm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(FridayStyle.statusError)
@@ -40,18 +366,7 @@ struct ConnectionsPage: View {
                 }
             }
 
-            Section {
-                if servers.isEmpty {
-                    Text("No MCP servers configured. Add a stdio server or Friday will also discover servers from Claude configs.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, FridayStyle.Space.xs)
-                } else {
-                    ForEach(servers, id: \.name) { server in
-                        serverRow(server)
-                    }
-                }
-            } header: {
+            DashboardSection {
                 HStack {
                     Text("MCP Servers")
                     Spacer()
@@ -63,15 +378,27 @@ struct ConnectionsPage: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+            } content: {
+                if servers.isEmpty {
+                    Text("No MCP servers configured. Add a stdio server or Friday will also discover servers from Claude configs.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(servers.enumerated()), id: \.element.name) { idx, server in
+                        if idx > 0 { DashboardDivider() }
+                        serverRow(server)
+                    }
+                }
             }
 
-            Section("Friday in other apps") {
+            DashboardSection("Friday in other apps") {
                 if registeredApps.isEmpty {
                     Text("Friday is not registered in any MCP clients yet.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(registeredApps, id: \.name) { entry in
+                    ForEach(Array(registeredApps.enumerated()), id: \.element.name) { idx, entry in
+                        if idx > 0 { DashboardDivider() }
                         HStack(spacing: FridayStyle.Space.md) {
                             StatusDot(color: FridayStyle.statusOK)
                             VStack(alignment: .leading, spacing: 1) {
@@ -84,14 +411,16 @@ struct ConnectionsPage: View {
                                     .truncationMode(.middle)
                             }
                         }
-                        .padding(.vertical, 1)
                     }
                     if skillCount > 0 {
+                        DashboardDivider()
                         Text("Also installed Friday’s SKILL.md in \(skillCount) agent skill \(skillCount == 1 ? "folder" : "folders").")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                DashboardDivider()
 
                 HStack(spacing: FridayStyle.Space.sm) {
                     Button("Re-register") {
@@ -121,10 +450,8 @@ struct ConnectionsPage: View {
 
                     Spacer()
                 }
-                .padding(.top, 2)
             }
         }
-        .formStyle(.grouped)
         .onAppear(perform: loadRegistrations)
         .sheet(isPresented: $showingAdd) {
             AddMCPServerSheet { server in
@@ -317,27 +644,8 @@ struct PrivacyPage: View {
     @State private var loginError: String?
 
     var body: some View {
-        Form {
-            Section {
-                permissionRow(
-                    title: "Microphone",
-                    detail: "Lets Friday hear you when you hold or tap the talk key.",
-                    granted: micGranted,
-                    pane: "Privacy_Microphone"
-                )
-                permissionRow(
-                    title: "Screen Recording",
-                    detail: "Lets Friday see the active screen while a voice conversation is open.",
-                    granted: screenGranted,
-                    pane: "Privacy_ScreenCapture"
-                )
-                permissionRow(
-                    title: "Accessibility",
-                    detail: "Lets Friday read controls, switch tabs, and act on your desktop when asked.",
-                    granted: axGranted,
-                    pane: "Privacy_Accessibility"
-                )
-            } header: {
+        DashboardScroll {
+            DashboardSection {
                 HStack {
                     Text("macOS Permissions")
                     Spacer()
@@ -346,36 +654,67 @@ struct PrivacyPage: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(FridayStyle.accent)
                 }
+            } content: {
+                permissionRow(
+                    title: "Microphone",
+                    detail: "Lets Friday hear you when you hold or tap the talk key.",
+                    granted: micGranted,
+                    pane: "Privacy_Microphone"
+                )
+                DashboardDivider()
+                permissionRow(
+                    title: "Screen Recording",
+                    detail: "Lets Friday see the active screen while a voice conversation is open.",
+                    granted: screenGranted,
+                    pane: "Privacy_ScreenCapture"
+                )
+                DashboardDivider()
+                permissionRow(
+                    title: "Accessibility",
+                    detail: "Lets Friday read controls, switch tabs, and act on your desktop when asked.",
+                    granted: axGranted,
+                    pane: "Privacy_Accessibility"
+                )
             }
 
-            Section("Mail To-Dos") {
-                Toggle(isOn: Binding(
-                    get: { mailEnabled },
-                    set: { enabled in
-                        mailEnabled = enabled
-                        Today.shared.setMailEnabled(enabled)
-                    }
-                )) {
+            DashboardSection("Mail To-Dos") {
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Extract to-dos from Apple Mail")
+                            .font(.body.weight(.medium))
                         Text("Recent unread mail excerpts are sent to the configured AI service to find actionable to-dos.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { mailEnabled },
+                        set: { enabled in
+                            mailEnabled = enabled
+                            Today.shared.setMailEnabled(enabled)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
             }
 
-            Section("Startup") {
-                Toggle(isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { setLaunchAtLogin($0) }
-                )) {
+            DashboardSection("Startup") {
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Launch at Login")
+                            .font(.body.weight(.medium))
                         Text("Starts Friday quietly in the menu bar without opening the microphone.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { launchAtLogin },
+                        set: { setLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
                 if let loginError {
                     Text(loginError)
@@ -384,7 +723,6 @@ struct PrivacyPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
@@ -457,8 +795,8 @@ struct HelpPage: View {
     }
 
     var body: some View {
-        Form {
-            Section("What’s New — Friday 0.2") {
+        DashboardScroll {
+            DashboardSection("What’s New — Friday 0.2") {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
                     spacing: FridayStyle.Space.sm
@@ -481,17 +819,14 @@ struct HelpPage: View {
                         }
                         .padding(FridayStyle.Space.sm + 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
-                                .fill(FridayStyle.subtleFill)
-                        )
+                        .background(DashboardTileBackground(selected: false))
                     }
                 }
-                .padding(.vertical, 2)
             }
 
-            Section("Manual") {
-                ForEach(guideSections, id: \.topic) { section in
+            DashboardSection("Manual") {
+                ForEach(Array(guideSections.enumerated()), id: \.element.topic) { idx, section in
+                    if idx > 0 { DashboardDivider() }
                     VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
                         Label(section.title, systemImage: section.symbol)
                             .font(.subheadline.weight(.semibold))
@@ -501,11 +836,10 @@ struct HelpPage: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 2)
                 }
             }
 
-            Section("Actions") {
+            DashboardSection("Actions") {
                 HStack(spacing: FridayStyle.Space.md) {
                     Button {
                         Onboarding.shared.replay()
@@ -523,10 +857,8 @@ struct HelpPage: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                .padding(.vertical, 2)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func titleFor(_ topic: String) -> String {

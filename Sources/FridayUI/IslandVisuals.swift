@@ -30,6 +30,7 @@ struct DropCoreMark: View {
 struct NudgeDotView: View {
     let reduceMotion: Bool
     var size: CGFloat = IslandTheme.Size.nudgeDot
+    var palette: IslandPalette = .dark
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
@@ -37,15 +38,15 @@ struct NudgeDotView: View {
             let pulse = reduceMotion ? 0.85 : (0.7 + 0.3 * sin(t * 2.8))
             ZStack {
                 Circle()
-                    .fill(IslandTheme.Colors.accentNudge.opacity(0.45 * pulse))
+                    .fill(palette.accentNudge.opacity(0.45 * pulse))
                     .frame(width: size + 5, height: size + 5)
                     .blur(radius: 2)
                 Circle()
-                    .fill(IslandTheme.Colors.accentNudge)
+                    .fill(palette.accentNudge)
                     .frame(width: size, height: size)
                     .overlay(
                         Circle()
-                            .strokeBorder(Color.black.opacity(0.85), lineWidth: 1)
+                            .strokeBorder(palette.nudgeStroke, lineWidth: 1)
                     )
             }
             .frame(width: size + 4, height: size + 4)
@@ -55,6 +56,7 @@ struct NudgeDotView: View {
 
 struct ConnectingWingDots: View {
     let reduceMotion: Bool
+    var palette: IslandPalette = .dark
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
@@ -74,7 +76,7 @@ struct ConnectingWingDots: View {
                     let r = dotRadius * scale
                     let cx = startX + CGFloat(i) * spacing
                     let circle = Path(ellipseIn: CGRect(x: cx - r, y: midY - r, width: r * 2, height: r * 2))
-                    context.fill(circle, with: .color(IslandTheme.Colors.accentConnect.opacity(pulse)))
+                    context.fill(circle, with: .color(palette.accentConnect.opacity(pulse)))
                 }
             }
         }
@@ -84,6 +86,7 @@ struct ConnectingWingDots: View {
 struct MiniListeningBars: View {
     let level: Float
     let reduceMotion: Bool
+    var palette: IslandPalette = .dark
     @State private var smoother = LevelSmoother()
 
     var body: some View {
@@ -117,9 +120,9 @@ struct MiniListeningBars: View {
                     let rect = CGRect(x: x, y: midY - h * 0.5, width: barW, height: h)
                     let intensity = min(1.0, 0.45 + 0.55 * bell * (0.45 + 0.55 * energy))
                     let grad = Gradient(colors: [
-                        IslandTheme.Colors.accentSystemLight.opacity(intensity),
-                        IslandTheme.Colors.accentSystem.opacity(intensity),
-                        IslandTheme.Colors.accentSystemLight.opacity(intensity)
+                        palette.accentSystemLight.opacity(intensity),
+                        palette.accentSystem.opacity(intensity),
+                        palette.accentSystemLight.opacity(intensity)
                     ])
                     context.fill(
                         Path(roundedRect: rect, cornerRadius: barW * 0.5),
@@ -137,6 +140,7 @@ struct MiniListeningBars: View {
 
 struct MiniThinkingShimmer: View {
     let reduceMotion: Bool
+    var palette: IslandPalette = .dark
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
@@ -158,13 +162,13 @@ struct MiniThinkingShimmer: View {
                 }
                 context.stroke(
                     loop,
-                    with: .color(IslandTheme.Colors.accentThinking.opacity(0.28)),
+                    with: .color(palette.accentThinking.opacity(0.28)),
                     style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
                 )
 
                 let orbs: [(offset: Double, color: Color)] = [
-                    (0.0, IslandTheme.Colors.accentSystemLight),
-                    (.pi, IslandTheme.Colors.accentThinking)
+                    (0.0, palette.accentSystemLight),
+                    (.pi, palette.accentThinking)
                 ]
                 for orb in orbs {
                     let head = reduceMotion ? orb.offset : (t * 2.1 + orb.offset)
@@ -189,7 +193,7 @@ struct MiniThinkingShimmer: View {
                     let r: CGFloat = 2.0
                     context.fill(
                         Path(ellipseIn: CGRect(x: hx - r, y: hy - r, width: r * 2, height: r * 2)),
-                        with: .color(Color.white.opacity(0.92))
+                        with: .color(palette.textPrimary)
                     )
                 }
             }
@@ -200,6 +204,7 @@ struct MiniThinkingShimmer: View {
 struct MiniSpeakingWave: View {
     let level: Float
     let reduceMotion: Bool
+    var palette: IslandPalette = .dark
     @State private var smoother = LevelSmoother()
 
     var body: some View {
@@ -232,12 +237,13 @@ struct MiniSpeakingWave: View {
                         if s == 0 { path.move(to: CGPoint(x: x, y: y)) }
                         else { path.addLine(to: CGPoint(x: x, y: y)) }
                     }
+                    let peak = palette.isLight ? palette.accentVoice : Color.white
                     let grad = Gradient(colors: [
-                        IslandTheme.Colors.accentVoice.opacity(0.18),
-                        (layer.bright ? IslandTheme.Colors.accentVoiceLight : IslandTheme.Colors.accentVoice).opacity(layer.opacity),
-                        (layer.bright ? Color.white : IslandTheme.Colors.accentVoiceLight).opacity(layer.opacity),
-                        (layer.bright ? IslandTheme.Colors.accentVoiceLight : IslandTheme.Colors.accentVoice).opacity(layer.opacity),
-                        IslandTheme.Colors.accentVoice.opacity(0.18)
+                        palette.accentVoice.opacity(0.18),
+                        (layer.bright ? palette.accentVoiceLight : palette.accentVoice).opacity(layer.opacity),
+                        (layer.bright ? peak : palette.accentVoiceLight).opacity(layer.opacity),
+                        (layer.bright ? palette.accentVoiceLight : palette.accentVoice).opacity(layer.opacity),
+                        palette.accentVoice.opacity(0.18)
                     ])
                     context.stroke(
                         path,
@@ -257,6 +263,7 @@ struct MiniSpeakingWave: View {
 struct ActingOrbitalSpinner: View {
     let reduceMotion: Bool
     var size: CGFloat = 15
+    var palette: IslandPalette = .dark
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
@@ -271,7 +278,7 @@ struct ActingOrbitalSpinner: View {
                     width: radius * 2,
                     height: radius * 2
                 ))
-                context.stroke(track, with: .color(Color.white.opacity(0.14)), lineWidth: 1.7)
+                context.stroke(track, with: .color(palette.spinnerTrack), lineWidth: 1.7)
 
                 let baseAngle = reduceMotion ? -Double.pi * 0.5 : (t * 4.4)
                 let sweep = reduceMotion ? Double.pi * 1.15 : (Double.pi * 0.92 + 0.36 * sin(t * 2.4))
@@ -289,7 +296,7 @@ struct ActingOrbitalSpinner: View {
                     )
                     context.stroke(
                         seg,
-                        with: .color(IslandTheme.Colors.accentSystem.opacity(0.15 + 0.85 * f1)),
+                        with: .color(palette.accentSystem.opacity(0.15 + 0.85 * f1)),
                         style: StrokeStyle(lineWidth: 1.9, lineCap: .round)
                     )
                 }
@@ -300,7 +307,7 @@ struct ActingOrbitalSpinner: View {
                 let dotR: CGFloat = 1.5
                 context.fill(
                     Path(ellipseIn: CGRect(x: tipX - dotR, y: tipY - dotR, width: dotR * 2, height: dotR * 2)),
-                    with: .color(IslandTheme.Colors.accentSystemLight)
+                    with: .color(palette.accentSystemLight)
                 )
             }
         }
