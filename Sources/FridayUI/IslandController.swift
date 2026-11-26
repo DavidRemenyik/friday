@@ -125,7 +125,7 @@ struct IslandSurfaceLayout: Equatable {
             let w: CGFloat
             switch state.phase {
             case .idle:
-                w = hasNudge ? baseW + 46 : max(baseW - topR * 2, 120)
+                w = baseW + 46
             case .connecting:
                 w = baseW + 72
             case .listening:
@@ -490,7 +490,18 @@ public final class IslandController {
         panel?.orderFrontRegardless()
     }
 
+    private func followPointerScreen(_ mouse: CGPoint) {
+        guard let model, !model.isDragging, !model.isHovered, !model.screen.screenFrame.contains(mouse),
+              let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
+        stopSpring()
+        model.screen = ScreenMetrics.from(screen: target)
+        model.placement.screenID = model.screen.screenID
+        relayout(animated: false)
+        panel?.orderFrontRegardless()
+    }
+
     private func handlePointerMoved() {
+        followPointerScreen(NSEvent.mouseLocation)
         guard let panel, let model, let state, !model.isDragging, state.onboarding.isEmpty, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
         let hitRect = model.isHovered ? panel.frame.insetBy(dx: -8, dy: -8) : panel.frame

@@ -42,7 +42,8 @@ enum Guide {
             """,
         "drop": """
             Friday lives in a small black drop. Drag it to any screen edge or corner and it latches there; drag it into \
-            the notch to dock it. Rest the pointer on it to show Talk, Chat, Dashboard and Today. While Friday works, \
+            the notch to dock it. It stays visible when Friday is idle and moves to whichever screen your pointer is on. \
+            Rest the pointer on it to show Talk, Chat, Dashboard and Today. While Friday works, \
             the drop only shows a small animation: bars when listening, a wave when speaking, a spinner when acting. \
             An orange dot means Friday has something for you; click the drop to read it.
             """,

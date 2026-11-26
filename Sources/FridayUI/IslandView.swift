@@ -460,11 +460,7 @@ struct IslandRootView: View {
     private func leadingWing(palette wingPalette: IslandPalette) -> some View {
         switch state.phase {
         case .idle:
-            if hasNudge {
-                DropCoreMark(color: wingPalette.textSecondary)
-            } else {
-                EmptyView()
-            }
+            DropCoreMark(color: wingPalette.textSecondary)
         case .connecting:
             ReactiveBeaconDot(color: wingPalette.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
         case .listening:
@@ -494,7 +490,9 @@ struct IslandRootView: View {
             if hasNudge {
                 NudgeDotView(reduceMotion: reduceMotion, palette: wingPalette)
             } else {
-                EmptyView()
+                Circle()
+                    .fill(wingPalette.rimNeutral)
+                    .frame(width: 5, height: 5)
             }
         case .connecting:
             ConnectingWingDots(reduceMotion: reduceMotion, palette: wingPalette)
