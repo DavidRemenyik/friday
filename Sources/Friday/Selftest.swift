@@ -29,6 +29,7 @@ final class Selftest {
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
         case "capture": passed = await Capture.selftest()
+        case "writer": passed = await Writer.selftest()
         case "personal": passed = await Personal.selftest()
         case "extensive": passed = await Extensive.selftest()
         case "reminders": passed = await Proactive.selftest()

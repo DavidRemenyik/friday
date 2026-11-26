@@ -60,43 +60,94 @@ enum Hotkeys {
     }
 }
 
-enum TalkKey {
+@MainActor enum TalkKey {
     private static var monitors: [Any] = []
-    private static var down = false
-    private static var chord = false
-    private static var started = false
-    private static var pending: DispatchWorkItem?
+    enum Route: Equatable { case voice, field(AXUIElement), editor }
+    enum Action: Equatable { case press, release(Bool), cancel, write(AXUIElement), edit(AXUIElement), record, submit, discard }
 
-    static func install(pressed: @escaping () -> Void, released: @escaping () -> Void, cancelled: @escaping () -> Void) {
-        let handle: (NSEvent) -> Void = { event in
-            if event.type == .keyDown {
-                guard down, !chord else { return }
-                chord = true
-                pending?.cancel()
-                if started { cancelled() }
-                return
+    struct Gesture {
+        var down: (route: Route, time: Double)?
+        var first: (field: AXUIElement, deadline: Double)?
+        var second = false, chord = false, started = false
+        var deadline: Double? {
+            if let down, !started, !chord { return down.time + (down.route == .voice ? 0.15 : 0.4) }
+            return first?.deadline
+        }
+        mutating func tick(_ time: Double) -> [Action] {
+            guard let deadline, time >= deadline else { return [] }
+            if let down, !chord, !started {
+                started = true
+                return [down.route == .editor ? .record : .press]
             }
-            guard event.keyCode == UInt16(kVK_RightOption) else { return }
-            if !down {
-                down = true
-                chord = false
-                started = false
-                let work = DispatchWorkItem {
-                    guard down, !chord else { return }
-                    started = true
-                    pressed()
+            if let first { self.first = nil; return [.write(first.field)] }
+            return []
+        }
+        mutating func press(_ route: Route, _ time: Double) -> [Action] {
+            let actions = tick(time)
+            second = first.map { route == .field($0.field) } ?? false
+            first = nil
+            down = (route, time); started = false; chord = false
+            return actions
+        }
+        mutating func shortcut() -> [Action] {
+            first = nil
+            guard let down, !chord else { return [] }
+            chord = true
+            return started ? [down.route == .editor ? .discard : .cancel] : []
+        }
+        mutating func release(_ time: Double) -> [Action] {
+            guard let down else { return [] }
+            let actions = tick(time)
+            self.down = nil
+            guard !chord else { return [] }
+            if started {
+                return actions + [down.route == .editor ? .submit : .release(down.route != .voice)]
+            }
+            switch down.route {
+            case .voice: return [.press, .release(false)]
+            case .editor: return []
+            case .field(let field):
+                if second { return [.edit(field)] }
+                first = (field, time + 0.3)
+                return []
+            }
+        }
+    }
+
+    static func install(pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+        let writer = Writer.shared
+        var gesture = Gesture()
+        var timer: DispatchWorkItem?
+        func perform(_ actions: [Action]) {
+            for action in actions {
+                switch action {
+                case .press: pressed()
+                case .release(let held): released(held)
+                case .cancel: cancelled()
+                case .write(let field): writer.tap(field)
+                case .edit(let field): writer.edit(field)
+                case .record: writer.overlay.dictateDown()
+                case .submit: writer.overlay.dictateUp()
+                case .discard: writer.overlay.dictateCancel()
                 }
-                pending = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            }
+        }
+        let handle: (NSEvent) -> Void = { event in
+            if event.type != .flagsChanged || event.keyCode != UInt16(kVK_RightOption) {
+                guard gesture.down != nil || gesture.first != nil else { return }
+                perform(gesture.shortcut())
+            } else if gesture.down == nil {
+                let route: Route = writer.overlay.editing ? .editor : writer.focused().map(Route.field) ?? .voice
+                perform(gesture.press(route, event.timestamp))
+                if !event.modifierFlags.intersection([.shift, .control, .command, .function]).isEmpty { perform(gesture.shortcut()) }
             } else {
-                down = false
-                pending?.cancel()
-                if started {
-                    released()
-                } else if !chord {
-                    pressed()
-                    released()
-                }
+                perform(gesture.release(event.timestamp))
+            }
+            timer?.cancel()
+            if let deadline = gesture.deadline {
+                let work = DispatchWorkItem { perform(gesture.tick(deadline)) }
+                timer = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: work)
             }
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: handle) { monitors.append(global) }
@@ -147,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         TalkKey.install(pressed: { [weak self] in self?.agent.talkKeyDown() },
-                        released: { [weak self] in self?.agent.talkKeyUp() },
+                        released: { [weak self] held in self?.agent.talkKeyUp(heldInField: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
         Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })
 

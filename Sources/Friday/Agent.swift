@@ -142,12 +142,12 @@ final class Agent {
         if !isActive { start() }
     }
 
-    func talkKeyUp() {
+    func talkKeyUp(heldInField: Bool = false) {
         guard keyHeld, let pressedAt = keyPressedAt else { return }
         keyHeld = false
         keyPressedAt = nil
         defer { showMicrophone() }
-        let held = Date().timeIntervalSince(pressedAt) >= Agent.holdThreshold
+        let held = heldInField || Date().timeIntervalSince(pressedAt) >= Agent.holdThreshold
         if !activeAtPress {
             guard isActive else { return }
             if held {
