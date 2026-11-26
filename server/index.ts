@@ -61,7 +61,7 @@ export function gateway(config: Gateway) {
 
   return async (request: Request) => {
     const path = new URL(request.url).pathname;
-    if (request.method === "GET" && path === "/healthz") return json({ ok: true });
+    if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase);
     const meter = path === "/v1/live-token" ? "live" : path === "/v1/generate" ? "generate" : null;
     if (!meter || request.method !== "POST") return fail("Not found", 404);

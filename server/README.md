@@ -4,7 +4,7 @@ Run locally with `bun install`, `bun test`, and `bun run start`. The default lis
 
 | Request | Response |
 | --- | --- |
-| `GET /healthz` | `200 {"ok":true}` |
+| `GET /health` | `200 {"ok":true}` (Cloud Run reserves paths ending in `z`, so not `/healthz`) |
 | `GET /signin?state=<app nonce>` | Firebase Google and email-link sign-in page |
 | `POST /v1/live-token` | `{token,model,expiresAt}` |
 | `POST /v1/generate` with `{model,body}` | Gemini `generateContent` JSON and status |

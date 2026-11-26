@@ -83,7 +83,7 @@ afterAll(async () => {
 });
 
 test("health and sign-in are served without credentials", async () => {
-  const health = await fetch(new URL("/healthz", unkeyed.url));
+  const health = await fetch(new URL("/health", unkeyed.url));
   const signin = await fetch(new URL("/signin", unkeyed.url));
   expect(health.status).toBe(200);
   expect(await health.json()).toEqual({ ok: true });
