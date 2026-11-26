@@ -735,7 +735,6 @@ struct PrivacyPage: View {
     @State private var extensiveEnabled = Extensive.shared.enabled
     @State private var transcribeMicrophone = Extensive.shared.transcribeMicrophone
     @State private var transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
-    @State private var mailEnabled = Today.shared.isMailEnabled
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -897,28 +896,6 @@ struct PrivacyPage: View {
                 }
             }
 
-            DashboardSection("Mail To-Dos") {
-                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Extract to-dos from Apple Mail")
-                            .font(.body.weight(.medium))
-                        Text("Recent unread mail excerpts are sent to the configured AI service to find actionable to-dos.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { mailEnabled },
-                        set: { enabled in
-                            mailEnabled = enabled
-                            Today.shared.setMailEnabled(enabled)
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                }
-            }
-
             DashboardSection("Startup") {
                 HStack(alignment: .center, spacing: FridayStyle.Space.md) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1014,7 +991,6 @@ struct PrivacyPage: View {
         extensiveEnabled = Extensive.shared.enabled
         transcribeMicrophone = Extensive.shared.transcribeMicrophone
         transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
-        mailEnabled = Today.shared.isMailEnabled
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

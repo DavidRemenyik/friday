@@ -12,6 +12,25 @@ private final class TodayFloatingPanel: NSPanel {
     }
 }
 
+private struct TodayDragHandle: NSViewRepresentable {
+    let onMove: (NSPoint) -> Void
+
+    final class Handle: NSView {
+        var onMove: (NSPoint) -> Void = { _ in }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            window.performDrag(with: event)
+            onMove(NSPoint(x: window.frame.minX, y: window.frame.maxY))
+        }
+    }
+
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ view: Handle, context: Context) { view.onMove = onMove }
+}
+
 public typealias TodayPanel = TodayPanelController
 
 @MainActor
@@ -21,6 +40,7 @@ public final class TodayPanelController {
     private var panel: TodayFloatingPanel?
     private weak var boundState: AppState?
     private var defaultsObserver: NSObjectProtocol?
+    private let positionKey = "todayPanelPosition"
 
     public init() {}
 
@@ -42,7 +62,8 @@ public final class TodayPanelController {
             panel?.close()
             boundState = state
 
-            let rect = computeAnchorFrame(height: estimatedHeight(for: state.today.count))
+            let height = TodayPanelView.height(for: min(3, state.today.filter { !$0.done }.count))
+            let rect = initialFrame(height: height)
             let panel = TodayFloatingPanel(
                 contentRect: rect,
                 styleMask: [.borderless, .nonactivatingPanel],
@@ -55,6 +76,7 @@ public final class TodayPanelController {
             panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 2)
             panel.hidesOnDeactivate = false
             panel.isMovableByWindowBackground = true
+            panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             panel.onEscape = { [weak self] in
                 self?.hide()
@@ -64,8 +86,15 @@ public final class TodayPanelController {
                 state: state,
                 onClose: { [weak self] in self?.hide() },
                 onRequestFocus: { [weak panel] in
-                    NSApp.activate(ignoringOtherApps: true)
                     panel?.makeKeyAndOrderFront(nil)
+                },
+                onMove: { [positionKey] in UserDefaults.standard.set(NSStringFromPoint($0), forKey: positionKey) },
+                onHeight: { [weak panel] height in
+                    guard let panel else { return }
+                    let old = panel.frame
+                    let frame = NSRect(x: old.minX, y: old.maxY - height, width: old.width, height: height)
+                    panel.setFrame(frame, display: true)
+                    panel.invalidateShadow()
                 }
             )
             let hosting = NSHostingView(rootView: root)
@@ -85,9 +114,6 @@ public final class TodayPanelController {
                     }
                 }
             }
-        } else if let panel {
-            let rect = computeAnchorFrame(height: estimatedHeight(for: state.today.count))
-            panel.setFrame(rect, display: true)
         }
 
         panel?.orderFrontRegardless()
@@ -98,13 +124,19 @@ public final class TodayPanelController {
         panel?.orderOut(nil)
     }
 
-    private func estimatedHeight(for count: Int) -> CGFloat {
-        let listH = count == 0 ? 74 : min(240, CGFloat(count) * 48 + 8)
-        return 48 + listH + 54
+    private func initialFrame(height: CGFloat) -> CGRect {
+        if let value = UserDefaults.standard.string(forKey: positionKey) {
+            let point = NSPointFromString(value)
+            let frame = CGRect(x: point.x, y: point.y - height, width: TodayPanelView.width, height: height)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: frame.midX, y: frame.maxY - 14)) }) {
+                return frame
+            }
+        }
+        return computeAnchorFrame(height: height)
     }
 
     private func computeAnchorFrame(height: CGFloat) -> CGRect {
-        let w = IslandTheme.Size.todayWidth
+        let w = TodayPanelView.width
         let h = height
         let controller = IslandController.shared
         let placement = controller.placement
@@ -146,16 +178,30 @@ private struct TodayPanelView: View {
     @ObservedObject var state: AppState
     let onClose: () -> Void
     let onRequestFocus: () -> Void
+    let onMove: (NSPoint) -> Void
+    let onHeight: (CGFloat) -> Void
+
+    static let width: CGFloat = 300
+    private static let rowHeight: CGFloat = 40
+
+    static func height(for count: Int) -> CGFloat { 76 + listHeight(for: count) }
+
+    private static func listHeight(for count: Int) -> CGFloat {
+        CGFloat(max(1, min(8, count))) * rowHeight
+    }
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draft: String = ""
     @State private var editingID: String? = nil
     @State private var editDraft: String = ""
     @State private var hoveredID: String? = nil
+    @State private var expanded = false
+    @State private var undo: [String: UUID] = [:]
     @FocusState private var addFocused: Bool
     @FocusState private var editFocused: Bool
 
@@ -175,17 +221,24 @@ private struct TodayPanelView: View {
         state.today.filter { !$0.done }.count
     }
 
+    private var rows: [TodoItem] {
+        let eligible = state.today.filter { !$0.done || undo[$0.id] != nil }
+        return expanded ? eligible : Array(eligible.prefix(3))
+    }
+
+    private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.18) }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         VStack(spacing: 0) {
             header
-            Rectangle().fill(palette.divider).frame(height: 1)
             listBody
-            Rectangle().fill(palette.divider).frame(height: 1)
             addBar
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .clipShape(shape)
-        .frame(width: IslandTheme.Size.todayWidth)
+        .frame(width: Self.width)
         .background(
             FridayGlassSurface(
                 shape: shape,
@@ -197,10 +250,12 @@ private struct TodayPanelView: View {
                 interactive: true
             )
         )
+        .onChange(of: Self.height(for: rows.count), initial: true) { _, height in onHeight(height) }
     }
 
     private var header: some View {
-        HStack(spacing: IslandTheme.Spacing.sm) {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
             Image(systemName: "checklist")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(palette.accentSuccess)
@@ -208,18 +263,10 @@ private struct TodayPanelView: View {
             Text("Today")
                 .font(IslandTheme.Typography.panelTitle)
                 .foregroundStyle(palette.textPrimary)
-
-            Text(remainingCount == 0 ? "All done" : "\(remainingCount) left")
-                .font(IslandTheme.Typography.badge)
-                .foregroundStyle(remainingCount == 0 ? palette.accentSuccess : palette.textSecondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(remainingCount == 0 ? palette.accentSuccess.opacity(0.18) : palette.surfaceBadge)
-                )
-
             Spacer()
+            }
+            .frame(height: 28)
+            .overlay(TodayDragHandle(onMove: onMove))
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -229,35 +276,26 @@ private struct TodayPanelView: View {
                     .background(Circle().fill(palette.surfaceRow))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Close Today")
         }
-        .padding(.horizontal, IslandTheme.Spacing.md)
-        .padding(.vertical, 11)
+        .frame(height: 28)
     }
 
     @ViewBuilder
     private var listBody: some View {
-        if state.today.isEmpty {
-            VStack(spacing: 4) {
-                Text("Nothing on Today yet")
-                    .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(palette.textSecondary)
-                Text("Add a task below or let Friday capture one.")
-                    .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(palette.textMuted)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 22)
+        if rows.isEmpty {
+            Text("You're caught up")
+                .font(.system(size: 12))
+                .foregroundStyle(palette.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
         } else {
             ScrollView {
-                LazyVStack(spacing: 5) {
-                    ForEach(state.today) { item in
-                        todoRow(item)
-                    }
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { item in todoRow(item) }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
             }
-            .frame(maxHeight: 240)
+            .scrollDisabled(rows.count <= 8)
+            .frame(height: Self.listHeight(for: rows.count))
         }
     }
 
@@ -265,99 +303,69 @@ private struct TodayPanelView: View {
         let isEditing = editingID == item.id
         let isHovered = hoveredID == item.id
 
-        return HStack(alignment: .top, spacing: IslandTheme.Spacing.sm) {
-            Button {
-                state.toggleTodo(item.id)
-            } label: {
-                ZStack {
-                    if item.done {
-                        Circle()
-                            .fill(palette.accentSuccess)
-                            .frame(width: 17, height: 17)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(palette.isLight ? Color.white : Color.black)
-                    } else {
-                        Circle()
-                            .strokeBorder(palette.rimNeutral, lineWidth: 1.5)
-                            .frame(width: 17, height: 17)
-                    }
-                }
-                .padding(.top, 1.5)
-            }
-            .buttonStyle(.plain)
-
-            VStack(alignment: .leading, spacing: 2) {
-                if isEditing {
-                    TextField("", text: $editDraft)
-                        .textFieldStyle(.plain)
-                        .font(IslandTheme.Typography.todoText)
-                        .foregroundStyle(palette.textPrimary)
-                        .focused($editFocused)
-                        .onSubmit { commitEdit(item) }
-                        .onExitCommand { cancelEdit() }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(palette.surfaceInput)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(palette.accentSystem.opacity(0.55), lineWidth: 0.75)
-                                )
-                        )
-                } else {
-                    Text(item.text)
-                        .font(IslandTheme.Typography.todoText)
-                        .foregroundStyle(item.done ? palette.textMuted : palette.textPrimary)
-                        .strikethrough(item.done, color: palette.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            startEdit(item)
-                        }
-                }
-
-                if !item.source.isEmpty {
-                    Text(item.source)
-                        .font(IslandTheme.Typography.todoSource)
-                        .foregroundStyle(palette.textMuted)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        return HStack(spacing: 6) {
             if isEditing {
-                Button {
-                    commitEdit(item)
-                } label: {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(palette.accentSuccess)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(palette.accentSuccess.opacity(0.18)))
+                TextField("Task", text: $editDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textPrimary)
+                    .focused($editFocused)
+                    .onSubmit { commitEdit(item) }
+                    .onExitCommand { cancelEdit() }
+                    .padding(4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(palette.surfaceInput))
+            } else {
+                Button { toggle(item) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(item.done ? palette.accentSuccess : palette.textMuted)
+                            .contentTransition(.symbolEffect(.replace))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.text)
+                                .font(.system(size: 12))
+                                .foregroundStyle(item.done ? palette.textSecondary : palette.textPrimary)
+                                .strikethrough(item.done)
+                                .lineLimit(2)
+                            if !item.source.isEmpty {
+                                Text(item.source)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if item.done {
+                            Text("Undo").font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.textPrimary)
+                        }
+                    }
+                    .frame(height: Self.rowHeight)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            } else if isHovered {
-                Button {
-                    startEdit(item)
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(palette.textSecondary)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(palette.surfaceButton))
+                .help(item.text)
+                .accessibilityLabel(item.done ? "Undo \(item.text)" : "Complete \(item.text)")
+            }
+            if !item.done {
+                Button { isEditing ? commitEdit(item) : startEdit(item) } label: {
+                    Image(systemName: isEditing ? "checkmark" : "pencil")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(isEditing ? palette.accentSuccess : palette.textSecondary)
+                        .frame(width: 18, height: 24)
                 }
                 .buttonStyle(.plain)
+                .opacity(isHovered || isEditing ? 1 : 0)
+                .accessibilityLabel(isEditing ? "Save task name" : "Rename \(item.text)")
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+        .frame(height: Self.rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(isHovered ? palette.surfaceRowHover : (item.done ? palette.surfaceRowDone : palette.surfaceRow))
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isHovered ? palette.surfaceRowHover : (item.done ? palette.surfaceRowDone : .clear))
         )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
         .onHover { inside in
             if inside {
                 hoveredID = item.id
@@ -396,10 +404,34 @@ private struct TodayPanelView: View {
                 }
                 .buttonStyle(.plain)
             }
+            if expanded || remainingCount > 3 {
+                Button {
+                    withAnimation(motion) { expanded.toggle() }
+                } label: {
+                    Label(expanded ? "Less" : "\(remainingCount - 3) more",
+                          systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .padding(.horizontal, IslandTheme.Spacing.md)
-        .padding(.vertical, 10)
-        .background(palette.surfaceInput.opacity(0.6))
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+    }
+
+    private func toggle(_ item: TodoItem) {
+        let token = UUID()
+        withAnimation(motion) {
+            undo[item.id] = item.done ? nil : token
+            state.toggleTodo(item.id)
+        }
+        guard !item.done else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard undo[item.id] == token else { return }
+            withAnimation(motion) { undo[item.id] = nil }
+        }
     }
 
     private func startEdit(_ item: TodoItem) {

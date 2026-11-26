@@ -41,7 +41,9 @@ enum Chronicle {
         return result
     }
 
-    static func tick() async { _ = await runner.tick(includeOpenHour: false) }
+    static func tick() async {
+        if await runner.tick(includeOpenHour: false) { await Today.shared.trackScreen() }
+    }
 
     static func tickForSelftest() async -> Bool { await runner.tick(includeOpenHour: true) }
 
