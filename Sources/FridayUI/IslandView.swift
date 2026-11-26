@@ -163,7 +163,7 @@ struct IslandRootView: View {
                     clarity: glassClarity,
                     fallbackFill: IslandTheme.Colors.surface,
                     fallbackBorder: IslandTheme.Colors.rimNeutral,
-                    interactive: model.isHovered || !state.onboarding.isEmpty,
+                    interactive: model.isHovered || state.showsOnboarding,
                     accentGlow: accentColor,
                     accentGlowStrength: state.phase == .error ? 0.16 : 0.10,
                     showsSpecularBorder: false
@@ -219,7 +219,7 @@ struct IslandRootView: View {
                     fallbackFill: IslandTheme.Colors.surface,
                     fallbackBorder: model.isHoveringNotchTarget ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.rimNeutral,
                     fallbackBorderWidth: model.isHoveringNotchTarget ? 1.4 : 0.8,
-                    interactive: model.isHovered || !state.onboarding.isEmpty,
+                    interactive: model.isHovered || state.showsOnboarding,
                     accentGlow: accentColor,
                     accentGlowStrength: state.phase == .error ? 0.22 : 0.12
                 )
@@ -235,7 +235,7 @@ struct IslandRootView: View {
     private var contentLayer: some View {
         if model.isDragging {
             draggingDropContent
-        } else if !state.onboarding.isEmpty {
+        } else if state.showsOnboarding {
             onboardingContent
         } else if model.isHovered {
             hoverActionContent

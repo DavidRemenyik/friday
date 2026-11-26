@@ -42,7 +42,7 @@ struct IslandSurfaceLayout: Equatable {
         let isNotchEdge = model.placement.edge == .notch
         let isHardwareNotch = isNotchEdge && screen.hasNotch
         let isFakeNotch = isNotchEdge && !screen.hasNotch
-        let hasOnboarding = !state.onboarding.isEmpty
+        let hasOnboarding = state.showsOnboarding
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -340,7 +340,7 @@ public final class IslandController {
 
         panel.canStartDrag = { [weak self] in
             guard let self, let state = self.state else { return true }
-            return state.onboarding.isEmpty
+            return !state.showsOnboarding
         }
         panel.onDragStart = { [weak self] pt in
             self?.beginDrag(at: pt)
@@ -502,7 +502,7 @@ public final class IslandController {
 
     private func handlePointerMoved() {
         followPointerScreen(NSEvent.mouseLocation)
-        guard let panel, let model, let state, !model.isDragging, state.onboarding.isEmpty, !forcedHover else { return }
+        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
         let hitRect = model.isHovered ? panel.frame.insetBy(dx: -8, dy: -8) : panel.frame
         let inside = hitRect.contains(mouse)
@@ -532,7 +532,7 @@ public final class IslandController {
 
     private func openHover() {
         hoverOpenTimer = nil
-        guard let panel, let model, let state, !model.isDragging, state.onboarding.isEmpty else { return }
+        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding else { return }
         guard panel.frame.contains(NSEvent.mouseLocation) else { return }
         model.isHovered = true
         relayout(animated: false)
@@ -548,7 +548,7 @@ public final class IslandController {
 
     private func handleCompactClick() {
         guard let model, let state else { return }
-        guard !model.isHovered && state.onboarding.isEmpty else { return }
+        guard !model.isHovered && !state.showsOnboarding else { return }
         if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             state.perform(.chat)
         }

@@ -27,6 +27,7 @@ final class Onboarding {
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
     private var lessonReady = false
+    private var essentialsReady = false
 
     private init(file: URL) {
         self.file = file
@@ -54,7 +55,8 @@ final class Onboarding {
     }
 
     func noteExchange() {
-        guard isNeeded, lessonReady else { return }
+        guard isNeeded, essentialsReady else { return }
+        progress.steps["memory"] = true
         progress.activated = true
         progress.steps["lesson"] = true
         progress.completedAt = Date()
@@ -108,7 +110,8 @@ final class Onboarding {
         let signedIn = isSignedIn()
         let account = signedIn || !project.isEmpty
         let memory = progress.steps["memory"] == true
-        let ready = mic == .authorized && screen && accessibility && account && memory
+        essentialsReady = mic == .authorized && screen && accessibility && account
+        let ready = essentialsReady && memory
         let memoryDetail = progress.memorySeeded ? "Identity saved to memory." : memory ? "Skipped." :
             progress.memoryAllowed ? "Saving your identity…" : "Let Friday learn who you are from git and your Mac account?"
         let rows = [
@@ -269,6 +272,17 @@ final class Onboarding {
         guard !reloaded.isNeeded, reloaded.progress.activated, !reloaded.progress.memorySeeded,
               state.onboarding.isEmpty, state.onboardingHint.isEmpty else { return false }
         reloaded.replay()
-        return reloaded.isNeeded && !reloaded.progress.activated && reloaded.progress.steps["memory"] == true
+        guard reloaded.isNeeded, !reloaded.progress.activated, reloaded.progress.steps["memory"] == true else { return false }
+
+        let undecidedFile = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: undecidedFile) }
+        let undecided = Onboarding(file: undecidedFile)
+        let undecidedState = AppState()
+        undecided.state = undecidedState
+        undecided.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        undecided.noteExchange()
+        let undecidedReloaded = Onboarding(file: undecidedFile)
+        return !undecidedReloaded.isNeeded && undecidedReloaded.progress.activated
+            && !undecidedReloaded.progress.memorySeeded && undecidedState.onboarding.isEmpty
     }
 }

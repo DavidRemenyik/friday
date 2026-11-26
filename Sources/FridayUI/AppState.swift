@@ -71,6 +71,8 @@ public final class AppState: ObservableObject {
     @Published public var micClosed: Bool = false
     /// First-run checklist; the island shows it while non-empty.
     @Published public var onboarding: [OnboardingItem] = []
+    /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
+    public var showsOnboarding: Bool { !onboarding.isEmpty && phase == .idle }
     /// Lesson line under the checklist, e.g. "Hold the right ⌥ key and ask me anything".
     @Published public var onboardingHint: String = ""
     @Published public var today: [TodoItem] = []
