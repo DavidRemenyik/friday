@@ -10,7 +10,7 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + 1 fps screen) 
 
 ## Build and check
 - `swift build --product Friday`, then `scripts/bundle.sh` for the app.
-- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, push-to-talk, end-mid-turn, action, scroll, open-apps, memory-write, memory-read, worker, worker-cancel, soak.
+- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, wake, idle, noise, push-to-talk, end-mid-turn, action, scroll, open-apps, memory-write, memory-read, worker, worker-cancel, soak.
 - Run selftests one at a time; parallel screen captures hang. Always set `FRIDAY_HOME` so the user's memory in `~/Library/Application Support/Friday` is untouched.
 - `action` passing is not proof: read the TextEdit document back with AppleScript.
 - `doctor "Google Chrome"` prints exactly what `read_ui` returns for that app; `doctor` also prints `list_open` and captures each screen.
@@ -24,10 +24,12 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + 1 fps screen) 
 - The worker must put screenshots inside `functionResponse.parts`, not beside them.
 - Echo-cancelling setup takes ~1 s, so `AudioIO` prepares once and only starts/stops per conversation.
 - Chrome exposes no web page contents to accessibility here; pages need the screen image.
+- Screen frames go to Live only when a conversation opens, when speech starts after 3 s of quiet, after screen-changing tools (`Tools.changesScreen`), and on `look_at_screen`; the old 1 fps stream was most of the Live bill.
+- The wake word (`WakeWord.swift`) is Apple's SpeechAnalyzer/SpeechTranscriber on device; the first start downloads the model (~6 s), and it needs no speech-recognition prompt.
 - The omo shell's `SSL_CERT_FILE` breaks curl; probe HTTP from the eval kernel instead. Do not change certificate settings.
 
 ## Rules
-- The user wants it slim: no prompt guardrails for overheard speech (they use hold-to-talk), no extra abstractions.
+- The user wants it slim: no extra abstractions. Overheard speech is handled only by the `ignore_audio` tool (three in a row ends the conversation) and the 30 s idle close they asked for; no further prompt guardrails.
 - No comments in code unless essential.
 - Git repo on `main` (initialized 2026-11-26 at the user's request); commit verified increments.
 - Live QA on the real app opens the user's microphone: keep it short and delete memory it creates.

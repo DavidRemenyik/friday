@@ -71,6 +71,11 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "voice") }
     }
 
+    static var wakeWord: Bool {
+        get { UserDefaults.standard.object(forKey: "wakeWord") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "wakeWord") }
+    }
+
     static let liveLocation = "us-central1"
     static let liveModel = "gemini-3.8-live"
     static let workerModel = "gemini-3.8-flash"

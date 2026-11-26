@@ -12,6 +12,10 @@ enum Tools {
         }
     }
 
+    static let changesScreen: Set<String> = [
+        "open_app", "open_url", "press_element", "set_text", "click", "type_text", "press_keys", "scroll", "switch_tab", "show_screen", "look_at_screen",
+    ]
+
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
         switch name {
@@ -26,6 +30,8 @@ enum Tools {
         case "list_open": return "Checking what is open"
         case "switch_tab": return "Switching tab"
         case "show_screen": return "Looking at another screen"
+        case "look_at_screen": return "Looking at the screen"
+        case "ignore_audio": return "Ignoring background sound"
         case "run_shell": return "Running a command"
         case "remember", "update_core_memory": return "Saving to memory"
         case "recall": return "Checking memory"
@@ -148,5 +154,7 @@ enum Tools {
         declaration("task_status", "List background tasks and their state."),
         declaration("cancel_tasks", "Stop all running background tasks."),
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
+        declaration("look_at_screen", "Get a fresh image of the screen. One arrives on its own when the user starts speaking and after your actions; call this when you need to look again."),
+        declaration("ignore_audio", "Call instead of replying when what you heard was not meant for you: background noise, music, a TV, or people talking to each other. Say nothing."),
     ]
 }

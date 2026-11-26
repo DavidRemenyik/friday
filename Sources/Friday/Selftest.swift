@@ -36,6 +36,9 @@ final class Selftest {
         case "end-mid-turn": passed = await test.endMidTurn()
         case "push-to-talk": passed = await test.pushToTalk()
         case "tap-to-talk": passed = await test.tapToTalk()
+        case "wake": passed = await test.wake()
+        case "idle": passed = await test.idle()
+        case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
         case "scroll": passed = await test.scroll()
@@ -209,11 +212,12 @@ final class Selftest {
         return leadingSilence + wave.subdata(in: (marker.upperBound + 4)..<wave.count)
     }
 
-    private func feed(_ pcm: Data) async {
+    private func feed(_ pcm: Data, to send: ((Data) -> Void)? = nil) async {
+        let send = send ?? agent.sendAudio
         let chunk = 3200
         var offset = 0
         while offset < pcm.count {
-            agent.sendAudio(pcm.subdata(in: offset..<min(offset + chunk, pcm.count)))
+            send(pcm.subdata(in: offset..<min(offset + chunk, pcm.count)))
             offset += chunk
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -299,6 +303,76 @@ final class Selftest {
         return one.user.lowercased().contains("norway") && !two.assistant.isEmpty
             && three?.user.lowercased().contains("sweden") == true
             && !agent.isActive && reason == "you closed it"
+    }
+
+    private func wake() async -> Bool {
+        guard let call = synthesize("Friday, what time is it?"),
+              let other = synthesize("We are going to the store on Thursday after work.") else { return false }
+        let woke = await wakes(on: call)
+        let stray = await wakes(on: other)
+        print("wake word heard: \(woke), triggered by other speech: \(stray)")
+        return woke && !stray
+    }
+
+    private func wakes(on pcm: Data) async -> Bool {
+        let wake = WakeWord()
+        let (events, sink) = AsyncStream<Bool>.makeStream()
+        wake.onWake = { sink.yield(true) }
+        wake.start()
+        let feeding = Task {
+            await feed(pcm + Data(count: 96000), to: wake.feed)
+            sink.yield(false)
+        }
+        defer {
+            feeding.cancel()
+            wake.stop()
+        }
+        for await heard in events { return heard }
+        return false
+    }
+
+    private func idle() async -> Bool {
+        agent.idleTimeout = 6
+        guard await connect() else { return false }
+        agent.say("Say hi in three words.")
+        guard await exchange(40) != nil else { return false }
+        let quiet = Date()
+        guard case .ended(let reason)? = await wait(30, for: { if case .ended = $0 { return true } else { return false } }) else {
+            print("still open 30 s after the last exchange")
+            return false
+        }
+        let seconds = Date().timeIntervalSince(quiet)
+        print("ended \(Int(seconds)) s after the last exchange: \(reason)")
+        return reason.hasPrefix("nobody") && seconds >= 5
+    }
+
+    private func noise() async -> Bool {
+        let lines = [
+            "And the forecast for tomorrow shows heavy rain spreading across the west coast, with strong winds by the evening.",
+            "Shares in the airline fell four percent today after the company warned about rising fuel costs.",
+            "Back to you in the studio, Jennifer. Thanks Mark, and now let us look at the sports headlines.",
+            "The home team scored twice in the second half to take the lead in the league.",
+            "Coming up after the break, a recipe for the perfect autumn soup.",
+        ]
+        var reason = ""
+        let previous = agent.observer
+        agent.observer = { notice in
+            if case .ended(let why) = notice { reason = why }
+            previous(notice)
+        }
+        guard await connect() else { return false }
+        for line in lines where agent.isActive {
+            guard let speech = synthesize(line) else { return false }
+            await feed(speech + Data(count: 64000))
+            _ = await wait(20) {
+                switch $0 {
+                case .exchange, .ended: return true
+                default: return false
+                }
+            }
+        }
+        print("after the broadcast: \(agent.isActive ? "still open" : "closed (\(reason))"), frames sent: \(agent.framesSent)")
+        return !agent.isActive && reason == "only background noise"
     }
 
     private func voice() async -> Bool {
@@ -460,6 +534,6 @@ final class Selftest {
         guard let reply = await exchange(40) else { return false }
         let elapsed = Date().timeIntervalSince(started)
         print("elapsed: \(Int(elapsed)) s, frames sent: \(agent.framesSent), reconnects: \(agent.session?.reconnects ?? -1)")
-        return resumed && elapsed >= seconds && Double(agent.framesSent) >= seconds * 0.5 && reply.assistant.lowercased().contains("pineapple")
+        return resumed && elapsed >= seconds && agent.framesSent >= 1 && reply.assistant.lowercased().contains("pineapple")
     }
 }

@@ -33,7 +33,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Friday listens while a conversation is open so you can talk to your Mac.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Friday listens for her name on this Mac and hears you while a conversation is open.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Friday recognizes her name on this Mac, without sending audio anywhere.</string>
     <key>NSAppleEventsUsageDescription</key><string>Friday controls apps on your behalf when you ask it to.</string>
 </dict>
 </plist>
