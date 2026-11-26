@@ -64,14 +64,17 @@ enum Guide {
         "drop": """
             Friday lives in a small black drop. Drag it to any screen edge or corner and it latches there; drag it into \
             the notch to dock it. It stays visible when Friday is idle and moves to whichever screen your pointer is on. \
-            Rest the pointer on it to show Talk, Chat, Dashboard and Today. While Friday works, \
-            the drop only shows a small animation: bars when listening, a wave when speaking, a spinner when acting. \
-            An orange dot means Friday has something for you; click the drop to read it.
+            Rest the pointer on it and four icons fade in: Talk, Chat window, Dashboard and Today. Click her eyes and \
+            the drop opens into a line to type on; your messages and her replies appear as glass bubbles beside it, \
+            and Esc or a click elsewhere closes it. While Friday works, the drop only shows a small animation. \
+            A dot means Friday has something for you; click the drop to read it.
             """,
         "chat": """
-            Chat from the drop or the menu opens a small window that stays above other apps. Type and press Enter; \
-            Friday can use the same tools and memory as by voice. Messages sent while she replies wait their turn. \
-            The plus button starts a new chat, and after 30 idle minutes a new chat starts on its own.
+            There are two places to chat, sharing one conversation. Click Friday's eyes to type right in the drop, \
+            or use Chat window on the drop, the arrows button in the drop's line, or the menu to open a window that \
+            stays above other apps. Type and press Enter; Friday can use the same tools and memory as by voice. \
+            Messages sent while she replies wait their turn. The plus button starts a new chat, and after 30 idle \
+            minutes a new chat starts on its own.
             """,
         "memory": """
             Ask Friday to remember a preference or to recall what it knows. The Memory page in the Dashboard edits \
