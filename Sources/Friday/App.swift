@@ -114,7 +114,7 @@ enum Hotkeys {
         }
     }
 
-    static func install(pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+    static func install(active: @escaping () -> Bool, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
         let writer = Writer.shared
         var gesture = Gesture()
         var timer: DispatchWorkItem?
@@ -137,7 +137,7 @@ enum Hotkeys {
                 guard gesture.down != nil || gesture.first != nil else { return }
                 perform(gesture.shortcut())
             } else if gesture.down == nil {
-                let route: Route = writer.overlay.editing ? .editor : writer.focused().map(Route.field) ?? .voice
+                let route: Route = writer.overlay.editing ? .editor : active() ? .voice : writer.focused().map(Route.field) ?? .voice
                 perform(gesture.press(route, event.timestamp))
                 if !event.modifierFlags.intersection([.shift, .control, .command, .function]).isEmpty { perform(gesture.shortcut()) }
             } else {
@@ -197,7 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Friday")
         }
 
-        TalkKey.install(pressed: { [weak self] in self?.agent.talkKeyDown() },
+        TalkKey.install(active: { [weak self] in self?.agent.isActive ?? false },
+                        pressed: { [weak self] in self?.agent.talkKeyDown() },
                         released: { [weak self] held in self?.agent.talkKeyUp(heldInField: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
         Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })

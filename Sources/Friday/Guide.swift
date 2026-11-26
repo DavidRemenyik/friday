@@ -19,8 +19,8 @@ enum Guide {
             Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \
             or after a few turns of only background noise. \
             Option shortcuts like ⌥2 for @ still type normally. \
-            While the cursor is in a text field of another app, a tap writes there instead (see the write section); \
-            hold the key to talk, or use Talk on the drop. \
+            While no conversation is open and the cursor is in a text field of another app, a tap writes there instead \
+            (see the write section); hold the key to talk, or use Talk on the drop. During a conversation the key always talks or ends it. \
             Use ⌃⌥Esc to stop the conversation and all running background tasks.
             """,
         "write": """
