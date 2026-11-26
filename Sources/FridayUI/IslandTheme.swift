@@ -757,3 +757,13 @@ enum IslandTheme {
         static let reducedMotion = Animation.spring(duration: 0.22, bounce: 0.0)
     }
 }
+
+public enum FridayChatColors {
+    public static func accent(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? IslandTheme.Colors.accentSystem : IslandPalette.light.accentSystem
+    }
+
+    public static func userInk(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? IslandTheme.Colors.bubbleUserDarkInk : .white
+    }
+}

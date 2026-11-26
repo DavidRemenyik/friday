@@ -213,19 +213,6 @@ private enum ChatWindowPalette {
         scheme == .dark ? Color.white.opacity(0.35) : Color.black.opacity(0.42)
     }
 
-    static func sendBg(_ scheme: ColorScheme, hovered: Bool) -> Color {
-        if scheme == .dark {
-            return Color.white.opacity(hovered ? 1.0 : 0.80)
-        }
-        return hovered
-            ? Color(red: 0x14 / 255.0, green: 0x14 / 255.0, blue: 0x14 / 255.0).opacity(0.95)
-            : Color(red: 0x28 / 255.0, green: 0x28 / 255.0, blue: 0x28 / 255.0).opacity(0.85)
-    }
-
-    static func sendFg(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black.opacity(0.75) : Color.white.opacity(0.95)
-    }
-
     static func headerBtnBg(_ scheme: ColorScheme, hovered: Bool) -> Color {
         if scheme == .dark {
             return Color.white.opacity(hovered ? 0.20 : 0.12)
@@ -342,7 +329,7 @@ private struct ChatWindowView: View {
             composer
         }
         .background(isGlassActive ? Color.clear : Color(nsColor: .windowBackgroundColor))
-        .tint(FridayStyle.accent)
+        .tint(FridayChatColors.accent(colorScheme))
         .onAppear { inputFocused = true }
     }
 
@@ -537,13 +524,13 @@ private struct ChatWindowView: View {
 
                 Button(action: sendDraft) {
                     Circle()
-                        .fill(ChatWindowPalette.sendBg(colorScheme, hovered: sendHovered && canSend))
+                        .fill(FridayChatColors.accent(colorScheme).opacity(sendHovered && canSend ? 1 : 0.9))
                         .frame(width: ChatWindowPalette.sendButtonSize, height: ChatWindowPalette.sendButtonSize)
                         .overlay(
                             ChatWindowIcon(kind: .sendArrow)
                                 .stroke(style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
                                 .frame(width: 12, height: 12)
-                                .foregroundStyle(ChatWindowPalette.sendFg(colorScheme))
+                                .foregroundStyle(FridayChatColors.userInk(colorScheme))
                         )
                 }
                 .buttonStyle(.plain)
@@ -604,7 +591,7 @@ private struct MessageBubble: View {
                 .font(.system(size: 12))
                 .lineSpacing(4.2)
                 .textSelection(.enabled)
-                .foregroundStyle(message.fromUser ? Color.white : ChatWindowPalette.assistantFg(colorScheme))
+                .foregroundStyle(message.fromUser ? FridayChatColors.userInk(colorScheme) : ChatWindowPalette.assistantFg(colorScheme))
                 .padding(.vertical, 7)
                 .padding(.horizontal, 10)
                 .background(bubbleBackground)
@@ -643,7 +630,7 @@ private struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        bubbleShape.fill(message.fromUser ? FridayStyle.accent : ChatWindowPalette.assistantBg(colorScheme))
+        bubbleShape.fill(message.fromUser ? FridayChatColors.accent(colorScheme) : ChatWindowPalette.assistantBg(colorScheme))
     }
 
     @ViewBuilder
@@ -667,7 +654,7 @@ private struct ToolActivityLine: View {
 
             HStack(spacing: 7) {
                 Circle()
-                    .fill(FridayStyle.accent.opacity(0.85))
+                    .fill(FridayChatColors.accent(colorScheme).opacity(0.85))
                     .frame(width: 6, height: 6)
                     .opacity(0.32 + 0.68 * pulse)
                     .scaleEffect(0.82 + 0.18 * pulse)
@@ -707,7 +694,7 @@ private struct ThinkingBubble: View {
                     let phase = (raw < 0 ? raw + 1.2 : raw) / 1.2
                     let lift = reduceMotion ? 0.5 : (phase < 0.6 ? sin(phase / 0.6 * .pi) : 0)
                     Circle()
-                        .fill(FridayStyle.accent.opacity(0.70))
+                        .fill(FridayChatColors.accent(colorScheme).opacity(0.70))
                         .frame(width: 5, height: 5)
                         .opacity(0.35 + 0.55 * lift)
                         .offset(y: reduceMotion ? 0 : -3 * lift)
