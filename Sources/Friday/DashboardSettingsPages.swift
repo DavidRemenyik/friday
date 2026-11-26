@@ -729,6 +729,12 @@ struct PrivacyPage: View {
     @State private var micGranted = false
     @State private var screenGranted = false
     @State private var axGranted = false
+    @State private var capturePaused = Capture.shared.paused
+    @State private var ignoreList = Capture.shared.ignoreList
+    @State private var newIgnored = ""
+    @State private var extensiveEnabled = Extensive.shared.enabled
+    @State private var transcribeMicrophone = Extensive.shared.transcribeMicrophone
+    @State private var transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
     @State private var mailEnabled = Today.shared.isMailEnabled
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -765,6 +771,130 @@ struct PrivacyPage: View {
                     granted: axGranted,
                     pane: "Privacy_Accessibility"
                 )
+            }
+
+            DashboardSection("Memory capture") {
+                HStack(spacing: FridayStyle.Space.md) {
+                    StatusDot(color: capturePaused ? FridayStyle.statusWarn : FridayStyle.statusOK)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(capturePaused ? "Capture is paused" : "Capturing active window text")
+                            .font(.body.weight(.medium))
+                        Text("Stored locally on this Mac in activity.sqlite.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if capturePaused {
+                        Button("Resume") {
+                            Capture.shared.pause(minutes: 0)
+                            capturePaused = Capture.shared.paused
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    } else {
+                        HStack(spacing: FridayStyle.Space.xs) {
+                            Text("Pause")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button("15 min") { pauseCapture(15) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("1 hour") { pauseCapture(60) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("Until I resume") { pauseCapture(nil) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                }
+
+                DashboardDivider()
+
+                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                    Text("Ignore list")
+                        .font(.body.weight(.medium))
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        TextField("App name or website (e.g. Slack, mail.google.com)", text: $newIgnored)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit(addIgnored)
+                        Button("Add", action: addIgnored)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(newIgnored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if !ignoreList.isEmpty {
+                        VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
+                            ForEach(ignoreList, id: \.self) { entry in
+                                HStack(spacing: FridayStyle.Space.sm) {
+                                    Text(entry)
+                                        .font(.callout)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Button {
+                                        removeIgnored(entry)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Remove \(entry)")
+                                }
+                                .padding(.horizontal, FridayStyle.Space.sm)
+                                .padding(.vertical, 5)
+                                .background(DashboardTileBackground(selected: false))
+                            }
+                        }
+                    }
+                }
+
+                DashboardDivider()
+
+                Text("Never captured: password managers, private windows, sign-in pages, and banking or payment sites; secrets are masked automatically.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                DashboardDivider()
+
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Extensive capture")
+                            .font(.body.weight(.medium))
+                        Text("Saves screenshots and text on this Mac only, kept for 14 days.\nOff by default.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { extensiveEnabled },
+                        set: { enabled in
+                            extensiveEnabled = enabled
+                            Extensive.shared.enabled = enabled
+                            NotificationCenter.default.post(name: Config.wakeChanged, object: nil)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+
+                if extensiveEnabled {
+                    audioToggle("Transcribe the microphone", "Writes down what the microphone hears, on this Mac. The microphone stays on.",
+                                Binding(get: { transcribeMicrophone }, set: { on in
+                                    transcribeMicrophone = on
+                                    Extensive.shared.transcribeMicrophone = on
+                                    NotificationCenter.default.post(name: Config.wakeChanged, object: nil)
+                                }))
+                    audioToggle("Transcribe system audio", "Writes down what the Mac plays, such as meetings and videos, on this Mac.",
+                                Binding(get: { transcribeSystemAudio }, set: { on in
+                                    transcribeSystemAudio = on
+                                    Extensive.shared.transcribeSystemAudio = on
+                                }))
+                }
             }
 
             DashboardSection("Mail To-Dos") {
@@ -819,6 +949,39 @@ struct PrivacyPage: View {
         }
     }
 
+    private func audioToggle(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
+        }
+    }
+
+    private func pauseCapture(_ minutes: Int?) {
+        Capture.shared.pause(minutes: minutes)
+        capturePaused = Capture.shared.paused
+    }
+
+    private func addIgnored() {
+        let trimmed = newIgnored.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var updated = Capture.shared.ignoreList
+        if !updated.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            updated.append(trimmed)
+            Capture.shared.ignoreList = updated
+        }
+        ignoreList = Capture.shared.ignoreList
+        newIgnored = ""
+    }
+
+    private func removeIgnored(_ entry: String) {
+        Capture.shared.ignoreList = Capture.shared.ignoreList.filter { $0 != entry }
+        ignoreList = Capture.shared.ignoreList
+    }
+
     private func permissionRow(title: String, detail: String, granted: Bool, pane: String) -> some View {
         HStack(spacing: FridayStyle.Space.md) {
             StatusDot(color: granted ? FridayStyle.statusOK : FridayStyle.statusWarn)
@@ -846,6 +1009,11 @@ struct PrivacyPage: View {
         micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         screenGranted = Onboarding.screenGranted
         axGranted = Computer.isTrusted
+        capturePaused = Capture.shared.paused
+        ignoreList = Capture.shared.ignoreList
+        extensiveEnabled = Extensive.shared.enabled
+        transcribeMicrophone = Extensive.shared.transcribeMicrophone
+        transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
         mailEnabled = Today.shared.isMailEnabled
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -863,7 +1031,11 @@ struct PrivacyPage: View {
 }
 
 struct HelpPage: View {
-    private let preferredOrder = ["talk", "setup", "desktop", "tasks", "today", "memory", "settings"]
+    private let preferredOrder = [
+        "talk", "setup", "drop", "chat", "desktop", "tasks", "today",
+        "memory", "activity", "wiki", "profile", "reminders", "extensive",
+        "connections", "account", "settings"
+    ]
 
     private let whatsNew: [(symbol: String, title: String, detail: String)] = [
         ("drop.fill", "Screen-edge drop", "Move Friday to any edge or the notch for quick Talk, Chat, Dashboard, and Today."),
@@ -955,10 +1127,19 @@ struct HelpPage: View {
         switch topic {
         case "talk": return "Talking to Friday"
         case "setup": return "Setup & Permissions"
+        case "drop": return "The Drop"
+        case "chat": return "Floating Chat"
         case "desktop": return "Controlling Your Mac"
         case "tasks": return "Background Tasks"
         case "today": return "Today To-Dos"
         case "memory": return "Memory"
+        case "activity": return "Activity & Timeline"
+        case "wiki": return "Wiki"
+        case "profile": return "About You"
+        case "reminders": return "Reminders & Briefs"
+        case "extensive": return "Extensive Capture"
+        case "connections": return "Connections & MCP"
+        case "account": return "Account"
         case "settings": return "Settings"
         default: return topic.capitalized
         }
@@ -968,10 +1149,19 @@ struct HelpPage: View {
         switch topic {
         case "talk": return "waveform"
         case "setup": return "checklist"
+        case "drop": return "drop"
+        case "chat": return "bubble.left.and.bubble.right"
         case "desktop": return "macwindow"
         case "tasks": return "square.stack.3d.up"
         case "today": return "checkmark.circle"
         case "memory": return "brain.head.profile"
+        case "activity": return "clock.arrow.circlepath"
+        case "wiki": return "books.vertical"
+        case "profile": return "person.text.rectangle"
+        case "reminders": return "bell.badge"
+        case "extensive": return "camera.viewfinder"
+        case "connections": return "point.3.connected.trianglepath.dotted"
+        case "account": return "person.crop.circle"
         case "settings": return "gearshape"
         default: return "book"
         }

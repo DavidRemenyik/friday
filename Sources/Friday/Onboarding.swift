@@ -62,6 +62,7 @@ final class Onboarding {
         progress.completedAt = Date()
         save()
         dismiss()
+        Proactive.shared.nudge("Friday now remembers what you work on locally. Try asking “what was I doing this morning?” — and you can turn on Extensive capture in Dashboard > Privacy.")
     }
 
     func replay() {
@@ -112,8 +113,10 @@ final class Onboarding {
         let memory = progress.steps["memory"] == true
         essentialsReady = mic == .authorized && screen && accessibility && account
         let ready = essentialsReady && memory
-        let memoryDetail = progress.memorySeeded ? "Identity saved to memory." : memory ? "Skipped." :
-            progress.memoryAllowed ? "Saving your identity…" : "Let Friday learn who you are from git and your Mac account?"
+        let memoryDetail = progress.memorySeeded ? "Saved. Friday remembers notes, conversations, and active windows locally." :
+            memory ? "Skipped identity seed. Friday still remembers conversations and active windows locally." :
+            progress.memoryAllowed ? "Saving your identity…" :
+            "Friday remembers conversations and active windows locally. Also seed your name from git and this Mac?"
         let rows = [
             OnboardingItem(id: "microphone", title: "Microphone", detail: "Lets Friday hear you.", done: mic == .authorized,
                            actionTitle: mic == .authorized ? nil : mic == .notDetermined ? "Allow" : "Open Settings"),

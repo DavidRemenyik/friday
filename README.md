@@ -36,7 +36,17 @@ Everything is local, in `~/Library/Application Support/Friday`:
 
 - `core.md`: short notes about you that are always in Friday's instructions. Friday edits it; so can you.
 - `memory.sqlite`: facts, preferences and saved procedures, plus a summary of each conversation.
+- `activity.sqlite`: passive capture of the front window's title and text, foreground time tracking, hourly/daily/weekly/monthly Chronicle summaries, and a local Wiki of people, projects, organizations, tools and topics. Password managers, private windows, sign-in pages, and banking or payment sites are never captured, and secrets are masked. Pause capture or manage your ignore list in Dashboard > Privacy.
+- `profile.md`: your "About you" profile, refreshed about weekly from your activity and wiki while keeping your edits. Edit it in Dashboard > About you.
+- `proactive.json`: scheduled reminders, optional morning brief and evening wrap, and nudges (Dashboard > Reminders).
+- `frames/`: opt-in extensive capture (off by default in Dashboard > Privacy). Saves screenshots and on-screen text (with on-device OCR fallback) on app switches, clicks, scrolls, typing pauses and clipboard copies, kept on this Mac for 14 days.
 - `friday.log`: what Friday did.
+
+Browse Timeline, Wiki, About you, Reminders, and Memory capture settings in the Dashboard (`⌘,`).
+
+## MCP
+
+Friday registers herself as a local MCP server in Claude Code, Codex, VS Code, Claude Desktop and Cursor so other AI apps can read her memory and activity: `friday_recall`, `friday_remember`, `friday_core_memory`, `friday_today`, `friday_task`, `friday_recent_activity`, `friday_search_activity`, `friday_snapshots`, `friday_chronicle`, `friday_time_report`, `friday_wiki`, and `friday_about_me`.
 
 ## Checks
 
@@ -47,7 +57,7 @@ swift build --product Friday
 FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor
 ```
 
-Available: `doctor [app] [find]`, `live`, `voice`, `audio`, `wake`, `idle`, `noise`, `push-to-talk`, `end-mid-turn`, `action`, `scroll`, `open-apps`, `memory-write`, `memory-read`, `worker`, `worker-cancel`, `soak <seconds>`. `doctor "Google Chrome"` also prints exactly what Friday reads from that app's window; `doctor` always prints what `list_open` returns and captures each screen.
+Available: `doctor [app] [find]`, `live`, `voice`, `audio`, `wake`, `idle`, `noise`, `push-to-talk`, `end-mid-turn`, `action`, `scroll`, `open-apps`, `memory-write`, `memory-read`, `capture`, `personal`, `extensive`, `reminders`, `guide`, `onboarding`, `dashboard-shots`, `worker`, `worker-cancel`, `soak <seconds>`. `doctor "Google Chrome"` also prints exactly what Friday reads from that app's window; `doctor` always prints what `list_open` returns and captures each screen.
 
 The log (`friday.log`) records each exchange with its actions, how long Friday took to start answering, how long each tool took, and why each conversation ended.
 
