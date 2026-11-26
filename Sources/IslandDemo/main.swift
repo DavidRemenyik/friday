@@ -18,6 +18,8 @@ private struct DemoOptions {
     var actionOverride: String?
     var tasksOverride: Int?
     var errorOverride: String?
+    var avatar: EyeAvatar?
+    var eyeColor: EyeColor?
 
     var holdsStaticState: Bool {
         fixedPhase != nil || edge != nil || hover || onboarding || today || nudge || micClosed
@@ -93,6 +95,24 @@ private struct DemoOptions {
                         exit(2)
                     }
                 }
+            case "--avatar":
+                if let name = next, let avatar = EyeAvatar(rawValue: name.lowercased()) {
+                    opts.avatar = avatar
+                    i += 1
+                } else {
+                    let valid = EyeAvatar.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown avatar. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--eye-color":
+                if let name = next, let color = EyeColor(rawValue: name.lowercased()) {
+                    opts.eyeColor = color
+                    i += 1
+                } else {
+                    let valid = EyeColor.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown eye color. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
             case "--caption":
                 if let val = next {
                     opts.captionOverride = val
@@ -158,6 +178,8 @@ if let style = options.glassStyle {
 if let clarity = options.clarity {
     GlassSettings.clarity = clarity
 }
+UserDefaults.standard.set((options.avatar ?? .classic).rawValue, forKey: FaceSettings.avatarKey)
+UserDefaults.standard.set((options.eyeColor ?? .white).rawValue, forKey: FaceSettings.colorKey)
 
 MainActor.assumeIsolated {
     let state = AppState.shared

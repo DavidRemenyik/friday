@@ -106,12 +106,24 @@ struct IslandRootView: View {
     }
 
     private var hasTrailingStatus: Bool {
+        state.phase != .idle || hasNudge
+    }
+
+    private var showsLiveDot: Bool {
         switch state.phase {
-        case .idle: return hasNudge
-        case .listening: return state.micClosed
-        case .acting, .error: return true
-        case .connecting, .thinking, .speaking: return false
+        case .idle, .error: return false
+        case .listening: return !state.micClosed
+        case .connecting, .thinking, .speaking, .acting: return true
         }
+    }
+
+    private func liveDot(_ dotPalette: IslandPalette, size: CGFloat = 7) -> some View {
+        LiveDot(
+            color: dotPalette.accent(for: state.phase, micClosed: state.micClosed),
+            level: state.phase == .speaking ? state.outLevel : state.micLevel,
+            reduceMotion: reduceMotion,
+            size: size
+        )
     }
 
     private var accentColor: Color {
@@ -491,7 +503,11 @@ struct IslandRootView: View {
                     .font(IslandTheme.Typography.wingLabel)
                     .foregroundStyle(wingPalette.accentMuted)
                     .lineLimit(1)
+            } else {
+                liveDot(wingPalette)
             }
+        case .connecting, .thinking, .speaking:
+            liveDot(wingPalette)
         case .acting:
             if state.runningTasks > 0 {
                 compactTaskBadge(count: state.runningTasks, palette: wingPalette)
@@ -502,8 +518,6 @@ struct IslandRootView: View {
             Image(systemName: "exclamationmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(wingPalette.accentErrorLight)
-        case .connecting, .thinking, .speaking:
-            EmptyView()
         }
     }
 
@@ -532,6 +546,12 @@ struct IslandRootView: View {
         return HStack(spacing: 2) {
             face(palette)
                 .frame(width: d, height: d)
+                .overlay(alignment: .bottom) {
+                    if showsLiveDot {
+                        liveDot(palette, size: 4.5)
+                            .offset(y: 3)
+                    }
+                }
             if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
                 Text(trimmedError)
                     .font(IslandTheme.Typography.rowDetail)

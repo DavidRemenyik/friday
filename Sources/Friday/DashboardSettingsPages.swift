@@ -14,8 +14,14 @@ private func openPrivacySettings(_ pane: String) {
 struct AppearancePage: View {
     @AppStorage(GlassSettings.styleKey) private var styleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var clarity = GlassSettings.defaultClarity
+    @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
+
+    private var eyeColor: EyeColor {
+        EyeColor(rawValue: eyeColorRaw) ?? .white
+    }
 
     private var selectedStyle: GlassStyle {
         GlassStyle(rawValue: styleRaw) ?? GlassSettings.defaultStyle
@@ -38,6 +44,27 @@ struct AppearancePage: View {
 
     var body: some View {
         DashboardScroll {
+            DashboardSection("Face") {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    ForEach(EyeAvatar.allCases) { avatar in
+                        avatarTile(avatar)
+                    }
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    Text("Eye color")
+                        .font(.body)
+                    Spacer()
+                    HStack(spacing: 10) {
+                        ForEach(EyeColor.allCases) { color in
+                            colorSwatch(color)
+                        }
+                    }
+                }
+            }
+
             DashboardSection("Glass") {
                 GlassPreviewSwatch(style: effectiveStyle, clarity: clarity, reduceTransparencyOn: reduceTransparencyOn)
 
@@ -103,10 +130,50 @@ struct AppearancePage: View {
     }
 }
 
+private extension AppearancePage {
+    func avatarTile(_ avatar: EyeAvatar) -> some View {
+        let selected = avatar.rawValue == avatarRaw
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button {
+            avatarRaw = avatar.rawValue
+        } label: {
+            VStack(spacing: 6) {
+                FridayFacePreview(avatar: avatar, color: eyeColor)
+                    .frame(width: 64, height: 48)
+                    .background(shape.fill(Color.black.opacity(0.88)))
+                    .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.12), lineWidth: selected ? 2 : 1))
+                Text(avatar.label)
+                    .font(.caption)
+                    .foregroundStyle(selected ? .primary : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    func colorSwatch(_ color: EyeColor) -> some View {
+        let selected = color == eyeColor
+        return Button {
+            eyeColorRaw = color.rawValue
+        } label: {
+            Circle()
+                .fill(color.color)
+                .frame(width: 20, height: 20)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .help(color.label)
+    }
+}
+
 private struct GlassPreviewSwatch: View {
     let style: GlassStyle
     let clarity: Double
     let reduceTransparencyOn: Bool
+    @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
 
     private var isGlassActive: Bool {
@@ -239,11 +306,10 @@ private struct GlassPreviewSwatch: View {
                 fallbackBorder: Color.white.opacity(0.18),
                 fallbackBorderWidth: 0.8
             )
-            HStack(spacing: 2.5) {
-                Capsule().fill(primaryInk.opacity(0.55)).frame(width: 2.2, height: 6)
-                Capsule().fill(primaryInk).frame(width: 2.2, height: 11)
-                Capsule().fill(primaryInk.opacity(0.55)).frame(width: 2.2, height: 6)
-            }
+            FridayFacePreview(
+                avatar: EyeAvatar(rawValue: avatarRaw) ?? .classic,
+                color: EyeColor(rawValue: eyeColorRaw) ?? .white
+            )
         }
         .frame(width: 34, height: 34)
     }

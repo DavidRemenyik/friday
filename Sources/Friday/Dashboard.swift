@@ -253,7 +253,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Status, Today’s to-dos, and quick voice ideas."
         case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
-        case .appearance: return "Liquid Glass style and see-through clarity across Friday."
+        case .appearance: return "Friday's face, eye color and Liquid Glass style."
         case .memory: return "Standing notes in core.md and facts Friday learned from conversations."
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
         case .privacy: return "macOS permissions, Mail to-do scanning, and login startup."

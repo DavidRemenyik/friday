@@ -161,12 +161,12 @@ struct IslandSurfaceLayout: Equatable {
                 w = IslandTheme.Size.fakeNotchIdleWidth + 26
             case .listening where state.micClosed:
                 w = 132
-            case .acting:
-                w = state.runningTasks > 0 ? 112 : 100
-            case .error:
-                w = 100
-            default:
+            case .idle:
                 w = IslandTheme.Size.fakeNotchIdleWidth
+            case .acting where state.runningTasks > 0:
+                w = 112
+            default:
+                w = 100
             }
             return IslandSurfaceLayout(
                 contentWidth: w,

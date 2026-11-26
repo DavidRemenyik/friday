@@ -96,3 +96,29 @@ struct ActingOrbitalSpinner: View {
         .frame(width: size, height: size)
     }
 }
+
+struct LiveDot: View {
+    let color: Color
+    let level: Float
+    let reduceMotion: Bool
+    var size: CGFloat = 7
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let pulse = reduceMotion ? 0.5 : 0.5 + 0.5 * sin(t * 3.4)
+            let energy = Double(max(0, min(1, level)))
+            let halo = size * (1.7 + 0.5 * pulse + 0.9 * energy)
+            ZStack {
+                Circle()
+                    .fill(color.opacity(0.30 + 0.25 * pulse))
+                    .frame(width: halo, height: halo)
+                    .blur(radius: 2)
+                Circle()
+                    .fill(color)
+                    .frame(width: size, height: size)
+            }
+            .frame(width: size * 3, height: size * 3)
+        }
+    }
+}

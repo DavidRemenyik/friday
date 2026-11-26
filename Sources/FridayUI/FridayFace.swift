@@ -279,21 +279,63 @@ final class FaceBrain {
     }
 }
 
+public enum EyeAvatar: String, CaseIterable, Identifiable, Sendable {
+    case classic, glow, sparkle, pixel, beads
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .classic: return "Classic"
+        case .glow: return "Glow"
+        case .sparkle: return "Sparkle"
+        case .pixel: return "Pixel"
+        case .beads: return "Beads"
+        }
+    }
+}
+
+public enum EyeColor: String, CaseIterable, Identifiable, Sendable {
+    case white, mint, sky, lavender, pink, amber
+
+    public var id: String { rawValue }
+
+    public var label: String { rawValue.capitalized }
+
+    public var color: Color {
+        switch self {
+        case .white: return .white
+        case .mint: return Color(red: 0.45, green: 0.95, blue: 0.78)
+        case .sky: return Color(red: 0.45, green: 0.75, blue: 1.0)
+        case .lavender: return Color(red: 0.74, green: 0.62, blue: 1.0)
+        case .pink: return Color(red: 1.0, green: 0.55, blue: 0.72)
+        case .amber: return Color(red: 1.0, green: 0.76, blue: 0.32)
+        }
+    }
+}
+
+public enum FaceSettings {
+    public static let avatarKey = "friday.face.avatar"
+    public static let colorKey = "friday.face.color"
+}
+
 enum FaceRenderer {
-    static func draw(_ pose: FacePose, t: TimeInterval, in context: inout GraphicsContext, size: CGSize, palette: IslandPalette) {
-        let white = palette.isLight ? Color.black.opacity(0.86) : Color.white
-        let ink = palette.isLight ? Color.white : Color.black
+    static func draw(_ pose: FacePose, t: TimeInterval, in context: inout GraphicsContext, size: CGSize, palette: IslandPalette, avatar: EyeAvatar, color: EyeColor) {
+        let darkInk = palette.isLight && color == .white
+        let tint = darkInk ? Color.black.opacity(0.86) : color.color
+        let ink = darkInk ? Color.white : Color.black
         let w = min(size.width * 0.28, size.height * 0.33)
         let h = w * 1.38
         let gap = w * 0.42
         let driftX = (pose.left.look.x + pose.right.look.x) * 0.5
         let driftY = (pose.left.look.y + pose.right.look.y) * 0.5
-        let cx = size.width / 2 + pose.offset.x + driftX * w * 0.22
-        let cy = size.height / 2 + pose.offset.y + driftY * w * 0.16
+        let drift = avatar == .glow || avatar == .beads ? 0.42 : 0.22
+        let cx = size.width / 2 + pose.offset.x + driftX * w * drift
+        let cy = size.height / 2 + pose.offset.y + driftY * w * drift * 0.75
 
         for (index, eye) in [pose.left, pose.right].enumerated() {
             let ex = cx + (index == 0 ? -1 : 1) * (gap + w) / 2
-            drawEye(eye, at: CGPoint(x: ex, y: cy), width: w, height: h * pose.stretch, white: white, ink: ink, in: &context)
+            drawEye(eye, avatar: avatar, at: CGPoint(x: ex, y: cy), width: w, height: h * pose.stretch, tint: tint, ink: ink, in: &context)
         }
 
         if pose.sleeping {
@@ -302,20 +344,20 @@ enum FaceRenderer {
                 let at = CGPoint(x: cx + gap / 2 + w * (0.7 + 0.5 * p), y: cy - h * (0.45 + 0.5 * p))
                 let letter = Text("z")
                     .font(.system(size: w * (0.6 + 0.4 * p), weight: .heavy, design: .rounded))
-                    .foregroundColor(white.opacity(sin(p * .pi) * 0.8))
+                    .foregroundColor(tint.opacity(sin(p * .pi) * 0.8))
                 context.draw(letter, at: at)
             }
         }
     }
 
-    private static func drawEye(_ eye: EyePose, at c: CGPoint, width w: CGFloat, height h: CGFloat, white: Color, ink: Color, in context: inout GraphicsContext) {
-        let stroke = StrokeStyle(lineWidth: max(1.4, w * 0.26), lineCap: .round, lineJoin: .round)
+    private static func drawEye(_ eye: EyePose, avatar: EyeAvatar, at c: CGPoint, width w: CGFloat, height h: CGFloat, tint: Color, ink: Color, in context: inout GraphicsContext) {
+        let stroke = StrokeStyle(lineWidth: max(1.4, w * 0.26), lineCap: avatar == .pixel ? .square : .round, lineJoin: .round)
         switch eye.shape {
         case .happy:
             var path = Path()
             path.move(to: CGPoint(x: c.x - w * 0.5, y: c.y + h * 0.12))
             path.addQuadCurve(to: CGPoint(x: c.x + w * 0.5, y: c.y + h * 0.12), control: CGPoint(x: c.x, y: c.y - h * 0.42))
-            context.stroke(path, with: .color(white), style: stroke)
+            context.stroke(path, with: .color(tint), style: stroke)
         case .cross:
             let r = w * 0.42
             var path = Path()
@@ -323,7 +365,7 @@ enum FaceRenderer {
             path.addLine(to: CGPoint(x: c.x + r, y: c.y + r))
             path.move(to: CGPoint(x: c.x + r, y: c.y - r))
             path.addLine(to: CGPoint(x: c.x - r, y: c.y + r))
-            context.stroke(path, with: .color(white), style: stroke)
+            context.stroke(path, with: .color(tint), style: stroke)
         case .heart:
             let s = w * 1.2
             var path = Path()
@@ -339,23 +381,77 @@ enum FaceRenderer {
                 var path = Path()
                 path.move(to: CGPoint(x: c.x - w * 0.5, y: c.y))
                 path.addQuadCurve(to: CGPoint(x: c.x + w * 0.5, y: c.y), control: CGPoint(x: c.x, y: c.y + h * 0.22))
-                context.stroke(path, with: .color(white), style: stroke)
+                context.stroke(path, with: .color(tint), style: stroke)
                 return
             }
-            let full = h * max(1, o)
-            let ball = Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - full / 2, width: w, height: full))
             var eyeContext = context
-            if o < 1 {
-                let lidTop = c.y - full / 2 + full * (1 - o)
-                eyeContext.clip(to: Path(CGRect(x: c.x - w, y: lidTop, width: w * 2, height: full)))
+            switch avatar {
+            case .classic:
+                let full = h * max(1, o)
+                let ball = Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - full / 2, width: w, height: full))
+                lid(&eyeContext, center: c, width: w, full: full, open: o)
+                eyeContext.fill(ball, with: .color(tint))
+                eyeContext.clip(to: ball)
+                let r = w * 0.3 * eye.pupil
+                let p = pupilCenter(c, look: eye.look, width: w, full: full, radius: r)
+                eyeContext.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(ink))
+            case .glow:
+                let gw = w * 0.92
+                let full = max(gw * 0.45, h * o)
+                let at = CGPoint(x: c.x + eye.look.x * w * 0.12, y: c.y + eye.look.y * w * 0.1)
+                let ball = Path(roundedRect: CGRect(x: at.x - gw / 2, y: at.y - full / 2, width: gw, height: full), cornerRadius: gw / 2)
+                var halo = context
+                halo.addFilter(.blur(radius: w * 0.4))
+                halo.fill(ball, with: .color(tint.opacity(0.8)))
+                eyeContext.fill(ball, with: .color(tint))
+            case .sparkle:
+                let full = w * 1.2 * max(1, o)
+                let ball = Path(ellipseIn: CGRect(x: c.x - w * 0.6, y: c.y - full / 2, width: w * 1.2, height: full))
+                lid(&eyeContext, center: c, width: w * 1.2, full: full, open: o)
+                eyeContext.fill(ball, with: .color(tint))
+                eyeContext.clip(to: ball)
+                let r = w * 0.3 * eye.pupil
+                let p = pupilCenter(c, look: eye.look, width: w * 1.2, full: full, radius: r)
+                eyeContext.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(ink))
+                let shine = w * 0.14
+                eyeContext.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.95, y: p.y - r * 1.05, width: shine * 2, height: shine * 2)), with: .color(.white))
+                eyeContext.fill(Path(ellipseIn: CGRect(x: p.x + r * 0.35, y: p.y + r * 0.3, width: shine, height: shine)), with: .color(.white.opacity(0.85)))
+            case .pixel:
+                let u = max(1, (w / 4).rounded())
+                let full = (u * 5 * max(1, o)).rounded()
+                let rect = CGRect(x: (c.x - u * 2).rounded(), y: (c.y - full / 2).rounded(), width: u * 4, height: full)
+                lid(&eyeContext, center: c, width: u * 4, full: full, open: o, step: u)
+                eyeContext.fill(Path(rect), with: .color(tint))
+                let px = rect.minX + u + (eye.look.x * u).rounded()
+                let py = rect.midY - u + (eye.look.y * u * 1.5).rounded()
+                let size = eye.pupil < 0.8 ? u : u * 2
+                eyeContext.clip(to: Path(rect))
+                eyeContext.fill(Path(CGRect(x: px + (u * 2 - size) / 2, y: py + (u * 2 - size) / 2, width: size, height: size)), with: .color(ink))
+            case .beads:
+                let d = w * 0.82
+                let at = CGPoint(x: c.x + eye.look.x * w * 0.14, y: c.y + eye.look.y * w * 0.12)
+                let full = d * max(1, o)
+                let ball = Path(ellipseIn: CGRect(x: at.x - d / 2, y: at.y - full / 2, width: d, height: full))
+                lid(&eyeContext, center: at, width: d, full: full, open: o)
+                eyeContext.fill(ball, with: .color(tint))
+                let shine = d * 0.22
+                eyeContext.fill(Path(ellipseIn: CGRect(x: at.x - d * 0.28, y: at.y - full * 0.3, width: shine, height: shine)), with: .color(.white.opacity(0.6)))
             }
-            eyeContext.fill(ball, with: .color(white))
-            eyeContext.clip(to: ball)
-            let r = w * 0.3 * eye.pupil
-            let px = c.x + eye.look.x * max(0, w / 2 - r - w * 0.05)
-            let py = c.y + eye.look.y * max(0, full / 2 - r - w * 0.05)
-            eyeContext.fill(Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)), with: .color(ink))
         }
+    }
+
+    private static func lid(_ context: inout GraphicsContext, center c: CGPoint, width w: CGFloat, full: CGFloat, open o: Double, step: CGFloat = 0) {
+        guard o < 1 else { return }
+        var top = c.y - full / 2 + full * (1 - o)
+        if step > 0 { top = (top / step).rounded() * step }
+        context.clip(to: Path(CGRect(x: c.x - w, y: top, width: w * 2, height: full)))
+    }
+
+    private static func pupilCenter(_ c: CGPoint, look: CGPoint, width w: CGFloat, full: CGFloat, radius r: CGFloat) -> CGPoint {
+        CGPoint(
+            x: c.x + look.x * max(0, w / 2 - r - w * 0.05),
+            y: c.y + look.y * max(0, full / 2 - r - w * 0.05)
+        )
     }
 }
 
@@ -363,17 +459,24 @@ struct FridayFace: View {
     let inputs: FaceInputs
     var palette: IslandPalette = .dark
     let reduceMotion: Bool
+    var tracksPointer = true
+    var avatarOverride: EyeAvatar?
+    var colorOverride: EyeColor?
+    @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
+    @AppStorage(FaceSettings.colorKey) private var colorRaw = EyeColor.white.rawValue
     @State private var brain = FaceBrain()
 
     var body: some View {
+        let avatar = avatarOverride ?? EyeAvatar(rawValue: avatarRaw) ?? .classic
+        let color = colorOverride ?? EyeColor(rawValue: colorRaw) ?? .white
         GeometryReader { geo in
             let local = geo.frame(in: .global)
             TimelineView(.animation(minimumInterval: inputs.phase == .idle ? 1.0 / 20.0 : nil, paused: reduceMotion)) { timeline in
-                let center = Self.screenPoint(local)
+                let center = tracksPointer ? Self.screenPoint(local) : nil
                 Canvas { context, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     let pose = brain.pose(at: t, inputs: inputs, center: center)
-                    FaceRenderer.draw(pose, t: t, in: &context, size: size, palette: palette)
+                    FaceRenderer.draw(pose, t: t, in: &context, size: size, palette: palette, avatar: avatar, color: color)
                 }
             }
         }
@@ -384,5 +487,19 @@ struct FridayFace: View {
         let panel = IslandController.shared.panelFrame
         guard panel != .zero else { return nil }
         return CGPoint(x: panel.minX + local.midX, y: panel.maxY - local.midY)
+    }
+}
+
+public struct FridayFacePreview: View {
+    private let avatar: EyeAvatar
+    private let color: EyeColor
+
+    public init(avatar: EyeAvatar, color: EyeColor) {
+        self.avatar = avatar
+        self.color = color
+    }
+
+    public var body: some View {
+        FridayFace(inputs: FaceInputs(phase: .idle), reduceMotion: false, tracksPointer: false, avatarOverride: avatar, colorOverride: color)
     }
 }
