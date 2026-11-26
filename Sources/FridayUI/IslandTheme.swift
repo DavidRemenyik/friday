@@ -664,7 +664,7 @@ enum IslandTheme {
 
     enum Size {
         static let dropDiameter: CGFloat = 34
-        static let fakeNotchIdleWidth: CGFloat = 112
+        static let fakeNotchIdleWidth: CGFloat = 72
         static let fakeNotchHeight: CGFloat = 28
         static let hoverButton: CGFloat = 32
         static let hoverBarHeight: CGFloat = 44

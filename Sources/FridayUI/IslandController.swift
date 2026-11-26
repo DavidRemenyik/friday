@@ -124,19 +124,11 @@ struct IslandSurfaceLayout: Equatable {
             }
             let w: CGFloat
             switch state.phase {
-            case .idle:
-                w = baseW + 46
-            case .connecting:
-                w = baseW + 72
-            case .listening:
-                w = state.micClosed ? baseW + 106 : baseW + 92
-            case .thinking:
-                w = baseW + 88
-            case .speaking:
-                w = baseW + 96
+            case .listening where state.micClosed:
+                w = baseW + 112
             case .acting:
-                w = state.runningTasks > 0 ? baseW + 92 : baseW + 76
-            case .error:
+                w = state.runningTasks > 0 ? baseW + 92 : baseW + 72
+            default:
                 w = baseW + 64
             }
             return IslandSurfaceLayout(
@@ -165,20 +157,16 @@ struct IslandSurfaceLayout: Equatable {
             let h = IslandTheme.Size.fakeNotchHeight
             let w: CGFloat
             switch state.phase {
-            case .idle:
-                w = hasNudge ? IslandTheme.Size.fakeNotchIdleWidth + 14 : IslandTheme.Size.fakeNotchIdleWidth
-            case .connecting:
-                w = 136
-            case .listening:
-                w = state.micClosed ? 152 : 146
-            case .thinking:
-                w = 140
-            case .speaking:
-                w = 148
+            case .idle where hasNudge:
+                w = IslandTheme.Size.fakeNotchIdleWidth + 26
+            case .listening where state.micClosed:
+                w = 132
             case .acting:
-                w = state.runningTasks > 0 ? 148 : 134
+                w = state.runningTasks > 0 ? 112 : 100
             case .error:
-                w = 128
+                w = 100
+            default:
+                w = IslandTheme.Size.fakeNotchIdleWidth
             }
             return IslandSurfaceLayout(
                 contentWidth: w,
@@ -194,20 +182,14 @@ struct IslandSurfaceLayout: Equatable {
         let d = IslandTheme.Size.dropDiameter
         let w: CGFloat
         switch state.phase {
-        case .idle:
+        case .listening where state.micClosed:
+            w = 86
+        case .acting where state.runningTasks > 0:
+            w = 70
+        case .error where model.showsBriefError && hasErrorText:
+            w = 216
+        default:
             w = d
-        case .connecting:
-            w = 68
-        case .listening:
-            w = state.micClosed ? 88 : 80
-        case .thinking:
-            w = 74
-        case .speaking:
-            w = 82
-        case .acting:
-            w = state.runningTasks > 0 ? 78 : 58
-        case .error:
-            w = (model.showsBriefError && hasErrorText) ? 216 : 38
         }
         return IslandSurfaceLayout(
             contentWidth: w,
@@ -284,6 +266,7 @@ public final class IslandController {
     private static let placementKey = "friday.drop.placement.v1"
 
     private var panel: DropPanel?
+    var panelFrame: CGRect { panel?.frame ?? .zero }
     private var state: AppState?
     private var model: IslandModel?
     private var screenObserver: NSObjectProtocol?

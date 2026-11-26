@@ -91,6 +91,29 @@ struct IslandRootView: View {
         state.nudge.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var faceInputs: FaceInputs {
+        FaceInputs(
+            phase: state.phase,
+            micClosed: state.micClosed,
+            micLevel: state.micLevel,
+            outLevel: state.outLevel,
+            dragging: model.isDragging
+        )
+    }
+
+    private func face(_ facePalette: IslandPalette) -> some View {
+        FridayFace(inputs: faceInputs, palette: facePalette, reduceMotion: reduceMotion)
+    }
+
+    private var hasTrailingStatus: Bool {
+        switch state.phase {
+        case .idle: return hasNudge
+        case .listening: return state.micClosed
+        case .acting, .error: return true
+        case .connecting, .thinking, .speaking: return false
+        }
+    }
+
     private var accentColor: Color {
         if model.isDragging && model.isHoveringNotchTarget {
             return palette.accentSystem
@@ -249,10 +272,8 @@ struct IslandRootView: View {
     }
 
     private var draggingDropContent: some View {
-        ZStack {
-            DropCoreMark(color: model.isHoveringNotchTarget ? palette.accentSystemLight : palette.textPrimary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        face(palette)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var hoverActionContent: some View {
@@ -426,7 +447,7 @@ struct IslandRootView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if wingW > 4 {
-                    leadingWing(palette: .dark)
+                    face(.dark)
                         .frame(width: wingW, height: notchH, alignment: .center)
                 }
 
@@ -457,191 +478,84 @@ struct IslandRootView: View {
     }
 
     @ViewBuilder
-    private func leadingWing(palette wingPalette: IslandPalette) -> some View {
-        switch state.phase {
-        case .idle:
-            DropCoreMark(color: wingPalette.textSecondary)
-        case .connecting:
-            ReactiveBeaconDot(color: wingPalette.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
-        case .listening:
-            Image(systemName: state.micClosed ? "mic.slash.fill" : "mic.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(state.micClosed ? wingPalette.accentMuted : wingPalette.accentSystem)
-                .shadow(color: state.micClosed ? .clear : wingPalette.accentSystem.opacity(0.6), radius: 3)
-        case .thinking:
-            ReactiveBeaconDot(color: wingPalette.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
-        case .speaking:
-            ReactiveBeaconDot(
-                color: wingPalette.accentVoice,
-                energy: 0.25 + Double(state.outLevel) * 0.75,
-                reduceMotion: reduceMotion
-            )
-        case .acting:
-            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 14, palette: wingPalette)
-        case .error:
-            ReactiveBeaconDot(color: wingPalette.accentError, energy: 0.65, reduceMotion: reduceMotion)
-        }
-    }
-
-    @ViewBuilder
     private func trailingWing(palette wingPalette: IslandPalette) -> some View {
         switch state.phase {
         case .idle:
             if hasNudge {
                 NudgeDotView(reduceMotion: reduceMotion, palette: wingPalette)
-            } else {
-                Circle()
-                    .fill(wingPalette.rimNeutral)
-                    .frame(width: 5, height: 5)
             }
-        case .connecting:
-            ConnectingWingDots(reduceMotion: reduceMotion, palette: wingPalette)
-                .frame(width: 24, height: 14)
         case .listening:
             if state.micClosed {
                 Text("Muted")
                     .font(IslandTheme.Typography.wingLabel)
                     .foregroundStyle(wingPalette.accentMuted)
                     .lineLimit(1)
-            } else {
-                MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion, palette: wingPalette)
-                    .frame(width: 28, height: 16)
             }
-        case .thinking:
-            MiniThinkingShimmer(reduceMotion: reduceMotion, palette: wingPalette)
-                .frame(width: 28, height: 14)
-        case .speaking:
-            MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion, palette: wingPalette)
-                .frame(width: 30, height: 16)
         case .acting:
             if state.runningTasks > 0 {
                 compactTaskBadge(count: state.runningTasks, palette: wingPalette)
             } else {
-                ReactiveBeaconDot(color: wingPalette.accentSystemLight, energy: 0.4, reduceMotion: reduceMotion, dotSize: 5, frameSize: 14)
+                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 12, palette: wingPalette)
             }
         case .error:
             Image(systemName: "exclamationmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(wingPalette.accentErrorLight)
+        case .connecting, .thinking, .speaking:
+            EmptyView()
         }
     }
 
     private var fakeNotchCompactContent: some View {
         HStack(spacing: IslandTheme.Spacing.sm) {
-            if state.phase == .idle {
-                DropCoreMark(color: palette.textSecondary)
-                Spacer(minLength: 4)
-                if hasNudge {
-                    NudgeDotView(reduceMotion: reduceMotion, palette: palette)
-                } else {
-                    Circle()
-                        .fill(palette.rimNeutral)
-                        .frame(width: 5, height: 5)
-                }
-            } else if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
-                ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
+            face(palette)
+                .frame(width: 34, height: IslandTheme.Size.fakeNotchHeight - 4)
+            if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
                 Text(trimmedError)
                     .font(IslandTheme.Typography.rowDetail)
                     .foregroundStyle(palette.accentErrorLight)
                     .lineLimit(1)
                     .truncationMode(.tail)
-            } else {
-                leadingWing(palette: palette)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if hasTrailingStatus {
                 Spacer(minLength: 4)
                 trailingWing(palette: palette)
             }
         }
-        .padding(.horizontal, IslandTheme.Spacing.md)
+        .padding(.horizontal, hasTrailingStatus ? IslandTheme.Spacing.md : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
     private var floatingDropCompactContent: some View {
-        switch state.phase {
-        case .idle:
-            ZStack {
-                DropCoreMark(color: palette.textPrimary.opacity(0.90))
-                if hasNudge {
-                    NudgeDotView(reduceMotion: reduceMotion, size: 7.5, palette: palette)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(.top, 3)
-                        .padding(.trailing, 3)
-                }
+        let d = IslandTheme.Size.dropDiameter
+        return HStack(spacing: 2) {
+            face(palette)
+                .frame(width: d, height: d)
+            if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
+                Text(trimmedError)
+                    .font(IslandTheme.Typography.rowDetail)
+                    .foregroundStyle(palette.accentErrorLight)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 10)
+            } else if state.phase == .listening && state.micClosed {
+                Text("Muted")
+                    .font(IslandTheme.Typography.wingLabel)
+                    .foregroundStyle(palette.accentMuted)
+                    .lineLimit(1)
+                    .padding(.trailing, 10)
+            } else if state.phase == .acting && state.runningTasks > 0 {
+                compactTaskBadge(count: state.runningTasks, palette: palette)
+                    .padding(.trailing, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .connecting:
-            HStack(spacing: 6) {
-                ReactiveBeaconDot(color: palette.accentConnect, energy: 0.3, reduceMotion: reduceMotion)
-                ConnectingWingDots(reduceMotion: reduceMotion, palette: palette)
-                    .frame(width: 24, height: 14)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .listening:
-            HStack(spacing: 6) {
-                Image(systemName: state.micClosed ? "mic.slash.fill" : "mic.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(state.micClosed ? palette.accentMuted : palette.accentSystem)
-                if state.micClosed {
-                    Text("Muted")
-                        .font(IslandTheme.Typography.wingLabel)
-                        .foregroundStyle(palette.accentMuted)
-                        .lineLimit(1)
-                } else {
-                    MiniListeningBars(level: state.micLevel, reduceMotion: reduceMotion, palette: palette)
-                        .frame(width: 30, height: 16)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .thinking:
-            HStack(spacing: 6) {
-                ReactiveBeaconDot(color: palette.accentThinking, energy: 0.4, reduceMotion: reduceMotion)
-                MiniThinkingShimmer(reduceMotion: reduceMotion, palette: palette)
-                    .frame(width: 28, height: 14)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .speaking:
-            HStack(spacing: 6) {
-                ReactiveBeaconDot(
-                    color: palette.accentVoice,
-                    energy: 0.25 + Double(state.outLevel) * 0.75,
-                    reduceMotion: reduceMotion
-                )
-                MiniSpeakingWave(level: state.outLevel, reduceMotion: reduceMotion, palette: palette)
-                    .frame(width: 32, height: 16)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .acting:
-            HStack(spacing: 6) {
-                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 15, palette: palette)
-                if state.runningTasks > 0 {
-                    compactTaskBadge(count: state.runningTasks, palette: palette)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        case .error:
-            if model.showsBriefError && !trimmedError.isEmpty {
-                HStack(spacing: 6) {
-                    ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 7, frameSize: 16)
-                    Text(trimmedError)
-                        .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(palette.accentErrorLight)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ZStack {
-                    ReactiveBeaconDot(color: palette.accentError, energy: 0.75, reduceMotion: reduceMotion, dotSize: 8, frameSize: 20)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            if state.phase == .idle && hasNudge {
+                NudgeDotView(reduceMotion: reduceMotion, size: 7.5, palette: palette)
+                    .padding(.top, 3)
+                    .padding(.trailing, 3)
             }
         }
     }
@@ -674,7 +588,8 @@ struct IslandRootView: View {
 
             HStack {
                 HStack(spacing: 6) {
-                    DropCoreMark(color: palette.accentSystemLight)
+                    face(palette)
+                        .frame(width: 24, height: 20)
                     Text("Set up Friday")
                         .font(IslandTheme.Typography.panelTitle)
                         .foregroundStyle(palette.textPrimary)
