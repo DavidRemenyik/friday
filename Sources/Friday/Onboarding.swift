@@ -238,9 +238,10 @@ final class Onboarding {
             .map { String($0.dropFirst(10)).trimmingCharacters(in: .whitespaces) } ?? ""
         let signals = [("Mac account name", NSFullUserName()), ("Git name", git("user.name")),
                        ("Git email", git("user.email")), ("GitHub user", ghUser)]
-        for (label, value) in signals where !value.isEmpty {
-            Memory.shared.add(kind: "fact", text: "User's \(label): \(String(value.prefix(200)))")
-        }
+        let core = Memory.shared.core
+        let lines = signals.filter { !$0.1.isEmpty }.map { "- \($0.0): \(String($0.1.prefix(200)))" }.filter { !core.contains($0) }
+        guard !lines.isEmpty else { return }
+        Memory.shared.core = (core.isEmpty ? "" : core.trimmingCharacters(in: .whitespacesAndNewlines) + "\n") + lines.joined(separator: "\n")
     }
 
     static func selftest() -> Bool {
