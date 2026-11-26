@@ -9,7 +9,7 @@ final class WakeWord {
 
     var isListening: Bool { input != nil }
 
-    func start() {
+    func start(phrase: String) {
         guard input == nil else { return }
         guard #available(macOS 26, *) else {
             Log.write("wake: the wake word needs macOS 26 or later")
@@ -19,7 +19,7 @@ final class WakeWord {
         self.input = input
         task = Task { [weak self] in
             do {
-                try await WakeWord.listen(to: audio) { [weak self] in self?.heard() }
+                try await WakeWord.listen(for: phrase, to: audio) { [weak self] in self?.heard(phrase) }
             } catch is CancellationError {
             } catch {
                 Log.write("wake: stopped listening: \(error.localizedDescription)")
@@ -37,18 +37,24 @@ final class WakeWord {
         task = nil
     }
 
-    private func heard() {
+    private func heard(_ phrase: String) {
         guard input != nil else { return }
-        Log.write("wake: heard Friday")
+        Log.write("wake: heard \"\(phrase)\"")
         onWake()
     }
 
-    static func matches(_ text: String) -> Bool {
-        text.lowercased().split(whereSeparator: { !$0.isLetter }).contains("friday")
+    static func matches(_ text: String, phrase: String) -> Bool {
+        let heard = words(text), wanted = words(phrase)
+        guard !wanted.isEmpty, heard.count >= wanted.count else { return false }
+        return (0...(heard.count - wanted.count)).contains { Array(heard[$0..<($0 + wanted.count)]) == wanted }
+    }
+
+    private static func words(_ text: String) -> [Substring] {
+        text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
     }
 
     @available(macOS 26, *)
-    private static func listen(to audio: AsyncStream<Data>, heard: @escaping @MainActor () -> Void) async throws {
+    private static func listen(for phrase: String, to audio: AsyncStream<Data>, heard: @escaping @MainActor () -> Void) async throws {
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
             throw FridayError("No English on-device speech model on this Mac")
         }
@@ -64,7 +70,7 @@ final class WakeWord {
         let converter = format == source ? nil : AVAudioConverter(from: source, to: format)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let context = AnalysisContext()
-        context.contextualStrings = [.general: ["Friday"]]
+        context.contextualStrings = [.general: [phrase]]
         try await analyzer.setContext(context)
         let (inputs, sink) = AsyncStream<AnalyzerInput>.makeStream()
         Task {
@@ -80,8 +86,8 @@ final class WakeWord {
             await analyzer.cancelAndFinishNow()
         }
         try await analyzer.start(inputSequence: inputs)
-        Log.write("wake: listening for Friday (\(locale.identifier))")
-        for try await result in transcriber.results where matches(String(result.text.characters)) {
+        Log.write("wake: listening for \"\(phrase)\" (\(locale.identifier))")
+        for try await result in transcriber.results where matches(String(result.text.characters), phrase: phrase) {
             heard()
         }
     }

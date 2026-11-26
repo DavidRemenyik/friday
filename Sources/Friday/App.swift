@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation)))
         menu.addItem(disabled("Tap right ⌥ to open or close · hold it to talk"))
-        let wakeWord = item("Listen for “Friday”", #selector(toggleWakeWord))
+        let wakeWord = item("Listen for “\(Config.wakePhrase)”", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
         menu.addItem(wakeWord)
         menu.addItem(item("Stop Everything", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
@@ -232,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleConversation() { agent.toggle() }
-    @objc private func toggleWakeWord() { agent.setWakeWord(!Config.wakeWord) }
+    @objc private func toggleWakeWord() { Config.wakeWord.toggle() }
     @objc private func stopEverything() { agent.stopEverything() }
     @objc private func quit() {
         agent.stopEverything()

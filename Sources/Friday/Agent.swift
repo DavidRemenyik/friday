@@ -59,6 +59,9 @@ final class Agent {
         self.headless = headless
         idleTimeout = headless ? nil : 30
         wake.onWake = { [weak self] in self?.woke() }
+        NotificationCenter.default.addObserver(forName: Config.wakeChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wakeSettingsChanged() }
+        }
         workers.onStep = { [weak self] job, description in
             guard let self else { return }
             if self.session == nil || self.state.phase == .listening { self.state.actionText = description }
@@ -85,17 +88,14 @@ final class Agent {
         }
     }
 
-    func setWakeWord(_ on: Bool) {
-        Config.wakeWord = on
-        if on {
+    private func wakeSettingsChanged() {
+        wake.stop()
+        wakeAudio = Data()
+        if Config.wakeWord {
             listenForWakeWord()
-        } else {
-            wake.stop()
-            wakeAudio = Data()
-            if session == nil {
-                audio.stop()
-                audioStarted = false
-            }
+        } else if session == nil {
+            audio.stop()
+            audioStarted = false
         }
     }
 
@@ -109,7 +109,7 @@ final class Agent {
             Log.write("wake: microphone could not start: \(error.localizedDescription)")
             return
         }
-        wake.start()
+        wake.start(phrase: Config.wakePhrase)
     }
 
     private func woke() {

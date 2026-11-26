@@ -306,19 +306,21 @@ final class Selftest {
     }
 
     private func wake() async -> Bool {
-        guard let call = synthesize("Friday, what time is it?"),
-              let other = synthesize("We are going to the store on Thursday after work.") else { return false }
-        let woke = await wakes(on: call)
-        let stray = await wakes(on: other)
-        print("wake word heard: \(woke), triggered by other speech: \(stray)")
-        return woke && !stray
+        guard let call = synthesize("Hey Friday, what time is it?"),
+              let other = synthesize("We are going to the store on Friday after work."),
+              let custom = synthesize("Hello computer, open my mail.") else { return false }
+        let woke = await wakes(on: call, phrase: Config.defaultWakePhrase)
+        let stray = await wakes(on: other, phrase: Config.defaultWakePhrase)
+        let changed = await wakes(on: custom, phrase: "Hello Computer")
+        print("\"\(Config.defaultWakePhrase)\" heard: \(woke), triggered by \"on Friday\": \(stray), custom phrase heard: \(changed)")
+        return woke && !stray && changed
     }
 
-    private func wakes(on pcm: Data) async -> Bool {
+    private func wakes(on pcm: Data, phrase: String) async -> Bool {
         let wake = WakeWord()
         let (events, sink) = AsyncStream<Bool>.makeStream()
         wake.onWake = { sink.yield(true) }
-        wake.start()
+        wake.start(phrase: phrase)
         let feeding = Task {
             await feed(pcm + Data(count: 96000), to: wake.feed)
             sink.yield(false)

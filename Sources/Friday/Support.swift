@@ -71,9 +71,24 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "voice") }
     }
 
+    static let wakeChanged = Notification.Name("FridayWakeChanged")
+    static let defaultWakePhrase = "Hey Friday"
+
     static var wakeWord: Bool {
         get { UserDefaults.standard.object(forKey: "wakeWord") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "wakeWord") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "wakeWord")
+            NotificationCenter.default.post(name: wakeChanged, object: nil)
+        }
+    }
+
+    static var wakePhrase: String {
+        get { UserDefaults.standard.string(forKey: "wakePhrase") ?? defaultWakePhrase }
+        set {
+            let phrase = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(phrase.isEmpty ? defaultWakePhrase : phrase, forKey: "wakePhrase")
+            NotificationCenter.default.post(name: wakeChanged, object: nil)
+        }
     }
 
     static let liveLocation = "us-central1"

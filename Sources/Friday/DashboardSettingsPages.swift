@@ -657,7 +657,7 @@ struct PrivacyPage: View {
             } content: {
                 permissionRow(
                     title: "Microphone",
-                    detail: "Lets Friday hear you when you hold or tap the talk key.",
+                    detail: "Lets Friday hear you when you hold or tap the talk key, and listen for her wake word.",
                     granted: micGranted,
                     pane: "Privacy_Microphone"
                 )
@@ -704,7 +704,7 @@ struct PrivacyPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Launch at Login")
                             .font(.body.weight(.medium))
-                        Text("Starts Friday quietly in the menu bar without opening the microphone.")
+                        Text("Starts Friday quietly in the menu bar. Only the wake word listens, if it is on.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

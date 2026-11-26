@@ -281,6 +281,9 @@ struct HomePage: View {
 
 struct VoicePage: View {
     @State private var selectedVoice = Config.voice
+    @State private var wakeWord = Config.wakeWord
+    @State private var wakePhrase = Config.wakePhrase
+    @FocusState private var phraseFocused: Bool
 
     private let descriptions: [String: String] = [
         "Aoede": "Warm and natural",
@@ -330,6 +333,46 @@ struct VoicePage: View {
                 }
             }
 
+            DashboardSection("Wake Word") {
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Listen for a wake word")
+                            .font(.body.weight(.medium))
+                        Text("While idle, Friday listens on this Mac for the phrase below and opens a conversation. No audio leaves the Mac until she wakes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { wakeWord },
+                        set: { enabled in
+                            wakeWord = enabled
+                            Config.wakeWord = enabled
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+                DashboardDivider()
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Wake phrase")
+                            .font(.body.weight(.medium))
+                        Text("Recognized in English. Two or more words wake her less by accident.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    TextField("Wake phrase", text: $wakePhrase, prompt: Text(Config.defaultWakePhrase))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 180)
+                        .focused($phraseFocused)
+                        .onSubmit(saveWakePhrase)
+                        .onChange(of: phraseFocused) { _, focused in if !focused { saveWakePhrase() } }
+                        .disabled(!wakeWord)
+                }
+            }
+
             DashboardSection("Talk Shortcuts") {
                 shortcutRow(
                     keys: "Hold right ⌥",
@@ -350,7 +393,21 @@ struct VoicePage: View {
                 )
             }
         }
-        .onAppear { selectedVoice = Config.voice }
+        .onAppear {
+            selectedVoice = Config.voice
+            wakeWord = Config.wakeWord
+            wakePhrase = Config.wakePhrase
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Config.wakeChanged)) { _ in
+            wakeWord = Config.wakeWord
+            if !phraseFocused { wakePhrase = Config.wakePhrase }
+        }
+    }
+
+    private func saveWakePhrase() {
+        guard wakePhrase.trimmingCharacters(in: .whitespacesAndNewlines) != Config.wakePhrase else { return }
+        Config.wakePhrase = wakePhrase
+        wakePhrase = Config.wakePhrase
     }
 
     private func shortcutRow(keys: String, title: String, detail: String) -> some View {

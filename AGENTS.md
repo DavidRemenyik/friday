@@ -25,7 +25,7 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + 1 fps screen) 
 - Echo-cancelling setup takes ~1 s, so `AudioIO` prepares once and only starts/stops per conversation.
 - Chrome exposes no web page contents to accessibility here; pages need the screen image.
 - Screen frames go to Live only when a conversation opens, when speech starts after 3 s of quiet, after screen-changing tools (`Tools.changesScreen`), and on `look_at_screen`; the old 1 fps stream was most of the Live bill.
-- The wake word (`WakeWord.swift`) is Apple's SpeechAnalyzer/SpeechTranscriber on device; the first start downloads the model (~6 s), and it needs no speech-recognition prompt.
+- The wake word (`WakeWord.swift`) is Apple's SpeechAnalyzer/SpeechTranscriber on device, matching `Config.wakePhrase` (default "Hey Friday") as whole consecutive words; `Config.wakeChanged` restarts it when the dashboard or menu changes the phrase or toggle; the first start downloads the model (~6 s), and it needs no speech-recognition prompt.
 - The omo shell's `SSL_CERT_FILE` breaks curl; probe HTTP from the eval kernel instead. Do not change certificate settings.
 
 ## Rules

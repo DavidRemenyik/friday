@@ -15,8 +15,8 @@ enum Guide {
         "talk": """
             Hold the right ⌥ Option key, speak, and release to get a reply. In a hold-to-talk conversation, \
             hold again to speak and tap to end it. Tap it from idle to open an ongoing conversation with the microphone on. \
-            Or just say "Friday": she listens for her name on the Mac itself and opens a conversation when she hears it \
-            (turn this off in the menu with Listen for "Friday"). A conversation closes by itself after 30 seconds of quiet, \
+            Or just say "Hey Friday": she listens for her wake phrase on the Mac itself and opens a conversation when she hears it. \
+            Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \
             or after a few turns of only background noise. \
             Option shortcuts like ⌥2 for @ still type normally. \
             Use ⌃⌥Esc to stop the conversation and all running background tasks.
