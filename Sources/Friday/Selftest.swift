@@ -29,6 +29,7 @@ final class Selftest {
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
         case "capture": passed = await Capture.selftest()
+        case "dashboard-shots": passed = await DashboardSelftest.run(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
         case "live": passed = await test.live()

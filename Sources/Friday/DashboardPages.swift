@@ -1,0 +1,550 @@
+import AppKit
+import AVFoundation
+import FridayUI
+import ServiceManagement
+import SwiftUI
+
+
+struct HomePage: View {
+    let navigate: (DashboardPage) -> Void
+    @ObservedObject private var appState = AppState.shared
+    @ObservedObject private var account = Account.shared
+    @State private var newTodo = ""
+    @State private var editingID: String?
+    @State private var editingText = ""
+    @State private var micOK = false
+    @State private var screenOK = false
+    @State private var axOK = false
+
+    private let suggestions: [(symbol: String, prompt: String)] = [
+        ("sparkles.tv", "What’s on my screen right now?"),
+        ("safari", "Switch to my GitHub tab in Chrome."),
+        ("checklist", "Remind me to send the signed lease."),
+        ("terminal", "Check how much disk space is left."),
+    ]
+
+    var body: some View {
+        Form {
+            Section("Status") {
+                HStack(spacing: FridayStyle.Space.md) {
+                    StatusDot(color: modeColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(modeTitle)
+                            .font(.body.weight(.medium))
+                        Text(modeSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Manage") { navigate(.account) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+
+                HStack(spacing: FridayStyle.Space.sm) {
+                    permissionBadge("Microphone", granted: micOK)
+                    permissionBadge("Screen", granted: screenOK)
+                    permissionBadge("Accessibility", granted: axOK)
+                    Spacer()
+                    Button("Permissions") { navigate(.privacy) }
+                        .buttonStyle(.plain)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(FridayStyle.accent)
+                }
+            }
+
+            Section {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundStyle(FridayStyle.accent)
+                    TextField("Add a to-do…", text: $newTodo)
+                        .textFieldStyle(.plain)
+                        .onSubmit(addTodo)
+                    if !newTodo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button("Add", action: addTodo)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
+                }
+
+                if appState.today.isEmpty {
+                    Text("Nothing on Today yet. Add one above or ask Friday to remind you.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 2)
+                } else {
+                    ForEach(appState.today) { item in
+                        todoRow(item)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Today")
+                    Spacer()
+                    let openCount = appState.today.filter { !$0.done }.count
+                    Text(openCount == 0 ? "All clear" : "\(openCount) open")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Try saying") {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
+                    spacing: FridayStyle.Space.sm
+                ) {
+                    ForEach(suggestions, id: \.prompt) { item in
+                        HStack(alignment: .top, spacing: FridayStyle.Space.sm) {
+                            Image(systemName: item.symbol)
+                                .foregroundStyle(FridayStyle.accent)
+                                .frame(width: 16)
+                                .padding(.top, 1)
+                            Text("“\(item.prompt)”")
+                                .font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(FridayStyle.Space.sm + 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+                                .fill(FridayStyle.subtleFill)
+                        )
+                    }
+                }
+                .padding(.vertical, 2)
+
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Text("Hold")
+                        .foregroundStyle(.secondary)
+                    KeyCap(label: "⌃⌥Space")
+                    Text("to talk, or tap to toggle an open conversation.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            Today.shared.attach(state: AppState.shared)
+            refreshPermissions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
+    }
+
+    @ViewBuilder
+    private func todoRow(_ item: TodoItem) -> some View {
+        HStack(spacing: FridayStyle.Space.md) {
+            Button {
+                Today.shared.toggle(item.id)
+            } label: {
+                Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(item.done ? FridayStyle.accent : .secondary)
+            }
+            .buttonStyle(.plain)
+
+            if editingID == item.id {
+                TextField("To-do", text: $editingText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { commitEdit(item.id) }
+                    .onExitCommand { editingID = nil }
+                Button("Save") { commitEdit(item.id) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                Button("Cancel") { editingID = nil }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.text)
+                        .strikethrough(item.done, color: .secondary)
+                        .foregroundStyle(item.done ? .secondary : .primary)
+                        .onTapGesture {
+                            editingID = item.id
+                            editingText = item.text
+                        }
+                    Text(item.source)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    editingID = item.id
+                    editingText = item.text
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Edit")
+
+                Button {
+                    if editingID == item.id { editingID = nil }
+                    Today.shared.remove(item.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove")
+            }
+        }
+        .padding(.vertical, 1)
+    }
+
+    private func permissionBadge(_ name: String, granted: Bool) -> some View {
+        HStack(spacing: 5) {
+            StatusDot(color: granted ? FridayStyle.statusOK : FridayStyle.statusWarn, size: 6)
+            Text(name)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(granted ? .primary : .secondary)
+        }
+        .padding(.horizontal, FridayStyle.Space.sm)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(FridayStyle.subtleFill))
+    }
+
+    private var modeTitle: String {
+        switch Config.mode {
+        case .account: return "Friday Account"
+        case .developer: return "Developer Mode"
+        case nil: return "Not Configured"
+        }
+    }
+
+    private var modeSubtitle: String {
+        switch Config.mode {
+        case .account: return account.email ?? "Signed in to Friday’s free tier"
+        case .developer: return "Google Cloud project: \(Config.project)"
+        case nil: return "Sign in for free or set a gcloud project to talk with Friday."
+        }
+    }
+
+    private var modeColor: Color {
+        Config.mode == nil ? FridayStyle.statusWarn : FridayStyle.statusOK
+    }
+
+    private func addTodo() {
+        guard Today.shared.add(newTodo) != nil else { return }
+        newTodo = ""
+    }
+
+    private func commitEdit(_ id: String) {
+        Today.shared.update(id, text: editingText)
+        editingID = nil
+    }
+
+    private func refreshPermissions() {
+        micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        screenOK = Onboarding.screenGranted
+        axOK = Computer.isTrusted
+    }
+}
+
+struct VoicePage: View {
+    @State private var selectedVoice = Config.voice
+
+    private let descriptions: [String: String] = [
+        "Aoede": "Warm and natural",
+        "Kore": "Clear and steady",
+        "Leda": "Light and conversational",
+        "Puck": "Bright and lively",
+        "Charon": "Deep and calm",
+        "Fenrir": "Crisp and direct",
+    ]
+
+    var body: some View {
+        Form {
+            Section("Voice") {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
+                    spacing: FridayStyle.Space.sm
+                ) {
+                    ForEach(Config.voices, id: \.self) { voice in
+                        let selected = selectedVoice == voice
+                        Button {
+                            selectedVoice = voice
+                            Config.voice = voice
+                        } label: {
+                            HStack(spacing: FridayStyle.Space.md) {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected ? FridayStyle.accent : .secondary)
+                                    .font(.system(size: 16))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(voice)
+                                        .font(.body.weight(selected ? .semibold : .regular))
+                                        .foregroundStyle(.primary)
+                                    if let detail = descriptions[voice] {
+                                        Text(detail)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(FridayStyle.Space.md)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+                                    .fill(selected ? FridayStyle.accentSoft : FridayStyle.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: FridayStyle.Radius.md, style: .continuous)
+                                    .strokeBorder(selected ? FridayStyle.accent.opacity(0.45) : Color.clear, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section("Talk Shortcuts") {
+                shortcutRow(
+                    keys: "Hold ⌃⌥Space",
+                    title: "Push to talk",
+                    detail: "Speak while holding the keys, then release to hear Friday’s reply. Best when others are nearby."
+                )
+                shortcutRow(
+                    keys: "Tap ⌃⌥Space",
+                    title: "Toggle conversation",
+                    detail: "Tap from idle to open an ongoing conversation with the microphone on. Tap again to close."
+                )
+                shortcutRow(
+                    keys: "⌃⌥Esc",
+                    title: "Stop everything",
+                    detail: "Ends the active voice conversation and cancels all running background tasks immediately."
+                )
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { selectedVoice = Config.voice }
+    }
+
+    private func shortcutRow(keys: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: FridayStyle.Space.md) {
+            KeyCap(label: keys)
+                .frame(width: 118, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct MemoryPage: View {
+    @State private var coreDraft = ""
+    @State private var savedCore = ""
+    @State private var showSaved = false
+    @State private var searchQuery = ""
+    @State private var items: [Memory.Item] = []
+
+    private var hasUnsavedCore: Bool { coreDraft != savedCore }
+
+    var body: some View {
+        Form {
+            Section("Core Memory (core.md)") {
+                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                    TextEditor(text: $coreDraft)
+                        .font(.system(.callout, design: .monospaced))
+                        .frame(minHeight: 120, maxHeight: 150)
+                        .padding(FridayStyle.Space.xs)
+                        .background(
+                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                                .fill(FridayStyle.editorFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                                .strokeBorder(FridayStyle.border, lineWidth: 1)
+                        )
+                        .onChange(of: coreDraft) { _, _ in showSaved = false }
+
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Text("\(min(coreDraft.count, 2000)) / 2000 characters")
+                            .font(.caption)
+                            .foregroundStyle(coreDraft.count > 2000 ? FridayStyle.statusWarn : .secondary)
+                        if showSaved {
+                            Label("Saved", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(FridayStyle.statusOK)
+                        }
+                        Spacer()
+                        Button("Open Memory Folder") {
+                            NSWorkspace.shared.open(Config.home)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button("Save") {
+                            Memory.shared.core = coreDraft
+                            savedCore = Memory.shared.core
+                            coreDraft = savedCore
+                            showSaved = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!hasUnsavedCore)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search saved memories…", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .onChange(of: searchQuery) { _, _ in reloadMemories() }
+                    if !searchQuery.isEmpty {
+                        Button {
+                            searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if items.isEmpty {
+                    Text(searchQuery.isEmpty ? "No saved memories yet." : "No memories match “\(searchQuery)”.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, FridayStyle.Space.xs)
+                } else {
+                    ForEach(items, id: \.id) { item in
+                        HStack(alignment: .top, spacing: FridayStyle.Space.md) {
+                            Text(item.kind.capitalized)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(kindColor(item.kind))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(kindColor(item.kind).opacity(0.14)))
+                                .frame(minWidth: 74, alignment: .center)
+                            Text(item.text)
+                                .font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 1)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Saved Memories")
+                    Spacer()
+                    Text("\(items.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            savedCore = Memory.shared.core
+            coreDraft = savedCore
+            reloadMemories()
+        }
+    }
+
+    private func reloadMemories() {
+        items = Memory.shared.search(searchQuery, limit: 100)
+    }
+
+    private func kindColor(_ kind: String) -> Color {
+        switch kind.lowercased() {
+        case "preference": return FridayStyle.accent
+        case "procedure": return .blue
+        default: return .secondary
+        }
+    }
+}
+
+struct AccountPage: View {
+    @ObservedObject private var account = Account.shared
+
+    var body: some View {
+        Form {
+            Section("Friday Account") {
+                if account.isSignedIn {
+                    HStack(spacing: FridayStyle.Space.md) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(FridayStyle.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.email ?? "Signed in")
+                                .font(.headline)
+                            Text(account.usageText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Sign Out") { account.signOut() }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(.vertical, FridayStyle.Space.xs)
+                } else if Config.gatewayURL != nil {
+                    HStack(spacing: FridayStyle.Space.md) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Friday Free Tier")
+                                .font(.headline)
+                            Text(account.usageText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Sign in for free") { account.signIn() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.vertical, FridayStyle.Space.xs)
+                } else {
+                    Text(account.usageText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Developer Mode") {
+                if !Config.project.isEmpty {
+                    LabeledContent("Status") {
+                        HStack(spacing: 6) {
+                            StatusDot(color: Config.mode == .developer ? FridayStyle.statusOK : FridayStyle.statusMuted)
+                            Text(Config.mode == .developer ? "Active" : "Standby (using Friday Account)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    LabeledContent("Google Cloud Project") {
+                        Text(Config.project)
+                            .font(.body.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    LabeledContent("Models") {
+                        Text("\(Config.liveModel) · \(Config.workerModel)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
+                        Text("No Google Cloud project configured")
+                            .font(.body.weight(.medium))
+                        Text("Run `gcloud config set project <project-id>` in Terminal to use Friday with your own Vertex AI project.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

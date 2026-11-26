@@ -1,0 +1,419 @@
+import AppKit
+import AVFoundation
+import FridayUI
+import ServiceManagement
+import SwiftUI
+
+enum FridayStyle {
+    static let accent = Color(red: 0.95, green: 0.46, blue: 0.14)
+    static let accentSoft = Color(red: 0.95, green: 0.46, blue: 0.14).opacity(0.14)
+    static let cardFill = Color(nsColor: .controlBackgroundColor)
+    static let editorFill = Color(nsColor: .textBackgroundColor)
+    static let subtleFill = Color.primary.opacity(0.05)
+    static let border = Color.primary.opacity(0.10)
+    static let statusOK = Color(red: 0.18, green: 0.72, blue: 0.36)
+    static let statusWarn = Color(red: 0.95, green: 0.58, blue: 0.12)
+    static let statusError = Color(red: 0.90, green: 0.26, blue: 0.26)
+    static let statusMuted = Color.secondary.opacity(0.55)
+
+    enum Space {
+        static let xs: CGFloat = 4
+        static let sm: CGFloat = 8
+        static let md: CGFloat = 12
+        static let lg: CGFloat = 16
+        static let xl: CGFloat = 24
+    }
+
+    enum Radius {
+        static let sm: CGFloat = 6
+        static let md: CGFloat = 10
+        static let lg: CGFloat = 14
+    }
+}
+
+struct StatusDot: View {
+    let color: Color
+    var size: CGFloat = 8
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(color.opacity(0.28), lineWidth: 2).padding(-2))
+    }
+}
+
+struct KeyCap: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(.caption, design: .rounded, weight: .semibold))
+            .padding(.horizontal, FridayStyle.Space.sm)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                    .fill(FridayStyle.cardFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                    .strokeBorder(FridayStyle.border, lineWidth: 1)
+            )
+    }
+}
+
+enum DashboardPage: String, CaseIterable, Identifiable {
+    case home
+    case voice
+    case memory
+    case connections
+    case privacy
+    case account
+    case help
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .voice: return "Voice & Keys"
+        case .memory: return "Memory"
+        case .connections: return "Connections"
+        case .privacy: return "Privacy & Permissions"
+        case .account: return "Account"
+        case .help: return "Help"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .home: return "Status, Today’s to-dos, and quick voice ideas."
+        case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
+        case .memory: return "Standing notes in core.md and facts Friday learned from conversations."
+        case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
+        case .privacy: return "macOS permissions, Mail to-do scanning, and login startup."
+        case .account: return "Manage your Friday free-tier sign-in or Google Cloud developer project."
+        case .help: return "What’s new, Friday’s manual, and quick controls."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .voice: return "waveform"
+        case .memory: return "brain.head.profile"
+        case .connections: return "point.3.connected.trianglepath.dotted"
+        case .privacy: return "hand.raised"
+        case .account: return "person.crop.circle"
+        case .help: return "questionmark.circle"
+        }
+    }
+}
+
+@MainActor
+final class DashboardModel: ObservableObject {
+    @Published var page: DashboardPage = .home
+    @Published var previewConnections: (servers: [Connections.Server], statuses: [String: Connections.Status])?
+}
+
+@MainActor
+final class DashboardWindow: NSObject, NSWindowDelegate {
+    typealias Page = DashboardPage
+    static let shared = DashboardWindow()
+
+    let model = DashboardModel()
+    private(set) var window: NSWindow?
+
+    func show(page: DashboardPage = .home) {
+        Today.shared.attach(state: AppState.shared)
+        model.page = page
+        let target = ensureWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        target.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        window?.close()
+    }
+
+    private func ensureWindow() -> NSWindow {
+        if let window { return window }
+        let hosting = NSHostingController(rootView: DashboardRootView(model: model))
+        hosting.sizingOptions = []
+        let created = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 690),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        created.title = "Friday"
+        created.minSize = NSSize(width: 760, height: 520)
+        created.isReleasedWhenClosed = false
+        created.delegate = self
+        created.contentViewController = hosting
+        created.center()
+        window = created
+        return created
+    }
+}
+
+private struct DashboardRootView: View {
+    @ObservedObject var model: DashboardModel
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 204, ideal: 218, max: 240)
+        } detail: {
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.page.title)
+                            .font(.title2.weight(.semibold))
+                        Text(model.page.subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, FridayStyle.Space.xl)
+                .padding(.top, FridayStyle.Space.md)
+                .padding(.bottom, FridayStyle.Space.sm)
+
+                Divider()
+
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+            .navigationTitle("Friday")
+        }
+        .navigationSplitViewStyle(.balanced)
+        .tint(FridayStyle.accent)
+    }
+
+    private var sidebar: some View {
+        List(selection: Binding<DashboardPage?>(
+            get: { model.page },
+            set: { if let selected = $0 { model.page = selected } }
+        )) {
+            Section {
+                sidebarRow(.home)
+                Button {
+                    ChatWindow.shared.show()
+                } label: {
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .frame(width: 18)
+                            .foregroundStyle(FridayStyle.accent)
+                        Text("Chat")
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Section("Settings") {
+                sidebarRow(.voice)
+                sidebarRow(.memory)
+                sidebarRow(.connections)
+                sidebarRow(.privacy)
+                sidebarRow(.account)
+                sidebarRow(.help)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private func sidebarRow(_ page: DashboardPage) -> some View {
+        Label(page.title, systemImage: page.symbol)
+            .tag(page)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch model.page {
+        case .home:
+            HomePage(navigate: { model.page = $0 })
+        case .voice:
+            VoicePage()
+        case .memory:
+            MemoryPage()
+        case .connections:
+            ConnectionsPage(preview: model.previewConnections)
+        case .privacy:
+            PrivacyPage()
+        case .account:
+            AccountPage()
+        case .help:
+            HelpPage()
+        }
+    }
+}
+
+@MainActor
+enum DashboardSelftest {
+    static func run(_ args: [String]) async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+            print("dashboard-shots requires scratch FRIDAY_HOME")
+            return false
+        }
+
+        let directory = args.first.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("friday-dashboard-shots", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            print("failed to create screenshot directory: \(error.localizedDescription)")
+            return false
+        }
+
+        seedScratchState()
+
+        let previousAppearance = NSApp.appearance
+        defer {
+            NSApp.appearance = previousAppearance
+            DashboardWindow.shared.model.previewConnections = nil
+            ChatWindow.shared.setPreview(messages: nil, actionText: nil)
+            ChatWindow.shared.close()
+            DashboardWindow.shared.close()
+        }
+
+        var shots: [(name: String, path: String)] = []
+
+        func capture(window: NSWindow?, filename: String) async -> Bool {
+            guard let window else { return false }
+            window.displayIfNeeded()
+            try? await Task.sleep(for: .milliseconds(450))
+            let url = directory.appendingPathComponent(filename)
+            try? FileManager.default.removeItem(at: url)
+            let ok = await captureWindow(window.windowNumber, to: url)
+            if ok {
+                shots.append((filename, url.path))
+                print("shot: \(url.path)")
+            } else {
+                print("failed shot: \(filename)")
+            }
+            return ok
+        }
+
+        NSApp.appearance = NSAppearance(named: .aqua)
+        DashboardWindow.shared.show(page: .home)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-light.png") else { return false }
+
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        DashboardWindow.shared.show(page: .home)
+        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-dark.png") else { return false }
+
+        NSApp.appearance = NSAppearance(named: .aqua)
+        let otherPages: [(DashboardPage, String)] = [
+            (.voice, "dashboard-voice.png"),
+            (.memory, "dashboard-memory.png"),
+            (.connections, "dashboard-connections.png"),
+            (.privacy, "dashboard-privacy.png"),
+            (.account, "dashboard-account.png"),
+            (.help, "dashboard-help.png"),
+        ]
+        for (page, file) in otherPages {
+            DashboardWindow.shared.show(page: page)
+            guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
+        }
+        DashboardWindow.shared.close()
+
+        ChatWindow.shared.setPreview(
+            messages: [
+                Chat.Message(fromUser: true, text: "What's on my Today list and which Chrome tabs do I have open?"),
+                Chat.Message(
+                    fromUser: false,
+                    text: "You have **3 items** in Today — *Send the signed lease* is still open, and two others are waiting.\n\nIn Chrome you have:\n- `GitHub — Friday PR #14`\n- `Google Calendar`\n\nWant me to switch to GitHub?"
+                ),
+            ],
+            actionText: "Checking open windows…"
+        )
+
+        NSApp.appearance = NSAppearance(named: .aqua)
+        ChatWindow.shared.show(near: nil)
+        guard await capture(window: ChatWindow.shared.window, filename: "chat-light.png") else { return false }
+
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        ChatWindow.shared.show(near: nil)
+        guard await capture(window: ChatWindow.shared.window, filename: "chat-dark.png") else { return false }
+
+        ChatWindow.shared.close()
+        return shots.count == 10
+    }
+
+    private static func seedScratchState() {
+        Today.shared.attach(state: AppState.shared)
+        if AppState.shared.today.isEmpty {
+            _ = Today.shared.add("Send the signed lease", source: "Conversation")
+            _ = Today.shared.add("Pay the water bill before Friday", source: "Mail: Sara Berg")
+            if let done = Today.shared.add("Book dentist appointment", source: "Manual") {
+                Today.shared.toggle(done.id)
+            }
+        }
+
+        if Memory.shared.core.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Memory.shared.core = """
+            - Based in Bergen, Norway.
+            - Prefers concise answers without filler.
+            - Uses Zed for Swift and TypeScript work.
+            """
+        }
+        if Memory.shared.recent(limit: 5).isEmpty {
+            Memory.shared.add(kind: "preference", text: "Prefers hold-to-talk when other people are nearby.")
+            Memory.shared.add(kind: "fact", text: "Uses Google Chrome as the main browser with vertical tabs.")
+            Memory.shared.add(kind: "procedure", text: "Run swift build --product Friday before bundling Friday.app.")
+        }
+
+        let servers = [
+            Connections.Server(name: "filesystem", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"], enabled: true),
+            Connections.Server(name: "github", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], env: ["GITHUB_TOKEN": "ghp_•••"], enabled: true),
+            Connections.Server(name: "postgres", command: "/opt/homebrew/bin/mcp-postgres", args: ["--read-only"], enabled: false),
+        ]
+        let statuses: [String: Connections.Status] = [
+            "filesystem": Connections.Status(phase: .ready, toolCount: 11),
+            "github": Connections.Status(phase: .connecting),
+            "postgres": Connections.Status(phase: .disabled),
+        ]
+        DashboardWindow.shared.model.previewConnections = (servers, statuses)
+
+        let regURL = Config.home.appendingPathComponent("mcp-registration.json")
+        if !FileManager.default.fileExists(atPath: regURL.path) {
+            let home = MCPRegistration.userHome.path
+            let sample: JSON = [
+                home: [
+                    "Claude Code (user)": ["path": "\(home)/.claude.json", "command": "/Applications/Friday.app/Contents/MacOS/Friday"],
+                    "Codex": ["path": "\(home)/.codex/config.toml", "command": "/Applications/Friday.app/Contents/MacOS/Friday"],
+                    "Cursor": ["path": "\(home)/.cursor/mcp.json", "command": "/Applications/Friday.app/Contents/MacOS/Friday"],
+                    ".agents/skills/friday/SKILL.md": ["path": "\(home)/.agents/skills/friday/SKILL.md", "command": "/Applications/Friday.app/Contents/MacOS/Friday"],
+                ]
+            ]
+            try? encodeJSON(sample).write(to: regURL, options: .atomic)
+        }
+    }
+
+    private static func captureWindow(_ windowNumber: Int, to url: URL) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-l", String(windowNumber), url.path]
+            process.standardError = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+                guard process.terminationStatus == 0,
+                      let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue,
+                      size > 1000 else { return false }
+                return true
+            } catch {
+                return false
+            }
+        }.value
+    }
+}

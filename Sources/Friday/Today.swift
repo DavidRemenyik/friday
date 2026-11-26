@@ -9,7 +9,7 @@ final class Today {
 
     private struct Entry: Codable {
         let id: String
-        let text: String
+        var text: String
         let source: String
         var done = false
 
@@ -49,6 +49,46 @@ final class Today {
     }
 
     var isMailEnabled: Bool { store.mailEnabled }
+
+    func attach(state: AppState) {
+        guard self.state == nil else { return }
+        self.state = state
+        state.toggleTodo = { [weak self] in self?.toggle($0) }
+        publish()
+    }
+
+    @discardableResult
+    func add(_ text: String, source: String = "Manual") -> TodoItem? {
+        let cleaned = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(180))
+        guard !cleaned.isEmpty else { return nil }
+        let entry = Entry(id: UUID().uuidString, text: cleaned, source: source)
+        store.entries.append(entry)
+        save()
+        publish()
+        return entry.item
+    }
+
+    func update(_ id: String, text: String) {
+        let cleaned = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(180))
+        guard !cleaned.isEmpty, let index = store.entries.firstIndex(where: { $0.id == id }) else { return }
+        store.entries[index].text = cleaned
+        save()
+        publish()
+    }
+
+    func remove(_ id: String) {
+        guard let index = store.entries.firstIndex(where: { $0.id == id }) else { return }
+        store.entries.remove(at: index)
+        save()
+        publish()
+    }
+
+    func toggle(_ id: String) {
+        guard let index = store.entries.firstIndex(where: { $0.id == id }) else { return }
+        store.entries[index].done.toggle()
+        save()
+        publish()
+    }
 
     func start(state: AppState, extract: @escaping Extract = { instruction, prompt in
         try await Vertex.structured(model: Config.memoryModel, instruction: instruction, prompt: prompt)
@@ -147,13 +187,6 @@ final class Today {
     private static func key(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    private func toggle(_ id: String) {
-        guard let index = store.entries.firstIndex(where: { $0.id == id }) else { return }
-        store.entries[index].done.toggle()
-        save()
-        publish()
     }
 
     private func publish() { state?.today = store.entries.reversed().map(\.item) }

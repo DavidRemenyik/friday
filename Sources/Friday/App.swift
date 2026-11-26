@@ -113,6 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await Chronicle.tick() }
         let state = agent.state
         state.perform = { [weak self] action in self?.perform(action) }
+        state.addTodo = { Today.shared.add($0) }
+        state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
                                 isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
@@ -128,6 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation), key: " ", modifiers: [.control, .option]))
         menu.addItem(disabled("Tap ⌃⌥Space to open or close · hold it to talk"))
         menu.addItem(item("Stop Everything", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
+        menu.addItem(item("Open Chat", #selector(openChat)))
+        menu.addItem(item("Open Dashboard…", #selector(openDashboard), key: ",", modifiers: [.command]))
         menu.addItem(.separator())
 
         let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -199,13 +203,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openMemory() { NSWorkspace.shared.open(Config.home) }
     @objc private func replayOnboarding() { Onboarding.shared.replay() }
+    @objc private func openChat() { perform(.chat) }
+    @objc private func openDashboard() { perform(.dashboard) }
 
     private func perform(_ action: DropAction) {
         let state = agent.state
         switch action {
         case .talk: if !Onboarding.shared.isNeeded { agent.toggle() }
-        case .chat: state.nudge = ""
-        case .dashboard: break
+        case .chat:
+            state.nudge = ""
+            ChatWindow.shared.toggle(near: IslandController.shared.currentFrame)
+        case .dashboard: DashboardWindow.shared.show(page: .home)
         case .today:
             Today.shared.clearNudge()
             TodayPanelController.shared.toggle(state: state)
