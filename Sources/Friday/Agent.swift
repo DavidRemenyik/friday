@@ -287,7 +287,7 @@ final class Agent {
         frames?.cancel()
         frames = Task { [weak self] in
             while !Task.isCancelled {
-                if Screen.hasPermission, let jpeg = try? await Screen.capture(maxWidth: 1280) {
+                if Onboarding.screenGranted, let jpeg = try? await Screen.capture(maxWidth: 1280) {
                     guard let self, !Task.isCancelled else { return }
                     if self.session?.isReady == true {
                         self.session?.sendFrame(jpeg)
@@ -329,6 +329,10 @@ final class Agent {
         let actionsText = taken.isEmpty ? "" : " | actions=\(taken.joined(separator: "; "))"
         Log.write("exchange\(ending ? " (last before the conversation ended)" : ""): user=\(user)\(actionsText) | friday=\(assistant)")
         background.append(Task { await Memory.shared.learn(user: user, assistant: assistant, actions: taken) })
+        if !headless && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !ending && !assistant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Onboarding.shared.noteExchange() }
+            background.append(Task { await Today.shared.noteExchange(user: user, assistant: assistant) })
+        }
         observer(.exchange(user: user, assistant: assistant))
     }
 
@@ -433,6 +437,8 @@ enum Persona {
             - Ask out loud and wait for a clear yes before anything that sends a message or email, spends money, deletes something, changes an account or security setting, or cannot be undone. Everything else you just do.
             - Keyboard tools report which app received the keys. If it was not the app you meant, say so and fix it; never tell the user something is done until a tool result or the screen shows it.
             - If a tool fails, try one sensible alternative, then say plainly what went wrong.
+
+            Questions about Friday herself (what you can do, keys, settings, troubleshooting): call friday_guide first and answer from it.
 
             Memory: your core memory and recent conversations are below. Call recall when you need something that is not there. When the user tells you something lasting about themselves or how they like things done, call remember. Do not announce that you are saving things.
 
