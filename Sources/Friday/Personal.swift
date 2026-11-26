@@ -304,6 +304,7 @@ enum Personal {
         let fallback = await runTool("wiki_page", ["name": "Sar"])
         guard (fallback?["page"] as? JSON)?["name"] as? String == name else { return fail("wiki_page FTS lookup failed") }
         guard !original.isEmpty, promptBlock() == original else { return fail("profile was not generated") }
+        guard Persona.instruction(chat: true).contains(original) else { return fail("the profile is missing from Friday's instructions") }
         let before = store.rows("SELECT slug,facts FROM wiki_pages ORDER BY slug") as? [[String: String]]
         await tick()
         let after = store.rows("SELECT slug,facts FROM wiki_pages ORDER BY slug") as? [[String: String]]

@@ -205,8 +205,7 @@ final class Extensive {
             let date = Date()
             let hash = SHA256.hash(data: jpeg)
             guard version == foregroundVersion, hash != previousHash else { return "foreground changed or duplicate frame" }
-            let needsOCR = reading.content.count < 40
-            let text = needsOCR ? await Task.detached(priority: .utility) { Self.ocr(jpeg) }.value : reading.content
+            let (text, source) = await Self.frameText(reading, jpeg)
             let current = await Task.detached(priority: .utility) { Capture.front() }.value
             guard let current, version == foregroundVersion, !Capture.shared.paused,
                   pid == NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -214,37 +213,48 @@ final class Extensive {
                   current.focusRole == reading.focusRole, current.focusName == reading.focusName else {
                 return "foreground changed"
             }
-            let time = date.timeIntervalSince1970
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
-            let directory = frames.appendingPathComponent(formatter.string(from: date), isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            let file = directory.appendingPathComponent("\(Int64(time * 1000)).jpg")
-            let fd = open(file.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-            guard fd >= 0 else { return "could not create JPEG" }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            do {
-                try handle.write(contentsOf: jpeg)
-                try handle.close()
-            } catch {
-                try? FileManager.default.removeItem(at: file)
-                throw error
-            }
-            guard store.write("""
-                INSERT INTO frames(captured_at,trigger,app,window_title,url,text,text_source,path)
-                VALUES(?,?,?,?,?,?,?,?)
-                """, [time, kind, reading.app, reading.title, reading.url,
-                      Self.masked(text, limit: 12000), needsOCR ? "ocr" : "accessibility", file.path]) else {
-                try? FileManager.default.removeItem(at: file)
-                return "could not insert frame"
-            }
+            guard try save(kind, reading, jpeg, text, source, date) else { return "could not store frame" }
             previousHash = hash
             return "captured"
         } catch {
             return error.localizedDescription
         }
+    }
+
+    private static func frameText(_ reading: Capture.Reading, _ jpeg: Data) async -> (String, String) {
+        guard reading.content.count < 40 else { return (reading.content, "accessibility") }
+        return (await Task.detached(priority: .utility) { ocr(jpeg) }.value, "ocr")
+    }
+
+    private func save(_ kind: String, _ reading: Capture.Reading, _ jpeg: Data, _ text: String, _ source: String,
+                      _ date: Date) throws -> Bool {
+        let time = date.timeIntervalSince1970
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let directory = frames.appendingPathComponent(formatter.string(from: date), isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let file = directory.appendingPathComponent("\(Int64(time * 1000)).jpg")
+        let fd = open(file.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: jpeg)
+            try handle.close()
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+        guard store.write("""
+            INSERT INTO frames(captured_at,trigger,app,window_title,url,text,text_source,path)
+            VALUES(?,?,?,?,?,?,?,?)
+            """, [time, kind, reading.app, reading.title, reading.url,
+                  Self.masked(text, limit: 12000), source, file.path]) else {
+            try? FileManager.default.removeItem(at: file)
+            return false
+        }
+        return true
     }
 
     private nonisolated static func ocr(_ jpeg: Data) -> String {
@@ -394,10 +404,21 @@ final class Extensive {
         } else { print("ignore: no frontmost app") }
 
         let audioPassed = await mode.audio.selftest(mode)
+        var textless = false
+        if let jpeg {
+            let blank = Capture.Reading(app: "Fixture", title: "Window without text", url: "", domain: "", content: "",
+                                        focusRole: "", focusName: "")
+            let (seen, from) = await frameText(blank, jpeg)
+            let stored = (try? mode.save("selftest-ocr", blank, jpeg, seen, from, Date())) == true
+            let row = mode.store.rows("SELECT text,text_source FROM frames WHERE trigger='selftest-ocr'").first
+            textless = stored && row?["text_source"] as? String == "ocr" && (row?["text"] as? String ?? "").contains("4711")
+            print("textless window: stored=\(stored) text_source=\(row?["text_source"] ?? "") text=\((row?["text"] as? String ?? "").debugDescription)")
+        }
+
         mode.enabled = false
         let stopped = mode.observer == nil && mode.monitor == nil && mode.timers.isEmpty && mode.pending.isEmpty
         print("disabled: enabled=\(mode.enabled) observer=\(mode.observer != nil) monitor=\(mode.monitor != nil) timers=\(mode.timers.count) pending=\(mode.pending.count)")
         return text.contains("4711") && rows.count == 1 && jpegExists && !source.isEmpty
-            && permissions == 0o600 && ignored && audioPassed && !mode.enabled && stopped
+            && permissions == 0o600 && ignored && textless && audioPassed && !mode.enabled && stopped
     }
 }
