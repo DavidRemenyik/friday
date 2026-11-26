@@ -29,5 +29,5 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + 1 fps screen) 
 ## Rules
 - The user wants it slim: no prompt guardrails for overheard speech (they use hold-to-talk), no extra abstractions.
 - No comments in code unless essential.
-- Not a git repo; do not commit or init.
+- Git repo on `main` (initialized 2026-11-26 at the user's request); commit verified increments.
 - Live QA on the real app opens the user's microphone: keep it short and delete memory it creates.

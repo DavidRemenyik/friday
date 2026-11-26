@@ -11,6 +11,44 @@ public enum AgentPhase: String, CaseIterable, Sendable {
     case error       // something failed; `errorText` says what
 }
 
+/// What the drop's hover buttons do.
+public enum DropAction: String, CaseIterable, Sendable {
+    case talk, chat, dashboard, today
+}
+
+public struct TodoItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var text: String
+    /// Where it came from, e.g. "Mail: Sara Berg" or "Conversation".
+    public var source: String
+    public var done: Bool
+
+    public init(id: String, text: String, source: String, done: Bool = false) {
+        self.id = id
+        self.text = text
+        self.source = source
+        self.done = done
+    }
+}
+
+/// One row of the first-run checklist. Ids: microphone, screen, accessibility, account, memory, lesson.
+public struct OnboardingItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var title: String
+    public var detail: String
+    public var done: Bool
+    /// Button label, or nil when the row needs no button.
+    public var actionTitle: String?
+
+    public init(id: String, title: String, detail: String, done: Bool = false, actionTitle: String? = nil) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.done = done
+        self.actionTitle = actionTitle
+    }
+}
+
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -31,6 +69,19 @@ public final class AppState: ObservableObject {
     @Published public var errorText: String = ""
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false
+    /// First-run checklist; the island shows it while non-empty.
+    @Published public var onboarding: [OnboardingItem] = []
+    /// Lesson line under the checklist, e.g. "Hold ⌃⌥Space and ask me anything".
+    @Published public var onboardingHint: String = ""
+    @Published public var today: [TodoItem] = []
+    /// A message Friday sent on her own; the drop shows a dot until it is opened.
+    @Published public var nudge: String = ""
+
+    public var perform: (DropAction) -> Void = { _ in }
+    /// Called with an OnboardingItem id when its button is pressed.
+    public var onboardingAction: (String) -> Void = { _ in }
+    /// Called with a TodoItem id when it is ticked or unticked.
+    public var toggleTodo: (String) -> Void = { _ in }
 
     public init() {}
 }

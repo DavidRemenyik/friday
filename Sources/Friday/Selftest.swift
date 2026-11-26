@@ -23,6 +23,9 @@ final class Selftest {
         let test = Selftest()
         let passed: Bool
         switch name {
+        case "onboarding": passed = Onboarding.selftest()
+        case "today": passed = await Today.selftest()
+        case "guide": passed = Guide.selftest()
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
         case "live": passed = await test.live()
