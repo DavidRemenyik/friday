@@ -27,6 +27,8 @@ final class LiveSession {
     private var wanted = false
     private var epoch = 0
     private var failures = 0
+    private var accountMode = false
+    private var ticket: (request: URLRequest, model: String, expiresAt: Date)?
     private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
 
     init(instruction: String, declarations: [JSON]) {
@@ -35,6 +37,7 @@ final class LiveSession {
     }
 
     func open() {
+        accountMode = Config.mode == .account
         wanted = true
         connect()
     }
@@ -45,6 +48,8 @@ final class LiveSession {
         isReady = false
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
+        ticket = nil
+        if accountMode { handle = nil }
     }
 
     func dropConnection() {
@@ -68,6 +73,10 @@ final class LiveSession {
 
     func sendText(_ text: String) {
         guard isReady else { return }
+        if accountMode {
+            send(["realtimeInput": ["text": text]])
+            return
+        }
         send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true]])
     }
 
@@ -76,10 +85,11 @@ final class LiveSession {
         send(["toolResponse": ["functionResponses": responses]])
     }
 
-    private func setup() -> JSON {
+    private func setup(accountModel: String?) -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
         return [
-            "model": "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
+            "model": accountModel.map { "models/\($0)" }
+                ?? "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
@@ -93,6 +103,23 @@ final class LiveSession {
         ]
     }
 
+    private func accountConnection() async throws -> (request: URLRequest, model: String, expiresAt: Date) {
+        if let handle, !handle.isEmpty, let ticket, ticket.expiresAt > Date() {
+            return ticket
+        }
+        let data = try await Account.shared.request("live-token")
+        guard let reply = decodeJSON(data), let token = reply["token"] as? String, !token.isEmpty,
+              let model = reply["model"] as? String, !model.isEmpty,
+              let expires = reply["expiresAt"] as? String,
+              let expiresAt = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(expires),
+              var address = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained")
+        else { throw FridayError("Friday gateway returned an invalid Live token response") }
+        address.queryItems = [URLQueryItem(name: "access_token", value: token)]
+        address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = address.url else { throw FridayError("Invalid Gemini Live endpoint") }
+        return (URLRequest(url: url), model, expiresAt)
+    }
+
     private func connect() {
         epoch += 1
         let mine = epoch
@@ -100,19 +127,33 @@ final class LiveSession {
         Task { [weak self] in
             guard let self else { return }
             var opened: URLSessionWebSocketTask?
+            let accountMode = self.accountMode
             do {
-                let token = try await GoogleAuth.shared.token()
+                let request: URLRequest
+                let accountModel: String?
+                if accountMode {
+                    let connection = try await self.accountConnection()
+                    guard mine == self.epoch, self.wanted else { return }
+                    self.ticket = connection
+                    request = connection.request
+                    accountModel = connection.model
+                } else {
+                    let token = try await GoogleAuth.shared.token()
+                    guard mine == self.epoch, self.wanted else { return }
+                    let address = "wss://\(Config.liveLocation)-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
+                    var vertex = URLRequest(url: URL(string: address)!)
+                    vertex.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    vertex.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
+                    request = vertex
+                    accountModel = nil
+                }
                 guard mine == self.epoch, self.wanted else { return }
-                let address = "wss://\(Config.liveLocation)-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
-                var request = URLRequest(url: URL(string: address)!)
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                request.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
                 let socket = URLSession.shared.webSocketTask(with: request)
                 socket.maximumMessageSize = 32 * 1024 * 1024
                 opened = socket
                 self.socket = socket
                 socket.resume()
-                self.send(["setup": self.setup()])
+                self.send(["setup": self.setup(accountModel: accountModel)])
                 while true {
                     let message = try await socket.receive()
                     guard mine == self.epoch else { return }
@@ -124,8 +165,12 @@ final class LiveSession {
                 }
             } catch {
                 guard mine == self.epoch, self.wanted else { return }
-                let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                self.lost(reason.isEmpty ? error.localizedDescription : reason)
+                if accountMode, opened != nil {
+                    self.lost("Gemini Live connection closed (\(opened?.closeCode.rawValue ?? 0))")
+                } else {
+                    let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    self.lost(reason.isEmpty ? error.localizedDescription : reason)
+                }
             }
         }
     }
@@ -139,7 +184,10 @@ final class LiveSession {
             onEvent(.closed(reason))
             return
         }
-        if failures >= 2 { handle = nil }
+        if failures >= 2 {
+            handle = nil
+            ticket = nil
+        }
         reconnects += 1
         onEvent(.reconnecting)
         let delay = UInt64(failures) * 400_000_000
@@ -200,8 +248,11 @@ final class LiveSession {
             let inner = (message.values.first as? JSON)?.keys.sorted().joined(separator: ",") ?? ""
             Log.write("live trace: send \(message.keys.first ?? "") [\(inner)] \(text.count) chars")
         }
+        let isAccount = accountMode
         socket.send(.string(text)) { failure in
-            if let failure { Log.write("live: send failed: \(failure.localizedDescription)") }
+            if let failure {
+                Log.write(isAccount ? "live: Gemini send failed" : "live: send failed: \(failure.localizedDescription)")
+            }
         }
     }
 }

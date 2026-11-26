@@ -1,0 +1,92 @@
+export type Meter = "live" | "generate";
+
+export interface Quota {
+  take(uid: string, meter: Meter, limit: number): Promise<boolean>;
+}
+
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+export class MemoryQuota implements Quota {
+  private day = "";
+  private counts = new Map<string, number>();
+
+  async take(uid: string, meter: Meter, limit: number) {
+    const day = utcDay();
+    if (day !== this.day) {
+      this.counts.clear();
+      this.day = day;
+    }
+    const key = `${meter}:${uid}`;
+    const used = this.counts.get(key) ?? 0;
+    if (used >= limit) return false;
+    this.counts.set(key, used + 1);
+    return true;
+  }
+}
+
+class QuotaUnavailable extends Error {}
+
+export class FirestoreQuota implements Quota {
+  private readonly database: string;
+  private token?: { readonly value: string; readonly expiresAt: number };
+
+  constructor(project: string) {
+    this.database = `projects/${project}/databases/(default)`;
+  }
+
+  private async headers() {
+    if (!this.token || this.token.expiresAt < Date.now() + 60_000) {
+      const response = await fetch(
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(3000) },
+      );
+      if (!response.ok) throw new QuotaUnavailable("Metadata token unavailable");
+      const token = await response.json();
+      if (typeof token.access_token !== "string" || typeof token.expires_in !== "number") {
+        throw new QuotaUnavailable("Invalid metadata response");
+      }
+      this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+    }
+    return { authorization: `Bearer ${this.token.value}`, "content-type": "application/json" };
+  }
+
+  async take(uid: string, meter: Meter, limit: number) {
+    if (limit === 0) return false;
+    const day = utcDay();
+    const id = new Bun.CryptoHasher("sha256").update(uid).digest("hex");
+    const name = `${this.database}/documents/fridayQuota/${id}-${day}-${meter}`;
+    const base = "https://firestore.googleapis.com/v1";
+    const headers = await this.headers();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const read = await fetch(`${base}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
+      if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Counter read failed");
+      const doc = read.ok ? await read.json() : null;
+      const used = doc ? Number(doc.fields?.count?.integerValue) : 0;
+      if (!Number.isSafeInteger(used) || used < 0 || (doc && typeof doc.updateTime !== "string")) {
+        throw new QuotaUnavailable("Invalid counter document");
+      }
+      if (used >= limit) return false;
+      const write = await fetch(`${base}/${this.database}/documents:commit`, {
+        method: "POST",
+        headers,
+        signal: AbortSignal.timeout(5000),
+        body: JSON.stringify({
+          writes: [{
+            update: { name, fields: {
+              count: { integerValue: String(used + 1) },
+              deleteAfter: { timestampValue: new Date(Date.parse(day) + 2 * 86_400_000).toISOString() },
+            } },
+            currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
+          }],
+        }),
+      });
+      if (write.ok) return true;
+      const status = (await write.json()).error?.status;
+      if (!["ABORTED", "ALREADY_EXISTS", "FAILED_PRECONDITION", "NOT_FOUND"].includes(status)) {
+        throw new QuotaUnavailable("Counter write failed");
+      }
+      await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
+    }
+    throw new QuotaUnavailable("Counter contention");
+  }
+}

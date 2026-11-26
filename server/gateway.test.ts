@@ -1,0 +1,132 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { gateway } from "./index";
+import { MemoryQuota } from "./quota";
+
+const projectId = "friday-local";
+const issuer = `https://securetoken.google.com/${projectId}`;
+const keys = await generateKeyPair("RS256");
+const { privateKey: unrelated } = await generateKeyPair("RS256");
+const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
+const upstream = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/jwks") return Response.json({ keys: [jwk] });
+    if (request.method !== "POST" || request.headers.get("x-goog-api-key") !== "test-value") {
+      return Response.json({ error: { message: "Wrong upstream method or auth" } }, { status: 400 });
+    }
+    const body = await request.json();
+    if (path === "/v1beta/auth_tokens" && body.uses === 1 &&
+        body.bidiGenerateContentSetup?.model === "models/gemini-3.8-live" &&
+        body.fieldMask === "model,generationConfig.responseModalities" &&
+        body.bidiGenerateContentSetup.generationConfig?.responseModalities?.[0] === "AUDIO" &&
+        Math.abs(Date.parse(body.expireTime) - Date.now() - 1_800_000) < 5000 &&
+        Math.abs(Date.parse(body.newSessionExpireTime) - Date.now() - 60_000) < 5000) {
+      return Response.json({ name: "auth_tokens/test-ephemeral" });
+    }
+    if (path === "/v1beta/models/gemini-3.8-flash:generateContent" && body.contents?.[0] === "test prompt") {
+      return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
+    }
+    return Response.json({ error: { message: "Unexpected upstream payload" } }, { status: 400 });
+  },
+});
+const config = {
+  firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
+  jwksURL: new URL("/jwks", upstream.url),
+  limits: { live: 1, generate: 1 },
+  upstream: Object.assign(
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
+    { preconnect: fetch.preconnect },
+  ),
+};
+const server = (apiKey?: string) => Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: gateway({ ...config, quota: new MemoryQuota(), apiKey }),
+});
+const keyed = server("test-value");
+const unkeyed = server();
+
+function sign(subject: string, audience = projectId, expiresIn = 3600, correctKey = true) {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({ auth_time: now })
+    .setProtectedHeader({ alg: "RS256", kid: "local" })
+    .setIssuedAt(now)
+    .setIssuer(issuer)
+    .setAudience(audience)
+    .setSubject(subject)
+    .setExpirationTime(now + expiresIn)
+    .sign(correctKey ? keys.privateKey : unrelated);
+}
+
+const post = (base: URL, path: string, token?: string, body?: unknown) => fetch(new URL(path, base), {
+  method: "POST",
+  headers: {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(body ? { "content-type": "application/json" } : {}),
+  },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const live = "/v1/live-token";
+const generate = "/v1/generate";
+let alice: string;
+let bob: string;
+
+beforeAll(async () => {
+  [alice, bob] = await Promise.all([sign("alice"), sign("bob")]);
+});
+
+afterAll(async () => {
+  await Promise.all([keyed.stop(true), unkeyed.stop(true), upstream.stop(true)]);
+});
+
+test("health and sign-in are served without credentials", async () => {
+  const health = await fetch(new URL("/healthz", unkeyed.url));
+  const signin = await fetch(new URL("/signin", unkeyed.url));
+  expect(health.status).toBe(200);
+  expect(await health.json()).toEqual({ ok: true });
+  expect(signin.status).toBe(200);
+  expect(signin.headers.get("content-type")).toContain("text/html");
+  expect(await signin.text()).toContain("public-test-value");
+});
+
+test.each(["missing", "garbage", "expired", "wrong audience", "wrong signature"])("rejects %s JWT before looking for a Gemini key", async (kind) => {
+  const token = kind === "missing" ? undefined : kind === "garbage" ? "garbage" :
+    kind === "expired" ? await sign("alice", projectId, -60) :
+    kind === "wrong audience" ? await sign("alice", "other-project") :
+    await sign("alice", projectId, 3600, false);
+  const result = await post(unkeyed.url, live, token);
+  expect(result.status).toBe(401);
+});
+
+test("valid signed JWT reaches the missing-key gate on both POSTs", async () => {
+  for (const path of [live, generate]) {
+    const response = await post(unkeyed.url, path, alice);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: { message: "Gemini API key is not configured" } });
+  }
+});
+
+test("only one concurrent mint succeeds per UID, and another UID can mint", async () => {
+  const requests = await Promise.all([post(keyed.url, live, alice), post(keyed.url, live, alice)]);
+  expect(requests.map((response) => response.status).sort()).toEqual([200, 429]);
+  const success = requests.find((response) => response.ok);
+  expect(await success?.json()).toEqual({
+    token: "auth_tokens/test-ephemeral", model: "gemini-3.8-live", expiresAt: expect.any(String),
+  });
+  expect((await post(keyed.url, live, bob)).status).toBe(200);
+});
+
+test("generation allowlists models, forwards the body and meters independently of Live", async () => {
+  const token = await sign("generate-user");
+  expect((await post(keyed.url, live, token)).status).toBe(200);
+  const body = { contents: ["test prompt"] };
+  expect((await post(keyed.url, generate, token, { model: "gemini-3.8-live", body })).status).toBe(400);
+  const allowed = { model: "gemini-3.8-flash", body };
+  const response = await post(keyed.url, generate, token, allowed);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
+  expect((await post(keyed.url, generate, token, allowed)).status).toBe(429);
+});

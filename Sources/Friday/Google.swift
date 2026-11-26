@@ -38,6 +38,13 @@ actor GoogleAuth {
 
 enum Vertex {
     static func generate(model: String, body: JSON) async throws -> JSON {
+        if await Config.mode == .account {
+            let data = try await Account.shared.request("generate", body: encodeJSON(["model": model, "body": body]))
+            guard let reply = decodeJSON(data) else {
+                throw FridayError("Friday gateway returned an unreadable reply")
+            }
+            return reply
+        }
         let token = try await GoogleAuth.shared.token()
         let address = "https://aiplatform.googleapis.com/v1/projects/\(Config.project)/locations/global/publishers/google/models/\(model):generateContent"
         var request = URLRequest(url: URL(string: address)!)

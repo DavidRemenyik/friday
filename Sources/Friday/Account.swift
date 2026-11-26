@@ -1,0 +1,185 @@
+import AppKit
+import Combine
+import Security
+
+@MainActor
+final class Account: ObservableObject {
+    static let shared = Account()
+    @Published private(set) var email: String?
+    var isSignedIn: Bool { refreshToken != nil }
+    var signedIn: Bool { isSignedIn }
+    var usageText: String {
+        guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
+        return isSignedIn ? "Friday free tier · Daily limits reset at midnight UTC." : "Sign in to use Friday’s free tier."
+    }
+
+    private struct Credentials: Codable {
+        var refreshToken: String
+        let email: String?
+    }
+
+    private struct TokenReply: Decodable {
+        let id_token: String
+        let refresh_token: String
+        let expires_in: String
+    }
+
+    private var refreshToken: String?
+    private var pendingState: (value: String, expires: Date)?
+    private var cached: (token: String, expires: Date)?
+    private var refresh: Task<String, Error>?
+    private var generation = 0
+
+    private static var keychain: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Friday",
+            kSecAttrAccount as String: "firebase-refresh-token",
+        ]
+    }
+
+    private init() {
+        var query = Self.keychain
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data,
+           let saved = try? JSONDecoder().decode(Credentials.self, from: data) {
+            refreshToken = saved.refreshToken
+            email = saved.email
+        }
+    }
+
+    func signIn() {
+        guard let gateway = Config.gatewayURL,
+              var url = URLComponents(url: gateway.appendingPathComponent("signin"), resolvingAgainstBaseURL: false)
+        else { return }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return }
+        let state = bytes.map { String(format: "%02x", $0) }.joined()
+        url.queryItems = [URLQueryItem(name: "state", value: state)]
+        guard let destination = url.url else { return }
+        pendingState = (state, Date().addingTimeInterval(30 * 60))
+        if !NSWorkspace.shared.open(destination) { pendingState = nil }
+    }
+
+    func signOut() {
+        let status = SecItemDelete(Self.keychain as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            Log.write("account: Keychain sign-out failed (\(status))")
+            return
+        }
+        pendingState = nil
+        resetRefresh()
+        refreshToken = nil
+        email = nil
+    }
+
+    func handle(url: URL) -> Bool {
+        guard url.scheme == "friday", url.host == "auth" else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        func value(_ name: String) -> String? {
+            guard let matches = items?.filter({ $0.name == name }), matches.count == 1 else { return nil }
+            return matches.first?.value
+        }
+        guard let pendingState, pendingState.expires > Date(), value("state") == pendingState.value,
+              let token = value("refresh_token"), !token.isEmpty else { return false }
+        let email = value("email").flatMap { $0.isEmpty ? nil : $0 }
+        do {
+            try store(Credentials(refreshToken: token, email: email))
+            self.pendingState = nil
+            resetRefresh()
+            refreshToken = token
+            self.email = email
+            return true
+        } catch {
+            Log.write("account: could not save sign-in to Keychain")
+            return false
+        }
+    }
+
+    func idToken() async throws -> String {
+        if let cached, cached.expires > Date().addingTimeInterval(60) { return cached.token }
+        if let refresh { return try await refresh.value }
+        guard let refreshToken else { throw FridayError("Sign in to Friday first") }
+        let generation = self.generation
+        let task = Task<String, Error> {
+            defer { if self.generation == generation { self.refresh = nil } }
+            let reply = try await exchange(refreshToken)
+            guard self.generation == generation else { throw CancellationError() }
+            if reply.refresh_token != refreshToken {
+                try store(Credentials(refreshToken: reply.refresh_token, email: email))
+                self.refreshToken = reply.refresh_token
+            }
+            cached = (reply.id_token, Date().addingTimeInterval(Double(reply.expires_in) ?? 0))
+            return reply.id_token
+        }
+        refresh = task
+        return try await task.value
+    }
+
+    func request(_ path: String, body: Data? = nil) async throws -> Data {
+        guard let gateway = Config.gatewayURL else { throw FridayError("Friday gateway is not configured") }
+        let token = try await idToken()
+        try Task.checkCancellation()
+        var request = URLRequest(url: gateway.appendingPathComponent("v1").appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else {
+            throw FridayError("Friday gateway returned an unreadable response")
+        }
+        guard (200..<300).contains(status) else {
+            let message = (decodeJSON(data)?["error"] as? JSON)?["message"] as? String
+            throw FridayError(message ?? "Friday gateway request failed (\(status))")
+        }
+        return data
+    }
+
+    private func exchange(_ token: String) async throws -> TokenReply {
+        guard let key = Config.firebaseAPIKey else { throw FridayError("Firebase API key is not configured") }
+        var endpoint = URLComponents()
+        endpoint.scheme = "https"
+        endpoint.host = "securetoken.googleapis.com"
+        endpoint.path = "/v1/token"
+        endpoint.queryItems = [URLQueryItem(name: "key", value: key)]
+        guard let url = endpoint.url else { throw FridayError("Invalid Firebase endpoint") }
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "refresh_token"),
+            URLQueryItem(name: "refresh_token", value: token),
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data((form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw FridayError("Firebase could not refresh the session. Try signing in again.")
+        }
+        return try JSONDecoder().decode(TokenReply.self, from: data)
+    }
+
+    private func resetRefresh() {
+        generation += 1
+        refresh?.cancel()
+        refresh = nil
+        cached = nil
+    }
+
+    private func store(_ credentials: Credentials) throws {
+        let data = try JSONEncoder().encode(credentials)
+        let attributes = [kSecValueData as String: data]
+        var status = SecItemUpdate(Self.keychain as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            let query = Self.keychain.merging(attributes) { _, new in new }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw FridayError("Could not save Friday sign-in (\(status))") }
+    }
+}

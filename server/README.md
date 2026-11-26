@@ -1,0 +1,65 @@
+# Friday gateway
+
+Run locally with `bun install`, `bun test`, and `bun run start`. The default listener is `127.0.0.1:8080`; `PORT=0` picks a free port. Local mode uses volatile quota; `JWKS_URL` may point to a local test JWKS. Cloud Run uses Firestore and only Google's verifier keys.
+
+| Request | Response |
+| --- | --- |
+| `GET /healthz` | `200 {"ok":true}` |
+| `GET /signin?state=<app nonce>` | Firebase Google and email-link sign-in page |
+| `POST /v1/live-token` | `{token,model,expiresAt}` |
+| `POST /v1/generate` with `{model,body}` | Gemini `generateContent` JSON and status |
+
+Both POSTs require `Authorization: Bearer <Firebase ID token>`. `401` means invalid/missing authentication; `429` means quota exhausted or Gemini rate-limited; `503` means missing Gemini key or unavailable quota storage. `LIVE_SESSIONS_PER_DAY` (default 10) and `GENERATE_CALLS_PER_DAY` (default 100) count accepted attempts independently per Firebase UID and UTC day, including upstream failures. Reconnecting with the same Live token and a resumption handle does not hit the gateway. Per-user quotas are not a project-wide spend cap.
+
+## Owner-approved setup only
+
+Confirm billing is enabled on `agrointel-dd8f6`. Run these from the repository root only after approval:
+
+```bash
+PROJECT=agrointel-dd8f6
+REGION=us-central1
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+  firestore.googleapis.com secretmanager.googleapis.com generativelanguage.googleapis.com \
+  firebase.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com --project="$PROJECT"
+
+# Only if the project does not already have a (default) database.
+gcloud firestore databases create --database='(default)' --type=firestore-native --location="$REGION" --project="$PROJECT"
+gcloud firestore fields ttls update deleteAfter --collection-group=fridayQuota --database='(default)' \
+  --enable-ttl --project="$PROJECT"
+
+gcloud iam service-accounts create friday-gateway --project="$PROJECT"
+RUNTIME="friday-gateway@$PROJECT.iam.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$RUNTIME" --role=roles/datastore.user
+BUILD_SA="$(gcloud builds get-default-service-account --project="$PROJECT")"
+gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$BUILD_SA" --role=roles/run.builder
+```
+
+In Firebase Console, add Firebase to `agrointel-dd8f6` if needed and register a web app. Under Authentication → Sign-in method, enable Google (select a support email) and Email/Password → Email link (passwordless sign-in). Use the web app's `apiKey`, `authDomain`, and `projectId`. Do not use an HTTP-referrer-only browser key for the macOS refresh request; restrict the Firebase API key to the required Firebase APIs. Deny Firebase clients direct access to `fridayQuota` in Firestore Security Rules; the Cloud Run service account uses IAM.
+
+In Google AI Studio → API keys, import/select `agrointel-dd8f6` and create a dedicated Gemini API key. Store it and the Firebase web key via hidden input (Bash; no key files):
+
+```bash
+(
+  set +x
+  read -r -s -p "Gemini API key: " KEY; printf '\n'
+  printf %s "$KEY" | gcloud secrets create friday-gemini-api-key --data-file=- --replication-policy=automatic --project="$PROJECT"
+  read -r -s -p "Firebase web API key: " KEY; printf '\n'
+  printf %s "$KEY" | gcloud secrets create friday-firebase-web-api-key --data-file=- --replication-policy=automatic --project="$PROJECT"
+)
+for SECRET in friday-gemini-api-key friday-firebase-web-api-key; do
+  gcloud secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" \
+    --member="serviceAccount:$RUNTIME" --role=roles/secretmanager.secretAccessor
+done
+
+PROJECT="$PROJECT" REGION="$REGION" bash server/deploy.sh
+gcloud run services describe friday-gateway --region="$REGION" --project="$PROJECT" --format='value(status.url)'
+```
+
+The deploying principal needs permission to deploy Cloud Run source and act as the runtime service account. After deploying, add the gateway **hostname** in Firebase Authentication → Settings → Authorized domains for email links and Google sign-in. Set the app's `gatewayURL` to the HTTPS origin and `firebaseAPIKey` to the public Firebase web key (or provide `FirebaseAPIKey` in Info.plist). Never give the Gemini key to the app. Start and finish the browser sign-in on the same Mac with Friday running; the in-memory callback nonce expires after 30 minutes.
+
+## Protocol sources
+
+- Live `gemini-3.8-live`: [ephemeral token guide](https://aistudio.google.com/docs/live-api/ephemeral-tokens), [Live wire reference](https://aistudio.google.com/api-reference/live), [v1beta REST discovery](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta). The REST `AuthToken` schema uses `bidiGenerateContentSetup` and a `fieldMask` for the SDK's `liveConnectConstraints`; it locks model and audio modality while leaving voice, tools, and resumption handles client-settable. WebSocket: `v1beta` `BidiGenerateContentConstrained`, `access_token` query parameter. The current guide specifies `v1beta` for ephemeral tokens, not the older `v1alpha` endpoint.
+- Generation: [gemini-3.8-flash](https://aistudio.google.com/docs/models/gemini-3.8-flash), [gemini-3.5-flash-lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite), [generateContent](https://aistudio.google.com/api-reference/generate-content).
+- Firebase: [ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens), [Google sign-in](https://firebase.google.com/docs/auth/web/google-signin), [email-link sign-in](https://firebase.google.com/docs/auth/web/email-link-auth), [REST refresh](https://firebase.google.com/docs/reference/rest/auth#section-refresh-token).
+- Cloud: [Firestore commit](https://cloud.google.com/firestore/docs/reference/rest/v1/projects.databases.documents/commit), [write preconditions](https://cloud.google.com/firestore/docs/reference/rest/v1/Precondition), [Cloud Run source deploy](https://cloud.google.com/run/docs/deploying-source-code).

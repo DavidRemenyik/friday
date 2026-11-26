@@ -17,6 +17,28 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
+    enum Mode { case account, developer }
+
+    static var gatewayURL: URL? {
+        guard let value = UserDefaults.standard.string(forKey: "gatewayURL"),
+              let parts = URLComponents(string: value), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+        else { return nil }
+        return parts.url
+    }
+
+    static var firebaseAPIKey: String? {
+        let key = UserDefaults.standard.string(forKey: "firebaseAPIKey")
+            ?? Bundle.main.object(forInfoDictionaryKey: "FirebaseAPIKey") as? String
+        return key.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    @MainActor static var mode: Mode? {
+        if gatewayURL != nil, Account.shared.isSignedIn { return .account }
+        return project.isEmpty ? nil : .developer
+    }
+
     static let home: URL = {
         let base: URL
         if let override = ProcessInfo.processInfo.environment["FRIDAY_HOME"], !override.isEmpty {
