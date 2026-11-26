@@ -16,11 +16,19 @@ struct AppearancePage: View {
     @AppStorage(GlassSettings.clarityKey) private var clarity = GlassSettings.defaultClarity
     @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
     @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
+    @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
     private var eyeColor: EyeColor {
         EyeColor(rawValue: eyeColorRaw) ?? .white
+    }
+
+    private var moodBinding: Binding<FaceMood> {
+        Binding(
+            get: { FaceMood(rawValue: moodRaw) ?? .happy },
+            set: { moodRaw = $0.rawValue }
+        )
     }
 
     private var selectedStyle: GlassStyle {
@@ -62,6 +70,22 @@ struct AppearancePage: View {
                             colorSwatch(color)
                         }
                     }
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    Text("Mood")
+                        .font(.body)
+                    Spacer()
+                    Picker("Mood", selection: moodBinding) {
+                        ForEach(FaceMood.allCases) { mood in
+                            Text(mood.label).tag(mood)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 320)
                 }
             }
 

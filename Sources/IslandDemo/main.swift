@@ -20,6 +20,7 @@ private struct DemoOptions {
     var errorOverride: String?
     var avatar: EyeAvatar?
     var eyeColor: EyeColor?
+    var mood: FaceMood?
 
     var holdsStaticState: Bool {
         fixedPhase != nil || edge != nil || hover || onboarding || today || nudge || micClosed
@@ -113,6 +114,15 @@ private struct DemoOptions {
                     fputs("Unknown eye color. Valid values: \(valid)\n", stderr)
                     exit(2)
                 }
+            case "--mood":
+                if let name = next, let mood = FaceMood(rawValue: name.lowercased()) {
+                    opts.mood = mood
+                    i += 1
+                } else {
+                    let valid = FaceMood.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown mood. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
             case "--caption":
                 if let val = next {
                     opts.captionOverride = val
@@ -180,6 +190,7 @@ if let clarity = options.clarity {
 }
 UserDefaults.standard.set((options.avatar ?? .classic).rawValue, forKey: FaceSettings.avatarKey)
 UserDefaults.standard.set((options.eyeColor ?? .white).rawValue, forKey: FaceSettings.colorKey)
+UserDefaults.standard.set((options.mood ?? .happy).rawValue, forKey: FaceSettings.moodKey)
 
 MainActor.assumeIsolated {
     let state = AppState.shared

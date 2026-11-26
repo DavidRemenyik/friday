@@ -28,31 +28,71 @@ struct FacePose {
     var sleeping = false
 }
 
-private enum FaceTrick: CaseIterable {
-    case lookAround, doubleBlink, wink, roll, happy, surprised, crossEyed, peek, yawn, heart
+public enum FaceMood: String, CaseIterable, Identifiable, Sendable {
+    case happy, playful, calm, sassy
+
+    public var id: String { rawValue }
+
+    public var label: String { rawValue.capitalized }
+
+    var openBoost: Double {
+        switch self {
+        case .happy: return 0.06
+        case .playful: return 0.16
+        case .calm: return 0
+        case .sassy: return -0.14
+        }
+    }
+
+    var cheek: Double {
+        switch self {
+        case .happy: return 0.22
+        case .playful: return 0.12
+        case .calm, .sassy: return 0
+        }
+    }
+
+    var trickGap: ClosedRange<Double> {
+        switch self {
+        case .happy: return 8...16
+        case .playful: return 4...9
+        case .calm: return 16...30
+        case .sassy: return 9...18
+        }
+    }
+
+    fileprivate var tricks: [FaceTrick] {
+        switch self {
+        case .happy: return [.dream, .heart, .wink, .peek, .yawn, .snore]
+        case .playful: return [.wink, .lookAround, .roll, .heart, .startle, .peek, .dream]
+        case .calm: return [.peek, .yawn, .snore, .dream]
+        case .sassy: return [.roll, .peek, .yawn, .lookAround]
+        }
+    }
+}
+
+private enum FaceTrick {
+    case peek, wink, lookAround, roll, dream, heart, yawn, snore, startle
 
     var duration: TimeInterval {
         switch self {
-        case .lookAround: return 2.4
-        case .doubleBlink: return 0.7
-        case .wink: return 0.8
-        case .roll: return 1.6
-        case .happy: return 1.5
-        case .surprised: return 1.0
-        case .crossEyed: return 1.4
-        case .peek: return 1.6
-        case .yawn: return 2.6
+        case .peek: return 2.0
+        case .wink: return 1.6
+        case .lookAround: return 2.6
+        case .roll: return 2.2
+        case .dream: return 2.4
         case .heart: return 1.8
+        case .yawn: return 2.4
+        case .snore: return 2.4
+        case .startle: return 1.4
         }
     }
 }
 
 final class FaceBrain {
-    static let sleepAfter: TimeInterval = 90
-
     private var last: TimeInterval = 0
     private var look = CGPoint.zero
-    private var open: Double = 0.7
+    private var open: Double = 0
     private var nextBlink: TimeInterval = 0
     private var blinkStart: TimeInterval = -10
     private var trick: FaceTrick?
@@ -60,35 +100,20 @@ final class FaceBrain {
     private var nextTrick: TimeInterval = 0
     private var phase: AgentPhase = .idle
     private var wakeStart: TimeInterval = -10
-    private var wasAsleep = false
-    private var lastMouse = CGPoint.zero
-    private var lastMouseMove: TimeInterval = -10
-    private var idleSeconds: TimeInterval = 0
-    private var nextIdleCheck: TimeInterval = 0
-    private var wander = CGPoint.zero
-    private var nextWander: TimeInterval = 0
     private let mic = LevelSmoother()
     private let voice = LevelSmoother()
 
-    func pose(at t: TimeInterval, inputs: FaceInputs, center: CGPoint?) -> FacePose {
+    func pose(at t: TimeInterval, inputs: FaceInputs, center: CGPoint?, mood: FaceMood) -> FacePose {
         let dt = last == 0 ? 1.0 / 60.0 : min(max(t - last, 0.001), 0.1)
         last = t
         if nextBlink == 0 {
             nextBlink = t + 1.5
-            nextTrick = t + 4
+            nextTrick = t + 3
         }
 
-        if t >= nextIdleCheck {
-            idleSeconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-            nextIdleCheck = t + 1
-        }
-        let mouse = NSEvent.mouseLocation
-        if hypot(mouse.x - lastMouse.x, mouse.y - lastMouse.y) > 2 {
-            lastMouse = mouse
-            lastMouseMove = t
-        }
         var cursor = CGPoint.zero
         if let center {
+            let mouse = NSEvent.mouseLocation
             let dx = mouse.x - center.x
             let dy = center.y - mouse.y
             let distance = max(1, hypot(dx, dy))
@@ -96,14 +121,13 @@ final class FaceBrain {
             cursor = CGPoint(x: dx / distance * reach, y: dy / distance * reach)
         }
 
-        let asleep = inputs.phase == .idle && !inputs.dragging && idleSeconds > Self.sleepAfter
+        let asleep = inputs.phase == .idle && !inputs.dragging
         if inputs.phase != phase {
             if phase == .idle { wakeStart = t }
             phase = inputs.phase
             trick = nil
+            nextTrick = t + 3
         }
-        if wasAsleep && !asleep { wakeStart = t }
-        wasAsleep = asleep
 
         let micLevel = mic.step(target: inputs.micClosed ? 0 : inputs.micLevel, at: t)
         let outLevel = voice.step(target: inputs.outLevel, at: t)
@@ -117,32 +141,15 @@ final class FaceBrain {
 
         switch inputs.phase {
         case .idle:
-            if asleep {
-                targetOpen = 0
-                rate = 2
-                pose.sleeping = true
-                pose.offset.y = sin(t * 1.3) * 0.6
-            } else if t - lastMouseMove < 1.2 {
-                targetOpen = 0.72
-                target = CGPoint(x: cursor.x * 0.8, y: cursor.y * 0.8)
-                rate = 3
-            } else {
-                targetOpen = 0.72
-                if t >= nextWander {
-                    let angle = Double.random(in: 0..<(2 * .pi))
-                    let radius = Double.random(in: 0...0.6)
-                    wander = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius * 0.6)
-                    nextWander = t + Double.random(in: 1.5...4.5)
-                }
-                target = wander
-                rate = 4
-            }
+            targetOpen = 0
+            rate = 2
+            pose.offset.y = sin(t * 1.3) * 0.6
         case .connecting:
             target = CGPoint(x: sin(t * 3.2) * 0.75, y: -0.15)
             rate = 9
         case .listening:
             target = cursor
-            targetOpen = inputs.micClosed ? 0.74 : 1 + micLevel * 0.28
+            targetOpen = inputs.micClosed ? 0.78 : 1 + micLevel * 0.28
             rate = 12
         case .thinking:
             target = CGPoint(x: 0.62 + cos(t * 1.8) * 0.18, y: -0.62 + sin(t * 1.8) * 0.18)
@@ -156,11 +163,14 @@ final class FaceBrain {
             rate = 10
         case .acting:
             target = cursor
-            targetOpen = 0.8
+            targetOpen = 0.84
             pupil = 0.86
             rate = 14
         case .error:
             shape = .cross
+        }
+        if inputs.phase != .idle && shape == .open {
+            targetOpen += mood.openBoost
         }
 
         if inputs.dragging {
@@ -201,69 +211,67 @@ final class FaceBrain {
             openR *= blink
         }
 
-        if inputs.phase == .idle && !asleep && !inputs.dragging {
+        if asleep {
             if trick == nil && t >= nextTrick {
-                trick = FaceTrick.allCases.randomElement()
+                trick = mood.tricks.randomElement()
                 trickStart = t
             }
             if let current = trick {
-                let elapsed = t - trickStart
-                let p = elapsed / current.duration
+                let p = (t - trickStart) / current.duration
                 if p >= 1 {
                     trick = nil
-                    nextTrick = t + Double.random(in: 5...12)
+                    nextTrick = t + Double.random(in: mood.trickGap)
                 } else {
-                    let swell = sin(p * .pi)
-                    let ease = min(1, swell * 3)
+                    let env = min(1, sin(p * .pi) * 2.5)
                     switch current {
-                    case .lookAround:
-                        lookL = Self.mix(look, CGPoint(x: sin(p * 2 * .pi) * 0.9, y: -0.1), ease)
-                        lookR = lookL
-                    case .doubleBlink:
-                        let blink = Self.blink(elapsed) * Self.blink(elapsed - 0.28)
-                        openL *= blink
-                        openR *= blink
+                    case .peek:
+                        openR = max(openR, 0.85 * env)
+                        lookR = Self.mix(.zero, cursor, env)
                     case .wink:
-                        if swell > 0.25 { shapeR = .happy }
-                    case .roll:
-                        let angle = p * 2 * .pi - .pi / 2
-                        lookL = Self.mix(look, CGPoint(x: cos(angle) * 0.85, y: sin(angle) * 0.85), ease)
+                        openL = max(openL, 0.95 * env)
+                        lookL = Self.mix(.zero, cursor, env)
+                        if env > 0.3 { shapeR = .happy }
+                    case .lookAround:
+                        openL = max(openL, 0.9 * env)
+                        openR = openL
+                        lookL = Self.mix(.zero, CGPoint(x: sin(p * 2 * .pi) * 0.9, y: 0), env)
                         lookR = lookL
-                    case .happy:
-                        if swell > 0.15 {
+                    case .roll:
+                        openL = max(openL, env)
+                        openR = openL
+                        let angle = p * 2 * .pi - .pi / 2
+                        lookL = Self.mix(.zero, CGPoint(x: cos(angle) * 0.85, y: sin(angle) * 0.85), env)
+                        lookR = lookL
+                    case .dream:
+                        if env > 0.2 {
                             shapeL = .happy
                             shapeR = .happy
                         }
-                        pose.offset.y -= abs(sin(p * 4 * .pi)) * 1.2
-                    case .surprised:
-                        openL *= 1 + 0.35 * swell
-                        openR *= 1 + 0.35 * swell
-                        pupil *= 1 - 0.35 * swell
-                        pose.offset.y -= swell * 1.2
-                    case .crossEyed:
-                        lookL = Self.mix(look, CGPoint(x: 0.85, y: 0.1), ease)
-                        lookR = Self.mix(look, CGPoint(x: -0.85, y: 0.1), ease)
-                    case .peek:
-                        lookL = Self.mix(look, cursor, ease)
-                        lookR = lookL
-                        openL *= 1 + 0.25 * swell
-                        openR *= 1 + 0.25 * swell
-                    case .yawn:
-                        openL *= 1 - 0.75 * swell
-                        openR *= 1 - 0.75 * swell
-                        pose.stretch *= 1 + 0.2 * swell
-                        pose.offset.y += swell * 0.8
+                        pose.offset.y -= abs(sin(p * 4 * .pi)) * 1.0
                     case .heart:
-                        if swell > 0.12 {
+                        if env > 0.2 {
                             shapeL = .heart
                             shapeR = .heart
                         }
                         pose.stretch *= 1 + 0.08 * sin(p * 6 * .pi)
+                    case .yawn:
+                        openL = max(openL, 0.6 * env)
+                        openR = openL
+                        pose.stretch *= 1 + 0.35 * env
+                        pose.offset.y += env * 0.8
+                    case .snore:
+                        pose.offset.y -= sin(p * .pi) * 1.6
+                    case .startle:
+                        openL = max(openL, 1.3 * env)
+                        openR = openL
+                        pupil *= 1 - 0.4 * env
+                        pose.offset.y -= env * 1.2
                     }
                 }
             }
         }
 
+        pose.sleeping = asleep && openL < 0.2 && openR < 0.2 && shapeL != .heart
         pose.left = EyePose(open: openL, look: lookL, shape: shapeL, pupil: pupil)
         pose.right = EyePose(open: openR, look: lookR, shape: shapeR, pupil: pupil)
         return pose
@@ -317,10 +325,11 @@ public enum EyeColor: String, CaseIterable, Identifiable, Sendable {
 public enum FaceSettings {
     public static let avatarKey = "friday.face.avatar"
     public static let colorKey = "friday.face.color"
+    public static let moodKey = "friday.face.mood"
 }
 
 enum FaceRenderer {
-    static func draw(_ pose: FacePose, t: TimeInterval, in context: inout GraphicsContext, size: CGSize, palette: IslandPalette, avatar: EyeAvatar, color: EyeColor) {
+    static func draw(_ pose: FacePose, t: TimeInterval, in context: inout GraphicsContext, size: CGSize, palette: IslandPalette, avatar: EyeAvatar, color: EyeColor, mood: FaceMood) {
         let darkInk = palette.isLight && color == .white
         let tint = darkInk ? Color.black.opacity(0.86) : color.color
         let ink = darkInk ? Color.white : Color.black
@@ -335,7 +344,7 @@ enum FaceRenderer {
 
         for (index, eye) in [pose.left, pose.right].enumerated() {
             let ex = cx + (index == 0 ? -1 : 1) * (gap + w) / 2
-            drawEye(eye, avatar: avatar, at: CGPoint(x: ex, y: cy), width: w, height: h * pose.stretch, tint: tint, ink: ink, in: &context)
+            drawEye(eye, avatar: avatar, mood: mood, at: CGPoint(x: ex, y: cy), width: w, height: h * pose.stretch, tint: tint, ink: ink, in: &context)
         }
 
         if pose.sleeping {
@@ -350,7 +359,7 @@ enum FaceRenderer {
         }
     }
 
-    private static func drawEye(_ eye: EyePose, avatar: EyeAvatar, at c: CGPoint, width w: CGFloat, height h: CGFloat, tint: Color, ink: Color, in context: inout GraphicsContext) {
+    private static func drawEye(_ eye: EyePose, avatar: EyeAvatar, mood: FaceMood, at c: CGPoint, width w: CGFloat, height h: CGFloat, tint: Color, ink: Color, in context: inout GraphicsContext) {
         let stroke = StrokeStyle(lineWidth: max(1.4, w * 0.26), lineCap: avatar == .pixel ? .square : .round, lineJoin: .round)
         switch eye.shape {
         case .happy:
@@ -389,7 +398,7 @@ enum FaceRenderer {
             case .classic:
                 let full = h * max(1, o)
                 let ball = Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - full / 2, width: w, height: full))
-                lid(&eyeContext, center: c, width: w, full: full, open: o)
+                lid(&eyeContext, center: c, width: w, full: full, open: o, mood: mood)
                 eyeContext.fill(ball, with: .color(tint))
                 eyeContext.clip(to: ball)
                 let r = w * 0.3 * eye.pupil
@@ -407,7 +416,7 @@ enum FaceRenderer {
             case .sparkle:
                 let full = w * 1.2 * max(1, o)
                 let ball = Path(ellipseIn: CGRect(x: c.x - w * 0.6, y: c.y - full / 2, width: w * 1.2, height: full))
-                lid(&eyeContext, center: c, width: w * 1.2, full: full, open: o)
+                lid(&eyeContext, center: c, width: w * 1.2, full: full, open: o, mood: mood)
                 eyeContext.fill(ball, with: .color(tint))
                 eyeContext.clip(to: ball)
                 let r = w * 0.3 * eye.pupil
@@ -420,7 +429,7 @@ enum FaceRenderer {
                 let u = max(1, (w / 4).rounded())
                 let full = (u * 5 * max(1, o)).rounded()
                 let rect = CGRect(x: (c.x - u * 2).rounded(), y: (c.y - full / 2).rounded(), width: u * 4, height: full)
-                lid(&eyeContext, center: c, width: u * 4, full: full, open: o, step: u)
+                lid(&eyeContext, center: c, width: u * 4, full: full, open: o, mood: mood, step: u)
                 eyeContext.fill(Path(rect), with: .color(tint))
                 let px = rect.minX + u + (eye.look.x * u).rounded()
                 let py = rect.midY - u + (eye.look.y * u * 1.5).rounded()
@@ -432,7 +441,7 @@ enum FaceRenderer {
                 let at = CGPoint(x: c.x + eye.look.x * w * 0.14, y: c.y + eye.look.y * w * 0.12)
                 let full = d * max(1, o)
                 let ball = Path(ellipseIn: CGRect(x: at.x - d / 2, y: at.y - full / 2, width: d, height: full))
-                lid(&eyeContext, center: at, width: d, full: full, open: o)
+                lid(&eyeContext, center: at, width: d, full: full, open: o, mood: mood)
                 eyeContext.fill(ball, with: .color(tint))
                 let shine = d * 0.22
                 eyeContext.fill(Path(ellipseIn: CGRect(x: at.x - d * 0.28, y: at.y - full * 0.3, width: shine, height: shine)), with: .color(.white.opacity(0.6)))
@@ -440,11 +449,31 @@ enum FaceRenderer {
         }
     }
 
-    private static func lid(_ context: inout GraphicsContext, center c: CGPoint, width w: CGFloat, full: CGFloat, open o: Double, step: CGFloat = 0) {
-        guard o < 1 else { return }
-        var top = c.y - full / 2 + full * (1 - o)
-        if step > 0 { top = (top / step).rounded() * step }
-        context.clip(to: Path(CGRect(x: c.x - w, y: top, width: w * 2, height: full)))
+    private static func lid(_ context: inout GraphicsContext, center c: CGPoint, width w: CGFloat, full: CGFloat, open o: Double, mood: FaceMood, step: CGFloat = 0) {
+        guard o < 1 || mood.cheek > 0 else { return }
+        let cut = full * max(1 - o, mood.cheek)
+        var path = Path()
+        switch mood {
+        case .sassy:
+            var top = c.y - full / 2 + cut
+            if step > 0 { top = (top / step).rounded() * step }
+            path.addRect(CGRect(x: c.x - w, y: top, width: w * 2, height: full))
+        case .calm:
+            let top = c.y - full / 2 + cut
+            path.move(to: CGPoint(x: c.x - w, y: c.y + full))
+            path.addLine(to: CGPoint(x: c.x - w, y: top + cut * 0.6))
+            path.addQuadCurve(to: CGPoint(x: c.x + w, y: top + cut * 0.6), control: CGPoint(x: c.x, y: top - cut * 0.9))
+            path.addLine(to: CGPoint(x: c.x + w, y: c.y + full))
+            path.closeSubpath()
+        case .happy, .playful:
+            let bottom = c.y + full / 2 - cut
+            path.move(to: CGPoint(x: c.x - w, y: c.y - full))
+            path.addLine(to: CGPoint(x: c.x + w, y: c.y - full))
+            path.addLine(to: CGPoint(x: c.x + w, y: bottom + cut * 0.7))
+            path.addQuadCurve(to: CGPoint(x: c.x - w, y: bottom + cut * 0.7), control: CGPoint(x: c.x, y: bottom - cut * 1.1))
+            path.closeSubpath()
+        }
+        context.clip(to: path)
     }
 
     private static func pupilCenter(_ c: CGPoint, look: CGPoint, width w: CGFloat, full: CGFloat, radius r: CGFloat) -> CGPoint {
@@ -464,19 +493,21 @@ struct FridayFace: View {
     var colorOverride: EyeColor?
     @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
     @AppStorage(FaceSettings.colorKey) private var colorRaw = EyeColor.white.rawValue
+    @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @State private var brain = FaceBrain()
 
     var body: some View {
         let avatar = avatarOverride ?? EyeAvatar(rawValue: avatarRaw) ?? .classic
         let color = colorOverride ?? EyeColor(rawValue: colorRaw) ?? .white
+        let mood = FaceMood(rawValue: moodRaw) ?? .happy
         GeometryReader { geo in
             let local = geo.frame(in: .global)
             TimelineView(.animation(minimumInterval: inputs.phase == .idle ? 1.0 / 20.0 : nil, paused: reduceMotion)) { timeline in
                 let center = tracksPointer ? Self.screenPoint(local) : nil
                 Canvas { context, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
-                    let pose = brain.pose(at: t, inputs: inputs, center: center)
-                    FaceRenderer.draw(pose, t: t, in: &context, size: size, palette: palette, avatar: avatar, color: color)
+                    let pose = brain.pose(at: t, inputs: inputs, center: center, mood: mood)
+                    FaceRenderer.draw(pose, t: t, in: &context, size: size, palette: palette, avatar: avatar, color: color, mood: mood)
                 }
             }
         }
@@ -500,6 +531,6 @@ public struct FridayFacePreview: View {
     }
 
     public var body: some View {
-        FridayFace(inputs: FaceInputs(phase: .idle), reduceMotion: false, tracksPointer: false, avatarOverride: avatar, colorOverride: color)
+        FridayFace(inputs: FaceInputs(phase: .acting), reduceMotion: false, tracksPointer: false, avatarOverride: avatar, colorOverride: color)
     }
 }
