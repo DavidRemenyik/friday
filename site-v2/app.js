@@ -156,7 +156,7 @@ function buildHome() {
   const scenes = [intro, work, ...stories, last];
   document.body.append(...scenes, project);
 
-  const PATH = [[0, 0], [0.12, 0], [0.2, 0.25], [0.45, 0.25], [0.6, 0.5], [0.68, 0.5], [0.8, 0.75], [0.88, 0.75], [1, 1]];
+  const PATH = [[0, 0], [0.2, 0.25], [0.45, 0.25], [0.6, 0.5], [0.68, 0.5], [0.8, 0.75], [0.88, 0.75], [1, 1]];
   const KEY_STOPS = [0, 0.23, 0.29, 0.36, 0.42, 0.64, 0.84, 1];
   const toScene = (v) => {
     const i = PATH.findIndex(([at]) => v <= at);
@@ -164,7 +164,7 @@ function buildHome() {
     const [a, pa] = PATH[i - 1], [b, pb] = PATH[i];
     return pa + (pb - pa) * ((v - a) / (b - a));
   };
-  const sceneName = (v) => v < 0.07 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
+  const sceneName = (v) => v < 0.16 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
   const activeAt = (v) => Math.max(0, Math.min(items.length - 1, Math.floor((v - 0.2) / 0.25 * items.length)));
 
   let target = 0, current = 0, active = -1, open = null, running = false;
@@ -180,6 +180,9 @@ function buildHome() {
       scene?.setActiveScreen(active);
     }
     scene?.setProgress(toScene(current));
+    const lift = Math.min(current / 0.14, 1);
+    intro.style.setProperty("--lift", (lift * innerHeight * 0.45).toFixed(1));
+    intro.style.setProperty("--fade", (1 - lift).toFixed(3));
   };
   const frame = () => {
     const delta = target - current;

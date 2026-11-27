@@ -2147,7 +2147,7 @@ export function mountScene(canvas, options = {}) {
     intro.portraitMat.uniforms.uTime.value = elapsed;
     intro.portraitMat.uniforms.uDissolve.value = smoothstep(0.05, 0.18, p);
     intro.portraitMat.uniforms.uPointer.value.set(pointer.x, pointer.y);
-    intro.portraitMesh.position.y = 0.15 + smoothstep(0.03, 0.2, p) * 2.2;
+    intro.portraitMesh.position.y = 0.15 + smoothstep(0, 0.2, p) * 2.2;
 
     if (p < 0.26 && (reducedMotion || elapsed - lastFacePaint >= 1 / 30 || lastFacePaint < 0)) {
       intro.faceDriver.update(elapsed, Math.max(dt, 1 / 60), pointer.x, pointer.y, reducedMotion);
