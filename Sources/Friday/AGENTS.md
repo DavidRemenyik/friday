@@ -1,0 +1,48 @@
+# Sources/Friday - the app target
+
+Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, dashboard, selftests. Scored >15 (file count, symbol density, `Config` alone has ~100 references). The root file says what each main file does; this one covers how they connect.
+
+## WHERE TO LOOK
+| Task | Location | Notes |
+|------|----------|-------|
+| Add or change a tool | `Tools.swift` | see "Adding a tool" below |
+| Session-only tools | `Agent.swift` `perform` | `delegate_task`, `task_status`, `cancel_tasks`, `end_conversation`, `look_at_screen`, `ignore_audio` |
+| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
+| Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
+| Text chat | `Chat.swift` (loop), `ChatWindow.swift` (`ChatPanel`) | uses `Tools.declarations(live: false)` |
+| Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `firebaseAPIKey`, `project`, `voice`, `wakeWord`, `wakePhrase` |
+| Feature settings files | `Capture.swift` (`capture.json`), `Extensive.swift` (`extensive.json`) | JSON under `Config.home`, not UserDefaults |
+| Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
+| Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
+| Vertex calls | `Google.swift` `enum Vertex` (`generate`, `structured`), `actor GoogleAuth` | ADC from gcloud |
+| Gateway / sign-in | `Account.swift` | Firebase tokens in Keychain; see `server/AGENTS.md` |
+| MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
+| Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
+| Wake word | `WakeWord.swift` | macOS 26 gate |
+| System/mic transcripts for Extensive | `ExtensiveAudio.swift` | writes `audio_transcripts` in `activity.sqlite` |
+| Menu bar glyphs | `MenuIcons.swift` | |
+| Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | orange accent; chat blue lives in `FridayUI` |
+| Entry / CLI modes | `main.swift` (`--selftest`), `MCPServer.swift` (`--mcp`) | |
+| Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |
+
+## Adding a tool
+1. Declaration in `Tools.declarations(live:)` (live-only tools gated by the flag).
+2. Status label in the switch at the top of `Tools.swift`.
+3. Handler: device switch in `Tools.swift`, or `Agent.perform` for session-level tools.
+4. If it changes the screen, add it to `Tools.changesScreen` so Live gets a fresh frame.
+5. MCP exposure: a case in `MCPServer.swift` plus its client-facing text in `MCPRegistration.swift`.
+6. `Guide.swift` has its own topics; update the matching one.
+
+## CONVENTIONS
+- `@MainActor` on agent and UI classes (Agent, LiveSession, Account, Chat, Onboarding, Selftest, App). `GoogleAuth` and `Chronicle.Runner` are actors. Stores (`ActivityStore`, `Computer`, `Capture`) are `@unchecked Sendable` with their own lock or serial queue.
+- Tools return JSON error payloads and never throw across the Live boundary. Background passes log and retry on the next tick.
+- Singletons via `.shared` (`Memory`, `Capture`, `Today`, `ActivityStore`, `Computer`, `Account`, `Chat`, `Onboarding`).
+- Hotspots: `DashboardSettingsPages.swift` 1059, `Dashboard.swift` 870, `ChatWindow.swift` 752, `DashboardMemoryPages.swift` 743, `DashboardPages.swift` 653, `Agent.swift` 594, `Selftest.swift` 562.
+
+## ANTI-PATTERNS
+- Launching the app or the `mcp` selftest without `FRIDAY_REGISTER_HOME=<scratch>` rewrites the user's real MCP client configs; `mcp` refuses to run without both scratch homes.
+- To turn the wake word off for one QA process, pass `-wakeWord '<false/>'`; `NO`, `0` and `false` are ignored (`object as? Bool`).
+- A memory-write check reads the SQLite `memories` table alone, never a file that also contains `core.md`.
+- Never use `make new document` in TextEdit tests: untitled documents autosave to iCloud, and TextEdit cannot open inside a full-screen Space. It is localized here (`Tekstredigering`, `Uten navn`).
+- SourceKit shows stale "cannot find X" for newly added files; `swift build` is authoritative.
+- Run screen-grabbing selftests only when touching those files; the user dislikes tests taking over the screen.
