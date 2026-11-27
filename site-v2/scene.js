@@ -2419,6 +2419,7 @@ export function mountScene(canvas, options = {}) {
       scatterLast.tracking = false;
     }
 
+    const moving = Math.min(1, Math.hypot(windX, windY) / (unit * 1.5));
     const { rest, velocity, hide, hideBytes } = s;
     const off = s.offset.array;
     const life = s.life.array;
@@ -2431,7 +2432,7 @@ export function mountScene(canvas, options = {}) {
       const a = i * 3;
       const x = rest[a] + off[a];
       const y = rest[a + 1] + off[a + 1];
-      const strength = hit ? 1 - smoothstep(0, radius, Math.hypot(x - hit.x, y - hit.y)) : 0;
+      const strength = hit && moving > 0 ? (1 - smoothstep(0, radius, Math.hypot(x - hit.x, y - hit.y))) * moving : 0;
       const shown = life[i] > 0 ? 1 : 0;
       if (hide[i] !== shown) {
         hide[i] += (shown - hide[i]) * hideRate;
