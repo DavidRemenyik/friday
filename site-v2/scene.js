@@ -423,7 +423,7 @@ function createFaceCanvasDriver() {
     const ectx = paint.eyeCtx;
     ectx.clearRect(0, 0, eyeW, eyeH);
 
-    const lookTarget = { x: clamp(pointerX, -1, 1), y: clamp(-pointerY, -1, 1) };
+    const lookTarget = { x: clamp(pointerX, -1, 1), y: clamp(pointerY, -1, 1) };
     if (reducedMotion) {
       smoothLook.x = lookTarget.x;
       smoothLook.y = lookTarget.y;
@@ -716,7 +716,7 @@ function buildIntroRoom(disposables) {
         vHeat = aPushState.y;
 
         float yaw = uPointer.x * 0.14;
-        float pitch = -uPointer.y * 0.09;
+        float pitch = uPointer.y * 0.09;
         float cy = cos(yaw), syaw = sin(yaw);
         float cp = cos(pitch), sp = sin(pitch);
         vec3 p1 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
