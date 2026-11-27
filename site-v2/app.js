@@ -99,12 +99,28 @@ try {
 reveal();
 home?.start();
 window.FridayFace?.init();
+hello();
 
 addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (html.hasAttribute("data-menu-open")) setMenu(false);
   else home?.close();
 });
+
+function hello() {
+  const eye = "font: 700 14px/1.1 monospace; color: #adfaa7; text-shadow: 0 0 6px #adfaa7;";
+  const text = "font: 13px/1.6 monospace; color: #e6e6e6;";
+  const lines = [
+    ["  ▄██▄    ▄██▄", eye],
+    ["  ████    ████", eye],
+    ["  ▀██▀    ▀██▀", eye],
+    [" ", text],
+    ["Hi. You opened the console.", text],
+    ["If you're reading this, we should talk.", text],
+    ["Get in touch: kristianvastveit@gmail.com", `${text} color: #adfaa7; font-weight: 700;`],
+  ];
+  lines.forEach(([line, style], index) => setTimeout(() => console.log(`%c${line}`, style), reduced ? 0 : 400 + index * 260));
+}
 
 function buildHome() {
   const items = $$("#work article").map((article) => ({

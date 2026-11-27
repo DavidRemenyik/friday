@@ -20,5 +20,8 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - The page never names a model or cloud vendor: the cloud is "Friday Cloud".
 - No comments in code unless essential.
 
+## Deploy
+Production is the Cloudflare Worker `friday` (static assets, `wrangler.jsonc`), live at https://friday.kristian-218.workers.dev. From this folder run `env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy`. `.assetsignore` keeps this file and the config off the site; misses serve `404.html`.
+
 ## Check
 Serve the folder, open it in headless Chrome with GPU (`--headless --enable-gpu --use-angle=metal`), wait for `html[data-ready]`, then look at screenshots at 1440 and 390 wide. Twelve wheel steps of 900 px on the home page must pass through `body[data-scene]` values `intro`, `work`, `about`, `who`, `last`.
