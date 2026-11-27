@@ -135,6 +135,7 @@ private struct Clipboard {
         }
     }
     private struct Replacement { let text: String; var insert = false; var erase = 0 }
+    private struct Declined: Error { let reason: String }
 
     private func generate(_ r: Request) async throws -> Replacement {
         let t = r.target, s = t.text as NSString
@@ -152,7 +153,7 @@ private struct Clipboard {
             try Task.checkCancellation()
         }
         if r.scope == .reply, !fixture, image == nil, (reading?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
-            throw FridayError("Nothing here to reply to.")
+            throw Declined(reason: "nothing here to reply to")
         }
         let rows = ActivityStore.shared.rows("SELECT app,window_title,substr(content,1,600) AS excerpt FROM snapshots ORDER BY last_seen_at DESC LIMIT 4")
         let tail = before.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last
@@ -194,6 +195,7 @@ private struct Clipboard {
             replaces all of it. In a terminal running an agent, a reply is the user's next message to that agent.
             """, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], timeout: 8)
         if reply["operation"] as? String == "none" {
+            if r.scope == .reply { throw Declined(reason: reply["text"] as? String ?? "") }
             throw FridayError((reply["text"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Nothing here to write.")
         }
         guard let text = reply["text"] as? String, let op = reply["operation"] as? String,
@@ -255,6 +257,13 @@ private struct Clipboard {
                 }
             } catch {
                 if Task.isCancelled { log("cancelled"); return }
+                if let declined = error as? Declined {
+                    log("nothing to reply to (\(declined.reason)), opened the edit bar")
+                    work = nil
+                    overlay.hideIndicator()
+                    edit(t.el)
+                    return
+                }
                 let message = (error as? FridayError)?.message ?? "Couldn’t finish writing. Try again."
                 log("stopped: \(message)\((error as? FridayError) == nil ? " [\(error)]" : "")")
                 overlay.dismissEditor()
