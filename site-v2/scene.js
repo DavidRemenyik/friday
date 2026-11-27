@@ -1416,6 +1416,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
       uMap: { value: lastCardTexture },
       uFill: { value: 0 },
       uDrift: { value: new THREE.Vector2(0, 0) },
+      uShift: { value: 0 },
       uHide: { value: null },
     },
     vertexShader: `
@@ -1429,16 +1430,17 @@ function buildCanyonSection(lastCardTexture, disposables) {
       uniform sampler2D uMap;
       uniform sampler2D uHide;
       uniform float uFill;
+      uniform float uShift;
       uniform vec2 uDrift;
       varying vec2 vUv;
       void main() {
         vec2 fromCenter = vUv * 2.0 - 1.0;
-        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + uDrift * uFill * (0.7 + 0.3 * dot(fromCenter, fromCenter));
+        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + (uDrift * (0.7 + 0.3 * dot(fromCenter, fromCenter)) + vec2(uShift, 0.0)) * uFill;
         vec3 col = texture2D(uMap, clamp(uv, 0.002, 0.998)).rgb;
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 mood = mix(col, vec3(lum), 0.35) * 0.34;
+        vec3 mood = mix(vec3(lum), col, 1.3) * 1.7;
         vec2 c = vUv * 2.0 - 1.0;
-        float innerVig = 1.0 - 0.55 * smoothstep(0.18, 1.35, dot(c, c));
+        float innerVig = 1.0 - 0.4 * smoothstep(0.5, 1.6, dot(c, c));
         mood *= innerVig;
         gl_FragColor = vec4(mix(col, mood, uFill) * (1.0 - texture2D(uHide, vUv).r * uFill), 1.0);
       }
@@ -1483,6 +1485,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
       uMap: { value: lastCardTexture },
       uFill: cardMat.uniforms.uFill,
       uDrift: cardMat.uniforms.uDrift,
+      uShift: cardMat.uniforms.uShift,
       uPointSize: { value: 12 },
     },
     vertexShader: `
@@ -1502,6 +1505,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
     fragmentShader: `
       uniform sampler2D uMap;
       uniform float uFill;
+      uniform float uShift;
       uniform vec2 uDrift;
       varying vec2 vUv;
       varying float vLife;
@@ -1510,11 +1514,11 @@ function buildCanyonSection(lastCardTexture, disposables) {
         float alpha = smoothstep(0.0, 0.05, vLife) * (1.0 - smoothstep(0.95, 1.0, vLife)) * smoothstep(0.5, 0.2, d);
         if (alpha < 0.01) discard;
         vec2 fromCenter = vUv * 2.0 - 1.0;
-        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + uDrift * uFill * (0.7 + 0.3 * dot(fromCenter, fromCenter));
+        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + (uDrift * (0.7 + 0.3 * dot(fromCenter, fromCenter)) + vec2(uShift, 0.0)) * uFill;
         vec3 col = texture2D(uMap, clamp(uv, 0.002, 0.998)).rgb;
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 mood = mix(col, vec3(lum), 0.35) * 0.34;
-        gl_FragColor = vec4(mix(col, mood, uFill * 0.3) * pow(1.0 + vLife * 6.0, 1.0 / 2.4), alpha);
+        vec3 mood = mix(vec3(lum), col, 1.3) * 1.7;
+        gl_FragColor = vec4(mix(col, mood, uFill) * pow(1.0 + vLife * 6.0, 1.0 / 2.4), alpha);
       }
     `,
   });
@@ -2024,7 +2028,11 @@ export function mountScene(canvas, options = {}) {
     intro = buildIntroRoom(disposables);
     work = buildWorkSection(screens, screenTextures, disposables);
     corridor = buildCorridorSection(disposables);
-    canyon = buildCanyonSection(screenTextures[0][0], disposables);
+    const lastTexture = texLoader.load(new URL("./media/last.jpg", import.meta.url).href, () => requestRender());
+    lastTexture.colorSpace = THREE.SRGBColorSpace;
+    lastTexture.anisotropy = 4;
+    disposables.push(lastTexture);
+    canyon = buildCanyonSection(lastTexture, disposables);
     openGallery = buildOpenGalleryScene(disposables);
 
     homeScene.add(intro.group, work.group, corridor.group, canyon.group);
@@ -2188,6 +2196,7 @@ export function mountScene(canvas, options = {}) {
       const driftX = (reducedMotion ? 0 : Math.sin(elapsed * 0.28) * 0.012) + pointer.x * 0.052;
       const driftY = (reducedMotion ? 0 : Math.cos(elapsed * 0.22) * 0.009) - pointer.y * 0.04;
       canyon.cardMat.uniforms.uDrift.value.set(driftX, driftY);
+      canyon.cardMat.uniforms.uShift.value = isPortrait ? -0.27 : 0;
     }
 
     let lightScene = 0;
