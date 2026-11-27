@@ -118,13 +118,13 @@ final class Account: ObservableObject {
         return try await task.value
     }
 
-    func request(_ path: String, body: Data? = nil) async throws -> Data {
+    func request(_ path: String, body: Data? = nil, timeout: Double = 120) async throws -> Data {
         guard let gateway = Config.gatewayURL else { throw FridayError("Friday gateway is not configured") }
         let token = try await idToken()
         try Task.checkCancellation()
         var request = URLRequest(url: gateway.appendingPathComponent("v1").appendingPathComponent(path))
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

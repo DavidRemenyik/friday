@@ -37,9 +37,9 @@ actor GoogleAuth {
 }
 
 enum Vertex {
-    static func generate(model: String, body: JSON) async throws -> JSON {
+    static func generate(model: String, body: JSON, timeout: Double = 120) async throws -> JSON {
         if await Config.mode == .account {
-            let data = try await Account.shared.request("generate", body: encodeJSON(["model": model, "body": body]))
+            let data = try await Account.shared.request("generate", body: encodeJSON(["model": model, "body": body]), timeout: timeout)
             guard let reply = decodeJSON(data) else {
                 throw FridayError("Friday gateway returned an unreadable reply")
             }
@@ -49,7 +49,7 @@ enum Vertex {
         let address = "https://aiplatform.googleapis.com/v1/projects/\(Config.project)/locations/global/publishers/google/models/\(model):generateContent"
         var request = URLRequest(url: URL(string: address)!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -73,12 +73,13 @@ enum Vertex {
         return parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined()
     }
 
-    static func structured(model: String, instruction: String, prompt: String) async throws -> JSON {
+    static func structured(model: String, instruction: String, prompt: String, images: [Data] = [], timeout: Double = 120) async throws -> JSON {
+        let parts: [JSON] = [["text": prompt]] + images.map { ["inlineData": ["mimeType": "image/jpeg", "data": $0.base64EncodedString()]] }
         let reply = try await generate(model: model, body: [
             "systemInstruction": ["parts": [["text": instruction]]],
-            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "contents": [["role": "user", "parts": parts]],
             "generationConfig": ["responseMimeType": "application/json"],
-        ])
+        ], timeout: timeout)
         let raw = text(of: content(of: reply))
         guard let parsed = decodeJSON(Data(raw.utf8)) else {
             throw FridayError("Vertex \(model) did not return JSON: \(raw.prefix(200))")
