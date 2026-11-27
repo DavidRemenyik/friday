@@ -17,6 +17,7 @@ final class LiveSession {
     }
 
     var onEvent: (Event) -> Void = { _ in }
+    var holdsTurns: @MainActor () -> Bool = { false }
     private(set) var reconnects = 0
     private(set) var isReady = false
 
@@ -87,7 +88,7 @@ final class LiveSession {
 
     private func setup(accountModel: String?) -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
-        return [
+        var setup: JSON = [
             "model": accountModel.map { "models/\($0)" }
                 ?? "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
             "generationConfig": [
@@ -101,6 +102,8 @@ final class LiveSession {
             "contextWindowCompression": ["slidingWindow": JSON()],
             "sessionResumption": resumption,
         ]
+        if holdsTurns() { setup["realtimeInputConfig"] = ["automaticActivityDetection": ["silenceDurationMs": 60000]] }
+        return setup
     }
 
     private func accountConnection() async throws -> (request: URLRequest, model: String, expiresAt: Date) {

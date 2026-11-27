@@ -251,9 +251,11 @@ final class Selftest {
         }
         await feed(first.prefix(late(first)))
         agent.talkKeyDown()
-        await feed(Data(first.dropFirst(late(first))))
+        await feed(Data(first.dropFirst(late(first))) + Data(count: 48000))
+        let early = await exchange(4)
+        print("while the key was held after a pause: \(early.map { "answered \"\($0.assistant)\"" } ?? "quiet")")
         agent.talkKeyUp()
-        guard let one = await exchange(30) else {
+        guard early == nil, let one = await exchange(30) else {
             print("no answer after the first hold")
             return false
         }

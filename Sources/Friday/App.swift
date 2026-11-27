@@ -59,14 +59,15 @@ import ServiceManagement
         }
     }
 
-    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping (AXUIElement?) -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
         let writer = Writer.shared
         var gesture = Gesture()
         var timer: DispatchWorkItem?
         func perform(_ actions: [Action]) {
             for action in actions {
                 switch action {
-                case .press: pressed()
+                case .press:
+                    if case .field(let field)? = gesture.down?.route { pressed(field) } else { pressed(nil) }
                 case .release(let held): released(held)
                 case .cancel: cancelled()
                 case .write(let field): writer.tap(field)
@@ -148,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TalkKey.install(ready: { [weak self] in self?.checkAccessibility() ?? false },
                         active: { [weak self] in self?.agent.isActive ?? false },
                         stop: { [weak self] in self?.agent.stopEverything() },
-                        pressed: { [weak self] in self?.agent.talkKeyDown() },
+                        pressed: { [weak self] field in self?.agent.talkKeyDown(field: field) },
                         released: { [weak self] held in self?.agent.talkKeyUp(held: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
 

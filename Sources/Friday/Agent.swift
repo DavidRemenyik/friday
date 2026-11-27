@@ -37,6 +37,7 @@ final class Agent {
     private var keyPressedAt: Date?
     private var activeAtPress = false
     private var pendingAudio = Data()
+    private var fieldApp: String?
     private static let holdThreshold: TimeInterval = 0.4
     private static let pendingLimit = 16000 * 2 * 10
     private var lastInputAt: Date?
@@ -132,7 +133,7 @@ final class Agent {
         state.micClosed = isActive && !micOpen
     }
 
-    func talkKeyDown() {
+    func talkKeyDown(field: AXUIElement? = nil) {
         guard !keyHeld else { return }
         keyHeld = true
         defer { showMicrophone() }
@@ -143,6 +144,10 @@ final class Agent {
         let preroll = Data(recentAudio.suffix(Agent.keyPreroll))
         recentAudio = Data()
         if !isActive {
+            var pid: pid_t = 0
+            if let field, AXUIElementGetPid(field, &pid) == .success {
+                fieldApp = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "an app"
+            }
             start()
             pendingAudio = preroll
         } else if pushToTalk {
@@ -214,7 +219,13 @@ final class Agent {
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIdle() }
         }
-        let session = LiveSession(instruction: Persona.instruction(), declarations: Tools.declarations(live: true))
+        let field = fieldApp.map { "\n\nThis conversation began with the talk key held in a text field in \($0). Unless the user clearly asks for something else, what they say is what belongs in that field: write it the way they would (their language and tone, without filler words, as a reply if they describe one), type it there with type_text, never press return or send, and confirm in a few words." } ?? ""
+        fieldApp = nil
+        let session = LiveSession(instruction: Persona.instruction() + field, declarations: Tools.declarations(live: true))
+        session.holdsTurns = { [weak self] in
+            guard let self else { return false }
+            return self.pushToTalk || (self.keyHeld && !self.activeAtPress)
+        }
         session.onEvent = { [weak self] event in self?.handle(event) }
         self.session = session
         session.open()

@@ -32,6 +32,7 @@ enum Guide {
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
+            Hold right ⌥ in a field and say what to write: Friday types it there in your words and tone, without sending. \
             Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
             right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
