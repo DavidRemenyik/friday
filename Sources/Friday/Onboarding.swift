@@ -16,6 +16,7 @@ final class Onboarding {
         var activated = false
         var completedAt: Date?
         var autostartSeeded = false
+        var splashShown: Bool?
     }
 
     private let file: URL
@@ -51,26 +52,31 @@ final class Onboarding {
             save()
         }
         if progress.memoryAllowed && !progress.memorySeeded { seedAfterConsent() }
-        watch()
+        if isNeeded && progress.splashShown != true {
+            progress.splashShown = true
+            save()
+            Splash.show { [weak self] in self?.watch() }
+        } else {
+            watch()
+        }
     }
 
     func noteExchange() {
         guard isNeeded, essentialsReady else { return }
         progress.steps["memory"] = true
         progress.activated = true
-        progress.steps["lesson"] = true
         progress.completedAt = Date()
         save()
         dismiss()
-        Proactive.shared.nudge("Friday now remembers what you work on locally. Try asking “what was I doing this morning?” — and you can turn on Extensive capture in Dashboard > Privacy.")
+        Proactive.shared.nudge("You're set. Ask me “what was I doing this morning?” anytime.")
     }
 
     func replay() {
         progress.activated = false
         progress.completedAt = nil
-        progress.steps["lesson"] = false
         save()
-        watch()
+        dismiss()
+        Splash.show { [weak self] in self?.watch() }
     }
 
     private func watch() {
@@ -94,7 +100,7 @@ final class Onboarding {
         polling = nil
         lessonReady = false
         state?.onboarding = []
-        state?.onboardingHint = ""
+        state?.onboardingLesson = false
     }
 
     private func refresh() {
@@ -113,20 +119,16 @@ final class Onboarding {
         let memory = progress.steps["memory"] == true
         essentialsReady = mic == .authorized && screen && accessibility && account
         let ready = essentialsReady && memory
-        let memoryDetail = progress.memorySeeded ? "Saved. Friday remembers notes, conversations, and active windows locally." :
-            memory ? "Skipped identity seed. Friday still remembers conversations and active windows locally." :
-            progress.memoryAllowed ? "Saving your identity…" :
-            "Friday remembers conversations and active windows locally. Also seed your name from git and this Mac?"
         let rows = [
-            OnboardingItem(id: "microphone", title: "Microphone", detail: "Lets Friday hear you.", done: mic == .authorized,
+            OnboardingItem(id: "microphone", title: "Microphone", detail: "", done: mic == .authorized,
                            actionTitle: mic == .authorized ? nil : mic == .notDetermined ? "Allow" : "Open Settings"),
-            permission("screen", "Screen Recording", "Lets Friday see your screen.", screen),
-            permission("accessibility", "Accessibility", "Lets Friday control apps when you ask.", accessibility),
-            OnboardingItem(id: "account", title: "Account", detail: signedIn ? "Signed in" : project.isEmpty ? "Sign in for free" : "Google Cloud project: \(project)",
-                           done: account, actionTitle: account ? nil : "Sign in for free"),
-            OnboardingItem(id: "memory", title: "Memory", detail: memoryDetail, done: memory,
-                           actionTitle: memory || progress.memoryAllowed ? nil : "Yes"),
-            OnboardingItem(id: "lesson", title: "Try Friday", detail: ready ? "Your turn." : "Finish the checklist to try it live.")
+            permission("screen", "Screen Recording", screen),
+            permission("accessibility", "Accessibility", accessibility),
+            OnboardingItem(id: "account", title: "Account", detail: signedIn ? "Signed in" : project.isEmpty ? "" : project,
+                           done: account, actionTitle: account ? nil : "Sign in"),
+            OnboardingItem(id: "memory", title: memory ? "Memory" : progress.memoryAllowed ? "Getting to know you…" : "Remember your name?",
+                           detail: memory || progress.memoryAllowed ? "" : "From git and this Mac", done: memory,
+                           actionTitle: memory || progress.memoryAllowed ? nil : "Yes")
         ]
         let steps = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.done) })
         let requested = progress.requested.union(["screen", "accessibility"].filter { steps[$0] == true })
@@ -135,16 +137,16 @@ final class Onboarding {
             progress.requested = requested
             save()
         }
-        if state.onboarding != rows { state.onboarding = rows }
-        let hint = ready ? "Hold the right ⌥ key and ask me anything, for example “What can you do?” Then release to hear my answer." : ""
-        if state.onboardingHint != hint { state.onboardingHint = hint }
+        let shown = ready ? [] : rows
+        if state.onboarding != shown { state.onboarding = shown }
+        if state.onboardingLesson != ready { state.onboardingLesson = ready }
         let justReady = ready && !lessonReady
         lessonReady = ready
         if justReady { beginLesson() }
     }
 
-    private func permission(_ id: String, _ title: String, _ detail: String, _ granted: Bool) -> OnboardingItem {
-        OnboardingItem(id: id, title: title, detail: detail, done: granted,
+    private func permission(_ id: String, _ title: String, _ granted: Bool) -> OnboardingItem {
+        OnboardingItem(id: id, title: title, detail: "", done: granted,
                        actionTitle: granted ? nil : progress.requested.contains(id) ? "Open Settings" : "Allow")
     }
 
@@ -264,16 +266,17 @@ final class Onboarding {
         onboarding.isSignedIn = { true }
         onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "")
         guard state.onboarding.first(where: { $0.id == "account" })?.detail == "Signed in",
-              state.onboardingHint.isEmpty, lessons == 0 else { return false }
+              !state.onboardingLesson, lessons == 0 else { return false }
         onboarding.isSignedIn = { false }
         onboarding.chooseMemory(allow: false)
         onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
         onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
-        guard lessons == 1, !state.onboardingHint.isEmpty, state.onboarding.filter(\.done).count == 5 else { return false }
+        guard lessons == 1, state.onboardingLesson, state.onboarding.isEmpty,
+              onboarding.progress.steps.values.filter({ $0 }).count == 5 else { return false }
         onboarding.noteExchange()
         let reloaded = Onboarding(file: file)
         guard !reloaded.isNeeded, reloaded.progress.activated, !reloaded.progress.memorySeeded,
-              state.onboarding.isEmpty, state.onboardingHint.isEmpty else { return false }
+              state.onboarding.isEmpty, !state.onboardingLesson else { return false }
         reloaded.replay()
         guard reloaded.isNeeded, !reloaded.progress.activated, reloaded.progress.steps["memory"] == true else { return false }
 

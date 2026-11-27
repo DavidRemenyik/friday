@@ -824,7 +824,6 @@ struct IslandRootView: View {
     private var onboardingContent: some View {
         let doneCount = state.onboarding.filter(\.done).count
         let total = state.onboarding.count
-        let hint = state.onboardingHint.trimmingCharacters(in: .whitespacesAndNewlines)
         let sidePad = layout.isVerticalEdge ? 0 : layout.earRadius
         let topPad = layout.isHardwareNotch ? notchHeight : (layout.isVerticalEdge ? layout.earRadius : 0)
         let botPad = layout.isVerticalEdge ? layout.earRadius : 0
@@ -834,6 +833,11 @@ struct IslandRootView: View {
                 Color.clear.frame(height: topPad)
             }
 
+            if state.onboardingLesson {
+                OptionKeyLesson(palette: palette, reduceMotion: reduceMotion)
+                    .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
+                    .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
+            } else {
             HStack {
                 HStack(spacing: 6) {
                     face()
@@ -864,28 +868,9 @@ struct IslandRootView: View {
                 }
             }
             .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-
-            if !hint.isEmpty {
-                Rectangle()
-                    .fill(palette.divider)
-                    .frame(height: 1)
-                    .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-                    .padding(.top, 2)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(palette.accentSystemLight)
-                    Text(hint)
-                        .font(IslandTheme.Typography.hint)
-                        .foregroundStyle(palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-                .padding(.bottom, botPad + IslandTheme.Spacing.md)
-            } else {
-                Spacer().frame(height: botPad + IslandTheme.Spacing.sm)
             }
+
+            Spacer().frame(height: botPad + IslandTheme.Spacing.sm)
         }
         .background(
             GeometryReader { geo in

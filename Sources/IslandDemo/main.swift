@@ -14,6 +14,8 @@ private struct DemoOptions {
     var animateHoverDelay: TimeInterval?
     var animateComposeDelay: TimeInterval?
     var onboarding = false
+    var lesson = false
+    var splash = false
     var today = false
     var nudge = false
     var micClosed = false
@@ -29,7 +31,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || today || nudge || micClosed
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson || splash || today || nudge || micClosed
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -98,6 +100,10 @@ private struct DemoOptions {
                 }
             case "--onboarding":
                 opts.onboarding = true
+            case "--lesson":
+                opts.lesson = true
+            case "--splash":
+                opts.splash = true
             case "--today":
                 opts.today = true
             case "--nudge":
@@ -317,13 +323,16 @@ MainActor.assumeIsolated {
 
     if options.onboarding {
         state.onboarding = [
-            OnboardingItem(id: "microphone", title: "Microphone", detail: "Needed to hear you speak", done: true),
-            OnboardingItem(id: "screen", title: "Screen Recording", detail: "Lets Friday see what you're looking at", done: true),
-            OnboardingItem(id: "accessibility", title: "Accessibility", detail: "Allows clicking and typing in apps", done: false, actionTitle: "Grant"),
-            OnboardingItem(id: "account", title: "Sign in", detail: "Connect your Friday account", done: false, actionTitle: "Sign in"),
-            OnboardingItem(id: "memory", title: "Personalize memory", detail: "Seed from git, name and local projects", done: false, actionTitle: "Yes"),
+            OnboardingItem(id: "microphone", title: "Microphone", detail: "", done: true),
+            OnboardingItem(id: "screen", title: "Screen Recording", detail: "", done: true),
+            OnboardingItem(id: "accessibility", title: "Accessibility", detail: "", done: false, actionTitle: "Allow"),
+            OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
+            OnboardingItem(id: "memory", title: "Remember your name?", detail: "From git and this Mac", done: false, actionTitle: "Yes"),
         ]
-        state.onboardingHint = "Hold right ⌥ and ask me anything"
+    }
+    state.onboardingLesson = options.lesson
+    if options.splash {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Splash.show() }
     }
 
     if options.today {

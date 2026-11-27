@@ -250,6 +250,7 @@ private struct Clipboard {
                     log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
                     if instruction != nil { overlay.resumeEditor() }
+                    Onboarding.shared.noteExchange()
                 } else {
                     log("left result on clipboard, edit unconfirmed")
                     overlay.dismissEditor()

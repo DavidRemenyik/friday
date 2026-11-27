@@ -112,10 +112,9 @@ struct IslandSurfaceLayout: Equatable {
         if hasOnboarding {
             let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
             let w = IslandTheme.Size.onboardingWidth
-            let estimatedRows = CGFloat(state.onboarding.count) * 48
-            let hintH: CGFloat = state.onboardingHint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 38
+            let estimatedRows = state.onboardingLesson ? 196 : CGFloat(state.onboarding.count) * 40
             let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
-            let fallbackH = headerH + estimatedRows + hintH + 22
+            let fallbackH = headerH + estimatedRows + 22
             let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)
             let totalW = isVerticalEdge ? w : w + ear * 2
             let totalH = isVerticalEdge ? h + ear * 2 : h
@@ -768,7 +767,7 @@ public final class IslandController {
             state.$micClosed.map { _ in () }.eraseToAnyPublisher(),
             state.$nudge.map { _ in () }.eraseToAnyPublisher(),
             state.$onboarding.map { _ in () }.eraseToAnyPublisher(),
-            state.$onboardingHint.map { _ in () }.eraseToAnyPublisher(),
+            state.$onboardingLesson.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
             state.$runningTasks.map { _ in () }.eraseToAnyPublisher(),
