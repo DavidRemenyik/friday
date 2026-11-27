@@ -18,7 +18,8 @@ enum Guide {
             Hold again for the next question; tap to end. She keeps the half second before the press, so start speaking as you press. \
             While no conversation is open and the cursor is in a text field of another app, a tap writes there instead \
             (see the write section); a hold still talks. During a conversation the key always talks or ends it. \
-            Option shortcuts like ⌥2 for @ still type normally. \
+            Option shortcuts like ⌥2 for @ still type normally and never wake her. Without Accessibility the key is off, \
+            and the drop shows a message with a link to the setting. \
             Hold right ⌥ and press Esc to stop the conversation and all running background tasks. \
             Or just say "Hey Friday": she listens for her wake phrase on the Mac itself and opens a conversation when she hears it. \
             Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \

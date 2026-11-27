@@ -15,7 +15,7 @@ import ServiceManagement
         var first: (field: AXUIElement, deadline: Double)?
         var second = false, chord = false, started = false
         var deadline: Double? {
-            if let down, !started, !chord { return down.time + (down.route == .voice ? 0.15 : 0.4) }
+            if let down, !started, !chord { return down.time + 0.4 }
             return first?.deadline
         }
         mutating func tick(_ time: Double) -> [Action] {
@@ -46,7 +46,7 @@ import ServiceManagement
             self.down = nil
             guard !chord else { return [] }
             if started {
-                return actions + [down.route == .editor ? .submit : .release(down.route != .voice)]
+                return actions + [down.route == .editor ? .submit : .release(true)]
             }
             switch down.route {
             case .voice: return [.press, .release(false)]
@@ -59,7 +59,7 @@ import ServiceManagement
         }
     }
 
-    static func install(active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
         let writer = Writer.shared
         var gesture = Gesture()
         var timer: DispatchWorkItem?
@@ -82,7 +82,8 @@ import ServiceManagement
                 guard gesture.down != nil || gesture.first != nil else { return }
                 perform(gesture.shortcut())
                 if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape), gesture.down != nil { stop() }
-            } else if gesture.down == nil {
+            } else if event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0 {
+                guard gesture.down == nil, ready() else { return }
                 let route: Route = writer.overlay.editing ? .editor : active() ? .voice : writer.focused().map(Route.field) ?? .voice
                 perform(gesture.press(route, event.timestamp))
                 if !event.modifierFlags.intersection([.shift, .control, .command, .function]).isEmpty { perform(gesture.shortcut()) }
@@ -143,10 +144,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Friday")
         }
 
-        TalkKey.install(active: { [weak self] in self?.agent.isActive ?? false },
+        TalkKey.install(ready: { [weak self] in self?.checkAccessibility() ?? false },
+                        active: { [weak self] in self?.agent.isActive ?? false },
                         stop: { [weak self] in self?.agent.stopEverything() },
                         pressed: { [weak self] in self?.agent.talkKeyDown() },
-                        released: { [weak self] held in self?.agent.talkKeyUp(heldInField: held) },
+                        released: { [weak self] held in self?.agent.talkKeyUp(held: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
@@ -170,6 +172,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
         if !launchedAtLogin && !Onboarding.shared.isNeeded { agent.start() }
+        if !checkAccessibility() { Log.write("app: Accessibility is not granted; the talk key is off") }
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self?.checkAccessibility() }
+        }
+    }
+
+    private static let accessibilityWarning = "I need Accessibility to tell the right ⌥ key from shortcuts and to use your apps, so the key is off. If Friday is already switched on there, remove her with − and add her again. [Open Accessibility settings](x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility)"
+
+    private func checkAccessibility() -> Bool {
+        let trusted = Computer.isTrusted
+        if trusted, agent.state.nudge == Self.accessibilityWarning { agent.state.nudge = "" }
+        if !trusted, !Onboarding.shared.isNeeded { agent.state.nudge = Self.accessibilityWarning }
+        return trusted
     }
 
     func menuWillOpen(_ menu: NSMenu) { menuIcons.start() }

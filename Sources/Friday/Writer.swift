@@ -27,6 +27,14 @@ private extension AXUIElement {
         }
     }
 
+    var frame: CGRect {
+        var rect = CGRect.zero
+        if let point: AXValue = read(kAXPositionAttribute) { AXValueGetValue(point, .cgPoint, &rect.origin) }
+        if let size: AXValue = read(kAXSizeAttribute) { AXValueGetValue(size, .cgSize, &rect.size) }
+        rect.origin.y = (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY
+        return rect
+    }
+
     var anchor: CGRect {
         var rect = CGRect.zero
         var out: CFTypeRef?
@@ -35,10 +43,7 @@ private extension AXUIElement {
            let out, CFGetTypeID(out) == AXValueGetTypeID() {
             _ = AXValueGetValue(out as! AXValue, .cgRect, &rect)
         }
-        if rect.height <= 0 {
-            if let point: AXValue = read(kAXPositionAttribute) { AXValueGetValue(point, .cgPoint, &rect.origin) }
-            if let size: AXValue = read(kAXSizeAttribute) { AXValueGetValue(size, .cgSize, &rect.size) }
-        }
+        guard rect.height > 0 else { return frame }
         rect.origin.y = (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY
         return rect
     }
@@ -77,32 +82,35 @@ private struct Clipboard {
     func focused() -> AXUIElement? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               fixture == (pid == getpid()) else { return nil }
-        let system = AXUIElementCreateSystemWide()
-        guard let el: AXUIElement = system.read(kAXFocusedUIElementAttribute) else { return nil }
+        guard let el: AXUIElement = AXUIElementCreateApplication(pid).read(kAXFocusedUIElementAttribute) else { return nil }
         var owner: pid_t = 0
         guard AXUIElementGetPid(el, &owner) == .success, owner == pid else { return nil }
         if el.secure { return el }
         var settable = DarwinBoolean(false)
         AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable)
         guard let role: String = el.read(kAXRoleAttribute),
-              (["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || settable.boolValue),
-              el.selection != nil else { return nil }
+              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || (settable.boolValue && el.selection != nil)
+        else { return nil }
         return el
     }
 
     private struct Target {
         let el: AXUIElement, pid: pid_t, text: String, selection: NSRange, rect: CGRect
+        var paste = false
     }
 
     private func snapshot(_ el: AXUIElement) -> Target? {
         guard focused() == el else { return nil }
-        let rect = el.anchor
-        guard !el.secure else { status("Friday doesn’t read password fields.", rect); return nil }
+        guard !el.secure else { status("Friday doesn’t read password fields.", el.anchor); return nil }
         var pid: pid_t = 0
-        guard AXUIElementGetPid(el, &pid) == .success, let text: String = el.read(kAXValueAttribute),
-              let r = el.selection, r.location <= text.utf16.count, r.length <= text.utf16.count - r.location
-        else { status("This field couldn’t be read.", rect); return nil }
-        return Target(el: el, pid: pid, text: text, selection: r, rect: rect)
+        guard AXUIElementGetPid(el, &pid) == .success else { return nil }
+        var settable = DarwinBoolean(false)
+        AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable)
+        if settable.boolValue, let text: String = el.read(kAXValueAttribute),
+           let r = el.selection, r.location <= text.utf16.count, r.length <= text.utf16.count - r.location {
+            return Target(el: el, pid: pid, text: text, selection: r, rect: el.anchor)
+        }
+        return Target(el: el, pid: pid, text: "", selection: NSRange(location: 0, length: 0), rect: el.frame, paste: true)
     }
 
     private enum Scope: String { case reply, selection, ask, edit, draft }
@@ -158,7 +166,8 @@ private struct Clipboard {
             Return JSON { "operation": "replace", "insert" or "none", "text": the literal text only }.
             Pick the first rule that applies:
             1. scope selection: replace; text is the rewritten highlight only, following the instruction if one is given.
-            2. scope edit: replace; text is the whole draft changed as the instruction says.
+            2. scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction
+               asks for when the field is empty.
             3. scope ask: replace; text is the answer to the /f line and replaces that line only.
             4. scope reply: replace; text is the user's next reply to the conversation, message or page shown in window.
             5. scope draft and the field is a request to you (a message addressed to Friday, or an instruction describing
@@ -250,6 +259,14 @@ private struct Clipboard {
             return t.el.read(kAXValueAttribute)
         }
         func copied() -> Bool { _ = Clipboard.put(text); return false }
+        if t.paste {
+            guard focused() == t.el else { return copied() }
+            let old = Clipboard(), revision = Clipboard.put(text)
+            defer { if NSPasteboard.general.changeCount == revision { old.restore() } }
+            sendCommand(CGKeyCode(kVK_ANSI_V), to: nil)
+            try await Task.sleep(for: .milliseconds(300))
+            return true
+        }
         guard value() == t.text, t.el.selection == t.selection else { return copied() }
         if expected == t.text { return true }
         t.el.select(range)
@@ -285,12 +302,12 @@ private struct Clipboard {
         return false
     }
 
-    private func sendCommand(_ key: CGKeyCode, to pid: pid_t) {
+    private func sendCommand(_ key: CGKeyCode, to pid: pid_t?) {
         let source = CGEventSource(stateID: .privateState)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
             event?.flags = .maskCommand
-            event?.postToPid(pid)
+            if let pid { event?.postToPid(pid) } else { event?.post(tap: .cghidEventTap) }
         }
     }
 }
@@ -311,7 +328,8 @@ extension Writer {
             gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },
             gesture("tap without field", [[], [.press, .release(false)]]) { [$0.press(.voice, 0), $0.release(0.05)] },
-            gesture("voice hold", [[], [.press], [.release(false)]]) { [$0.press(.voice, 0), $0.tick(0.16), $0.release(1)] },
+            gesture("voice hold", [[], [.press], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
+            gesture("slow chord", [[], [], [], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
         ].allSatisfy { $0 }
 
         func until(_ condition: () -> Bool) async -> Bool {

@@ -13,7 +13,7 @@ open /Applications/Friday.app
 - **Tap right Option** to open a conversation with the microphone on; tap again to end it.
 - **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. The conversation stays open for the next hold; a tap ends it. She keeps the half second before the press, so start speaking as you press. Use this when other people are talking nearby.
 - **In a text field**, while no conversation is open, a tap writes there instead (see Write anywhere) and a hold still talks. During a conversation the key always talks or ends it, wherever the cursor is.
-- Option shortcuts such as Option-2 for @ still type normally.
+- Option shortcuts such as Option-2 for @ still type normally and never wake her. Without Accessibility the key is off and the drop shows a message with a link to the setting; if Friday is already switched on there after a signing change, remove her and add her again.
 - **Say "Hey Friday"** to open a conversation hands-free. The wake word runs on the Mac with Apple's on-device speech model (macOS 26 or later, English); no audio leaves the Mac until she wakes. Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or toggle it from the menu.
 - A conversation closes by itself after 30 seconds of quiet, or after three turns of only background noise (TV, music, other people).
 - **Hold right Option and press Esc** to stop everything, including background tasks.
