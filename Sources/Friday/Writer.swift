@@ -134,7 +134,7 @@ private struct Clipboard {
             }
         }
     }
-    private struct Replacement { let text: String; var insert = false }
+    private struct Replacement { let text: String; var insert = false; var erase = 0 }
 
     private func generate(_ r: Request) async throws -> Replacement {
         let t = r.target, s = t.text as NSString
@@ -190,8 +190,8 @@ private struct Clipboard {
             When a screen image is attached, the field could not be read and is empty only for that reason. Find the
             focused text input in the frontmost window (in a terminal, the input line at the cursor) and treat what is
             typed there as the field: an empty input with scope reply is rule 4, typed text follows rule 3, 5, 6 or 7.
-            A replace text replaces everything typed in that input. In a terminal running an agent, a reply is the
-            user's next message to that agent.
+            Also return "typed": the exact text already typed in that input, or "" when it is empty; a replace text
+            replaces all of it. In a terminal running an agent, a reply is the user's next message to that agent.
             """, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], timeout: 8)
         if reply["operation"] as? String == "none" {
             throw FridayError((reply["text"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Nothing here to write.")
@@ -202,7 +202,8 @@ private struct Clipboard {
         if unfinished, op == "replace", text.hasPrefix(t.text), text.count > t.text.count {
             return Replacement(text: String(text.dropFirst(t.text.count)), insert: true)
         }
-        return Replacement(text: text, insert: op == "insert")
+        let erase = image != nil && op == "replace" ? (reply["typed"] as? String ?? "").count : 0
+        return Replacement(text: text, insert: op == "insert", erase: erase)
     }
 
     func tap(_ el: AXUIElement) {
@@ -243,7 +244,7 @@ private struct Clipboard {
                     throw FridayError("Friday returned no text.")
                 }
                 let range = replacement.insert ? t.selection : r.range
-                if try await deliver(replacement.text, to: t, range: range, insert: replacement.insert) {
+                if try await deliver(replacement.text, to: t, range: range, erase: replacement.erase) {
                     log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
                     if instruction != nil { overlay.resumeEditor() }
@@ -271,10 +272,7 @@ private struct Clipboard {
         overlay.hideIndicator(); overlay.dismissEditor()
     }
 
-    private static let terminals: Set<String> = ["com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2",
-                                                 "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm"]
-
-    private func deliver(_ text: String, to t: Target, range: NSRange, insert: Bool) async throws -> Bool {
+    private func deliver(_ text: String, to t: Target, range: NSRange, erase: Int) async throws -> Bool {
         let expected = (t.text as NSString).replacingCharacters(in: range, with: text)
         func value() -> String? {
             guard focused() == t.el, !t.el.secure else { return nil }
@@ -285,12 +283,11 @@ private struct Clipboard {
             guard focused() == t.el else { return copied() }
             let old = Clipboard(), revision = Clipboard.put(text)
             defer { if NSPasteboard.general.changeCount == revision { old.restore() } }
-            if !insert {
-                let terminal = Writer.terminals.contains(NSRunningApplication(processIdentifier: t.pid)?.bundleIdentifier ?? "")
-                sendCommand(CGKeyCode(terminal ? kVK_ANSI_U : kVK_ANSI_A), flags: terminal ? .maskControl : .maskCommand, to: nil)
+            if erase > 0 {
+                for _ in 0..<erase { sendKey(CGKeyCode(kVK_Delete), flags: [], to: nil) }
                 try await Task.sleep(for: .milliseconds(60))
             }
-            sendCommand(CGKeyCode(kVK_ANSI_V), to: nil)
+            sendKey(CGKeyCode(kVK_ANSI_V), to: nil)
             try await Task.sleep(for: .milliseconds(300))
             return true
         }
@@ -309,7 +306,7 @@ private struct Clipboard {
             t.el.select(range)
             if t.el.selection != range, range == NSRange(location: 0, length: t.text.utf16.count),
                value() == t.text, t.el.selection == t.selection {
-                sendCommand(CGKeyCode(kVK_ANSI_A), to: t.pid)
+                sendKey(CGKeyCode(kVK_ANSI_A), to: t.pid)
                 try await Task.sleep(for: .milliseconds(60))
             }
         }
@@ -320,7 +317,7 @@ private struct Clipboard {
         try await Task.sleep(for: .milliseconds(35))
         guard NSPasteboard.general.changeCount == revision else { throw FridayError("Clipboard changed. Paste cancelled.") }
         guard value() == t.text, t.el.selection == range else { keep = true; return false }
-        sendCommand(CGKeyCode(kVK_ANSI_V), to: t.pid)
+        sendKey(CGKeyCode(kVK_ANSI_V), to: t.pid)
         for _ in 0..<12 {
             try await Task.sleep(for: .milliseconds(40))
             if value() == expected { return true }
@@ -329,11 +326,11 @@ private struct Clipboard {
         return false
     }
 
-    private func sendCommand(_ key: CGKeyCode, flags: CGEventFlags = .maskCommand, to pid: pid_t?) {
+    private func sendKey(_ key: CGKeyCode, flags: CGEventFlags = .maskCommand, to pid: pid_t?) {
         let source = CGEventSource(stateID: .privateState)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
-            event?.flags = .maskCommand
+            event?.flags = flags
             if let pid { event?.postToPid(pid) } else { event?.post(tap: .cghidEventTap) }
         }
     }
