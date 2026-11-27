@@ -383,11 +383,11 @@ struct VoicePage: View {
                 shortcutRow(
                     keys: "Tap right ⌥",
                     title: "Toggle conversation",
-                    detail: "Tap from idle to open an ongoing conversation with the microphone on. Tap again to close."
+                    detail: "Tap to open a conversation with the microphone on. Tap again to close, even in a text field."
                 )
                 DashboardDivider()
                 shortcutRow(
-                    keys: "⌃⌥Esc",
+                    keys: "Right ⌥ + Esc",
                     title: "Stop everything",
                     detail: "Ends the active voice conversation and cancels all running background tasks immediately."
                 )

@@ -44,8 +44,9 @@ final class Agent {
     private var replying = false
     private var toolTime: TimeInterval = 0
     private let wake = WakeWord()
-    private var wakeAudio = Data()
+    private var recentAudio = Data()
     private static let wakePreroll = 16000 * 2 * 5 / 2
+    private static let keyPreroll = 16000 * 2 / 2
     private var idleTimer: Timer?
     private var lastActivityAt = Date()
     private var noiseTurns = 0
@@ -90,7 +91,7 @@ final class Agent {
 
     private func wakeSettingsChanged() {
         wake.stop()
-        wakeAudio = Data()
+        recentAudio = Data()
         if Config.wakeWord || transcribing {
             listenForWakeWord()
         } else if session == nil {
@@ -116,7 +117,7 @@ final class Agent {
 
     private func woke() {
         guard session == nil else { return }
-        let preroll = wakeAudio
+        let preroll = recentAudio
         start()
         pendingAudio = preroll
     }
@@ -139,7 +140,14 @@ final class Agent {
         activeAtPress = isActive
         lastActivityAt = Date()
         noiseTurns = 0
-        if !isActive { start() }
+        let preroll = Data(recentAudio.suffix(Agent.keyPreroll))
+        recentAudio = Data()
+        if !isActive {
+            start()
+            pendingAudio = preroll
+        } else if pushToTalk {
+            stream(preroll, level: 0)
+        }
     }
 
     func talkKeyUp(heldInField: Bool = false) {
@@ -199,7 +207,7 @@ final class Agent {
         pushToTalk = false
         pendingAudio = Data()
         wake.stop()
-        wakeAudio = Data()
+        recentAudio = Data()
         noiseTurns = 0
         noiseEnd = false
         lastActivityAt = Date()
@@ -227,15 +235,15 @@ final class Agent {
     }
 
     private func hear(_ pcm: Data, level: Float) -> Bool {
-        if session == nil {
-            Extensive.shared.feedMicrophone(pcm)
-            guard wake.isListening else { return false }
-            wakeAudio.append(pcm)
-            if wakeAudio.count > Agent.wakePreroll { wakeAudio.removeFirst(wakeAudio.count - Agent.wakePreroll) }
-            wake.feed(pcm)
+        guard session != nil, micOpen else {
+            recentAudio.append(pcm)
+            if recentAudio.count > Agent.wakePreroll { recentAudio.removeFirst(recentAudio.count - Agent.wakePreroll) }
+            if session == nil {
+                Extensive.shared.feedMicrophone(pcm)
+                if wake.isListening { wake.feed(pcm) }
+            }
             return false
         }
-        guard micOpen else { return false }
         stream(pcm, level: level)
         return true
     }

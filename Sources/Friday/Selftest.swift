@@ -243,8 +243,15 @@ final class Selftest {
             previous(notice)
         }
 
+        func late(_ pcm: Data) -> Int {
+            let start = stride(from: 0, to: pcm.count, by: 1600).first {
+                AudioIO.level(of: pcm.subdata(in: $0..<min($0 + 1600, pcm.count))) > AudioIO.speechLevel
+            } ?? 0
+            return start + 8000
+        }
+        await feed(first.prefix(late(first)))
         agent.talkKeyDown()
-        await feed(first)
+        await feed(Data(first.dropFirst(late(first))))
         agent.talkKeyUp()
         guard let one = await exchange(30) else {
             print("no answer after the first hold")
@@ -256,8 +263,9 @@ final class Selftest {
         let stray = await exchange(8)
         print("while the key was up: \(stray.map { "heard \"\($0.user)\"" } ?? "nothing heard")")
 
+        await feed(second.prefix(late(second)))
         agent.talkKeyDown()
-        await feed(second)
+        await feed(Data(second.dropFirst(late(second))))
         agent.talkKeyUp()
         guard let two = await exchange(30) else {
             print("no answer after the second hold")
@@ -268,7 +276,7 @@ final class Selftest {
         agent.talkKeyUp()
         print("after tap: \(agent.isActive ? "still open" : "closed (\(reason))")")
         return firstHeard && !one.assistant.isEmpty && stray == nil
-            && (two.user.lowercased().contains("two") || two.user.contains("2")) && !two.assistant.isEmpty
+            && two.user.lowercased().contains("what") && !two.assistant.isEmpty
             && !agent.isActive && reason == "you closed it"
     }
 

@@ -10,11 +10,13 @@ open /Applications/Friday.app
 ```
 
 - Opening the app (double-click, Spotlight or the Dock) starts a conversation; opening it again ends it. Launch at login starts it quietly; only the on-device wake word listens.
-- **Tap right Option** to open a conversation with the microphone on; tap again to end it. While no conversation is open and the cursor is in a text field of another app, the tap writes there instead (see Write anywhere); during a conversation the key always talks or ends it.
-- **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. Option shortcuts such as Option-2 for @ still type normally. The conversation stays open for the next hold; a tap ends it. Use this when other people are talking nearby.
+- **Tap right Option** to open a conversation with the microphone on; tap again to end it.
+- **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. The conversation stays open for the next hold; a tap ends it. She keeps the half second before the press, so start speaking as you press. Use this when other people are talking nearby.
+- **In a text field**, while no conversation is open, a tap writes there instead (see Write anywhere) and a hold still talks. During a conversation the key always talks or ends it, wherever the cursor is.
+- Option shortcuts such as Option-2 for @ still type normally.
 - **Say "Hey Friday"** to open a conversation hands-free. The wake word runs on the Mac with Apple's on-device speech model (macOS 26 or later, English); no audio leaves the Mac until she wakes. Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or toggle it from the menu.
 - A conversation closes by itself after 30 seconds of quiet, or after three turns of only background noise (TV, music, other people).
-- **ctrl+opt+escape** stops everything, including background tasks.
+- **Hold right Option and press Esc** to stop everything, including background tasks.
 - The menu bar icon shows status, permissions, voice and the memory folder.
 
 Friday needs three macOS permissions: Microphone, Screen Recording and Accessibility. The menu shows which are missing.

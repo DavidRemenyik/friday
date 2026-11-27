@@ -5,61 +5,6 @@ import Combine
 import FridayUI
 import ServiceManagement
 
-enum Hotkeys {
-    private static var handlers: [UInt32: (key: Int, pressed: () -> Void, released: () -> Void)] = [:]
-    private static var down: Set<UInt32> = []
-    private static var installed = false
-
-    static func register(id: UInt32, key: Int, modifiers: Int, pressed: @escaping () -> Void, released: @escaping () -> Void = {}) {
-        if !installed {
-            installed = true
-            var specs = [
-                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
-                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
-            ]
-            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-                var hotKey = EventHotKeyID()
-                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-                                  MemoryLayout<EventHotKeyID>.size, nil, &hotKey)
-                if GetEventKind(event) == UInt32(kEventHotKeyReleased) { Hotkeys.release(hotKey.id) } else { Hotkeys.press(hotKey.id) }
-                return noErr
-            }, specs.count, &specs, nil, nil)
-        }
-        handlers[id] = (key, pressed, released)
-        var reference: EventHotKeyRef?
-        RegisterEventHotKey(UInt32(key), UInt32(modifiers), EventHotKeyID(signature: OSType(0x4652_4459), id: id),
-                            GetApplicationEventTarget(), 0, &reference)
-    }
-
-    private static func press(_ id: UInt32) {
-        guard let handler = handlers[id], !down.contains(id) else { return }
-        down.insert(id)
-        handler.pressed()
-        watchForRelease(id, key: CGKeyCode(handler.key))
-    }
-
-    private static func release(_ id: UInt32) {
-        guard let handler = handlers[id], down.remove(id) != nil else { return }
-        handler.released()
-    }
-
-    private static func watchForRelease(_ id: UInt32, key: CGKeyCode) {
-        var seenDown = false
-        Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { timer in
-            guard down.contains(id) else {
-                timer.invalidate()
-                return
-            }
-            if CGEventSource.keyState(.combinedSessionState, key: key) {
-                seenDown = true
-            } else if seenDown {
-                timer.invalidate()
-                release(id)
-            }
-        }
-    }
-}
-
 @MainActor enum TalkKey {
     private static var monitors: [Any] = []
     enum Route: Equatable { case voice, field(AXUIElement), editor }
@@ -114,7 +59,7 @@ enum Hotkeys {
         }
     }
 
-    static func install(active: @escaping () -> Bool, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+    static func install(active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
         let writer = Writer.shared
         var gesture = Gesture()
         var timer: DispatchWorkItem?
@@ -136,6 +81,7 @@ enum Hotkeys {
             if event.type != .flagsChanged || event.keyCode != UInt16(kVK_RightOption) {
                 guard gesture.down != nil || gesture.first != nil else { return }
                 perform(gesture.shortcut())
+                if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape), gesture.down != nil { stop() }
             } else if gesture.down == nil {
                 let route: Route = writer.overlay.editing ? .editor : active() ? .voice : writer.focused().map(Route.field) ?? .voice
                 perform(gesture.press(route, event.timestamp))
@@ -198,10 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         TalkKey.install(active: { [weak self] in self?.agent.isActive ?? false },
+                        stop: { [weak self] in self?.agent.stopEverything() },
                         pressed: { [weak self] in self?.agent.talkKeyDown() },
                         released: { [weak self] held in self?.agent.talkKeyUp(heldInField: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
-        Hotkeys.register(id: 2, key: kVK_Escape, modifiers: controlKey | optionKey, pressed: { [weak self] in self?.agent.stopEverything() })
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()

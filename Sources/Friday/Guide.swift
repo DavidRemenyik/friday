@@ -13,15 +13,16 @@ enum Guide {
 
     private static let sections: [String: String] = [
         "talk": """
-            Hold the right ⌥ Option key, speak, and release to get a reply. In a hold-to-talk conversation, \
-            hold again to speak and tap to end it. Tap it from idle to open an ongoing conversation with the microphone on. \
+            The right ⌥ Option key is the talk key. Tap it to open a conversation with the microphone on; tap again to end it. \
+            Hold it to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. \
+            Hold again for the next question; tap to end. She keeps the half second before the press, so start speaking as you press. \
+            While no conversation is open and the cursor is in a text field of another app, a tap writes there instead \
+            (see the write section); a hold still talks. During a conversation the key always talks or ends it. \
+            Option shortcuts like ⌥2 for @ still type normally. \
+            Hold right ⌥ and press Esc to stop the conversation and all running background tasks. \
             Or just say "Hey Friday": she listens for her wake phrase on the Mac itself and opens a conversation when she hears it. \
             Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \
-            or after a few turns of only background noise. \
-            Option shortcuts like ⌥2 for @ still type normally. \
-            While no conversation is open and the cursor is in a text field of another app, a tap writes there instead \
-            (see the write section); hold the key to talk, or use Talk on the drop. During a conversation the key always talks or ends it. \
-            Use ⌃⌥Esc to stop the conversation and all running background tasks.
+            or after a few turns of only background noise. You can also use Talk on the drop.
             """,
         "write": """
             Put the cursor in any text field and tap the right ⌥ Option key: Friday writes there. In an empty field she \
@@ -49,7 +50,7 @@ enum Guide {
             """,
         "tasks": """
             Ask Friday to do longer work in the background while you keep talking. Ask for task status or to cancel tasks. \
-            Use ⌃⌥Esc when you want to stop everything. Background tasks are distinct from the to-dos in Today.
+            Hold right ⌥ and press Esc when you want to stop everything. Background tasks are distinct from the to-dos in Today.
             """,
         "today": """
             Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
