@@ -97,26 +97,30 @@ struct ActingOrbitalSpinner: View {
     }
 }
 
-struct LiveDot: View {
+struct LevelMeter: View {
     let color: Color
     let level: Float
+    let muted: Bool
     let reduceMotion: Bool
     var size: CGFloat = 7
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || muted)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 0.5 : 0.5 + 0.5 * sin(t * 3.4)
-            let energy = Double(max(0, min(1, level)))
-            let halo = size * (1.7 + 0.5 * pulse + 0.9 * energy)
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.30 + 0.25 * pulse))
-                    .frame(width: halo, height: halo)
-                    .blur(radius: 2)
-                Circle()
-                    .fill(color)
-                    .frame(width: size, height: size)
+            let energy = muted ? 0 : Double(max(0, min(1, level)))
+            let barW = size * 0.34
+            let minH = barW
+            let maxH = size * 2.2
+            HStack(spacing: barW * 0.9) {
+                ForEach(0..<3, id: \.self) { i in
+                    let wave = reduceMotion || muted ? 0.5 : 0.5 + 0.5 * sin(t * (5.1 + Double(i) * 1.3) + Double(i) * 2.1)
+                    let shape = i == 1 ? 1.0 : 0.72
+                    let idle = muted ? 0 : 0.14 * wave
+                    let fill = min(1, idle + energy * shape * (0.65 + 0.35 * wave))
+                    Capsule(style: .continuous)
+                        .fill(color.opacity(muted ? 0.55 : 1))
+                        .frame(width: barW, height: minH + (maxH - minH) * fill)
+                }
             }
             .frame(width: size * 3, height: size * 3)
         }

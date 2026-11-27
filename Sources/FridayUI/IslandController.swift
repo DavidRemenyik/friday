@@ -181,8 +181,6 @@ struct IslandSurfaceLayout: Equatable {
                 } else {
                     let extraW: CGFloat
                     switch state.phase {
-                    case .listening where state.micClosed:
-                        extraW = 112
                     case .acting:
                         extraW = state.runningTasks > 0 ? 92 : 72
                     default:
@@ -197,10 +195,6 @@ struct IslandSurfaceLayout: Equatable {
                     dropW = 220
                     dropH = 40 + ear * 2
                     outR = 18
-                } else if state.phase == .listening && state.micClosed {
-                    dropW = 86
-                    dropH = 38 + ear * 2
-                    outR = 18
                 } else if state.phase == .acting && state.runningTasks > 0 {
                     dropW = 68
                     dropH = 38 + ear * 2
@@ -213,10 +207,6 @@ struct IslandSurfaceLayout: Equatable {
             } else {
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 224 + ear * 2
-                    dropH = 36
-                    outR = 18
-                } else if state.phase == .listening && state.micClosed {
-                    dropW = 112 + ear * 2
                     dropH = 36
                     outR = 18
                 } else if state.phase == .acting && state.runningTasks > 0 {

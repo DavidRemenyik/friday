@@ -91,18 +91,18 @@ struct IslandRootView: View {
         FridayFace(inputs: faceInputs, palette: .dark, reduceMotion: reduceMotion)
     }
 
-    private var showsLiveDot: Bool {
+    private var showsMeter: Bool {
         switch state.phase {
         case .idle, .error: return false
-        case .listening: return !state.micClosed
-        case .connecting, .thinking, .speaking, .acting: return true
+        case .connecting, .listening, .thinking, .speaking, .acting: return true
         }
     }
 
-    private func liveDot(size: CGFloat = 7) -> some View {
-        LiveDot(
+    private func meter(size: CGFloat = 7) -> some View {
+        LevelMeter(
             color: palette.accent(for: state.phase, micClosed: state.micClosed),
             level: state.phase == .speaking ? state.outLevel : state.micLevel,
+            muted: state.phase == .listening && state.micClosed,
             reduceMotion: reduceMotion,
             size: size
         )
@@ -762,8 +762,8 @@ struct IslandRootView: View {
                 .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
                 .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
                 .overlay(alignment: .bottom) {
-                    if showsLiveDot {
-                        liveDot(size: 4.5)
+                    if showsMeter {
+                        meter(size: 4.5)
                             .offset(y: 4)
                     }
                 }
@@ -774,11 +774,6 @@ struct IslandRootView: View {
                     .foregroundStyle(palette.accentErrorLight)
                     .lineLimit(1)
                     .truncationMode(.tail)
-            } else if state.phase == .listening && state.micClosed {
-                Text("Muted")
-                    .font(IslandTheme.Typography.wingLabel)
-                    .foregroundStyle(palette.accentMuted)
-                    .lineLimit(1)
             } else if state.phase == .acting && state.runningTasks > 0 {
                 compactTaskBadge(count: state.runningTasks)
             }
@@ -795,17 +790,8 @@ struct IslandRootView: View {
             if hasNudge {
                 NudgeDotView(reduceMotion: reduceMotion, palette: palette)
             }
-        case .listening:
-            if state.micClosed {
-                Text("Muted")
-                    .font(IslandTheme.Typography.wingLabel)
-                    .foregroundStyle(palette.accentMuted)
-                    .lineLimit(1)
-            } else {
-                liveDot()
-            }
-        case .connecting, .thinking, .speaking:
-            liveDot()
+        case .connecting, .listening, .thinking, .speaking:
+            meter()
         case .acting:
             if state.runningTasks > 0 {
                 compactTaskBadge(count: state.runningTasks)
