@@ -13,6 +13,12 @@ private extension AXUIElement {
         [kAXSubroleAttribute, kAXRoleAttribute].contains { read($0, as: String.self)?.contains("Secure") == true }
     }
 
+    var valueSettable: Bool {
+        var settable = DarwinBoolean(false)
+        AXUIElementIsAttributeSettable(self, kAXValueAttribute as CFString, &settable)
+        return settable.boolValue
+    }
+
     var selection: NSRange? {
         var range = CFRange()
         guard let v: AXValue = read(kAXSelectedTextRangeAttribute), AXValueGetValue(v, .cfRange, &range),
@@ -86,10 +92,8 @@ private struct Clipboard {
         var owner: pid_t = 0
         guard AXUIElementGetPid(el, &owner) == .success, owner == pid else { return nil }
         if el.secure { return el }
-        var settable = DarwinBoolean(false)
-        AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable)
         guard let role: String = el.read(kAXRoleAttribute),
-              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || (settable.boolValue && el.selection != nil)
+              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || (el.valueSettable && el.selection != nil)
         else { return nil }
         return el
     }
@@ -104,9 +108,7 @@ private struct Clipboard {
         guard !el.secure else { status("Friday doesn’t read password fields.", el.anchor); return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(el, &pid) == .success else { return nil }
-        var settable = DarwinBoolean(false)
-        AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable)
-        if settable.boolValue, let text: String = el.read(kAXValueAttribute),
+        if el.valueSettable, let text: String = el.read(kAXValueAttribute),
            let r = el.selection, r.location <= text.utf16.count, r.length <= text.utf16.count - r.location {
             return Target(el: el, pid: pid, text: text, selection: r, rect: el.anchor)
         }
@@ -133,7 +135,6 @@ private struct Clipboard {
         }
     }
     private struct Replacement { let text: String; var insert = false }
-    private typealias Generate = (Request) async throws -> Replacement
 
     private func generate(_ r: Request) async throws -> Replacement {
         let t = r.target, s = t.text as NSString
@@ -213,11 +214,16 @@ private struct Clipboard {
         }, close: { [weak self] in self?.cancel() })
     }
 
-    private func start(_ t: Target, instruction: String?, generator: Generate? = nil) {
+    private func start(_ t: Target, instruction: String?, generator: ((Request) async throws -> Replacement)? = nil) {
         guard work == nil else { return }
         notice = ""
         overlay.thinking(at: t.rect) { [weak self] in self?.cancel() }
         let r = Request(t, instruction: instruction)
+        let began = Date()
+        let app = NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? "pid \(t.pid)"
+        func log(_ outcome: String) {
+            Log.write("writer: \(app) scope=\(r.scope.rawValue) field=\(t.paste ? "unreadable" : "\(t.text.count) chars") \(outcome) (\(Int(Date().timeIntervalSince(began) * 1000)) ms)")
+        }
         work = Task {
             defer { if !Task.isCancelled { work = nil } }
             do {
@@ -228,17 +234,20 @@ private struct Clipboard {
                 }
                 let range = replacement.insert ? t.selection : r.range
                 if try await deliver(replacement.text, to: t, range: range) {
+                    log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
                     if instruction != nil { overlay.resumeEditor() }
                 } else {
+                    log("left result on clipboard, edit unconfirmed")
                     overlay.dismissEditor()
                     status("Result on clipboard — the edit couldn’t be confirmed.", t.rect)
                 }
             } catch {
-                if !Task.isCancelled {
-                    overlay.dismissEditor()
-                    status((error as? FridayError)?.message ?? "Couldn’t finish writing. Try again.", t.rect)
-                }
+                if Task.isCancelled { log("cancelled"); return }
+                let message = (error as? FridayError)?.message ?? "Couldn’t finish writing. Try again."
+                log("stopped: \(message)\((error as? FridayError) == nil ? " [\(error)]" : "")")
+                overlay.dismissEditor()
+                status(message, t.rect)
             }
         }
     }
