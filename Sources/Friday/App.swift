@@ -171,7 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
                                 isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
-        if !launchedAtLogin && !Onboarding.shared.isNeeded { agent.start() }
         if !checkAccessibility() { Log.write("app: Accessibility is not granted; the talk key is off") }
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self?.checkAccessibility() }

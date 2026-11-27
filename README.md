@@ -9,7 +9,7 @@ scripts/bundle.sh
 open /Applications/Friday.app
 ```
 
-- Opening the app (double-click, Spotlight or the Dock) starts a conversation; opening it again ends it. Launch at login starts it quietly; only the on-device wake word listens.
+- Friday starts quietly, at login or when you open it; only the on-device wake word listens. Opening the app again while it runs starts a conversation, and once more ends it.
 - **Tap right Option** to open a conversation with the microphone on; tap again to end it.
 - **Hold right Option** to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. The conversation stays open for the next hold; a tap ends it. She keeps the half second before the press, so start speaking as you press. Use this when other people are talking nearby.
 - **In a text field**, while no conversation is open, a tap writes there instead (see Write anywhere) and a hold still talks. During a conversation the key always talks or ends it, wherever the cursor is.

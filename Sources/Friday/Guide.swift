@@ -129,7 +129,7 @@ enum Guide {
             Timeline, Wiki, About you, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, extensive capture, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay does not overwrite the earlier identity consent \
-            choice. Launch at login starts quietly without opening the microphone.
+            choice. Friday always starts quietly, at login or when opened, without opening the microphone.
             """,
     ]
 
