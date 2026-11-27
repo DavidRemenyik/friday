@@ -286,7 +286,7 @@ final class Connections: ObservableObject {
                 let server = Server(name: name, command: entry["command"] as? String ?? "",
                                     args: entry["args"] as? [String] ?? [], env: entry["env"] as? [String: String] ?? [:],
                                     enabled: !(entry["disabled"] as? Bool ?? false) && (entry["enabled"] as? Bool ?? true))
-                guard !Self.isFriday(server) else { continue }
+                guard !Self.isFriday(server), !Self.isGoldfish(server) else { continue }
                 if entry["url"] != nil || ["http", "sse", "streamable-http"].contains(entry["type"] as? String ?? "") {
                     unsupported.insert(name)
                 } else { unsupported.remove(name) }
@@ -414,6 +414,10 @@ final class Connections: ObservableObject {
 
     private func publish() {
         snapshot.set(routes.keys.sorted().compactMap { routes[$0]?.declaration })
+    }
+
+    private static func isGoldfish(_ server: Server) -> Bool {
+        server.name.lowercased() == "goldfish" || URL(fileURLWithPath: server.command).lastPathComponent == "goldfish-mcp"
     }
 
     private static func isFriday(_ server: Server) -> Bool {
