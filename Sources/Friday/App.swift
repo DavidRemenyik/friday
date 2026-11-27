@@ -111,8 +111,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launchedAtLogin = false
     private var screenTimer: Timer?
     private var screenNoteShown = false, screenNoteDismissed = false
-    private var chronicleTimer: Timer?
-    private let menuIcons = MenuAnimator()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -159,8 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Today.shared.start(state: agent.state)
         Capture.shared.start()
         Extensive.shared.start()
-        chronicleTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }
-        Task { await Chronicle.tick(); await Personal.tick() }
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
         state.perform = { [weak self] action in self?.perform(action) }
@@ -226,97 +223,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return trusted
     }
 
-    func menuWillOpen(_ menu: NSMenu) { menuIcons.start() }
-    func menuDidClose(_ menu: NSMenu) { menuIcons.stop() }
-
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menuIcons.reset()
-        let state = agent.state
-        let status = state.phase == .error ? "Error: \(state.errorText)" : "Friday is \(state.phase.rawValue)"
-        let header = disabled(state.runningTasks > 0 ? "\(status) · \(state.runningTasks) task(s) running" : status)
-        menuIcons.attach(.face(state.phase), to: header)
-        menu.addItem(header)
+        if agent.state.phase == .error {
+            let error = item(agent.state.errorText, symbol: "exclamationmark.triangle", nil)
+            error.isEnabled = false
+            menu.addItem(error)
+            menu.addItem(.separator())
+        }
+        menu.addItem(item(agent.isActive ? "End Conversation" : "Talk to Friday", symbol: "waveform", #selector(toggleConversation)))
+        menu.addItem(item("Chat", symbol: "bubble.left", #selector(openChat)))
+        menu.addItem(item("Dashboard", symbol: "square.grid.2x2", #selector(openDashboard), key: ",", modifiers: [.command]))
         menu.addItem(.separator())
-        let talk = item(agent.isActive ? "End Conversation" : "Start Conversation", #selector(toggleConversation))
-        menuIcons.attach(.talk(live: agent.isActive), to: talk)
-        menu.addItem(talk)
-        menu.addItem(disabled("Tap right ⌥ to open or close · hold it to talk"))
-        let wakeWord = item("Listen for “\(Config.wakePhrase)”", #selector(toggleWakeWord))
+        let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
-        menuIcons.attach(.wake, to: wakeWord)
         menu.addItem(wakeWord)
-        let stop = item("Stop Everything", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option])
-        menuIcons.attach(.stop, to: stop)
-        menu.addItem(stop)
-        let chat = item("Open Chat", #selector(openChat))
-        menuIcons.attach(.chat, to: chat)
-        menu.addItem(chat)
-        let dashboard = item("Open Dashboard…", #selector(openDashboard), key: ",", modifiers: [.command])
-        menuIcons.attach(.dashboard, to: dashboard)
-        menu.addItem(dashboard)
-        menu.addItem(.separator())
+        menu.addItem(item("Stop Everything", symbol: "stop.circle", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
 
-        let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        menu.addItem(permission("Microphone", glyph: .microphone(microphone), granted: microphone, pane: "Privacy_Microphone"))
-        menu.addItem(permission("Screen Recording", glyph: .screen(Onboarding.screenGranted), granted: Onboarding.screenGranted, pane: "Privacy_ScreenCapture"))
-        menu.addItem(permission("Accessibility", glyph: .accessibility(Computer.isTrusted), granted: Computer.isTrusted, pane: "Privacy_Accessibility"))
-        menu.addItem(.separator())
-
-        let voices = NSMenuItem(title: "Voice", action: nil, keyEquivalent: "")
-        menuIcons.attach(.voice, to: voices)
-        voices.submenu = NSMenu()
-        for voice in Config.voices {
-            let choice = item(voice, #selector(chooseVoice(_:)))
-            choice.state = voice == Config.voice ? .on : .off
-            voices.submenu?.addItem(choice)
+        let missing = [("Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone"),
+                       ("Screen Recording", Onboarding.screenGranted, "Privacy_ScreenCapture"),
+                       ("Accessibility", Computer.isTrusted, "Privacy_Accessibility")].filter { !$0.1 }
+        if !missing.isEmpty { menu.addItem(.separator()) }
+        for (name, _, pane) in missing {
+            let allow = item("Allow \(name)…", symbol: "exclamationmark.circle", #selector(openPrivacyPane(_:)))
+            allow.representedObject = pane
+            menu.addItem(allow)
         }
-        menu.addItem(voices)
-        let login = item("Launch at Login", #selector(toggleLogin))
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menuIcons.attach(.login, to: login)
-        menu.addItem(login)
-        let memory = item("Open Memory Folder", #selector(openMemory))
-        menuIcons.attach(.memory, to: memory)
-        menu.addItem(memory)
-        let replay = item("Replay Onboarding", #selector(replayOnboarding))
-        menuIcons.attach(.replay, to: replay)
-        menu.addItem(replay)
-        let account = Account.shared
-        menu.addItem(disabled(account.usageText))
-        if account.isSignedIn {
-            let signOut = item("Sign Out", #selector(signOut))
-            menuIcons.attach(.signOut, to: signOut)
-            menu.addItem(signOut)
-        } else if Config.gatewayURL != nil {
-            let signIn = item("Sign In to Friday", #selector(signIn))
-            menuIcons.attach(.signIn, to: signIn)
-            menu.addItem(signIn)
-        }
-        menu.addItem(disabled("Google Cloud project: \(Config.project.isEmpty ? "not set" : Config.project)"))
         menu.addItem(.separator())
-        let quit = item("Quit Friday", #selector(quit), key: "q", modifiers: [.command])
-        menuIcons.attach(.quit, to: quit)
-        menu.addItem(quit)
+        menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command]))
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {
+    private func item(_ title: String, symbol: String, _ action: Selector?, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         item.target = self
-        return item
-    }
-
-    private func disabled(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
-    }
-
-    private func permission(_ name: String, glyph: MenuGlyph, granted: Bool, pane: String) -> NSMenuItem {
-        let item = item(granted ? name : "\(name) — click to allow", #selector(openPrivacyPane(_:)))
-        item.representedObject = pane
-        menuIcons.attach(glyph, to: item)
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
         return item
     }
 
@@ -328,18 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
-    @objc private func chooseVoice(_ sender: NSMenuItem) { Config.voice = sender.title }
-
-    @objc private func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
-        } catch {
-            Log.write("app: launch at login failed: \(error.localizedDescription)")
-        }
-    }
-
-    @objc private func openMemory() { NSWorkspace.shared.open(Config.home) }
-    @objc private func replayOnboarding() { Onboarding.shared.replay() }
     @objc private func openChat() { perform(.chat) }
     @objc private func openDashboard() { perform(.dashboard) }
 
@@ -355,11 +285,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Today.shared.clearNudge()
             TodayPanelController.shared.toggle(state: state)
         }
-    }
-    @objc private func signIn() { Account.shared.signIn() }
-    @objc private func signOut() {
-        agent.stopEverything()
-        Account.shared.signOut()
     }
 
     @objc private func openPrivacyPane(_ sender: NSMenuItem) {
