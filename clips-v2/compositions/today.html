@@ -1,0 +1,316 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .d-mail {
+      left: 680px;
+      top: 96px;
+      width: 860px;
+      height: 790px;
+    }
+    .d-bar {
+      height: 84px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      padding: 0 24px 0 130px;
+      background: #f7f7f8;
+    }
+    .d-bar h3 {
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .d-bar h3 small {
+      display: block;
+      font-size: 17px;
+      font-weight: 400;
+      color: var(--ink-2);
+    }
+    .d-body {
+      display: flex;
+      height: 706px;
+    }
+    .d-list {
+      width: 330px;
+      flex: none;
+      border-right: 1px solid var(--line);
+    }
+    .d-row {
+      height: 124px;
+      padding: 18px 20px 0 30px;
+      border-bottom: 1px solid var(--line);
+    }
+    .d-row b {
+      display: flex;
+      justify-content: space-between;
+      font-size: 21px;
+    }
+    .d-row b span {
+      font-size: 17px;
+      font-weight: 400;
+      color: var(--ink-2);
+    }
+    .d-row div {
+      font-size: 19px;
+      margin-top: 4px;
+    }
+    .d-row p {
+      font-size: 17px;
+      color: var(--ink-2);
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .d-row.sel {
+      background: #dcdce1;
+      border-radius: 12px;
+      margin: 6px 10px;
+      border: 0;
+      height: 112px;
+      padding-left: 20px;
+    }
+    .d-view {
+      flex: 1;
+      padding: 40px 40px;
+    }
+    .d-view h2 {
+      font-size: 32px;
+      font-weight: 700;
+      margin-bottom: 22px;
+    }
+    .d-from {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--line);
+      font-size: 21px;
+    }
+    .d-from small {
+      display: block;
+      color: var(--ink-2);
+      font-size: 18px;
+    }
+    .d-view p {
+      font-size: 25px;
+      line-height: 1.55;
+      margin-top: 24px;
+    }
+    .d-today {
+      left: 40px;
+      top: 96px;
+    }
+    .d-clip {
+      height: 240px;
+      overflow: hidden;
+    }
+    .d-new .undo {
+      font-size: 22px;
+      font-weight: 500;
+      flex: none;
+    }
+    .d-strike {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 54%;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.7);
+      transform-origin: 0 50%;
+    }
+    .d-comp {
+      left: 760px;
+      top: 250px;
+      width: 760px;
+      height: 520px;
+    }
+    .d-cbar {
+      height: 74px;
+      background: #f7f7f8;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      padding: 0 24px 0 130px;
+      gap: 18px;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .d-field {
+      height: 58px;
+      border-bottom: 1px solid var(--line);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 22px;
+      color: var(--ink-2);
+    }
+    .d-tok {
+      color: var(--blue);
+      background: rgba(10, 132, 255, 0.12);
+      padding: 3px 12px;
+      border-radius: 8px;
+    }
+    .d-cbody {
+      padding: 22px 28px;
+      font-size: 24px;
+      line-height: 1.5;
+      min-height: 110px;
+    }
+    .d-att {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      margin: 0 28px;
+      padding: 14px 20px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      font-size: 20px;
+      font-weight: 600;
+      background: #fafafa;
+    }
+    .d-att small {
+      display: block;
+      font-weight: 400;
+      color: var(--ink-2);
+      font-size: 17px;
+    }
+    .d-pdf {
+      width: 40px;
+      height: 50px;
+      border-radius: 6px;
+      background: #e5443a;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 6px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="today" data-width="1600" data-height="1000">
+    <div class="desk" data-layout-allow-overlap data-layout-allow-overflow>
+      <div class="menubar">
+        <div class="ml">
+          <svg class="apple" viewBox="0 0 17 20"><path fill="#111" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2.1-.9-3.4-.9C3.5 4.8 1.9 5.8 1 7.4c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.7 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.4zM11.5 3c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+          <b>Mail</b><span>File</span><span>Edit</span><span>View</span>
+        </div>
+        <div class="mr">
+          <svg class="ico" viewBox="0 0 26 22"><path fill="none" stroke="#111" stroke-width="2.4" stroke-linecap="round" d="M3 8.5a14 14 0 0 1 20 0M7 12.5a8.5 8.5 0 0 1 12 0"/><circle cx="13" cy="17" r="2.2" fill="#111"/></svg>
+          <svg class="ico" viewBox="0 0 34 18" style="width:42px"><rect x="1" y="2" width="28" height="14" rx="4" fill="none" stroke="#111" stroke-width="1.6" opacity=".5"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="#111"/><rect x="30.5" y="6.5" width="2" height="5" rx="1" fill="#111" opacity=".5"/></svg>
+          <span>Thu <span id="d-clock">10:14</span></span>
+        </div>
+      </div>
+      <div class="notch"></div>
+
+      <div class="win d-mail">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="d-bar"><h3>Inbox<small>1,204 messages</small></h3></div>
+        <div class="d-body">
+          <div class="d-list">
+            <div class="d-row sel"><b>Jonas Berg <span>10:14</span></b><div>Signed contract?</div><p>Hi! Could you send me the signed…</p></div>
+            <div class="d-row"><b>Sara Lund <span>10:12</span></b><div>Q4 budget numbers</div><p>Here are the final numbers for the board…</p></div>
+            <div class="d-row"><b>Maya Chen <span>09:40</span></b><div>Slides feedback</div><p>Loved the new intro, two small notes…</p></div>
+            <div class="d-row"><b>Calendar <span>Yesterday</span></b><div>Design review moved to 13:00</div><p>Thursday 27 November, 13:00–14:10</p></div>
+          </div>
+          <div class="d-view">
+            <h2>Signed contract?</h2>
+            <div class="d-from">
+              <div class="initials" style="width:52px;height:52px;font-size:20px">JB</div>
+              <div><b>Jonas Berg</b><small>To: me · Today, 10:14</small></div>
+            </div>
+            <p>Hi!<br />Could you send me the signed contract before Friday? I need it for the board pack.<br /><br />Thanks,<br />Jonas</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="d-comp" class="win d-comp">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="d-cbar"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M3 14L27 3 19 27l-4-9z" fill="none" stroke="#0a84ff" stroke-width="2.4" stroke-linejoin="round"/></svg>Re: Signed contract?</div>
+        <div class="d-field">To: <span class="d-tok">Jonas Berg</span></div>
+        <div class="d-field">Subject: <span style="color:var(--ink)">Re: Signed contract?</span></div>
+        <div id="d-cbody" class="d-cbody"></div>
+        <div id="d-att" class="d-att"><div class="d-pdf">PDF</div><div>Contract-signed.pdf<small>412 KB</small></div></div>
+      </div>
+
+      <div class="today d-today">
+        <div class="today-head">
+          <svg width="30" height="26" viewBox="0 0 30 26"><circle cx="5" cy="6" r="3.6" fill="none" stroke="#40d67a" stroke-width="2.4"/><path d="M3.4 6l1.2 1.2L7 4.8" fill="none" stroke="#40d67a" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="19" r="3.6" fill="none" stroke="#40d67a" stroke-width="2.4"/><path d="M13 6h15M13 19h15" stroke="#40d67a" stroke-width="2.6" stroke-linecap="round"/></svg>
+          <b>Today</b>
+          <span class="today-x"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14" stroke="rgba(255,255,255,.68)" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+        </div>
+        <div class="d-clip">
+          <div id="d-rows">
+            <div id="d-new" class="today-row d-new">
+              <span class="c"><i id="d-tick"></i></span>
+              <div class="t"><h5 id="d-ntext">Send the signed contract to Jonas<span id="d-strike" class="d-strike"></span></h5><small>Mail: Jonas Berg</small></div>
+              <span id="d-undo" class="undo">Undo</span>
+            </div>
+            <div class="today-row"><span class="c"></span><div class="t"><h5>Call Mum back</h5><small>Messages: Mum</small></div></div>
+            <div class="today-row"><span class="c"></span><div class="t"><h5>Book a table for Thursday</h5><small>Conversation</small></div></div>
+            <div class="today-row"><span class="c"></span><div class="t"><h5>Renew passport before March</h5><small>Safari: Politiet</small></div></div>
+          </div>
+        </div>
+        <div class="today-add"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 3v16M3 11h16" stroke="rgba(255,255,255,.5)" stroke-width="2.6" stroke-linecap="round"/></svg>Add a task…</div>
+      </div>
+
+      <div id="d-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="136" height="96"></canvas><i class="isl-dot"></i></div>
+
+      <div class="cap-wrap"><div id="d-c1" class="cap">Jonas asked in Mail. Friday put it on your Today list.</div></div>
+      <div class="cap-wrap"><div id="d-c2" class="cap">You sent the contract. She ticked it off. You never typed a to-do.</div></div>
+
+      <svg id="d-ptr" class="pointer" viewBox="0 0 34 50"><path d="M3 2v38l9-8.5 6 14 6-2.6-6-13.6h12.5z" fill="#000" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 9;
+      const isl = document.getElementById("d-isl");
+      const cbody = document.getElementById("d-cbody");
+      const clock = document.getElementById("d-clock");
+      const reply = "Here you go, signed. Have a good weekend!";
+      const TICK = 5.85;
+
+      function renderAt(t) {
+        window.FridayIsland.render(isl, t, { phase: "idle" });
+        clock.textContent = t >= 3.0 ? "10:32" : "10:14";
+        cbody.textContent = t < 3.55 ? "" : t >= 4.6 ? reply : reply.slice(0, Math.floor(((t - 3.55) / 1.05) * reply.length));
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const c = { t: 0 };
+      tl.fromTo(c, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(c.t) }, 0);
+
+      tl.fromTo("#d-rows", { y: -80 }, { y: 0, duration: 0.45, ease: "power3.inOut" }, 1.3);
+      tl.fromTo("#d-new", { opacity: 0 }, { opacity: 1, duration: 0.35, ease: "power2.out" }, 1.45);
+      tl.fromTo("#d-c1", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 1.6);
+      tl.to("#d-c1", { opacity: 0, duration: 0.2 }, 3.0);
+
+      tl.fromTo("#d-comp", { opacity: 0, y: 40, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power3.out" }, 3.1);
+      tl.fromTo("#d-att", { opacity: 0, y: -30, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(1.8)" }, 4.7);
+      tl.fromTo("#d-ptr", { x: 1250, y: 720, opacity: 1 }, { x: 908, y: 282, duration: 0.5, ease: "power3.inOut" }, 4.75);
+      tl.to("#d-ptr", { scale: 0.86, duration: 0.07, yoyo: true, repeat: 1 }, 5.3);
+      tl.to("#d-comp", { opacity: 0, x: 260, y: -220, scale: 0.4, duration: 0.4, ease: "power3.in" }, 5.4);
+      tl.to("#d-ptr", { opacity: 0, duration: 0.3 }, 5.6);
+
+      tl.fromTo("#d-tick", { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2)" }, TICK);
+      tl.fromTo("#d-strike", { scaleX: 0 }, { scaleX: 1, duration: 0.3, ease: "power2.inOut" }, TICK + 0.1);
+      tl.fromTo("#d-ntext", { color: "rgba(255,255,255,0.96)" }, { color: "rgba(255,255,255,0.68)", duration: 0.2 }, TICK + 0.1);
+      tl.fromTo("#d-undo", { opacity: 0 }, { opacity: 1, duration: 0.2 }, TICK + 0.1);
+      tl.fromTo("#d-new", { backgroundColor: "rgba(255,255,255,0)" }, { backgroundColor: "rgba(255,255,255,0.025)", duration: 0.2 }, TICK + 0.1);
+      tl.fromTo("#d-c2", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, TICK + 0.3);
+
+      renderAt(0);
+      window.__timelines["today"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

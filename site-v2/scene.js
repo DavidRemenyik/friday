@@ -2025,6 +2025,14 @@ export function mountScene(canvas, options = {}) {
     screenTextures = screens.map((s) => {
       const imgs = Array.isArray(s.images) && s.images.length ? s.images : [""];
       return imgs.map((url, idx) => {
+        if (idx === 0 && s.video && !reducedMotion) {
+          const video = Object.assign(document.createElement("video"), { src: s.video, poster: url, muted: true, loop: true, playsInline: true, autoplay: true, preload: "auto" });
+          video.play().catch(() => {});
+          const tex = new THREE.VideoTexture(video);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          disposables.push(tex, { dispose() { video.pause(); video.removeAttribute("src"); video.load(); } });
+          return tex;
+        }
         if (!url) {
           const fb = makeFallbackTexture(s.id || `work-${idx + 1}`);
           disposables.push(fb);

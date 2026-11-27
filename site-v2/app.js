@@ -113,6 +113,7 @@ function buildHome() {
     info: $("p", article).textContent,
     uses: article.dataset.uses.split(", "),
     images: [1, 2, 3, 4].map((n) => `${root}/media/work/${article.dataset.id}-${n}.jpg`),
+    video: `${root}/media/work/${article.dataset.id}.mp4`,
   }));
   const blocks = $$("#about [data-block]");
 
@@ -259,7 +260,7 @@ function buildHome() {
   });
 
   return {
-    screens: items.map(({ id, images }) => ({ id, images })),
+    screens: items.map(({ id, images, video }) => ({ id, images, video })),
     start: paint,
     close,
   };

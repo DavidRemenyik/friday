@@ -1,0 +1,137 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .m-notes {
+      left: 120px;
+      top: 110px;
+      width: 1360px;
+      height: 770px;
+      background: #fffdf6;
+    }
+    .m-notes h2 {
+      margin: 96px 0 0 70px;
+      font-size: 40px;
+      font-weight: 700;
+    }
+    .m-notes p {
+      margin: 18px 70px 0;
+      font-size: 27px;
+      line-height: 1.55;
+      color: #333;
+    }
+    .slot {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .slot .act {
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="memory" data-width="1600" data-height="1000">
+    <div class="desk" data-layout-allow-overlap data-layout-allow-overflow>
+      <div class="menubar">
+        <div class="ml">
+          <svg class="apple" viewBox="0 0 17 20"><path fill="#111" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2.1-.9-3.4-.9C3.5 4.8 1.9 5.8 1 7.4c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.7 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.4zM11.5 3c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+          <b>Notes</b><span>File</span><span>Edit</span><span>Format</span>
+        </div>
+        <div class="mr">
+          <svg class="ico" viewBox="0 0 26 22"><path fill="none" stroke="#111" stroke-width="2.4" stroke-linecap="round" d="M3 8.5a14 14 0 0 1 20 0M7 12.5a8.5 8.5 0 0 1 12 0"/><circle cx="13" cy="17" r="2.2" fill="#111"/></svg>
+          <svg class="ico" viewBox="0 0 34 18" style="width:42px"><rect x="1" y="2" width="28" height="14" rx="4" fill="none" stroke="#111" stroke-width="1.6" opacity=".5"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="#111"/><rect x="30.5" y="6.5" width="2" height="5" rx="1" fill="#111" opacity=".5"/></svg>
+          <span>Thu 16:05</span>
+        </div>
+      </div>
+      <div class="notch"></div>
+
+      <div class="win m-notes">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <h2>Thursday</h2>
+        <p>Dinner with Maya 19:30, Bastant<br />Drinks after?<br />Weekly report</p>
+      </div>
+
+      <div id="m-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="136" height="96"></canvas><i class="isl-dot"></i></div>
+
+      <div class="drop">
+        <i id="m-dbody" class="drop-body"></i>
+        <i id="m-el" class="isl-ear l"></i>
+        <i id="m-er" class="isl-ear r"></i>
+        <div id="m-row" class="drop-row">
+          <canvas id="m-face" width="120" height="88"></canvas>
+          <span id="m-text" class="drop-text"></span>
+          <span class="drop-send"><svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 22V4M4 11.5L12 3.5l8 8" fill="none" stroke="rgba(255,255,255,.62)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </div>
+      </div>
+
+      <div class="bubbles">
+        <div id="m-u1" class="bub you">what was that wine bar Maya sent me last week?</div>
+        <div class="slot">
+          <div id="m-a1" class="act"><i></i><i style="opacity:.7"></i><i style="opacity:.45"></i>Searching your activity</div>
+          <div id="m-h1" class="bub her"><b>Smak</b>, on Skostredet. Maya sent it in Messages on Tuesday at 18:42.</div>
+        </div>
+        <div id="m-u2" class="bub you">how long did I spend on the Q4 deck this week?</div>
+        <div class="slot">
+          <div id="m-a2" class="act"><i></i><i style="opacity:.7"></i><i style="opacity:.45"></i>Adding up your week</div>
+          <div id="m-h2" class="bub her"><b>4 h 20 min</b>, most of it Wednesday. Keynote for the slides, Mail for Sara's numbers.</div>
+        </div>
+      </div>
+
+      <div class="cap-wrap"><div id="m-cap" class="cap">Ask about anything you've seen. Her memory stays on this Mac.</div></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 10;
+      const isl = document.getElementById("m-isl");
+      const face = document.getElementById("m-face");
+      const text = document.getElementById("m-text");
+      const q1 = "what was that wine bar Maya sent me last week?";
+      const q2 = "how long did I spend on the Q4 deck this week?";
+      const replying = (t) => (t >= 2.35 && t < 3.5) || (t >= 6.05 && t < 7.2);
+      const type = (s, t, a, b) => s.slice(0, Math.floor(Math.min(1, (t - a) / (b - a)) * s.length));
+
+      function renderAt(t) {
+        window.FridayIsland.render(isl, t, { phase: "idle" });
+        window.FridayFace.render(face, t, { phase: replying(t) ? "thinking" : t < 0.7 ? "wake" : "awake", wakeAt: 0.5, look: replying(t) ? { x: 0.4, y: -0.3 } : { x: 0.3, y: 0.2 }, blinks: [4.2, 8.6], color: "white" });
+        let html = '<span class="drop-ph">Ask Friday</span>';
+        if (t >= 0.9 && t < 2.35) html = type(q1, t, 0.9, 2.15);
+        else if (replying(t)) html = '<span class="drop-ph">Friday is replying…</span>';
+        else if (t >= 4.6 && t < 6.05) html = type(q2, t, 4.6, 5.85);
+        text.innerHTML = html;
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const c = { t: 0 };
+      tl.fromTo(c, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(c.t) }, 0);
+
+      tl.fromTo("#m-dbody", { clipPath: "inset(0px 102px 94px 102px round 0px 0px 26px 26px)" }, { clipPath: "inset(0px 0px 0px 0px round 0px 0px 44px 44px)", duration: 0.45, ease: "back.out(1.2)" }, 0.35);
+      tl.fromTo("#m-el", { x: 102 }, { x: 0, duration: 0.45, ease: "back.out(1.2)" }, 0.35);
+      tl.fromTo("#m-er", { x: -102 }, { x: 0, duration: 0.45, ease: "back.out(1.2)" }, 0.35);
+      tl.fromTo("#m-isl", { opacity: 1 }, { opacity: 0, duration: 0.05 }, 0.35);
+      tl.fromTo("#m-row", { opacity: 0 }, { opacity: 1, duration: 0.25 }, 0.6);
+
+      const pop = (id, at) => tl.fromTo(id, { opacity: 0, y: -10, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(1.6)" }, at);
+      pop("#m-u1", 2.35);
+      pop("#m-a1", 2.5);
+      tl.to("#m-a1", { opacity: 0, duration: 0.15 }, 3.4);
+      pop("#m-h1", 3.5);
+      pop("#m-u2", 6.05);
+      pop("#m-a2", 6.2);
+      tl.to("#m-a2", { opacity: 0, duration: 0.15 }, 7.1);
+      pop("#m-h2", 7.2);
+      tl.fromTo("#m-cap", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 7.8);
+
+      renderAt(0);
+      window.__timelines["memory"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

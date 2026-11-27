@@ -7,7 +7,7 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - Pages: `index.html` (home), `about/`, `contact/`, `guide/`, `tools/`, `credits/`, `privacy/`, `404.html`. Each sets `data-root` on `<html>` (the relative path to this folder) and `data-page` on `<body>`.
 - `app.js` (module) injects the header, menu and footer on every page, runs the preloader, mounts the scene and posts the invite form. On the home page it builds the overlays from the hidden semantic `<main>`, so home copy is edited there, once.
 - `scene.js` exports `STOPS` and `mountScene(canvas, { mode, screens, reducedMotion })`. The controller has `ready`, `setProgress`, `setActiveScreen`, `setOpenScreen`, `setOpenImage`, `setDim`, `setPointer`, `resize`, `dispose`. `mode: "home"` is the camera path through five stops; `mode: "page"` is the dim sign wall behind subpages. All geometry is generated in code; three.js is vendored in `vendor/`.
-- `media/work/<id>-<1..4>.jpg` are the stills shown on the home screens and the guide. The ids are the `data-id` values of the home `#work` articles.
+- `media/work/<id>.mp4` is the looping clip on each home screen (the first slot of the open view); `media/work/<id>-<1..4>.jpg` are stills from it, shown in the open view, the guide and under reduced motion. The ids are the `data-id` values of the home `#work` articles. All of them are rendered from `../clips-v2/`: edit there, render once, cut each clip and its stills with ffmpeg.
 - `face.js` is a copy of `site/face.js`; `app.js` calls `FridayFace.init()`.
 - `fonts/Doto-latin.woff2` (SIL Open Font License, text in `fonts/Doto-OFL.txt`) is the only typeface.
 

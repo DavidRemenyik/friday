@@ -1,0 +1,285 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .w-win {
+      left: 250px;
+      top: 100px;
+      width: 1100px;
+      height: 784px;
+      display: flex;
+    }
+    .w-side {
+      width: 310px;
+      flex: none;
+      background: #f2f2f4;
+      border-right: 1px solid var(--line);
+      padding: 74px 14px 0;
+    }
+    .w-search {
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--ink-3);
+      font-size: 21px;
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      margin-bottom: 14px;
+    }
+    .w-conv {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      padding: 14px 12px;
+      border-radius: 14px;
+    }
+    .w-conv.on {
+      background: #0a84ff;
+      color: #fff;
+    }
+    .w-conv.on .w-pv,
+    .w-conv.on .w-tm {
+      color: rgba(255, 255, 255, 0.82);
+    }
+    .w-conv > div:not(.initials) {
+      flex: 1;
+      min-width: 0;
+    }
+    .w-nm {
+      display: flex;
+      justify-content: space-between;
+      font-size: 21px;
+      font-weight: 650;
+    }
+    .w-tm {
+      font-size: 17px;
+      font-weight: 400;
+      color: var(--ink-3);
+    }
+    .w-pv {
+      font-size: 18px;
+      color: var(--ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 3px;
+    }
+    .w-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .w-head {
+      height: 96px;
+      flex: none;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 19px;
+      font-weight: 500;
+    }
+    .w-thread {
+      flex: 1;
+      padding: 18px 30px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .w-stamp {
+      align-self: center;
+      font-size: 17px;
+      color: var(--ink-3);
+      margin: 14px 0 6px;
+    }
+    .w-stamp b {
+      font-weight: 600;
+    }
+    .b {
+      max-width: 560px;
+      padding: 13px 22px;
+      border-radius: 26px;
+      font-size: 28px;
+      line-height: 1.28;
+    }
+    .b.in {
+      align-self: flex-start;
+      background: var(--gray-bubble);
+      color: #111;
+    }
+    .b.out {
+      align-self: flex-end;
+      background: var(--blue);
+      color: #fff;
+    }
+    .w-read {
+      align-self: flex-end;
+      font-size: 16px;
+      color: var(--ink-3);
+      margin: -2px 6px 0 0;
+    }
+    .w-compose {
+      flex: none;
+      padding: 14px 24px 22px;
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+    }
+    .w-plus {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: #e5e5ea;
+      color: #8e8e93;
+      font-size: 32px;
+      line-height: 44px;
+      text-align: center;
+      flex: none;
+    }
+    .w-field {
+      flex: 1;
+      min-height: 58px;
+      border-radius: 29px;
+      border: 1.5px solid #c7c7cc;
+      padding: 11px 22px;
+      font-size: 28px;
+      line-height: 1.3;
+      position: relative;
+    }
+    .w-ph {
+      position: absolute;
+      left: 23px;
+      top: 11px;
+      color: #b0b0b5;
+    }
+    .w-caret {
+      display: inline-block;
+      width: 3px;
+      height: 32px;
+      background: var(--blue);
+      vertical-align: -6px;
+      margin-left: 1px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="write" data-width="1600" data-height="1000">
+    <div class="desk" data-layout-allow-overlap data-layout-allow-overflow>
+      <div class="menubar">
+        <div class="ml">
+          <svg class="apple" viewBox="0 0 17 20"><path fill="#111" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2.1-.9-3.4-.9C3.5 4.8 1.9 5.8 1 7.4c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.7 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.4zM11.5 3c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+          <b>Messages</b><span>File</span><span>Edit</span><span>View</span>
+        </div>
+        <div class="mr">
+          <svg class="ico" viewBox="0 0 26 22"><path fill="none" stroke="#111" stroke-width="2.4" stroke-linecap="round" d="M3 8.5a14 14 0 0 1 20 0M7 12.5a8.5 8.5 0 0 1 12 0"/><circle cx="13" cy="17" r="2.2" fill="#111"/></svg>
+          <svg class="ico" viewBox="0 0 34 18" style="width:42px"><rect x="1" y="2" width="28" height="14" rx="4" fill="none" stroke="#111" stroke-width="1.6" opacity=".5"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="#111"/><rect x="30.5" y="6.5" width="2" height="5" rx="1" fill="#111" opacity=".5"/></svg>
+          <span>Thu 13:52</span>
+        </div>
+      </div>
+      <div class="notch"></div>
+
+      <div class="win w-win">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="w-side">
+          <div class="w-search">Search</div>
+          <div class="w-conv on">
+            <img class="avatar" src="assets/img/maya.jpg" width="54" height="54" alt="" />
+            <div><div class="w-nm">Maya Chen <span class="w-tm">13:41</span></div><div class="w-pv">still on for 2? I can grab…</div></div>
+          </div>
+          <div class="w-conv">
+            <div class="initials" style="width:54px;height:54px;font-size:21px">JB</div>
+            <div><div class="w-nm">Jonas Berg <span class="w-tm">11:02</span></div><div class="w-pv">Sent the invoice over 👍</div></div>
+          </div>
+          <div class="w-conv">
+            <img class="avatar" src="assets/img/jordan.jpg" width="54" height="54" alt="" />
+            <div><div class="w-nm">Jordan <span class="w-tm">Tue</span></div><div class="w-pv">haha fair enough</div></div>
+          </div>
+          <div class="w-conv">
+            <div class="initials" style="width:54px;height:54px;font-size:21px;background:linear-gradient(180deg,#f6a6b8,#e47a93)">M</div>
+            <div><div class="w-nm">Mum <span class="w-tm">Mon</span></div><div class="w-pv">Call me when you can x</div></div>
+          </div>
+        </div>
+        <div class="w-main">
+          <div class="w-head">
+            <img class="avatar" src="assets/img/maya.jpg" width="46" height="46" alt="" />
+            <span>Maya Chen</span>
+          </div>
+          <div class="w-thread">
+            <div class="w-stamp"><b>Yesterday</b> 21:14</div>
+            <div class="b in">did you book anything for thursday?</div>
+            <div class="b out">yep, bastant 19:30 🙏</div>
+            <div class="b in">legend</div>
+            <div class="w-read">Read Yesterday</div>
+            <div class="w-stamp"><b>Today</b> 13:41</div>
+            <div id="w-new" class="b in">still on for 2? I can grab the window table at Kaffemisjonen if I'm first</div>
+          </div>
+          <div class="w-compose">
+            <div class="w-plus">+</div>
+            <div class="w-field">
+              <span id="w-ph" class="w-ph">iMessage</span>
+              <span id="w-draft"></span><span id="w-caret" class="w-caret"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="w-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="136" height="96"></canvas><i class="isl-dot"></i></div>
+
+      <div id="w-pill" class="wpill" style="left:644px;top:735px"><canvas id="w-pface" width="120" height="112"></canvas></div>
+
+      <div class="cap-wrap"><div id="w-cap1" class="cap">Tap <span class="keyc">right ⌥</span> in an empty reply</div></div>
+      <div class="cap-wrap"><div id="w-cap2" class="cap">One tap. She wrote it from the thread, your day and how you text Maya.</div></div>
+
+      <svg id="w-ptr" class="pointer" viewBox="0 0 34 50"><path d="M3 2v38l9-8.5 6 14 6-2.6-6-13.6h12.5z" fill="#000" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 9;
+      const isl = document.getElementById("w-isl");
+      const pface = document.getElementById("w-pface");
+      const draftEl = document.getElementById("w-draft");
+      const caret = document.getElementById("w-caret");
+      const ph = document.getElementById("w-ph");
+      const chars = Array.from("review runs till 2:10 😬 can we say 2:20? grab the window table, coffees on me");
+      const T0 = 2.3, T1 = 4.6;
+
+      function renderAt(t) {
+        window.FridayIsland.render(isl, t, { phase: "idle" });
+        window.FridayFace.render(pface, t, { phase: "acting", look: { x: Math.sin(t * 5) * 0.5, y: 0.2 }, color: "white", light: true });
+        const n = t < T0 ? 0 : t >= T1 ? chars.length : Math.floor(((t - T0) / (T1 - T0)) * chars.length);
+        draftEl.textContent = chars.slice(0, n).join("");
+        ph.style.opacity = n > 0 ? "0" : "1";
+        caret.style.opacity = t < 1.05 ? "0" : n > 0 && t < T1 ? "1" : Math.floor(t * 2.2) % 2 === 0 ? "1" : "0";
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#w-new", { opacity: 0, y: 26, scale: 0.92, transformOrigin: "0% 100%" }, { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: "back.out(1.6)" }, 0.3);
+      tl.fromTo("#w-ptr", { x: 1000, y: 600, opacity: 1 }, { x: 830, y: 836, duration: 0.55, ease: "power3.inOut" }, 0.45);
+      tl.to("#w-ptr", { scale: 0.86, duration: 0.07, yoyo: true, repeat: 1, ease: "power2.inOut" }, 1.0);
+      tl.to("#w-ptr", { opacity: 0, duration: 0.25 }, 1.3);
+
+      tl.fromTo("#w-cap1", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 1.2);
+      tl.to("#w-cap1", { opacity: 0, duration: 0.25 }, 4.6);
+      tl.fromTo("#w-pill", { opacity: 0 }, { opacity: 1, duration: 0.18, ease: "power1.out" }, 1.6);
+      tl.to("#w-pill", { opacity: 0, duration: 0.18 }, 4.7);
+      tl.fromTo("#w-cap2", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, 4.9);
+
+      renderAt(0);
+      window.__timelines["write"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>
