@@ -109,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
+    private var screenTimer: Timer?
+    private var screenNoteShown = false, screenNoteDismissed = false
     private var chronicleTimer: Timer?
     private let menuIcons = MenuAnimator()
 
@@ -124,8 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where Account.shared.handle(url: url) {
-            agent.stopEverything()
+        for url in urls {
+            if url.scheme == "friday", url.host == "restart" { restart() }
+            else if Account.shared.handle(url: url) { agent.stopEverything() }
         }
     }
 
@@ -175,6 +178,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self?.checkAccessibility() }
         }
+        if !Onboarding.screenGranted {
+            Log.write("app: Screen Recording is not granted; Friday cannot see the screen")
+            screenTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.checkScreen() }
+            }
+            checkScreen()
+        }
+    }
+
+    private static let screenWarning = "I can't see your screen: Screen Recording is off for Friday. If she is already switched on there, remove her with − and add her again. [Open Screen Recording settings](x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture)"
+    private static let screenRestart = "Screen Recording is on. Restart Friday so she can see your screen. [Restart Friday](friday://restart)"
+
+    private func checkScreen() {
+        let state = agent.state
+        if screenNoteShown, state.nudge != Self.screenWarning {
+            screenNoteShown = false
+            if state.nudge.isEmpty { screenNoteDismissed = true }
+        }
+        if Onboarding.screenGranted {
+            screenTimer?.invalidate()
+            screenTimer = nil
+            Log.write("app: Screen Recording was granted; Friday needs a restart to use it")
+            state.nudge = Self.screenRestart
+            return
+        }
+        guard !screenNoteDismissed, !screenNoteShown, !Onboarding.shared.isNeeded, state.nudge.isEmpty else { return }
+        state.nudge = Self.screenWarning
+        screenNoteShown = true
+    }
+
+    private func restart() {
+        Log.write("app: restarting")
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; open \"$0\"", Bundle.main.bundlePath]
+        do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
+        NSApp.terminate(nil)
     }
 
     private static let accessibilityWarning = "I need Accessibility to tell the right ⌥ key from shortcuts and to use your apps, so the key is off. If Friday is already switched on there, remove her with − and add her again. [Open Accessibility settings](x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility)"

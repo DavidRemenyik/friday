@@ -14,7 +14,7 @@ enum Tools {
     }
 
     static let changesScreen: Set<String> = [
-        "open_app", "open_url", "press_element", "set_text", "click", "type_text", "press_keys", "scroll", "switch_tab", "show_screen", "look_at_screen",
+        "open_app", "open_url", "press_element", "set_text", "click", "type_text", "press_keys", "scroll", "switch_tab", "show_screen",
     ]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {

@@ -390,12 +390,21 @@ final class Agent {
         frames = Task { [weak self] in await self?.sendFrame() }
     }
 
-    private func sendFrame() async {
-        guard Onboarding.screenGranted, session?.isReady == true,
-              let jpeg = try? await Screen.capture(maxWidth: 1280), !Task.isCancelled,
-              let session, session.isReady else { return }
-        session.sendFrame(jpeg)
-        framesSent += 1
+    private static let noScreen = "No screen image was sent: Friday cannot capture the screen because Screen Recording is not available. Do not guess what is on screen; use read_ui and list_open, and tell the user if you need to see it."
+
+    @discardableResult private func sendFrame() async -> Bool {
+        guard session?.isReady == true else { return false }
+        do {
+            guard Onboarding.screenGranted else { throw FridayError("Screen Recording is not granted") }
+            let jpeg = try await Screen.capture(maxWidth: 1280)
+            guard !Task.isCancelled, let session, session.isReady else { return false }
+            session.sendFrame(jpeg)
+            framesSent += 1
+            return true
+        } catch {
+            Log.write("screen: no frame sent: \((error as? FridayError)?.message ?? error.localizedDescription)")
+            return false
+        }
     }
 
     private func turnComplete() {
@@ -469,7 +478,13 @@ final class Agent {
                 self.end(because: "only background noise")
                 return
             }
-            if calls.contains(where: { Tools.changesScreen.contains(($0["name"] as? String) ?? "") }) { await self.sendFrame() }
+            if calls.contains(where: { Tools.changesScreen.contains(($0["name"] as? String) ?? "") }), !(await self.sendFrame()) {
+                for i in responses.indices where Tools.changesScreen.contains((responses[i]["name"] as? String) ?? "") {
+                    var response = (responses[i]["response"] as? JSON) ?? [:]
+                    response["screen"] = Agent.noScreen
+                    responses[i]["response"] = response
+                }
+            }
             guard !Task.isCancelled else { return }
             self.lastActivityAt = Date()
             self.toolWork = nil
@@ -494,7 +509,7 @@ final class Agent {
             endRequested = true
             return ["ok": true]
         case "look_at_screen":
-            return ["ok": true, "note": "A fresh screen image was sent with this result."]
+            return await sendFrame() ? ["ok": true, "note": "A fresh screen image was sent with this result."] : ["error": Agent.noScreen]
         case "ignore_audio":
             noiseTurns += 1
             noiseEnd = noiseTurns >= Agent.noiseLimit
