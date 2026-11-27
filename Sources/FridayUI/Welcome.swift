@@ -2,39 +2,34 @@ import AppKit
 import SwiftUI
 
 struct OptionKeyLesson: View {
+    let steps: [String]
     let palette: IslandPalette
     let reduceMotion: Bool
+    let dismiss: (String) -> Void
 
-    private struct Step {
-        let presses: [ClosedRange<Double>]
-        let gesture: String
-        let action: String
-    }
-
-    private static let steps = [
-        Step(presses: [0.5...0.62], gesture: "Tap", action: "Writes for you"),
-        Step(presses: [0.5...0.6, 0.74...0.84], gesture: "Tap twice", action: "Edit bar"),
-        Step(presses: [0.5...1.7], gesture: "Hold", action: "Talk"),
+    private static let presses: [String: [ClosedRange<Double>]] = [
+        "tap": [0.5...0.62],
+        "twice": [0.5...0.6, 0.74...0.84],
+        "hold": [0.5...1.7],
     ]
+    private static let labels = ["tap": "Write", "twice": "Edit", "hold": "Talk"]
     private static let stepLength = 2.4
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
-            let cycle = Self.stepLength * Double(Self.steps.count)
-            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
-            let index = reduceMotion ? -1 : min(Int(t / Self.stepLength), Self.steps.count - 1)
-            let local = t - Double(max(index, 0)) * Self.stepLength
-            let down = index >= 0 && Self.steps[index].presses.contains { $0.contains(local) }
-            VStack(spacing: 14) {
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.stepLength * Double(steps.count))
+            let active = reduceMotion ? nil : steps[min(Int(t / Self.stepLength), steps.count - 1)]
+            let local = t.truncatingRemainder(dividingBy: Self.stepLength)
+            let down = active.map { Self.presses[$0, default: []].contains { $0.contains(local) } } ?? false
+            VStack(spacing: 12) {
                 keycap(down: down)
                 VStack(spacing: 4) {
-                    ForEach(Self.steps.indices, id: \.self) { i in
-                        row(Self.steps[i], index: i, active: i == index)
+                    ForEach(steps, id: \.self) { id in
+                        row(id, active: id == active)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
-                Text("Try it now")
-                    .font(IslandTheme.Typography.hint)
-                    .foregroundStyle(palette.textMuted)
+                .animation(.spring(duration: 0.35, bounce: 0.15), value: steps)
             }
             .frame(maxWidth: .infinity)
         }
@@ -67,32 +62,33 @@ struct OptionKeyLesson: View {
         .animation(.spring(duration: 0.12, bounce: 0.2), value: down)
     }
 
-    private func row(_ step: Step, index: Int, active: Bool) -> some View {
-        HStack(spacing: 10) {
-            glyph(index)
-                .frame(width: 22)
-            Text(step.gesture)
-                .font(IslandTheme.Typography.rowTitle)
-                .foregroundStyle(active ? palette.textPrimary : palette.textSecondary)
-            Spacer()
-            Text(step.action)
-                .font(IslandTheme.Typography.rowTitle)
-                .foregroundStyle(active ? palette.accentSystemLight : palette.textSecondary)
+    private func row(_ id: String, active: Bool) -> some View {
+        Button { dismiss(id) } label: {
+            HStack(spacing: 12) {
+                glyph(id)
+                    .frame(width: 22)
+                Text(Self.labels[id] ?? id)
+                    .font(IslandTheme.Typography.rowTitle)
+                    .foregroundStyle(active ? palette.textPrimary : palette.textSecondary)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
+                    .fill(active ? palette.surfaceRow : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(active ? palette.surfaceRow : Color.clear)
-        )
+        .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.2), value: active)
     }
 
-    @ViewBuilder private func glyph(_ index: Int) -> some View {
+    @ViewBuilder private func glyph(_ id: String) -> some View {
         let color = palette.textSecondary
-        switch index {
-        case 0: Circle().fill(color).frame(width: 6, height: 6)
-        case 1: HStack(spacing: 3) { ForEach(0..<2, id: \.self) { _ in Circle().fill(color).frame(width: 6, height: 6) } }
+        switch id {
+        case "tap": Circle().fill(color).frame(width: 6, height: 6)
+        case "twice": HStack(spacing: 3) { ForEach(0..<2, id: \.self) { _ in Circle().fill(color).frame(width: 6, height: 6) } }
         default: Capsule().fill(color).frame(width: 18, height: 6)
         }
     }

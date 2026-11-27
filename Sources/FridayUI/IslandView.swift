@@ -822,8 +822,6 @@ struct IslandRootView: View {
     }
 
     private var onboardingContent: some View {
-        let doneCount = state.onboarding.filter(\.done).count
-        let total = state.onboarding.count
         let sidePad = layout.isVerticalEdge ? 0 : layout.earRadius
         let topPad = layout.isHardwareNotch ? notchHeight : (layout.isVerticalEdge ? layout.earRadius : 0)
         let botPad = layout.isVerticalEdge ? layout.earRadius : 0
@@ -833,8 +831,10 @@ struct IslandRootView: View {
                 Color.clear.frame(height: topPad)
             }
 
-            if state.onboardingLesson {
-                OptionKeyLesson(palette: palette, reduceMotion: reduceMotion)
+            if !state.onboardingLesson.isEmpty {
+                OptionKeyLesson(steps: state.onboardingLesson, palette: palette, reduceMotion: reduceMotion) {
+                    state.onboardingAction("lesson-\($0)")
+                }
                     .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
                     .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
             } else {
@@ -842,22 +842,12 @@ struct IslandRootView: View {
                 HStack(spacing: 6) {
                     face()
                         .frame(width: 24, height: 20)
-                    Text("Set up Friday")
+                    Text("Set up")
                         .font(IslandTheme.Typography.panelTitle)
                         .foregroundStyle(palette.textPrimary)
                 }
 
                 Spacer()
-
-                Text("\(doneCount)/\(total)")
-                    .font(IslandTheme.Typography.badge)
-                    .foregroundStyle(doneCount == total ? palette.accentSuccess : palette.textSecondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(doneCount == total ? palette.accentSuccess.opacity(0.18) : palette.surfaceBadge)
-                    )
             }
             .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
             .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
@@ -865,8 +855,12 @@ struct IslandRootView: View {
             VStack(spacing: 6) {
                 ForEach(state.onboarding) { item in
                     onboardingRow(item)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if item.id != "memory" { state.onboardingAction(item.id) } }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
+            .animation(.spring(duration: 0.35, bounce: 0.15), value: state.onboarding.map(\.id))
             .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
             }
 

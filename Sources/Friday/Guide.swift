@@ -129,8 +129,8 @@ enum Guide {
             Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and Today), Memory, \
             Timeline, Wiki, About you, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, extensive capture, Launch at Login), Account, and Help \
-            (this manual, what's new, Replay onboarding, Quit). Replay does not overwrite the earlier identity consent \
-            choice. Friday always starts quietly, at login or when opened, without opening the microphone.
+            (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again, asks the \
+            name question again and repeats the right Option lesson; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
             """,
     ]
 

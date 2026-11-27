@@ -112,7 +112,7 @@ struct IslandSurfaceLayout: Equatable {
         if hasOnboarding {
             let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
             let w = IslandTheme.Size.onboardingWidth
-            let estimatedRows = state.onboardingLesson ? 196 : CGFloat(state.onboarding.count) * 40
+            let estimatedRows = state.onboardingLesson.isEmpty ? CGFloat(state.onboarding.count) * 40 : 40 + CGFloat(state.onboardingLesson.count) * 33
             let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
             let fallbackH = headerH + estimatedRows + 22
             let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)

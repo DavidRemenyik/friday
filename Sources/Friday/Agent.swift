@@ -450,7 +450,6 @@ final class Agent {
         Log.write("exchange\(ending ? " (last before the conversation ended)" : ""): user=\(user)\(actionsText) | friday=\(assistant)")
         background.append(Task { await Memory.shared.learn(user: user, assistant: assistant, actions: taken) })
         if !headless && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if !ending && !assistant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Onboarding.shared.noteExchange() }
             background.append(Task { await Today.shared.noteExchange(user: user, assistant: assistant) })
         }
         observer(.exchange(user: user, assistant: assistant))

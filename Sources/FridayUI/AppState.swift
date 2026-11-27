@@ -84,10 +84,10 @@ public final class AppState: ObservableObject {
     /// First-run checklist; the island shows it while non-empty.
     @Published public var onboarding: [OnboardingItem] = []
     /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
-    public var showsOnboarding: Bool { (!onboarding.isEmpty || onboardingLesson) && phase == .idle }
+    public var showsOnboarding: Bool { (!onboarding.isEmpty || !onboardingLesson.isEmpty) && phase == .idle }
     /// Lesson line under the checklist, e.g. "Hold the right ⌥ key and ask me anything".
-    /// Setup is done: the island teaches the right Option key until it is used once.
-    @Published public var onboardingLesson = false
+    /// Right Option gestures still to try ("tap", "twice", "hold") once setup is done.
+    @Published public var onboardingLesson: [String] = []
     @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""

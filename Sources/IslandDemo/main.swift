@@ -323,14 +323,12 @@ MainActor.assumeIsolated {
 
     if options.onboarding {
         state.onboarding = [
-            OnboardingItem(id: "microphone", title: "Microphone", detail: "", done: true),
-            OnboardingItem(id: "screen", title: "Screen Recording", detail: "", done: true),
             OnboardingItem(id: "accessibility", title: "Accessibility", detail: "", done: false, actionTitle: "Allow"),
             OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
-            OnboardingItem(id: "memory", title: "Remember your name?", detail: "From git and this Mac", done: false, actionTitle: "Yes"),
+            OnboardingItem(id: "memory", title: "Remember your name?", detail: "", done: false, actionTitle: "Yes"),
         ]
     }
-    state.onboardingLesson = options.lesson
+    if options.lesson { state.onboardingLesson = ["tap", "twice", "hold"] }
     if options.splash {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Splash.show() }
     }

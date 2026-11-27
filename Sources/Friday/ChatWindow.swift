@@ -51,6 +51,7 @@ final class ChatWindow: NSObject, NSWindowDelegate {
     private let preview = ChatPreviewModel()
     private var panel: ChatPanel?
     private var defaultsObserver: NSObjectProtocol?
+    private var outsideClicks: Any?
     private static let defaultSize = NSSize(width: 400, height: 540)
 
     var window: NSWindow? { panel }
@@ -73,6 +74,16 @@ final class ChatWindow: NSObject, NSWindowDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         target.makeKeyAndOrderFront(nil)
+        if outsideClicks == nil {
+            outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor in self?.close() }
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
+        outsideClicks = nil
     }
 
     func close() {

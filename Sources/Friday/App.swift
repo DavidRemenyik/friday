@@ -68,12 +68,20 @@ import ServiceManagement
                 switch action {
                 case .press:
                     if case .field(let field)? = gesture.down?.route { pressed(field) } else { pressed(nil) }
-                case .release(let held): released(held)
+                case .release(let held):
+                    released(held)
+                    if held { Onboarding.shared.noteGesture("hold") }
                 case .cancel: cancelled()
-                case .write(let field): writer.tap(field)
-                case .edit(let field): writer.edit(field)
+                case .write(let field):
+                    writer.tap(field)
+                    Onboarding.shared.noteGesture("tap")
+                case .edit(let field):
+                    writer.edit(field)
+                    Onboarding.shared.noteGesture("twice")
                 case .record: writer.overlay.dictateDown()
-                case .submit: writer.overlay.dictateUp()
+                case .submit:
+                    writer.overlay.dictateUp()
+                    Onboarding.shared.noteGesture("hold")
                 case .discard: writer.overlay.dictateCancel()
                 }
             }
@@ -170,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
-                                isSignedIn: { Account.shared.isSignedIn }, beginLesson: {})
+                                isSignedIn: { Account.shared.isSignedIn })
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
         if !checkAccessibility() { Log.write("app: Accessibility is not granted; the talk key is off") }
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
