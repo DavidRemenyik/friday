@@ -1272,7 +1272,41 @@ function buildCanyonSection(lastCardTexture, disposables) {
   });
   disposables.push(towerMatA, towerMatB, frameMat);
 
-  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const fold = { uFold: { value: 0 }, uCamZ: { value: 0 }, uCamY: { value: 0 }, uFoldTime: { value: 0 } };
+  for (const mat of [towerMatA, towerMatB, frameMat]) {
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, fold);
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", `uniform float uFold;
+      uniform float uCamZ;
+      uniform float uCamY;
+      uniform float uFoldTime;
+      vec3 mirrorWarp(vec3 p) {
+        float ahead = max(uCamZ - p.z, 0.0);
+        vec2 q = p.xy - vec2(0.0, uCamY);
+        float bend = uFold * smoothstep(4.0, 64.0, ahead);
+        float r = max(abs(q.x), 1.0);
+        float th = clamp(q.y / r, -2.7, 2.7);
+        vec2 tube = vec2(sign(q.x) * r * cos(th), r * sin(th));
+        q = mix(q, tube, bend);
+        float tw = uFold * (ahead * 0.022 + 0.45 * sin(ahead * 0.055 - uFoldTime * 0.35));
+        float c = cos(tw), s = sin(tw);
+        q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+        return vec3(q.x, q.y + uCamY, p.z - bend * abs(q.y) * 0.18);
+      }
+      void main() {`)
+        .replace("#include <project_vertex>", `vec4 mvPosition = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        mvPosition = instanceMatrix * mvPosition;
+      #endif
+      mvPosition = modelMatrix * mvPosition;
+      mvPosition.xyz = mirrorWarp(mvPosition.xyz);
+      mvPosition = viewMatrix * mvPosition;
+      gl_Position = projectionMatrix * mvPosition;`);
+    };
+  }
+
+  const unitBox = new THREE.BoxGeometry(1, 1, 1, 2, 28, 4);
   disposables.push(unitBox);
 
   const countA = 46;
@@ -1569,6 +1603,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
     borderMesh,
     towerMatA,
     towerMatB,
+    fold,
     canyonLight,
   };
 }
@@ -2170,6 +2205,10 @@ export function mountScene(canvas, options = {}) {
     if (canyon.group.visible) {
       const darkBlend = smoothstep(0.76, 0.92, p);
       canyon.glowMat.uniforms.uDarken.value = darkBlend;
+      canyon.fold.uFold.value = smoothstep(0.56, 0.76, p) * (1 - smoothstep(0.86, 0.95, p));
+      canyon.fold.uCamZ.value = camera.position.z;
+      canyon.fold.uCamY.value = camera.position.y;
+      canyon.fold.uFoldTime.value = reducedMotion ? 0 : elapsed;
       canyon.moteMat.uniforms.uTime.value = reducedMotion ? 1.5 : elapsed;
       canyon.towerMatA.emissiveIntensity = lerp(0.88, 0.38, darkBlend);
       canyon.towerMatB.emissiveIntensity = lerp(0.74, 0.3, darkBlend);
