@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-root="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy | Friday</title>
+<meta name="description" content="What Friday keeps on your Mac, what leaves it, and what this site collects.">
+<link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23000'/%3E%3Cellipse cx='11.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Cellipse cx='20.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Ccircle cx='12.5' cy='16' r='1.6'/%3E%3Ccircle cx='21.5' cy='16' r='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body data-page="privacy">
+<a class="skip" href="#content">Skip to content</a>
+<div id="app" aria-hidden="true"><canvas></canvas></div>
+<div class="page-scroll">
+<main id="content" tabindex="-1">
+<div class="prose">
+  <h1>Privacy policy</h1>
+  <p>This page says what Friday the app keeps, what leaves your Mac, and what this website collects.</p>
+  <h2>What stays on your Mac</h2>
+  <ul>
+    <li>Everything Friday remembers is in ~/Library/Application Support/Friday: core.md, memory.sqlite, activity.sqlite, profile.md, proactive.json and friday.log.</li>
+    <li>The wake word runs on the Mac. No audio leaves it until she wakes.</li>
+    <li>Extensive capture (screenshots and on-screen text) is off by default. When you turn it on, it is kept on this Mac for 14 days.</li>
+  </ul>
+  <h2>What is never captured</h2>
+  <ul>
+    <li>Password managers, private windows, sign-in pages, and banking or payment sites.</li>
+    <li>Password fields: she never reads or writes them. Secrets in captured text are masked.</li>
+    <li>You can pause capture or manage your ignore list in Dashboard, Privacy.</li>
+  </ul>
+  <h2>What leaves your Mac</h2>
+  <ul>
+    <li>During a conversation, your voice and the screen frames she needs go to the model, through your own model account or through Friday Cloud.</li>
+    <li>Friday Cloud needs a sign-in and applies a daily allowance.</li>
+  </ul>
+  <h2>What this website collects</h2>
+  <ul>
+    <li>The invite form sends your email address and, if you add it, your GitHub name. They are stored to send your invite and for nothing else.</li>
+    <li>This site sets no cookies and loads no analytics or third-party scripts.</li>
+  </ul>
+  <h2>Questions</h2>
+  <p>Open an issue at <a href="https://github.com/kristianvast/friday/issues">the Friday repository</a>.</p>
+</div>
+</main>
+</div>
+<div class="preloader" aria-hidden="true"><p><span>Friday</span><span>// waking up</span><b>000</b><i></i></p></div>
+<script type="module" src="../app.js"></script>
+</body>
+</html>

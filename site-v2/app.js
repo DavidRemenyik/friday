@@ -1,0 +1,292 @@
+const html = document.documentElement;
+const root = html.dataset.root;
+const pageName = document.body.dataset.page;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (selector, scope = document) => scope.querySelector(selector);
+const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+const el = (markup) => {
+  const template = document.createElement("template");
+  template.innerHTML = markup.trim();
+  return template.content.firstElementChild;
+};
+
+const REPO = "https://github.com/kristianvast/friday";
+const NAV = [["home", "", "Home"], ["about", "about/", "About"], ["contact", "contact/", "Contact"], ["guide", "guide/", "Guide"], ["tools", "tools/", "Tools"], ["credits", "credits/", "Credits"]];
+const LINKS = [["Download", `${REPO}/releases/latest`], ["Source", REPO], ["Issues", `${REPO}/issues`]];
+const href = (path) => `${root}/${path}`;
+
+const footer = () => el(`
+  <footer class="footer">
+    <a href="${href("privacy/")}">Privacy policy</a>
+    <p>Friday is free and open source</p>
+    <p>©2026</p>
+  </footer>`);
+
+const header = el(`
+  <header class="header">
+    <a class="logo" href="${href("")}">Friday</a>
+    <div class="header-right">
+      <a class="talk" href="${href("contact/")}">Get Friday<i></i></a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu">
+        <span>Menu</span>
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 2.5h10M1 6h10M1 9.5h10"/></svg>
+      </button>
+    </div>
+  </header>`);
+
+const menu = el(`
+  <nav class="menu" id="menu" aria-label="Primary" inert>
+    <div class="menu-panel">
+      <ul class="menu-list">${NAV.map(([name, path, label], i) => `<li><a href="${href(path)}"${name === pageName ? ' aria-current="page"' : ""}>${label}<span>0${i + 1}</span></a></li>`).join("")}</ul>
+      <ul class="menu-links">${LINKS.map(([label, url]) => `<li><a href="${url}">${label}</a></li>`).join("")}</ul>
+    </div>
+  </nav>`);
+menu.append(footer());
+document.body.prepend(header, menu);
+$(".page-scroll")?.append(footer());
+
+const toggle = $(".menu-toggle", header);
+const content = $("main");
+let scene;
+const setMenu = (open) => {
+  html.toggleAttribute("data-menu-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.firstElementChild.textContent = open ? "Close" : "Menu";
+  menu.inert = !open;
+  content.inert = open;
+  scene?.setDim(open);
+  if (open) $("a", menu).focus();
+  else toggle.focus();
+};
+toggle.addEventListener("click", () => setMenu(!html.hasAttribute("data-menu-open")));
+
+const preloader = $(".preloader");
+const count = $("b", preloader);
+let shown = 0;
+const tick = () => {
+  if (preloader.dataset.done !== undefined) return;
+  shown = Math.min(99, shown + Math.max(1, Math.round((99 - shown) * 0.06)));
+  count.textContent = String(shown).padStart(3, "0");
+  requestAnimationFrame(tick);
+};
+const reveal = () => {
+  count.textContent = "100";
+  preloader.dataset.done = "";
+  html.dataset.ready = "";
+};
+if (sessionStorage.getItem("friday-seen")) preloader.dataset.done = "";
+else tick();
+sessionStorage.setItem("friday-seen", "1");
+
+const canvas = $("#app canvas");
+const home = pageName === "home" ? buildHome() : null;
+
+try {
+  const { mountScene } = await import("./scene.js");
+  scene = mountScene(canvas, { mode: home ? "home" : "page", screens: home ? home.screens : [], reducedMotion: reduced });
+  addEventListener("resize", () => scene.resize());
+  addEventListener("pointermove", (event) => scene.setPointer(event.clientX / innerWidth * 2 - 1, event.clientY / innerHeight * 2 - 1));
+  await scene.ready;
+} catch (error) {
+  console.error("Friday's 3D scene could not start:", error);
+  scene = undefined;
+}
+reveal();
+home?.start();
+window.FridayFace?.init();
+
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (html.hasAttribute("data-menu-open")) setMenu(false);
+  else home?.close();
+});
+
+function buildHome() {
+  const items = $$("#work article").map((article) => ({
+    id: article.dataset.id,
+    title: $("h3", article).textContent,
+    info: $("p", article).textContent,
+    uses: article.dataset.uses.split(", "),
+    images: [1, 2, 3, 4].map((n) => `${root}/media/work/${article.dataset.id}-${n}.jpg`),
+  }));
+  const blocks = $$("#about [data-block]");
+
+  const intro = el(`
+    <div class="ov intro" aria-hidden="true">
+      <div class="intro-name"><strong>Friday</strong><p><span>// The voice computer</span><span>©2026</span></p></div>
+      <p class="intro-tag">${$("#tagline").textContent}</p>
+    </div>`);
+  const work = el(`
+    <nav class="ov work" aria-labelledby="work-nav">
+      <h2 id="work-nav">${$("#work h2").textContent}</h2>
+      <ul>${items.map((item, i) => `<li><button type="button" aria-label="Open ${item.title}">[0${i + 1}] ${item.title}</button></li>`).join("")}</ul>
+    </nav>`);
+  const stories = blocks.map((block, i) => el(`
+    <div class="ov story" data-block="${i}" aria-hidden="true">
+      <span class="story-rail"></span>
+      <div>${block.innerHTML}<a class="arrow" href="${href("about/")}" tabindex="-1">Learn more</a></div>
+    </div>`));
+  const last = el(`
+    <div class="ov last">
+      <button type="button">Scroll back</button>
+      <a class="last-cta" href="${href("contact/")}" tabindex="-1" aria-hidden="true">
+        <i></i><i></i><i></i><i></i>
+        <svg viewBox="0 0 29 29" fill="none" stroke="currentColor"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>
+        <strong>${$("#contact p").textContent}</strong>
+        <span>Download her, or request a cloud invite</span>
+      </a>
+      <ul class="links" aria-hidden="true">${LINKS.map(([label, url]) => `<li><a class="arrow" href="${url}" tabindex="-1">${label}</a></li>`).join("")}</ul>
+    </div>`);
+  last.append(footer());
+  const project = el(`
+    <section class="ov project" aria-label="Feature" inert>
+      <button class="project-close" type="button">Close</button>
+      <div class="project-body">
+        <div><small>Feature</small><h3></h3></div>
+        <div><small>Info</small><p></p></div>
+        <div><small>Uses</small><ul></ul></div>
+        <div class="thumbs"></div>
+      </div>
+    </section>`);
+  const scenes = [intro, work, ...stories, last];
+  document.body.append(...scenes, project);
+
+  const PATH = [[0, 0], [0.12, 0], [0.2, 0.25], [0.45, 0.25], [0.6, 0.5], [0.68, 0.5], [0.8, 0.75], [0.88, 0.75], [1, 1]];
+  const KEY_STOPS = [0, 0.23, 0.29, 0.36, 0.42, 0.64, 0.84, 1];
+  const toScene = (v) => {
+    const i = PATH.findIndex(([at]) => v <= at);
+    if (i <= 0) return PATH[0][1];
+    const [a, pa] = PATH[i - 1], [b, pb] = PATH[i];
+    return pa + (pb - pa) * ((v - a) / (b - a));
+  };
+  const sceneName = (v) => v < 0.07 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
+  const activeAt = (v) => Math.max(0, Math.min(items.length - 1, Math.floor((v - 0.2) / 0.25 * items.length)));
+
+  let target = 0, current = 0, active = -1, open = null, running = false;
+  const buttons = $$("button", work);
+
+  const paint = () => {
+    const name = sceneName(current);
+    if (document.body.dataset.scene !== name) document.body.dataset.scene = name;
+    const next = activeAt(current);
+    if (next !== active) {
+      active = next;
+      buttons.forEach((button, i) => button.setAttribute("aria-current", String(i === active)));
+      scene?.setActiveScreen(active);
+    }
+    scene?.setProgress(toScene(current));
+  };
+  const frame = () => {
+    const delta = target - current;
+    if (Math.abs(delta) < 0.0004) { current = target; paint(); running = false; return; }
+    current += reduced ? delta : delta * 0.085;
+    paint();
+    requestAnimationFrame(frame);
+  };
+  const go = (v) => {
+    target = Math.max(0, Math.min(1, v));
+    if (!running) { running = true; requestAnimationFrame(frame); }
+  };
+  const blocked = () => open !== null || html.hasAttribute("data-menu-open");
+
+  const show = (i) => {
+    const item = items[i];
+    open = i;
+    $("h3", project).textContent = item.title;
+    $("p", project).textContent = item.info;
+    $("ul", project).innerHTML = item.uses.map((use) => `<li>${use}</li>`).join("");
+    $(".thumbs", project).innerHTML = item.images.map((src, n) => `<button type="button" aria-label="Image ${n + 1} of ${item.images.length}" aria-current="${n === 0}"><img src="${src}" alt=""></button>`).join("");
+    html.dataset.open = "";
+    scenes.forEach((overlay) => { overlay.inert = true; });
+    project.inert = false;
+    go(0.2 + (i + 0.5) * 0.25 / items.length);
+    scene?.setOpenScreen(i);
+    $(".project-close", project).focus();
+  };
+  const close = () => {
+    if (open === null) return;
+    const from = buttons[open];
+    open = null;
+    delete html.dataset.open;
+    scenes.forEach((overlay) => { overlay.inert = false; });
+    project.inert = true;
+    scene?.setOpenScreen(null);
+    from.focus();
+  };
+
+  buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
+  $(".project-close", project).addEventListener("click", close);
+  $(".thumbs", project).addEventListener("click", (event) => {
+    const thumb = event.target.closest("button");
+    if (!thumb) return;
+    const all = $$("button", thumb.parentElement);
+    all.forEach((other) => other.setAttribute("aria-current", String(other === thumb)));
+    scene?.setOpenImage(all.indexOf(thumb));
+  });
+  $("button", last).addEventListener("click", () => go(0));
+
+  addEventListener("wheel", (event) => {
+    event.preventDefault();
+    if (!blocked()) go(target + event.deltaY / (innerHeight * 11));
+  }, { passive: false });
+
+  let touchY = null;
+  addEventListener("touchstart", (event) => { touchY = event.touches[0].clientY; }, { passive: true });
+  addEventListener("touchmove", (event) => {
+    if (touchY === null || blocked()) return;
+    const y = event.touches[0].clientY;
+    go(target + (touchY - y) / (innerHeight * 3.2));
+    touchY = y;
+  }, { passive: true });
+
+  addEventListener("keydown", (event) => {
+    if (blocked() || event.target.closest("a, button, input")) return;
+    const forward = ["ArrowDown", "PageDown", " "].includes(event.key), back = ["ArrowUp", "PageUp"].includes(event.key);
+    if (forward) go(KEY_STOPS.find((stop) => stop > target + 0.005) ?? 1);
+    else if (back) go(KEY_STOPS.findLast((stop) => stop < target - 0.005) ?? 0);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(1);
+    else return;
+    event.preventDefault();
+  });
+
+  return {
+    screens: items.map(({ id, images }) => ({ id, images })),
+    start: paint,
+    close,
+  };
+}
+
+const form = $("#invite-form");
+if (form) {
+  const GATEWAY = "https://friday-gateway-620690384067.us-central1.run.app";
+  const note = $("#invite-status");
+  const say = (kind, text) => { note.dataset.kind = kind; note.textContent = text; };
+  const invalid = (field, text) => { field.setAttribute("aria-invalid", "true"); say("error", text); field.focus(); };
+  form.addEventListener("input", (event) => event.target.removeAttribute("aria-invalid"));
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = form.email.value.trim(), github = form.github.value.trim().replace(/^@/, "");
+    if (!email || !form.email.validity.valid) return invalid(form.email, "Enter a valid email address.");
+    if (github && !/^[A-Za-z0-9-]{1,39}$/.test(github)) return invalid(form.github, "That GitHub username doesn't look right.");
+    const button = $("button", form);
+    button.disabled = true;
+    button.textContent = "Sending";
+    say("busy", "Sending...");
+    try {
+      const reply = await fetch(`${GATEWAY}/v1/invite`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(github ? { email, github } : { email }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (reply.status === 429) say("error", "Too many requests from here today. Try again tomorrow.");
+      else if (!reply.ok) say("error", "That didn't go through. Try again in a moment.");
+      else { say("done", "You're on the list. We'll email your invite."); form.reset(); }
+    } catch {
+      say("error", "Couldn't reach Friday. Check your connection and try again.");
+    }
+    button.disabled = false;
+    button.textContent = "Submit";
+  });
+}
