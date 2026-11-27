@@ -2387,7 +2387,7 @@ export function mountScene(canvas, options = {}) {
     state.needsUpdate = true;
   }
 
-  const scatterLast = { x: 0, y: 0, tracking: false };
+  const scatterLast = { x: 0, y: 0, sx: 0, sy: 0, tracking: false };
   let scatterAlive = 0;
 
   function updateScatter(dt, lastFill, isPortrait) {
@@ -2419,7 +2419,10 @@ export function mountScene(canvas, options = {}) {
       scatterLast.tracking = false;
     }
 
-    const moving = Math.min(1, Math.hypot(windX, windY) / (unit * 1.5));
+    const screenSpeed = Math.hypot(pointerTarget.x - scatterLast.sx, pointerTarget.y - scatterLast.sy) / dt;
+    scatterLast.sx = pointerTarget.x;
+    scatterLast.sy = pointerTarget.y;
+    const moving = smoothstep(0.08, 0.6, screenSpeed);
     const { rest, velocity, hide, hideBytes } = s;
     const off = s.offset.array;
     const life = s.life.array;
