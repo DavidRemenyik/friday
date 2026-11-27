@@ -170,7 +170,7 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
 
 .last { inset: 0; display: grid; place-items: center; text-align: center; text-shadow: var(--legible); background: radial-gradient(ellipse 60% 55% at 50% 48%, rgb(0 0 0 / .72), rgb(0 0 0 / .35)); }
 .last > button { position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); }
-.last-cta { position: relative; display: grid; justify-items: center; gap: .3rem; padding: 1.2rem 2rem 1.3rem; min-width: 29rem; margin-top: -1.5rem; }
+.last-cta { position: relative; display: grid; justify-items: center; gap: .3rem; padding: 1.2rem 2rem 1.3rem; min-width: 29rem; margin-top: -1.5rem; translate: calc(var(--px, 0) * -.78rem) calc(var(--py, 0) * .39rem); transition: translate .6s cubic-bezier(.2, .7, .2, 1); }
 .last-cta i { position: absolute; width: 1.4rem; height: 1.4rem; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
 .last-cta i:nth-child(1) { top: -.7rem; left: -.7rem; }
 .last-cta i:nth-child(2) { top: -.7rem; right: -.7rem; }

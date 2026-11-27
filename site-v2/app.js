@@ -85,7 +85,12 @@ try {
   const { mountScene } = await import("./scene.js");
   scene = mountScene(canvas, { mode: home ? "home" : "page", screens: home ? home.screens : [], reducedMotion: reduced });
   addEventListener("resize", () => scene.resize());
-  addEventListener("pointermove", (event) => scene.setPointer(event.clientX / innerWidth * 2 - 1, event.clientY / innerHeight * 2 - 1));
+  if (!reduced) addEventListener("pointermove", (event) => {
+    const x = event.clientX / innerWidth * 2 - 1, y = event.clientY / innerHeight * 2 - 1;
+    scene.setPointer(x, y);
+    html.style.setProperty("--px", x.toFixed(3));
+    html.style.setProperty("--py", y.toFixed(3));
+  });
   await scene.ready;
 } catch (error) {
   console.error("Friday's 3D scene could not start:", error);

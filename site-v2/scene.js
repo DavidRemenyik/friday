@@ -698,13 +698,15 @@ function buildIntroRoom(disposables) {
 
         vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ);
         vec3 worldPos = cellCenter + localPos;
+        worldPos.z -= 1.7;
 
-        float yaw = uPointer.x * 0.14;
-        float pitch = -uPointer.y * 0.09;
+        float yaw = uPointer.x * 0.62;
+        float pitch = -uPointer.y * 0.32;
         float cy = cos(yaw), syaw = sin(yaw);
         float cp = cos(pitch), sp = sin(pitch);
         vec3 p1 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
         vec3 p2 = vec3(p1.x, p1.y * cp - p1.z * sp, p1.y * sp + p1.z * cp);
+        p2.z += 1.7;
 
         float eps = 1.0 / 70.0;
         float rL = texture2D(uFaceTex, aGridUv - vec2(eps, 0.0)).r;
@@ -1409,7 +1411,8 @@ function buildCanyonSection(lastCardTexture, disposables) {
       uniform vec2 uDrift;
       varying vec2 vUv;
       void main() {
-        vec2 uv = (vUv - 0.5) * mix(1.0, 0.92, uFill) + 0.5 + uDrift * uFill;
+        vec2 fromCenter = vUv * 2.0 - 1.0;
+        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + uDrift * uFill * (0.7 + 0.3 * dot(fromCenter, fromCenter));
         vec3 col = texture2D(uMap, clamp(uv, 0.002, 0.998)).rgb;
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
         vec3 mood = mix(col, vec3(lum), 0.35) * 0.34;
@@ -1670,6 +1673,9 @@ function buildPostPass(disposables) {
       uTransitionBoost: { value: 0 },
       uPageDim: { value: 0 },
       uOpenDip: { value: 0 },
+      uTrail: { value: null },
+      uTrailAmt: { value: 0 },
+      uTrailLiquid: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1688,6 +1694,9 @@ function buildPostPass(disposables) {
       uniform float uTransitionBoost;
       uniform float uPageDim;
       uniform float uOpenDip;
+      uniform sampler2D uTrail;
+      uniform float uTrailAmt;
+      uniform float uTrailLiquid;
       varying vec2 vUv;
 
       float hash12(vec2 p) {
@@ -1741,9 +1750,18 @@ function buildPostPass(disposables) {
         float tearMask = tearOn * step(tearStart, uv.x) * step(uv.x, tearStart + tearLen);
         float tearShift = tearMask * (hash11(tearRow + tearBucket * 7.3) - 0.5) * 0.022;
 
-        vec2 sampleUv = clamp(vec2(uv.x + wobbleX + lineJitter + tearShift, uv.y), 0.001, 0.999);
+        vec4 trail = texture2D(uTrail, vUv);
+        float trailAmt = trail.b * uTrailAmt * anim;
+        vec2 trailVel = trail.rg * 2.0 - 1.0;
+        float trailRow = hash12(vec2(floor(uv.y * 96.0), floor(t * 30.0))) - 0.5;
+        vec2 glitchOff = vec2(trailRow * 0.06 + trailVel.x * 0.025, 0.0);
+        vec2 swirl = vec2(sin(uv.y * 38.0 + t * 2.3 + trailVel.x * 6.0), cos(uv.x * 34.0 - t * 1.9 + trailVel.y * 6.0));
+        vec2 liquidOff = trailVel * 0.09 + swirl * 0.024;
+        vec2 trailOff = mix(glitchOff, liquidOff, uTrailLiquid) * trailAmt;
 
-        float chromaAmt = (0.00042 + 0.00065 * r2 + bandEnv * 0.0016 + uTransitionBoost * 0.0005);
+        vec2 sampleUv = clamp(vec2(uv.x + wobbleX + lineJitter + tearShift, uv.y) + trailOff, 0.001, 0.999);
+
+        float chromaAmt = (0.00042 + 0.00065 * r2 + bandEnv * 0.0016 + uTransitionBoost * 0.0005) + trailAmt * mix(0.007, 0.003, uTrailLiquid);
         float rCh = texture2D(tDiffuse, clamp(sampleUv + vec2(chromaAmt, 0.0), 0.001, 0.999)).r;
         float gCh = texture2D(tDiffuse, sampleUv).g;
         float bCh = texture2D(tDiffuse, clamp(sampleUv - vec2(chromaAmt, 0.0), 0.001, 0.999)).b;
@@ -1754,6 +1772,10 @@ function buildPostPass(disposables) {
         vec3 bleed = (bleedL + bleedR) * 0.5;
         col = mix(col, max(col, bleed * 0.96), 0.16);
         col += (col - bleed) * 0.10;
+
+        vec3 sheen = 0.5 + 0.5 * cos(6.2831853 * (uv.y * 16.0 + t * 0.6 + vec3(0.0, 0.33, 0.67)));
+        col += sheen * dot(col, vec3(0.6)) * trailAmt * (1.0 - uTrailLiquid) * 0.55;
+        col *= 1.0 + trailAmt * uTrailLiquid * 1.9;
 
         float scanCount = clamp(uResolution.y * 0.42, 240.0, 420.0);
         float scanWave = 0.5 + 0.5 * sin(uv.y * scanCount * 6.2831853);
@@ -2070,8 +2092,8 @@ export function mountScene(canvas, options = {}) {
       );
       canyon.borderMesh.visible = lastFill < 0.88;
       canyon.cardMat.uniforms.uFill.value = lastFill;
-      const driftX = (reducedMotion ? 0 : Math.sin(elapsed * 0.28) * 0.014) + pointer.x * 0.022;
-      const driftY = (reducedMotion ? 0 : Math.cos(elapsed * 0.22) * 0.01) + pointer.y * 0.016;
+      const driftX = (reducedMotion ? 0 : Math.sin(elapsed * 0.28) * 0.012) + pointer.x * 0.052;
+      const driftY = (reducedMotion ? 0 : Math.cos(elapsed * 0.22) * 0.009) - pointer.y * 0.04;
       canyon.cardMat.uniforms.uDrift.value.set(driftX, driftY);
     }
 
@@ -2111,6 +2133,8 @@ export function mountScene(canvas, options = {}) {
 
     post.postMat.uniforms.uLightScene.value = lightScene * (1 - openBlend);
     post.postMat.uniforms.uTransitionBoost.value = transBoost * (1 - openBlend);
+    post.postMat.uniforms.uTrailAmt.value = Math.max(1 - smoothstep(0.03, 0.14, p), lastFill) * (1 - openBlend);
+    post.postMat.uniforms.uTrailLiquid.value = lastFill;
   }
 
   function updatePage() {
@@ -2129,6 +2153,56 @@ export function mountScene(canvas, options = {}) {
     }
     post.postMat.uniforms.uLightScene.value = 0;
     post.postMat.uniforms.uTransitionBoost.value = 0;
+  }
+
+  const TRAIL_W = 48;
+  const TRAIL_H = 30;
+  const trailField = new Float32Array(TRAIL_W * TRAIL_H * 3);
+  const trailBytes = new Uint8Array(TRAIL_W * TRAIL_H * 4);
+  const trailTex = new THREE.DataTexture(trailBytes, TRAIL_W, TRAIL_H, THREE.RGBAFormat);
+  trailTex.magFilter = THREE.LinearFilter;
+  trailTex.minFilter = THREE.LinearFilter;
+  disposables.push(trailTex);
+  post.postMat.uniforms.uTrail.value = trailTex;
+  const trailHead = { x: 0, y: 0 };
+
+  function updateTrail(dt) {
+    const step = Math.max(dt, 1 / 240);
+    const nx = damp(trailHead.x, pointerTarget.x, 22, step);
+    const ny = damp(trailHead.y, pointerTarget.y, 22, step);
+    const vx = clamp(((nx - trailHead.x) / step) * 0.25, -1, 1);
+    const vy = clamp(((trailHead.y - ny) / step) * 0.25, -1, 1);
+    trailHead.x = nx;
+    trailHead.y = ny;
+    const speed = Math.min(1, Math.hypot(vx, vy) * 1.6);
+    const keep = Math.exp(-step * 2.4);
+    const cx = (nx * 0.5 + 0.5) * TRAIL_W;
+    const cy = (0.5 - ny * 0.5) * TRAIL_H;
+    for (let j = 0; j < TRAIL_H; j++) {
+      for (let i = 0; i < TRAIL_W; i++) {
+        const k = (j * TRAIL_W + i) * 3;
+        let fx = trailField[k] * keep;
+        let fy = trailField[k + 1] * keep;
+        let amount = trailField[k + 2] * keep;
+        const dx = i + 0.5 - cx;
+        const dy = j + 0.5 - cy;
+        const stamp = speed * Math.exp(-(dx * dx + dy * dy) / 17.6);
+        if (stamp > 0.002) {
+          fx = lerp(fx, vx, stamp);
+          fy = lerp(fy, vy, stamp);
+          amount = Math.min(1, amount + stamp * step * 21);
+        }
+        trailField[k] = fx;
+        trailField[k + 1] = fy;
+        trailField[k + 2] = amount;
+        const b = (j * TRAIL_W + i) * 4;
+        trailBytes[b] = (fx * 0.5 + 0.5) * 255;
+        trailBytes[b + 1] = (fy * 0.5 + 0.5) * 255;
+        trailBytes[b + 2] = amount * 255;
+        trailBytes[b + 3] = 255;
+      }
+    }
+    trailTex.needsUpdate = true;
   }
 
   let resolveReady;
@@ -2152,6 +2226,7 @@ export function mountScene(canvas, options = {}) {
       dimCurrent = damp(dimCurrent, dimTarget, 9, dt);
       pointer.x = damp(pointer.x, pointerTarget.x, 8, dt);
       pointer.y = damp(pointer.y, pointerTarget.y, 8, dt);
+      if (mode === "home") updateTrail(dt);
     }
 
     post.postMat.uniforms.uTime.value = elapsed;
