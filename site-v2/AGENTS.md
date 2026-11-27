@@ -12,6 +12,7 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - `fonts/Doto-latin.woff2` (SIL Open Font License, text in `fonts/Doto-OFL.txt`) is the only typeface.
 
 ## Rules
+- The company one-liner is "It's not dictation. It's delegation." It is the home hero tagline and the home page title; say it once per page.
 - The home page has no document scroll. Wheel, touch and keys move a 0..1 position that `PATH` in `app.js` maps to the scene's progress; `sceneName` decides which overlay shows.
 - Show and hide interactive overlays with opacity plus `inert`, never with `visibility` under a transition: focus calls fail on an element that is still hidden.
 - The invite form sends only `email` and an optional `github` to the gateway's `/v1/invite`, because that is all the gateway stores.
