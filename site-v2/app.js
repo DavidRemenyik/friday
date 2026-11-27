@@ -156,8 +156,8 @@ function buildHome() {
   const scenes = [intro, work, ...stories, last];
   document.body.append(...scenes, project);
 
-  const PATH = [[0, 0], [0.2, 0.25], [0.45, 0.25], [0.6, 0.5], [0.68, 0.5], [0.8, 0.75], [0.88, 0.75], [1, 1]];
-  const KEY_STOPS = [0, 0.23, 0.29, 0.36, 0.42, 0.64, 0.84, 1];
+  const PATH = [[0, 0], [0.2, 0.25], [0.45, 0.25], [1, 1]];
+  const KEY_STOPS = [0, 0.23, 0.29, 0.36, 0.42, 0.633, 0.817, 1];
   const toScene = (v) => {
     const i = PATH.findIndex(([at]) => v <= at);
     if (i <= 0) return PATH[0][1];
