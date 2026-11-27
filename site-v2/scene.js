@@ -634,6 +634,13 @@ function buildIntroRoom(disposables) {
     }
   }
   instGeo.setAttribute("aGridUv", new THREE.InstancedBufferAttribute(gridUv, 2));
+  const pushOffset = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  const pushState = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
+  for (let i = 0; i < count; i++) pushState.array[i * 2] = 1;
+  pushOffset.setUsage(THREE.DynamicDrawUsage);
+  pushState.setUsage(THREE.DynamicDrawUsage);
+  instGeo.setAttribute("aPush", pushOffset);
+  instGeo.setAttribute("aPushState", pushState);
   instGeo.instanceCount = count;
   boxGeo.dispose();
 
@@ -643,9 +650,14 @@ function buildIntroRoom(disposables) {
       uTime: { value: 0 },
       uDissolve: { value: 0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
+      uWave: { value: new THREE.Vector3(0, 0, 1) },
     },
     vertexShader: `
       attribute vec2 aGridUv;
+      attribute vec3 aPush;
+      attribute vec2 aPushState;
+      uniform vec3 uWave;
+      varying float vHeat;
       uniform sampler2D uFaceTex;
       uniform float uTime;
       uniform float uDissolve;
@@ -696,17 +708,19 @@ function buildIntroRoom(disposables) {
         float scaleXY = keep * mix(0.54, 1.04, clamp(relief * 1.15 + eye * 0.28, 0.0, 1.0));
         float scaleZ = keep * (0.42 + relief * 1.7 + eye * 0.52);
 
-        vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ);
-        vec3 worldPos = cellCenter + localPos;
-        worldPos.z -= 1.7;
+        vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ) * aPushState.x;
+        vec2 fromWave = cellCenter.xy - uWave.xy;
+        float waveDist = length(fromWave);
+        float ring = smoothstep(4.6, 0.0, abs(waveDist - uWave.z * 36.0)) * (1.0 - uWave.z);
+        vec3 worldPos = cellCenter + localPos + aPush + vec3(fromWave / max(waveDist, 0.0001) * ring * 0.3, ring * 0.35);
+        vHeat = aPushState.y;
 
-        float yaw = uPointer.x * 0.62;
-        float pitch = -uPointer.y * 0.32;
+        float yaw = uPointer.x * 0.14;
+        float pitch = -uPointer.y * 0.09;
         float cy = cos(yaw), syaw = sin(yaw);
         float cp = cos(pitch), sp = sin(pitch);
         vec3 p1 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
         vec3 p2 = vec3(p1.x, p1.y * cp - p1.z * sp, p1.y * sp + p1.z * cp);
-        p2.z += 1.7;
 
         float eps = 1.0 / 70.0;
         float rL = texture2D(uFaceTex, aGridUv - vec2(eps, 0.0)).r;
@@ -731,6 +745,7 @@ function buildIntroRoom(disposables) {
       varying float vEye;
       varying float vMask;
       varying vec2 vCellUv;
+      varying float vHeat;
 
       void main() {
         if (vMask < 0.5) discard;
@@ -755,6 +770,9 @@ function buildIntroRoom(disposables) {
 
         vec3 eyeGlow = vec3(0.90, 0.98, 1.0) * (0.86 + 0.28 * keySide);
         vec3 col = mix(base, eyeGlow, smoothstep(0.18, 0.72, vEye));
+        vec3 sheen = 0.5 + 0.5 * cos(6.2831853 * (vHeat * 0.9 + vCellUv.y * 2.0 + vec3(0.0, 0.33, 0.67)));
+        vec3 hot = mix(vec3(0.10, 0.62, 0.74), sheen, 0.28) * (0.55 + 0.6 * vRelief);
+        col = mix(col, hot, vHeat * 0.75 * (1.0 - smoothstep(0.18, 0.72, vEye) * 0.6));
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -774,6 +792,7 @@ function buildIntroRoom(disposables) {
     floorMat,
     portraitMat,
     portraitMesh,
+    push: { cols, rows, count, offset: pushOffset, state: pushState },
   };
 }
 
@@ -1397,6 +1416,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
       uMap: { value: lastCardTexture },
       uFill: { value: 0 },
       uDrift: { value: new THREE.Vector2(0, 0) },
+      uHide: { value: null },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1407,6 +1427,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
     `,
     fragmentShader: `
       uniform sampler2D uMap;
+      uniform sampler2D uHide;
       uniform float uFill;
       uniform vec2 uDrift;
       varying vec2 vUv;
@@ -1419,11 +1440,101 @@ function buildCanyonSection(lastCardTexture, disposables) {
         vec2 c = vUv * 2.0 - 1.0;
         float innerVig = 1.0 - 0.55 * smoothstep(0.18, 1.35, dot(c, c));
         mood *= innerVig;
-        gl_FragColor = vec4(mix(col, mood, uFill), 1.0);
+        gl_FragColor = vec4(mix(col, mood, uFill) * (1.0 - texture2D(uHide, vUv).r * uFill), 1.0);
       }
     `,
   });
   const cardMesh = new THREE.Mesh(cardGeo, cardMat);
+
+  const GX = 192;
+  const GY = 120;
+  const cells = GX * GY;
+  const scatterRest = new Float32Array(cells * 3);
+  const scatterUv = new Float32Array(cells * 2);
+  for (let j = 0; j < GY; j++) {
+    for (let i = 0; i < GX; i++) {
+      const k = j * GX + i;
+      scatterUv[k * 2] = (i + 0.5) / GX;
+      scatterUv[k * 2 + 1] = (j + 0.5) / GY;
+      scatterRest[k * 3] = (scatterUv[k * 2] - 0.5) * 5.6;
+      scatterRest[k * 3 + 1] = (scatterUv[k * 2 + 1] - 0.5) * 3.5;
+      scatterRest[k * 3 + 2] = 0.02;
+    }
+  }
+  const scatterGeo = new THREE.BufferGeometry();
+  const scatterOffset = new THREE.BufferAttribute(new Float32Array(cells * 3), 3);
+  const scatterLife = new THREE.BufferAttribute(new Float32Array(cells), 1);
+  scatterOffset.setUsage(THREE.DynamicDrawUsage);
+  scatterLife.setUsage(THREE.DynamicDrawUsage);
+  scatterGeo.setAttribute("position", new THREE.BufferAttribute(scatterRest, 3));
+  scatterGeo.setAttribute("aUv", new THREE.BufferAttribute(scatterUv, 2));
+  scatterGeo.setAttribute("aOffset", scatterOffset);
+  scatterGeo.setAttribute("aLife", scatterLife);
+  const hideBytes = new Uint8Array(cells * 4);
+  const hideTex = new THREE.DataTexture(hideBytes, GX, GY, THREE.RGBAFormat);
+  hideTex.needsUpdate = true;
+  cardMat.uniforms.uHide.value = hideTex;
+  const scatterMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uMap: { value: lastCardTexture },
+      uFill: cardMat.uniforms.uFill,
+      uDrift: cardMat.uniforms.uDrift,
+      uPointSize: { value: 12 },
+    },
+    vertexShader: `
+      attribute vec2 aUv;
+      attribute vec3 aOffset;
+      attribute float aLife;
+      uniform float uPointSize;
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        vUv = aUv;
+        vLife = aLife;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aOffset, 1.0);
+        gl_PointSize = aLife > 0.0 ? uPointSize * (1.0 + aLife * 0.4) : 0.0;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uFill;
+      uniform vec2 uDrift;
+      varying vec2 vUv;
+      varying float vLife;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float alpha = smoothstep(0.0, 0.05, vLife) * (1.0 - smoothstep(0.95, 1.0, vLife)) * smoothstep(0.5, 0.2, d);
+        if (alpha < 0.01) discard;
+        vec2 fromCenter = vUv * 2.0 - 1.0;
+        vec2 uv = (vUv - 0.5) * mix(1.0, 0.8, uFill) + 0.5 + uDrift * uFill * (0.7 + 0.3 * dot(fromCenter, fromCenter));
+        vec3 col = texture2D(uMap, clamp(uv, 0.002, 0.998)).rgb;
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 mood = mix(col, vec3(lum), 0.35) * 0.34;
+        gl_FragColor = vec4(mix(col, mood, uFill * 0.3) * pow(1.0 + vLife * 6.0, 1.0 / 2.4), alpha);
+      }
+    `,
+  });
+  const scatterPoints = new THREE.Points(scatterGeo, scatterMat);
+  scatterPoints.frustumCulled = false;
+  scatterPoints.renderOrder = 5;
+  disposables.push(scatterGeo, scatterMat, hideTex);
+  const scatter = {
+    GX,
+    GY,
+    cells,
+    rest: scatterRest,
+    offset: scatterOffset,
+    life: scatterLife,
+    velocity: new Float32Array(cells * 3),
+    hide: new Float32Array(cells),
+    hideBytes,
+    hideTex,
+    mat: scatterMat,
+  };
 
   const borderGeo = new THREE.BoxGeometry(5.86, 3.76, 0.14);
   const borderMat = new THREE.MeshStandardMaterial({
@@ -1435,7 +1546,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
   });
   const borderMesh = new THREE.Mesh(borderGeo, borderMat);
   borderMesh.position.z = -0.09;
-  cardGroup.add(borderMesh, cardMesh);
+  cardGroup.add(borderMesh, cardMesh, scatterPoints);
   cardGroup.position.set(0.15, 0.05, -76);
   group.add(cardGroup);
   disposables.push(cardGeo, cardMat, borderGeo, borderMat);
@@ -1450,6 +1561,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
     moteMat,
     cardGroup,
     cardMat,
+    scatter,
     borderMesh,
     towerMatA,
     towerMatB,
@@ -1673,9 +1785,6 @@ function buildPostPass(disposables) {
       uTransitionBoost: { value: 0 },
       uPageDim: { value: 0 },
       uOpenDip: { value: 0 },
-      uTrail: { value: null },
-      uTrailAmt: { value: 0 },
-      uTrailLiquid: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1694,9 +1803,6 @@ function buildPostPass(disposables) {
       uniform float uTransitionBoost;
       uniform float uPageDim;
       uniform float uOpenDip;
-      uniform sampler2D uTrail;
-      uniform float uTrailAmt;
-      uniform float uTrailLiquid;
       varying vec2 vUv;
 
       float hash12(vec2 p) {
@@ -1750,18 +1856,9 @@ function buildPostPass(disposables) {
         float tearMask = tearOn * step(tearStart, uv.x) * step(uv.x, tearStart + tearLen);
         float tearShift = tearMask * (hash11(tearRow + tearBucket * 7.3) - 0.5) * 0.022;
 
-        vec4 trail = texture2D(uTrail, vUv);
-        float trailAmt = trail.b * uTrailAmt * anim;
-        vec2 trailVel = trail.rg * 2.0 - 1.0;
-        float trailRow = hash12(vec2(floor(uv.y * 96.0), floor(t * 30.0))) - 0.5;
-        vec2 glitchOff = vec2(trailRow * 0.06 + trailVel.x * 0.025, 0.0);
-        vec2 swirl = vec2(sin(uv.y * 38.0 + t * 2.3 + trailVel.x * 6.0), cos(uv.x * 34.0 - t * 1.9 + trailVel.y * 6.0));
-        vec2 liquidOff = trailVel * 0.09 + swirl * 0.024;
-        vec2 trailOff = mix(glitchOff, liquidOff, uTrailLiquid) * trailAmt;
+        vec2 sampleUv = clamp(vec2(uv.x + wobbleX + lineJitter + tearShift, uv.y), 0.001, 0.999);
 
-        vec2 sampleUv = clamp(vec2(uv.x + wobbleX + lineJitter + tearShift, uv.y) + trailOff, 0.001, 0.999);
-
-        float chromaAmt = (0.00042 + 0.00065 * r2 + bandEnv * 0.0016 + uTransitionBoost * 0.0005) + trailAmt * mix(0.007, 0.003, uTrailLiquid);
+        float chromaAmt = (0.00042 + 0.00065 * r2 + bandEnv * 0.0016 + uTransitionBoost * 0.0005);
         float rCh = texture2D(tDiffuse, clamp(sampleUv + vec2(chromaAmt, 0.0), 0.001, 0.999)).r;
         float gCh = texture2D(tDiffuse, sampleUv).g;
         float bCh = texture2D(tDiffuse, clamp(sampleUv - vec2(chromaAmt, 0.0), 0.001, 0.999)).b;
@@ -1772,10 +1869,6 @@ function buildPostPass(disposables) {
         vec3 bleed = (bleedL + bleedR) * 0.5;
         col = mix(col, max(col, bleed * 0.96), 0.16);
         col += (col - bleed) * 0.10;
-
-        vec3 sheen = 0.5 + 0.5 * cos(6.2831853 * (uv.y * 16.0 + t * 0.6 + vec3(0.0, 0.33, 0.67)));
-        col += sheen * dot(col, vec3(0.6)) * trailAmt * (1.0 - uTrailLiquid) * 0.55;
-        col *= 1.0 + trailAmt * uTrailLiquid * 1.9;
 
         float scanCount = clamp(uResolution.y * 0.42, 240.0, 420.0);
         float scanWave = 0.5 + 0.5 * sin(uv.y * scanCount * 6.2831853);
@@ -2029,7 +2122,7 @@ export function mountScene(canvas, options = {}) {
     }
 
     const lastFill = smoothstep(0.9, 1.0, p);
-    const parScale = (isPortrait ? 0.3 : 0.75) * (1 - lastFill * 0.85);
+    const parScale = (isPortrait ? 0.15 : 0.3) * (1 - lastFill * 0.85);
     x += pointer.x * parScale;
     y += pointer.y * (parScale * 0.55);
 
@@ -2133,8 +2226,12 @@ export function mountScene(canvas, options = {}) {
 
     post.postMat.uniforms.uLightScene.value = lightScene * (1 - openBlend);
     post.postMat.uniforms.uTransitionBoost.value = transBoost * (1 - openBlend);
-    post.postMat.uniforms.uTrailAmt.value = Math.max(1 - smoothstep(0.03, 0.14, p), lastFill) * (1 - openBlend);
-    post.postMat.uniforms.uTrailLiquid.value = lastFill;
+
+    if (!reducedMotion) {
+      camera.updateMatrixWorld();
+      updatePortraitPush(dt, p);
+      updateScatter(dt, lastFill, isPortrait);
+    }
   }
 
   function updatePage() {
@@ -2155,54 +2252,217 @@ export function mountScene(canvas, options = {}) {
     post.postMat.uniforms.uTransitionBoost.value = 0;
   }
 
-  const TRAIL_W = 48;
-  const TRAIL_H = 30;
-  const trailField = new Float32Array(TRAIL_W * TRAIL_H * 3);
-  const trailBytes = new Uint8Array(TRAIL_W * TRAIL_H * 4);
-  const trailTex = new THREE.DataTexture(trailBytes, TRAIL_W, TRAIL_H, THREE.RGBAFormat);
-  trailTex.magFilter = THREE.LinearFilter;
-  trailTex.minFilter = THREE.LinearFilter;
-  disposables.push(trailTex);
-  post.postMat.uniforms.uTrail.value = trailTex;
-  const trailHead = { x: 0, y: 0 };
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+  const localRay = new THREE.Ray();
+  const inverseWorld = new THREE.Matrix4();
+  const localPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  const localHit = new THREE.Vector3();
+  let pointerSeen = false;
 
-  function updateTrail(dt) {
-    const step = Math.max(dt, 1 / 240);
-    const nx = damp(trailHead.x, pointerTarget.x, 22, step);
-    const ny = damp(trailHead.y, pointerTarget.y, 22, step);
-    const vx = clamp(((nx - trailHead.x) / step) * 0.25, -1, 1);
-    const vy = clamp(((trailHead.y - ny) / step) * 0.25, -1, 1);
-    trailHead.x = nx;
-    trailHead.y = ny;
-    const speed = Math.min(1, Math.hypot(vx, vy) * 1.6);
-    const keep = Math.exp(-step * 2.4);
-    const cx = (nx * 0.5 + 0.5) * TRAIL_W;
-    const cy = (0.5 - ny * 0.5) * TRAIL_H;
-    for (let j = 0; j < TRAIL_H; j++) {
-      for (let i = 0; i < TRAIL_W; i++) {
-        const k = (j * TRAIL_W + i) * 3;
-        let fx = trailField[k] * keep;
-        let fy = trailField[k + 1] * keep;
-        let amount = trailField[k + 2] * keep;
-        const dx = i + 0.5 - cx;
-        const dy = j + 0.5 - cy;
-        const stamp = speed * Math.exp(-(dx * dx + dy * dy) / 17.6);
-        if (stamp > 0.002) {
-          fx = lerp(fx, vx, stamp);
-          fy = lerp(fy, vy, stamp);
-          amount = Math.min(1, amount + stamp * step * 21);
-        }
-        trailField[k] = fx;
-        trailField[k + 1] = fy;
-        trailField[k + 2] = amount;
-        const b = (j * TRAIL_W + i) * 4;
-        trailBytes[b] = (fx * 0.5 + 0.5) * 255;
-        trailBytes[b + 1] = (fy * 0.5 + 0.5) * 255;
-        trailBytes[b + 2] = amount * 255;
-        trailBytes[b + 3] = 255;
+  function pointerOn(object, planeZ) {
+    if (!pointerSeen) return null;
+    object.updateWorldMatrix(true, false);
+    pointerNdc.set(pointerTarget.x, -pointerTarget.y);
+    raycaster.setFromCamera(pointerNdc, camera);
+    localRay.copy(raycaster.ray).applyMatrix4(inverseWorld.copy(object.matrixWorld).invert());
+    localPlane.constant = -planeZ;
+    return localRay.intersectPlane(localPlane, localHit);
+  }
+
+  const PUSH_RADIUS = 1.25;
+  const PUSH_LIMIT = 1.7;
+  const PUSH_MIN_SPEED = 0.6;
+  const pushVelocity = intro ? new Float32Array(intro.push.count * 3) : null;
+  const pushWait = intro ? new Float32Array(intro.push.count) : null;
+  const pushCursor = { x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, tracking: false, inside: false };
+  let pushMoving = 0;
+  let waveTime = 2;
+
+  function updatePortraitPush(dt, p) {
+    const { cols, rows, count, offset, state } = intro.push;
+    const hit = p < 0.1 && dt > 0 ? pointerOn(intro.portraitMesh, 1.3) : null;
+    if (hit) {
+      if (!pushCursor.tracking) {
+        pushCursor.tracking = true;
+        pushCursor.x = pushCursor.px = hit.x;
+        pushCursor.y = pushCursor.py = hit.y;
       }
+      const follow = 1 - Math.exp(-60 * dt);
+      pushCursor.x += (hit.x - pushCursor.x) * follow;
+      pushCursor.y += (hit.y - pushCursor.y) * follow;
+      const dx = pushCursor.x - pushCursor.px;
+      const dy = pushCursor.y - pushCursor.py;
+      if (dx * dx + dy * dy > 1e-8) {
+        pushCursor.vx = dx / dt;
+        pushCursor.vy = dy / dt;
+      } else {
+        const fade = Math.exp(-15 * dt);
+        pushCursor.vx *= fade;
+        pushCursor.vy *= fade;
+      }
+      pushCursor.px = pushCursor.x;
+      pushCursor.py = pushCursor.y;
+      const inside = Math.hypot(hit.x, hit.y) < 4.6;
+      if (inside && !pushCursor.inside) {
+        waveTime = 0;
+        intro.portraitMat.uniforms.uWave.value.set(hit.x, hit.y, 0);
+      }
+      pushCursor.inside = inside;
+    } else {
+      pushCursor.vx = pushCursor.vy = 0;
+      pushCursor.tracking = pushCursor.inside = false;
     }
-    trailTex.needsUpdate = true;
+    waveTime += dt;
+    const waveLeft = 1 - Math.min(waveTime / 1.5, 1);
+    intro.portraitMat.uniforms.uWave.value.z = 1 - waveLeft * waveLeft;
+
+    const cursorSpeed = Math.hypot(pushCursor.vx, pushCursor.vy);
+    const speed = cursorSpeed * 0.5;
+    const gate = smoothstep(0, 0.01, speed) * Math.min(speed, 2);
+    if (gate <= 0 && pushMoving === 0) return;
+    const dirX = cursorSpeed > 0 ? pushCursor.vx / cursorSpeed : 0;
+    const dirY = cursorSpeed > 0 ? pushCursor.vy / cursorSpeed : 0;
+    const coast = Math.exp(-0.85 * dt);
+    const off = offset.array;
+    const st = state.array;
+    pushMoving = 0;
+    for (let i = 0; i < count; i++) {
+      const a = i * 3;
+      const b = i * 2;
+      if (pushWait[i] > 0) {
+        pushWait[i] -= dt / 0.45;
+        st[b] = 1 - Math.max(pushWait[i], 0);
+        st[b + 1] = 0;
+        pushMoving++;
+        continue;
+      }
+      let vx = pushVelocity[a];
+      let vy = pushVelocity[a + 1];
+      if (gate > 0) {
+        const cx = ((i % cols) + 0.5) / cols * 10.2 - 5.1 + off[a] - pushCursor.x;
+        const cy = 5.1 - (Math.floor(i / cols) + 0.5) / rows * 10.2 + off[a + 1] - pushCursor.y;
+        const reach = 1 - smoothstep(0, PUSH_RADIUS, Math.hypot(cx, cy));
+        if (reach > 0) {
+          vx += dirX * 30 * reach * gate * dt;
+          vy += dirY * 30 * reach * gate * dt;
+        }
+      }
+      const v = Math.hypot(vx, vy);
+      const travelled = Math.hypot(off[a], off[a + 1]);
+      if (v >= PUSH_MIN_SPEED || travelled > 0) {
+        const kept = Math.max(v * coast, PUSH_MIN_SPEED) / Math.max(v, 1e-6);
+        vx *= kept;
+        vy *= kept;
+        off[a] += vx * dt;
+        off[a + 1] += vy * dt;
+        const now = Math.hypot(off[a], off[a + 1]);
+        if (now >= PUSH_LIMIT) {
+          off[a] = off[a + 1] = vx = vy = 0;
+          pushWait[i] = 1;
+          st[b] = 0;
+        } else {
+          st[b] = 1 - smoothstep(PUSH_LIMIT * 0.5, PUSH_LIMIT, now);
+        }
+        st[b + 1] = Math.min(1, v / 2.2);
+        pushMoving++;
+      } else {
+        vx *= coast;
+        vy *= coast;
+        st[b + 1] = 0;
+      }
+      pushVelocity[a] = vx;
+      pushVelocity[a + 1] = vy;
+    }
+    offset.needsUpdate = true;
+    state.needsUpdate = true;
+  }
+
+  const scatterLast = { x: 0, y: 0, tracking: false };
+  let scatterAlive = 0;
+
+  function updateScatter(dt, lastFill, isPortrait) {
+    const s = canyon.scatter;
+    const hit = lastFill > 0.6 && dt > 0 && openScreen === null ? pointerOn(canyon.cardGroup, 0.02) : null;
+    if (!hit && scatterAlive === 0) {
+      scatterLast.tracking = false;
+      return;
+    }
+    const distance = camera.position.distanceTo(canyon.cardGroup.getWorldPosition(localHit.clone()));
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    const cardScale = canyon.cardGroup.scale.x;
+    const halfHeight = (tanHalf * distance) / cardScale;
+    const unit = halfHeight * 0.3;
+    const radius = halfHeight * (isPortrait ? 0.252 : 0.42);
+    s.mat.uniforms.uPointSize.value = ((5.6 / s.GX) * cardScale * (height * dpr)) / (2 * tanHalf * distance) * 1.7;
+
+    let windX = 0;
+    let windY = 0;
+    if (hit) {
+      if (scatterLast.tracking) {
+        windX = (hit.x - scatterLast.x) / dt;
+        windY = (hit.y - scatterLast.y) / dt;
+      }
+      scatterLast.x = hit.x;
+      scatterLast.y = hit.y;
+      scatterLast.tracking = true;
+    } else {
+      scatterLast.tracking = false;
+    }
+
+    const { rest, velocity, hide, hideBytes } = s;
+    const off = s.offset.array;
+    const life = s.life.array;
+    const scale = 0.57 / unit;
+    const t = elapsed;
+    const soft = 0.48 * unit;
+    const hideRate = 1 - Math.exp(-20 * dt);
+    scatterAlive = 0;
+    for (let i = 0; i < s.cells; i++) {
+      const a = i * 3;
+      const x = rest[a] + off[a];
+      const y = rest[a + 1] + off[a + 1];
+      const strength = hit ? 1 - smoothstep(0, radius, Math.hypot(x - hit.x, y - hit.y)) : 0;
+      const shown = life[i] > 0 ? 1 : 0;
+      if (hide[i] !== shown) {
+        hide[i] += (shown - hide[i]) * hideRate;
+        if (Math.abs(shown - hide[i]) < 0.02) hide[i] = shown;
+        hideBytes[i * 4] = hide[i] * 255;
+        scatterAlive++;
+      }
+      if (strength <= 0 && life[i] === 0) continue;
+      scatterAlive++;
+      let vx = velocity[a];
+      let vy = velocity[a + 1];
+      let vz = velocity[a + 2];
+      const before = Math.hypot(vx, vy, vz);
+      const fromAxis = Math.max(Math.hypot(x, y), soft);
+      const stir = Math.min(1, before / unit) * 11.5 * unit;
+      const z = off[a + 2];
+      vx += ((-x / fromAxis) * 7.9 * unit * strength + windX * strength * 8.1 + (Math.sin(y * scale + t * 1.3) + Math.cos(z * scale - t * 0.9 + x * scale * 0.5)) * stir - vx * 2.5) * dt;
+      vy += ((-y / fromAxis) * 7.9 * unit * strength + windY * strength * 8.1 + (Math.sin(x * scale - t * 1.1) + Math.cos(y * scale * 0.7 + t)) * stir - vy * 2.5) * dt;
+      vz += (Math.sin((x + y) * scale + t * 0.7) * stir - vz * 2.5) * dt;
+      off[a] += vx * dt;
+      off[a + 1] += vy * dt;
+      off[a + 2] += vz * dt;
+      const after = Math.hypot(vx, vy, vz);
+      const travelled = Math.hypot(off[a], off[a + 1], off[a + 2]);
+      const settled = after < 0.1 * unit && after < before && travelled > 0.001 * unit;
+      if (life[i] >= 0.95 || travelled / unit >= 0.95 || settled) {
+        life[i] = Math.max(life[i], 0.95) + (dt * 0.05) / 0.3;
+        if (life[i] >= 1) {
+          life[i] = off[a] = off[a + 1] = off[a + 2] = vx = vy = vz = 0;
+        }
+      } else {
+        life[i] = Math.max(travelled / unit, 0.0001);
+      }
+      velocity[a] = vx;
+      velocity[a + 1] = vy;
+      velocity[a + 2] = vz;
+    }
+    s.offset.needsUpdate = true;
+    s.life.needsUpdate = true;
+    s.hideTex.needsUpdate = true;
   }
 
   let resolveReady;
@@ -2224,9 +2484,8 @@ export function mountScene(canvas, options = {}) {
       openBlend = damp(openBlend, openScreen !== null ? 1 : 0, 10, dt);
       openImagePos = damp(openImagePos, openImageTarget, 9.5, dt);
       dimCurrent = damp(dimCurrent, dimTarget, 9, dt);
-      pointer.x = damp(pointer.x, pointerTarget.x, 8, dt);
-      pointer.y = damp(pointer.y, pointerTarget.y, 8, dt);
-      if (mode === "home") updateTrail(dt);
+      pointer.x = damp(pointer.x, pointerTarget.x, 5, dt);
+      pointer.y = damp(pointer.y, pointerTarget.y, 5, dt);
     }
 
     post.postMat.uniforms.uTime.value = elapsed;
@@ -2375,6 +2634,7 @@ export function mountScene(canvas, options = {}) {
       requestRender();
     },
     setPointer(x, y) {
+      pointerSeen = true;
       pointerTarget.x = clamp(Number(x) || 0, -1, 1);
       pointerTarget.y = clamp(Number(y) || 0, -1, 1);
       requestRender();
