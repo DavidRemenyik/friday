@@ -9,6 +9,7 @@ const issuer = `https://securetoken.google.com/${projectId}`;
 const keys = await generateKeyPair("RS256");
 const { privateKey: unrelated } = await generateKeyPair("RS256");
 const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
+const streamed = 'data: {"candidates":[{"content":{"parts":[{"text":"ans"}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"wer"}]}}]}\r\n\r\n';
 const upstream = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -30,6 +31,9 @@ const upstream = Bun.serve({
     if (path === "/v1beta/models/gemini-3.8-flash:generateContent" && body.contents?.[0] === "test prompt") {
       return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
     }
+    if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "test prompt") {
+      return new Response(streamed, { headers: { "content-type": "text/event-stream" } });
+    }
     return Response.json({ error: { message: "Unexpected upstream payload" } }, { status: 400 });
   },
 });
@@ -43,7 +47,7 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of ["alice", "bob", "generate-user", "stream-user"]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -234,6 +238,16 @@ test("generation allowlists models, forwards the body and meters independently o
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
   expect((await post(keyed.url, generate, token, allowed)).status).toBe(429);
+});
+
+test("generation streams server-sent events when asked", async () => {
+  const token = await sign("stream-user");
+  const body = { contents: ["test prompt"] };
+  expect((await post(keyed.url, generate, token, { model: "gemini-4-hydrogen", body, stream: "yes" })).status).toBe(400);
+  const response = await post(keyed.url, generate, token, { model: "gemini-4-hydrogen", body, stream: true });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  expect(await response.text()).toBe(streamed);
 });
 
 test("Cloud users invite up to their allowance; invitees get Friday Cloud, show as joined, and owners are unlimited", async () => {

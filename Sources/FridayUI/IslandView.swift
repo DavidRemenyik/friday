@@ -425,7 +425,7 @@ struct IslandRootView: View {
             if layout.stackUp { Spacer(minLength: 0) }
             DropBubbleStackView(
                 items: rows,
-                isReplying: isNudgeOnly ? false : state.chatReplying,
+                isReplying: isNudgeOnly ? false : state.chatReplying && !state.chatStreaming,
                 actionText: state.chatAction,
                 stackUp: layout.stackUp,
                 visible: isNudgeOnly ? true : model.bubblesVisible,

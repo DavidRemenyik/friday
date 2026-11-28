@@ -9,7 +9,7 @@ import type { FirebaseConfig } from "./signin";
 const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
 const liveModel = "gemini-3.8-live";
-const generateModels = new Set(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]);
 
 export type Caller = { readonly uid: string; readonly email: string | null };
 
@@ -250,12 +250,14 @@ export function gateway(config: Gateway) {
     const uid = caller.uid;
     if (!config.apiKey) return fail("Gemini API key is not configured", 503);
 
-    let generation: { model: string; body: Record<string, unknown> } | undefined;
+    let generation: { model: string; body: Record<string, unknown>; stream: boolean } | undefined;
     if (meter === "generate") {
       const input: unknown = await request.json().catch(() => null);
       if (!isObject(input) || typeof input.model !== "string" || !generateModels.has(input.model) ||
-          !isObject(input.body)) return fail("Expected an allowlisted model and a JSON body", 400);
-      generation = { model: input.model, body: input.body };
+          !isObject(input.body) || (input.stream !== undefined && typeof input.stream !== "boolean")) {
+        return fail("Expected an allowlisted model and a JSON body", 400);
+      }
+      generation = { model: input.model, body: input.body, stream: input.stream === true };
     }
     try {
       if (!await config.quota.take(uid, meter, config.limits[meter])) {
@@ -265,6 +267,11 @@ export function gateway(config: Gateway) {
       return fail("Quota store unavailable", 503);
     }
     try {
+      if (generation?.stream) {
+        const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
+        if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
+        return new Response(reply.body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+      }
       if (generation) {
         const reply = await send(`v1beta/models/${generation.model}:generateContent`, generation.body);
         const body: unknown = await reply.json();

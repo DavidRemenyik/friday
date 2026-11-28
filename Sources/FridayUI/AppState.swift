@@ -89,6 +89,8 @@ public final class AppState: ObservableObject {
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []
     @Published public var chatReplying: Bool = false
+    /// Reply text is arriving, so the drop hides its working pill.
+    @Published public var chatStreaming: Bool = false
     @Published public var chatAction: String = ""
 
     public var perform: (DropAction) -> Void = { _ in }

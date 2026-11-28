@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.newChat = { Chat.shared.newChat() }
         Chat.shared.$messages.sink { state.chat = $0.map { ChatLine(id: $0.id, fromUser: $0.fromUser, text: $0.text) } }.store(in: &chatWatch)
         Chat.shared.$replying.sink { state.chatReplying = $0 }.store(in: &chatWatch)
+        Chat.shared.$streaming.sink { state.chatStreaming = $0 }.store(in: &chatWatch)
         Chat.shared.$actionText.sink { state.chatAction = $0 }.store(in: &chatWatch)
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }

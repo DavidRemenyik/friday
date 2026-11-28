@@ -45,8 +45,43 @@ enum Vertex {
             }
             return reply
         }
+        let (data, _) = try await URLSession.shared.data(for: request(model, "generateContent", body, timeout))
+        guard let reply = decodeJSON(data) else {
+            throw FridayError("Vertex \(model) returned an unreadable reply")
+        }
+        try check(reply, model)
+        return reply
+    }
+
+    static func stream(model: String, body: JSON, timeout: Double = 120, onText: @MainActor (String) -> Void) async throws -> JSON {
+        let bytes: URLSession.AsyncBytes
+        if await Config.mode == .account {
+            bytes = try await Account.shared.stream("generate", body: encodeJSON(["model": model, "body": body, "stream": true]), timeout: timeout)
+        } else {
+            let (reply, response) = try await URLSession.shared.bytes(for: request(model, "streamGenerateContent?alt=sse", body, timeout))
+            if (response as? HTTPURLResponse)?.statusCode != 200 {
+                var data = Data()
+                for try await byte in reply { data.append(byte) }
+                try check(decodeJSON(data) ?? [:], model)
+                throw FridayError("Vertex \(model) stream failed")
+            }
+            bytes = reply
+        }
+        var parts: [JSON] = []
+        for try await line in bytes.lines {
+            guard line.hasPrefix("data:"), let chunk = decodeJSON(Data(line.dropFirst(5).utf8)) else { continue }
+            try check(chunk, model)
+            let new = content(of: chunk)?["parts"] as? [JSON] ?? []
+            parts += new
+            let piece = text(of: ["parts": new])
+            if !piece.isEmpty { await onText(piece) }
+        }
+        return ["role": "model", "parts": parts]
+    }
+
+    private static func request(_ model: String, _ method: String, _ body: JSON, _ timeout: Double) async throws -> URLRequest {
         let token = try await GoogleAuth.shared.token()
-        let address = "https://aiplatform.googleapis.com/v1/projects/\(Config.project)/locations/global/publishers/google/models/\(model):generateContent"
+        let address = "https://aiplatform.googleapis.com/v1/projects/\(Config.project)/locations/global/publishers/google/models/\(model):\(method)"
         var request = URLRequest(url: URL(string: address)!)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
@@ -54,14 +89,13 @@ enum Vertex {
         request.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = encodeJSON(body)
-        let (data, _) = try await URLSession.shared.data(for: request)
-        guard let reply = decodeJSON(data) else {
-            throw FridayError("Vertex \(model) returned an unreadable reply")
-        }
+        return request
+    }
+
+    private static func check(_ reply: JSON, _ model: String) throws {
         if let failure = reply["error"] as? JSON {
             throw FridayError("Vertex \(model): \(failure["message"] as? String ?? "unknown error")")
         }
-        return reply
     }
 
     static func content(of reply: JSON) -> JSON? {

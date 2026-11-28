@@ -13,8 +13,10 @@ final class Chat: ObservableObject {
     @Published private(set) var messages: [Message] = []
     @Published private(set) var replying = false
     @Published private(set) var actionText = ""
+    @Published private(set) var streaming = false
 
     private var contents: [JSON] = []
+    private var replyID: UUID?
     private var queued: [String] = []
     private var lastUsed = Date.distantPast
     private var work: Task<Void, Never>?
@@ -35,7 +37,9 @@ final class Chat: ObservableObject {
         messages = []
         contents = []
         queued = []
+        replyID = nil
         replying = false
+        streaming = false
         actionText = ""
     }
 
@@ -46,18 +50,20 @@ final class Chat: ObservableObject {
         work = Task { [weak self] in
             guard let self else { return }
             var actions: [String] = []
-            let answer: String
             do {
-                answer = try await run(actions: &actions)
+                try await run(actions: &actions)
             } catch is CancellationError {
                 return
             } catch {
-                answer = "Something went wrong: \(error.localizedDescription)"
+                replyID = nil
+                write("Something went wrong: \(error.localizedDescription)")
                 contents.removeLast()
             }
+            let answer = messages.last { $0.id == self.replyID }?.text ?? ""
             Log.write("chat (\(Int(Date().timeIntervalSince(started) * 1000)) ms): user=\(text) | friday=\(answer.prefix(300))")
-            messages.append(Message(fromUser: false, text: answer))
+            replyID = nil
             replying = false
+            streaming = false
             actionText = ""
             lastUsed = Date()
             Task { await Memory.shared.learn(user: text, assistant: answer, actions: actions) }
@@ -74,21 +80,38 @@ final class Chat: ObservableObject {
         return answer.contains("42") && !answer.hasPrefix("Something went wrong")
     }
 
-    private func run(actions: inout [String]) async throws -> String {
+    private func write(_ piece: String) {
+        streaming = true
+        if let index = messages.lastIndex(where: { $0.id == replyID }) {
+            messages[index].text += piece
+        } else {
+            let message = Message(fromUser: false, text: piece)
+            replyID = message.id
+            messages.append(message)
+        }
+    }
+
+    private func run(actions: inout [String]) async throws {
         for _ in 1...16 {
             try Task.checkCancellation()
-            let reply = try await Vertex.generate(model: Config.workerModel, body: [
+            var separate = messages.contains { $0.id == replyID }
+            let content = try await Vertex.stream(model: Config.workerModel, body: [
                 "systemInstruction": ["parts": [["text": Persona.instruction(chat: true)]]],
                 "contents": contents,
                 "tools": [["functionDeclarations": Tools.declarations(live: false)]],
-            ])
+                "generationConfig": ["thinkingConfig": ["thinkingLevel": "medium"]],
+            ]) { piece in
+                self.write(separate ? "\n\n" + piece : piece)
+                separate = false
+            }
             try Task.checkCancellation()
-            guard let content = Vertex.content(of: reply), let parts = content["parts"] as? [JSON] else {
+            guard let parts = content["parts"] as? [JSON], !parts.isEmpty else {
                 throw FridayError("The chat model returned no content")
             }
             contents.append(content)
             let calls = parts.compactMap { $0["functionCall"] as? JSON }
-            if calls.isEmpty { return Vertex.text(of: content) }
+            if calls.isEmpty { return }
+            streaming = false
             var responses: [JSON] = []
             for call in calls {
                 let name = call["name"] as? String ?? ""

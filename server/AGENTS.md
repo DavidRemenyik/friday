@@ -19,7 +19,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 
 ## CONVENTIONS
 - Cloud mode is detected by `K_SERVICE`; `JWKS_URL` is local-test only and throws on Cloud Run.
-- `/v1/generate` allows only `gemini-3.8-flash` and `gemini-3.5-flash-lite`; `live-token` mints `gemini-3.8-live` tokens (30 min).
+- `/v1/generate` allows only `gemini-4-hydrogen` (chat), `gemini-3.8-flash` and `gemini-3.5-flash-lite`; with `stream: true` it passes the Gemini SSE stream (`streamGenerateContent?alt=sse`) through; `live-token` mints `gemini-3.8-live` tokens (30 min).
 - Errors: 401 bad auth, 429 quota, 503 missing key or quota store, 502 upstream.
 - Quota is per user per UTC day (`LIVE_SESSIONS_PER_DAY` 10, `GENERATE_CALLS_PER_DAY` 100); attempts count even when upstream fails.
 - `/v1/invite` needs no token and answers CORS preflight; it is capped per calling address (last `x-forwarded-for` entry) by `INVITES_PER_DAY` (5) through the same quota store. `site/main.js` holds the gateway URL it posts to.

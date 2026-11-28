@@ -213,6 +213,9 @@ struct DropBubbleStackView: View {
             .onChange(of: items.count) { _, _ in
                 scrollToLatest(proxy)
             }
+            .onChange(of: items.last?.text) { _, _ in
+                scrollToLatest(proxy)
+            }
             .onChange(of: isReplying) { _, _ in
                 scrollToLatest(proxy)
             }

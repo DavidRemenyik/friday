@@ -153,6 +153,32 @@ final class Account: ObservableObject {
     }
 
     func request(_ path: String, body: Data? = nil, timeout: Double = 120) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: gatewayRequest(path, body, timeout))
+        try check(response, data)
+        return data
+    }
+
+    func stream(_ path: String, body: Data, timeout: Double = 120) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await URLSession.shared.bytes(for: gatewayRequest(path, body, timeout))
+        if (response as? HTTPURLResponse)?.statusCode != 200 {
+            var data = Data()
+            for try await byte in bytes { data.append(byte) }
+            try check(response, data)
+        }
+        return bytes
+    }
+
+    private func check(_ response: URLResponse, _ data: Data) throws {
+        guard let status = (response as? HTTPURLResponse)?.statusCode else {
+            throw FridayError("Friday gateway returned an unreadable response")
+        }
+        guard (200..<300).contains(status) else {
+            let message = (decodeJSON(data)?["error"] as? JSON)?["message"] as? String
+            throw FridayError(message ?? "Friday gateway request failed (\(status))")
+        }
+    }
+
+    private func gatewayRequest(_ path: String, _ body: Data?, _ timeout: Double) async throws -> URLRequest {
         guard let gateway = Config.gatewayURL else { throw FridayError("Friday gateway is not configured") }
         let token = try await idToken()
         try Task.checkCancellation()
@@ -164,15 +190,7 @@ final class Account: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else {
-            throw FridayError("Friday gateway returned an unreadable response")
-        }
-        guard (200..<300).contains(status) else {
-            let message = (decodeJSON(data)?["error"] as? JSON)?["message"] as? String
-            throw FridayError(message ?? "Friday gateway request failed (\(status))")
-        }
-        return data
+        return request
     }
 
     private func exchange(_ token: String) async throws -> TokenReply {
