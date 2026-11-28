@@ -6,7 +6,6 @@ enum DropIconKind: Equatable {
     case dashboard
     case today
     case newChat
-    case openWindow
     case sendArrow
     case close
 
@@ -78,18 +77,6 @@ struct DropIconShape: Shape {
             path.addLine(to: p(8, 13.0))
             path.move(to: p(3.0, 8))
             path.addLine(to: p(13.0, 8))
-
-        case .openWindow:
-            path.move(to: p(9.5, 2.5))
-            path.addLine(to: p(13.5, 2.5))
-            path.addLine(to: p(13.5, 6.5))
-            path.move(to: p(13.5, 2.5))
-            path.addLine(to: p(9.0, 7.0))
-            path.move(to: p(6.5, 13.5))
-            path.addLine(to: p(2.5, 13.5))
-            path.addLine(to: p(2.5, 9.5))
-            path.move(to: p(2.5, 13.5))
-            path.addLine(to: p(7.0, 9.0))
 
         case .sendArrow:
             path.move(to: p(8, 12.4))

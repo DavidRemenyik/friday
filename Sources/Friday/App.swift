@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .talk: if !Onboarding.shared.isNeeded { agent.toggle() }
         case .chat:
             state.nudge = ""
-            ChatWindow.shared.toggle(near: IslandController.shared.currentFrame)
+            IslandController.shared.openCompose()
         case .dashboard: DashboardWindow.shared.show(page: .home)
         case .today:
             Today.shared.clearNudge()

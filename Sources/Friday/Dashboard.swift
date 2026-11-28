@@ -3,8 +3,12 @@ import FridayUI
 import SwiftUI
 
 enum FridayStyle {
-    static let accent = Color(red: 0.95, green: 0.46, blue: 0.14)
-    static let accentSoft = Color(red: 0.95, green: 0.46, blue: 0.14).opacity(0.14)
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.18, green: 0.65, blue: 0.49, alpha: 1)
+            : NSColor(srgbRed: 0.03, green: 0.50, blue: 0.35, alpha: 1)
+    })
+    static let accentSoft = accent.opacity(0.14)
     static let cardFill = Color(nsColor: .controlBackgroundColor)
     static let editorFill = Color(nsColor: .textBackgroundColor)
     static let subtleFill = Color.primary.opacity(0.05)
@@ -309,6 +313,12 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         Today.shared.attach(state: AppState.shared)
         model.page = page
         let target = ensureWindow()
+        let pointer = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }), target.screen != screen || !target.isVisible {
+            let area = screen.visibleFrame
+            let size = NSSize(width: min(target.frame.width, area.width), height: min(target.frame.height, area.height))
+            target.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
+        }
         guard activate else { target.orderFrontRegardless(); return }
         NSApp.activate(ignoringOtherApps: true)
         target.makeKeyAndOrderFront(nil)
@@ -427,26 +437,6 @@ private struct DashboardRootView: View {
         let listContent = ScrollView {
             VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
                 sidebarButton(.home)
-
-                Button {
-                    ChatWindow.shared.show()
-                } label: {
-                    HStack(spacing: FridayStyle.Space.sm) {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                            .frame(width: 18)
-                            .foregroundStyle(FridayStyle.accent)
-                        Text("Chat")
-                            .font(.body)
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
 
                 Text("Memory")
                     .font(.caption.weight(.semibold))
@@ -628,8 +618,6 @@ enum DashboardSelftest {
                 UserDefaults.standard.removeObject(forKey: GlassSettings.clarityKey)
             }
             DashboardWindow.shared.model.previewConnections = nil
-            ChatWindow.shared.setPreview(messages: nil, actionText: nil)
-            ChatWindow.shared.close()
             DashboardWindow.shared.close()
         }
 
@@ -713,28 +701,7 @@ enum DashboardSelftest {
             guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
         }
         DashboardWindow.shared.close()
-
-        ChatWindow.shared.setPreview(
-            messages: [
-                Chat.Message(fromUser: true, text: "What's on my Today list and which Chrome tabs do I have open?"),
-                Chat.Message(
-                    fromUser: false,
-                    text: "You have **3 items** in Today — *Send the signed lease* is still open, and two others are waiting.\n\nIn Chrome you have:\n- `GitHub — Friday PR #14`\n- `Google Calendar`\n\nWant me to switch to GitHub?"
-                ),
-            ],
-            actionText: "Checking open windows…"
-        )
-
-        NSApp.appearance = NSAppearance(named: .aqua)
-        ChatWindow.shared.show(near: nil, activate: false)
-        guard await capture(window: ChatWindow.shared.window, filename: "chat-light.png") else { return false }
-
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        ChatWindow.shared.show(near: nil, activate: false)
-        guard await capture(window: ChatWindow.shared.window, filename: "chat-dark.png") else { return false }
-
-        ChatWindow.shared.close()
-        return shots.count == 19
+        return shots.count == 17
     }
 
     private static func seedScratchState() async {

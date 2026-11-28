@@ -9,8 +9,8 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Panel, frames, hover/compose/drag | `IslandController.swift` | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel` spring |
 | Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, nudge, onboarding, dragging |
 | Tokens | `IslandTheme.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`, `DropEdge`, `DropPlacement`, `ScreenMetrics` |
-| Glass shared with the dashboard and chat window | `IslandTheme.swift` | `GlassSettings`, `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface` (macOS 26, solid fallback below) |
-| Chat blue (drop and chat window) | `IslandTheme.swift` `FridayChatColors` | dashboard orange is `FridayStyle` in the app target |
+| Glass shared with the dashboard | `IslandTheme.swift` | `GlassSettings`, `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface` (macOS 26, solid fallback below) |
+| Chat blue (drop) | `IslandTheme.swift` `FridayChatColors` | dashboard mint is `FridayStyle` in the app target |
 | Face and eyes | `FridayFace.swift` | `FridayFace`, `FaceMood`, `EyeAvatar`, `EyeColor`, `FaceSettings` keys, `FridayFacePreview` |
 | Composer and bubbles | `DropComposerView.swift` | `DropComposerBar`, `DropBubbleStackView` |
 | Drop outline | `NotchShape.swift` | `DockedDropShape`, `DockedDropContourShape` |
@@ -19,7 +19,7 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Onboarding lesson and first-launch splash | `Welcome.swift` | `OptionKeyLesson` (shown while `AppState.onboardingLesson`), `Splash.show` (dims every screen behind the FRIDAY wordmark for ~4 s) |
 
 ## CONVENTIONS
-- The app uses only `IslandController.shared.install` / `currentFrame` and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose` and `triggerAnimated*` exist for `IslandDemo`.
+- The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat) and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose` and `triggerAnimated*` exist for `IslandDemo`.
 - Rest mode precedence: onboarding > nudge > compact. Compose is blocked while onboarding shows.
 - Hover opens after `Motion.hoverOpenDelay` (0.35 s) and closes 0.26 s after the pointer leaves. A drag starts after 5 pt. Placement persists under `friday.drop.placement.v1`, with the fraction clamped to 0.08...0.92.
 - SwiftUI springs live in `IslandTheme.Motion`. Panel frame moves use the custom damped spring in `animatePanel`, which is skipped under reduce motion.

@@ -84,7 +84,7 @@ Match the checks to the change:
 | Anything Swift | `swift build --product Friday` (SourceKit can be stale; the build is the authority) |
 | A feature with a selftest | That selftest, alone |
 | The island or Today widget | `swift run IslandDemo --phase <state>` and look at it |
-| The dashboard or chat window | `--selftest dashboard-shots <dir>` and look at the PNGs |
+| The dashboard | `--selftest dashboard-shots <dir>` and look at the PNGs |
 | `server/` | `cd server && bun test` |
 
 ### Selftest rules

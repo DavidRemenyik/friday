@@ -18,7 +18,7 @@ private extension DropAction {
     var tooltipTitle: String {
         switch self {
         case .talk: return "Talk"
-        case .chat: return "Chat window"
+        case .chat: return "Chat"
         case .dashboard: return "Dashboard"
         case .today: return "Today"
         }
@@ -355,10 +355,6 @@ struct IslandRootView: View {
                     state.sendChat(text)
                 },
                 onClose: onCloseCompose,
-                onOpenWindow: {
-                    onCloseCompose()
-                    state.perform(.chat)
-                },
                 onOpenDashboard: {
                     onCloseCompose()
                     state.perform(.dashboard)

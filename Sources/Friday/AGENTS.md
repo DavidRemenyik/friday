@@ -9,7 +9,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
 | Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
-| Text chat | `Chat.swift` (loop), `ChatWindow.swift` (`ChatPanel`) | uses `Tools.declarations(live: false)` |
+| Text chat | `Chat.swift` (loop); the input is the island composer in `FridayUI` | uses `Tools.declarations(live: false)` |
 | Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `firebaseAPIKey`, `project`, `voice`, `wakeWord`, `wakePhrase` |
 | Feature settings files | `Capture.swift` (`capture.json`), `Extensive.swift` (`extensive.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
@@ -21,7 +21,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Wake word | `WakeWord.swift` | macOS 26 gate |
 | System/mic transcripts for Extensive | `ExtensiveAudio.swift` | writes `audio_transcripts` in `activity.sqlite` |
 | Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; settings live in the dashboard |
-| Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | orange accent; chat blue lives in `FridayUI` |
+| Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
 | Entry / CLI modes | `main.swift` (`--selftest`), `MCPServer.swift` (`--mcp`) | |
 | Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |
 
@@ -37,7 +37,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 - `@MainActor` on agent and UI classes (Agent, LiveSession, Account, Chat, Onboarding, Selftest, App). `GoogleAuth` and `Chronicle.Runner` are actors. Stores (`ActivityStore`, `Computer`, `Capture`) are `@unchecked Sendable` with their own lock or serial queue.
 - Tools return JSON error payloads and never throw across the Live boundary. Background passes log and retry on the next tick.
 - Singletons via `.shared` (`Memory`, `Capture`, `Today`, `ActivityStore`, `Computer`, `Account`, `Chat`, `Onboarding`).
-- Hotspots: `DashboardSettingsPages.swift` 1059, `Dashboard.swift` 870, `ChatWindow.swift` 752, `DashboardMemoryPages.swift` 743, `DashboardPages.swift` 653, `Agent.swift` 594, `Selftest.swift` 562.
+- Hotspots: `DashboardSettingsPages.swift` 1059, `Dashboard.swift` 850, `DashboardMemoryPages.swift` 743, `DashboardPages.swift` 653, `Agent.swift` 594, `Selftest.swift` 562.
 
 ## ANTI-PATTERNS
 - Launching the app or the `mcp` selftest without `FRIDAY_REGISTER_HOME=<scratch>` rewrites the user's real MCP client configs; `mcp` refuses to run without both scratch homes.

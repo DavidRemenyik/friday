@@ -15,7 +15,6 @@ struct DropComposerBar: View {
     let reduceMotion: Bool
     let onSend: (String) -> Void
     let onClose: () -> Void
-    let onOpenWindow: () -> Void
     let onOpenDashboard: () -> Void
     let onNewChat: () -> Void
 
@@ -73,7 +72,6 @@ struct DropComposerBar: View {
                         composerIconButton(kind: .newChat, label: "New chat", action: onNewChat)
                     }
                     composerIconButton(kind: .dashboard, label: "Dashboard", action: onOpenDashboard)
-                    composerIconButton(kind: .openWindow, label: "Open in a window", action: onOpenWindow)
                 }
                 .padding(.bottom, 4)
             }
