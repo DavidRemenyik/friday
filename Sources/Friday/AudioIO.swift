@@ -88,7 +88,7 @@ final class AudioIO {
 
     private func deviceChanged() {
         deviceChanges += 1
-        let formatsChanged = currentFormats != configuredFormats
+        let formatsChanged = listenOnly || currentFormats != configuredFormats
         Log.write("audio: audio device changed; \(formatsChanged ? "setting up again" : "same formats, restarting")")
         let wasRunning = running
         running = false
@@ -99,6 +99,14 @@ final class AudioIO {
 
     private func rebuild() {
         engine.stop()
+        if configured {
+            engine.inputNode.removeTap(onBus: 0)
+            if engine.inputNode.isVoiceProcessingEnabled {
+                do { try engine.inputNode.setVoiceProcessingEnabled(false) } catch {
+                    Log.write("audio: could not turn echo cancellation off: \(error.localizedDescription)")
+                }
+            }
+        }
         if let configurationWatch { NotificationCenter.default.removeObserver(configurationWatch) }
         configurationWatch = nil
         engine = AVAudioEngine()

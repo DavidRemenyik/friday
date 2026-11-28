@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 
 @MainActor
 final class Selftest {
@@ -148,6 +149,8 @@ final class Selftest {
             print("microphone permission denied")
             return false
         }
+        let channelsOthersGet = { let engine = AVAudioEngine(); return withExtendedLifetime(engine) { engine.inputNode.outputFormat(forBus: 0).channelCount } }
+        let sharedChannels = channelsOthersGet()
         let io = AudioIO()
         var chunks = 0
         var bytes = 0
@@ -175,9 +178,22 @@ final class Selftest {
         try? await Task.sleep(nanoseconds: 4_000_000_000)
         let afterChange = chunks - beforeChange
         io.stop()
+        let listener = AudioIO(listenOnly: true)
+        do { try listener.start() } catch {
+            print("wake listener start failed: \(error.localizedDescription)")
+            return false
+        }
+        let deadline = Date().addingTimeInterval(3)
+        var channelsAfter = channelsOthersGet()
+        while channelsAfter != sharedChannels, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            channelsAfter = channelsOthersGet()
+        }
+        listener.stop()
         print("echo cancellation: \(io.cancelsEcho), microphone chunks: \(chunks), bytes: \(bytes), playback finished: \(finished)")
         print("after a device change: \(io.deviceChanges) change notice(s), \(afterChange) microphone chunks in 4 s")
-        return chunks > 20 && bytes > 40000 && finished && io.deviceChanges <= 2 && afterChange > 30
+        print("microphone channels other apps get: \(sharedChannels) before, \(channelsAfter) with the wake listener started right after stop")
+        return chunks > 20 && bytes > 40000 && finished && io.deviceChanges <= 2 && afterChange > 30 && channelsAfter == sharedChannels
     }
 
     private func live() async -> Bool {
