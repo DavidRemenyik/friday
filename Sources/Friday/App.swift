@@ -30,8 +30,8 @@ import ServiceManagement
             let actions = tick(time)
             second = first.map { route == .field($0.field) } ?? false
             first = nil
-            down = (route, time); started = false; chord = false
-            return actions
+            down = (route, time); started = route == .voice; chord = false
+            return actions + (started ? [.press] : [])
         }
         mutating func shortcut() -> [Action] {
             first = nil
@@ -45,6 +45,7 @@ import ServiceManagement
             self.down = nil
             guard !chord else { return [] }
             if started {
+                if down.route == .voice, time - down.time < 0.4 { return actions + [.cancel] }
                 return actions + [down.route == .editor ? .submit : .release(true)]
             }
             switch down.route {

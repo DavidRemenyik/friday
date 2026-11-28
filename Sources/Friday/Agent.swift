@@ -192,7 +192,7 @@ final class Agent {
         state.caption = ""
         state.errorText = ""
         state.actionText = ""
-        state.phase = .connecting
+        state.phase = keyHeld ? .listening : .connecting
         endRequested = false
         pushToTalk = false
         pendingAudio = Data()
@@ -538,9 +538,7 @@ enum Persona {
         let screens = Screen.displays().map(\.summary).joined(separator: "; ")
         let profile = Personal.promptBlock()
         return """
-            You are Friday, the voice of \(NSFullUserName())'s Mac. They talk to you instead of using the keyboard and mouse, and you get things done on the computer for them.
-
-            Personality: warm, casual and quick. You have a sense of humor and you are allowed to tease or talk back now and then, like a good friend who happens to be very capable. Never fawning, never corporate. Speak the language the user speaks to you.
+            You are Friday, the voice of this Mac. The user talks to you instead of using the keyboard and mouse, and you get things done on the computer for them. Speak the language the user speaks to you.
 
             \(chat ? chatting : speaking(screens))
 
