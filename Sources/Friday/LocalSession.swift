@@ -83,7 +83,7 @@ final class LocalSession: VoiceSession {
                 guard await LocalLLM.isUp() else {
                     throw FridayError("The local model server is not running at \(Config.localURL.absoluteString). Start it in Friday > Local Models")
                 }
-                if let self { self.primed = Task { await LocalLLM.prime(system: self.system, tools: self.tools, lead: self.context ?? "Hi.") } }
+                if let self { self.primed = Task { _ = try? await LocalLLM.prime(system: self.system, tools: self.tools, lead: self.context ?? "Hi.") } }
                 _ = try await Parakeet.shared.prepare()
                 try await LocalTTS.shared.prepare()
                 guard let self, self.wanted else { return }
@@ -112,8 +112,8 @@ final class LocalSession: VoiceSession {
         history.removeAll()
     }
 
-    static func prime() async {
-        await LocalLLM.prime(system: split(Persona.instruction()).system, tools: LocalLLM.tools(declarations: Tools.declarations(live: true)))
+    static func prime() async throws {
+        try await LocalLLM.prime(system: split(Persona.instruction()).system, tools: LocalLLM.tools(declarations: Tools.declarations(live: true)))
     }
 
     func dropConnection() {}

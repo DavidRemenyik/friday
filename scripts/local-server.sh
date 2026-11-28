@@ -19,6 +19,12 @@ fi
 trap 'kill $(jobs -p) 2>/dev/null || true; wait' EXIT
 trap 'exit 0' INT TERM
 
+"$PYTHON" -c 'import sys; from huggingface_hub import snapshot_download; [snapshot_download(m) for m in sys.argv[1:]]' "$MODEL" "$VISION_MODEL" &
+DOWNLOAD=$!
+while kill -0 "$PARENT" 2>/dev/null && kill -0 "$DOWNLOAD" 2>/dev/null; do sleep 2; done
+kill -0 "$PARENT" 2>/dev/null || exit 0
+wait "$DOWNLOAD"
+
 "$PYTHON" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" \
     --prompt-cache-size 32 --prefill-step-size 2048 &
 

@@ -39,8 +39,28 @@ final class LocalServer: ObservableObject {
 
     var owned: Bool { process?.isRunning == true }
 
+    private static let hub = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub")
+
+    static func cachedBytes(of models: [String]) -> Int64 {
+        models.reduce(0) { sum, model in
+            let blobs = hub.appendingPathComponent("models--" + model.replacingOccurrences(of: "/", with: "--")).appendingPathComponent("blobs")
+            let files = (try? FileManager.default.contentsOfDirectory(at: blobs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return sum + files.reduce(0) { $0 + Int64((try? $1.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }
+    }
+
+    static func remoteBytes(of models: [String]) async -> Int64 {
+        var total: Int64 = 0
+        for model in models {
+            guard let url = URL(string: "https://huggingface.co/api/models/\(model)/tree/main"),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let files = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { continue }
+            total += files.reduce(0) { $0 + ((($1["size"] as? NSNumber)?.int64Value) ?? 0) }
+        }
+        return total
+    }
+
     static func downloadedModels() -> [String] {
-        let hub = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub")
         let names = (try? FileManager.default.contentsOfDirectory(atPath: hub.path)) ?? []
         return names.filter { $0.hasPrefix("models--") }.compactMap { name in
             let snapshots = hub.appendingPathComponent(name).appendingPathComponent("snapshots")
@@ -193,13 +213,20 @@ final class LocalServer: ObservableObject {
     private func waitUntilUp(_ task: Process) async {
         // The first start downloads the runtime and the model, which can take many minutes.
         let deadline = Date().addingTimeInterval(30 * 60)
+        let models = Set([Config.localModel, Config.localVisionModel]).sorted()
+        let downloading = { !Set(models).isSubset(of: Self.downloadedModels()) }
+        let total = downloading() ? await Self.remoteBytes(of: models) : 0
+        let size = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
         while process === task, Date() < deadline {
             await refresh()
             if textUp && visionUp {
                 starting = false
-                Log.write("local server: ready")
+                Log.write("local server: listening")
                 await warm()
                 return
+            } else if downloading() {
+                let done = Self.cachedBytes(of: models)
+                loadingStatus = total > 0 ? "Downloading models \(size(min(done, total))) / \(size(total))" : "Downloading models \(size(done))"
             } else if textUp && !visionUp {
                 loadingStatus = "Loading vision model…"
             } else if !textUp && visionUp {
@@ -221,8 +248,24 @@ final class LocalServer: ObservableObject {
         }
         warming = true
         if loadingSince == nil { loadingSince = Date() }
-        loadingStatus = "Priming local model…"
-        await LocalSession.prime()
+        loadingStatus = "Loading the model into memory…"
+        let deadline = Date().addingTimeInterval(10 * 60)
+        var primed = false
+        var attempts = 0
+        while !primed, Config.mode == .local {
+            do {
+                try await LocalSession.prime()
+                primed = true
+            } catch {
+                if attempts == 0 { Log.write("local server: text model not answering yet, retrying: \(error.localizedDescription)") }
+                attempts += 1
+                guard Date() < deadline else {
+                    Log.write("local server: text model never answered: \(error.localizedDescription)")
+                    break
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         guard Config.mode == .local else {
             clearLoadingState()
             return
@@ -235,7 +278,8 @@ final class LocalServer: ObservableObject {
             Log.write("local server: speech models did not load: \(error.localizedDescription)")
         }
         warming = false
-        ready = Config.mode == .local && textUp && visionUp
+        ready = Config.mode == .local && primed && textUp && visionUp
+        Log.write("local server: \(ready ? "ready" : "not ready")")
         loadingSince = nil
         loadingStatus = ""
     }

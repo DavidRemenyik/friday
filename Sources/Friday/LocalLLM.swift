@@ -161,11 +161,11 @@ enum LocalLLM {
         return out
     }
 
-    static func prime(system: String, tools: [[String: Any]], lead: String = "Hi.") async {
+    static func prime(system: String, tools: [[String: Any]], lead: String = "Hi.") async throws {
         var body = base(messages: [["role": "system", "content": system], ["role": "user", "content": lead]], tools: tools, maxTokens: 1, vision: false)
         body["stream"] = false
         let started = Date()
-        guard (try? await post(body, timeout: 120, vision: false)) != nil else { return }
+        _ = try await post(body, timeout: 120, vision: false)
         Log.write("local: prompt cache primed in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     }
 
