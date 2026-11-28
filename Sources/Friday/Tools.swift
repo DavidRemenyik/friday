@@ -94,7 +94,12 @@ enum Tools {
             return await offMain { computer.readUI(app: app.isEmpty ? nil : app, find: find.isEmpty ? nil : find) }
         case "press_element": return await input { computer.pressElement(text("ref")) }
         case "set_text": return await input { computer.setText(text("ref"), text: text("text")) }
-        case "click": return await input { computer.click(x: number("x"), y: number("y"), right: flag("right"), double: flag("double")) }
+        case "click":
+            var result = await input { computer.click(x: number("x"), y: number("y"), right: flag("right"), double: flag("double")) }
+            if let hit = result["clicked"] as? String, ["Window", "Group", "ScrollArea", "SplitGroup", "unknown"].contains(where: hit.hasPrefix) {
+                result["note"] = "That point hit \(hit), not a control, so the click probably missed. Do not click the same point again; use click_on with a description of the target."
+            }
+            return result
         case "click_on": return await clickOn(text("target"), right: flag("right"), double: flag("double"))
         case "type_text": return await input { computer.typeText(text("text"), app: text("app")) }
         case "press_keys": return await input { computer.pressKeys(text("keys"), app: text("app")) }
@@ -185,10 +190,10 @@ enum Tools {
         declaration("press_element", "Press a control by its reference from the latest read_ui.", ["ref": string("Reference such as e12")], required: ["ref"]),
         declaration("set_text", "Replace the text of a text field by its reference from the latest read_ui.",
                     ["ref": string("Reference such as e12"), "text": string("New text")], required: ["ref", "text"]),
-        declaration("click", "Click a point on the screen by coordinates. The pointer glides there visibly first. Coordinates are 0-1000 relative to the latest screen image: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point; if that is not what you meant, look again and aim again.",
+        declaration("click", "Click a point on the screen by coordinates; prefer click_on, which aims far more precisely. The pointer glides there visibly first. Coordinates are 0-1000 relative to the latest screen image: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point; if that is not what you meant, look again and aim again.",
                     ["x": coordinate("0-1000 from left"), "y": coordinate("0-1000 from top"), "right": boolean("Right click"), "double": boolean("Double click")],
                     required: ["x", "y"]),
-        declaration("click_on", "Click something visible on the screen by describing it, for example 'the search field at the top of the WhatsApp chat list' or 'the Done button in the dialog'. Friday finds it precisely on a full-resolution screenshot and the pointer glides there. Slower than click; use it when a click hit the wrong thing or the target is tiny. If it is not found, the result says what is visible instead.",
+        declaration("click_on", "Click something visible on the screen by describing it, for example 'the search field at the top of the WhatsApp chat list' or 'the Done button in the dialog'. Friday finds it precisely on a full-resolution screenshot and the pointer glides there. Use this instead of click with coordinates. If it is not found, the result says what is visible instead.",
                     ["target": string("What to click, specific enough to be unique: its label or text, the kind of control, and where it is"),
                      "right": boolean("Right click"), "double": boolean("Double click")],
                     required: ["target"]),

@@ -460,28 +460,22 @@ final class Selftest {
         print("oversized result: 200000 characters in, \(cappedSize) bytes out")
 
         let word = ["GREEN", "SILVER", "PURPLE", "GOLDEN", "ORANGE"].randomElement()! + " " + ["MANGO", "WALRUS", "COBALT", "TULIP", "GRANITE"].randomElement()!
-        let script = """
-            tell me to activate
-            display dialog "Friday step test. Press Start." buttons {"Cancel", "Start"} with title "Friday steps"
-            display dialog "Step two. Press Next." buttons {"Cancel", "Next"} with title "Friday steps"
-            display dialog "The secret word is \(word). Press Done." buttons {"Done"} with title "Friday steps"
-            return "finished"
-            """
-        let dialogs = Process()
-        dialogs.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        dialogs.arguments = ["-e", script]
+        let fixture = Process()
+        fixture.executableURL = Bundle.main.executableURL
+        fixture.arguments = ["--steps-fixture", word]
         let output = Pipe()
-        dialogs.standardOutput = output
-        dialogs.standardError = output
-        do { try dialogs.run() } catch {
-            print("osascript did not start: \(error.localizedDescription)")
+        let events = FixtureEvents()
+        output.fileHandleForReading.readabilityHandler = { handle in events.add(String(data: handle.availableData, encoding: .utf8) ?? "") }
+        fixture.standardOutput = output
+        do { try fixture.run() } catch {
+            print("the fixture did not start: \(error.localizedDescription)")
             return false
         }
-        defer { if dialogs.isRunning { dialogs.terminate() } }
-        let pid = dialogs.processIdentifier
+        defer { if fixture.isRunning { fixture.terminate() } }
+        let pid = fixture.processIdentifier
 
         guard let start = await waitForButton("Start", in: pid, seconds: 8) else {
-            print("the first dialog never appeared")
+            print("the fixture window never appeared")
             return false
         }
         let display = Screen.displays().first { $0.frame.contains(start) } ?? Screen.displays()[0]
@@ -489,7 +483,6 @@ final class Selftest {
         CGWarpMouseCursorPosition(CGPoint(x: max(display.frame.minX + 20, start.x - 500), y: max(display.frame.minY + 20, start.y - 300)))
         let x = (start.x - display.frame.minX) / display.frame.width * 1000
         let y = (start.y - display.frame.minY) / display.frame.height * 1000
-        let shotPath = FileManager.default.temporaryDirectory.appendingPathComponent("friday-glide.png").path
         let sampler = Task.detached { () -> [CGPoint] in
             var points: [CGPoint] = []
             let began = Date()
@@ -500,32 +493,33 @@ final class Selftest {
             }
             return points
         }
-        let shooter = Task.detached { usleep(140_000); _ = Computer.shared.shell("screencapture -x -D \(display.number) '\(shotPath)'") }
         let began = Date()
         let clicked = await Task.detached { Computer.shared.click(x: x, y: y, right: false, double: false) }.value
         let clickMilliseconds = Int(Date().timeIntervalSince(began) * 1000)
         let points = await sampler.value
-        await shooter.value
         _ = Screen.show(0)
-        let advanced = await waitForButton("Next", in: pid, seconds: 4) != nil
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let advanced = events.all.contains("event step 0")
         let path = points.count - 2
-        print("click: \(String(data: encodeJSON(clicked), encoding: .utf8) ?? "") in \(clickMilliseconds) ms, \(path) pointer positions on the way, mid-glide screenshot \(shotPath), dialog advanced: \(advanced)")
+        print("click: \(String(data: encodeJSON(clicked), encoding: .utf8) ?? "") in \(clickMilliseconds) ms, \(path) pointer positions on the way, fixture advanced: \(advanced)")
         let glided = path >= 5 && clickMilliseconds >= 150 && ((clicked["clicked"] as? String) ?? "").contains("Start") && advanced
 
-        print("before her turn: Next dialog showing \(button("Next", in: pid) != nil), Done dialog showing \(button("Done", in: pid) != nil)")
         guard await connect() else { return false }
-        agent.say("A dialog titled Friday steps is on my screen. Press its Next button, then read me the secret word that appears after that, then press Done. Do it yourself step by step; do not delegate.\(["image": " Work from the screen image only: do not use read_ui or press_element.", "coords": " Work from the screen image only and aim yourself: use click with coordinates; do not use read_ui, press_element or click_on."][mode] ?? "")")
+        let started = Date()
+        agent.say("A window titled Friday steps is on my screen. Follow its instructions one at a time until it shows a secret phrase, read me the phrase, then press Done. The window moves and its buttons change after every step. Do it yourself step by step; do not delegate.\(["image": " Work from the screen image only: do not use read_ui or press_element.", "coords": " Work from the screen image only and aim yourself: use click with coordinates; do not use read_ui, press_element or click_on."][mode] ?? "")")
         var replies = ""
-        let deadline = Date().addingTimeInterval(150)
-        while Date() < deadline, !replies.uppercased().contains(word) || dialogs.isRunning {
+        let deadline = Date().addingTimeInterval(240)
+        while Date() < deadline, !replies.uppercased().contains(word) || fixture.isRunning {
             guard let reply = await exchange(deadline.timeIntervalSinceNow) else { break }
             replies += " " + reply.assistant
         }
-        if dialogs.isRunning { dialogs.terminate() }
-        dialogs.waitUntilExit()
-        let finished = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.contains("finished") == true
-        print("secret word \(word) in her reply: \(replies.uppercased().contains(word)), dialogs finished with Done: \(finished)")
-        return cappedSize <= Tools.resultLimit + 400 && glided && replies.uppercased().contains(word) && finished
+        let seconds = Int(Date().timeIntervalSince(started))
+        let log = events.all.split(separator: "\n")
+        let misses = log.filter { $0.contains("event miss") }
+        let finished = log.contains("event finished")
+        print("fixture events: \(log.joined(separator: ", "))")
+        print("steps passed \(log.filter { $0.hasPrefix("event step") }.count - 1) of 5, wrong presses \(misses.count), \(seconds) s; secret word \(word) in her reply: \(replies.uppercased().contains(word)), finished: \(finished)")
+        return cappedSize <= Tools.resultLimit + 400 && glided && replies.uppercased().contains(word) && finished && misses.count <= 1
     }
 
     private func waitForButton(_ title: String, in pid: pid_t, seconds: Double) async -> CGPoint? {

@@ -4,7 +4,9 @@ MCPCommandLine.runIfRequested()
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 
-if let flag = CommandLine.arguments.firstIndex(of: "--selftest") {
+if let flag = CommandLine.arguments.firstIndex(of: "--steps-fixture") {
+    MainActor.assumeIsolated { StepsFixture.run(secret: CommandLine.arguments[flag + 1]) }
+} else if let flag = CommandLine.arguments.firstIndex(of: "--selftest") {
     let arguments = Array(CommandLine.arguments[(flag + 1)...])
     Task { @MainActor in
         exit(await Selftest.run(arguments))
