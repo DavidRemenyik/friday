@@ -108,7 +108,6 @@ public enum GlassSettings {
 
 @MainActor
 public final class GlassWindowHostView<Content: View>: NSView {
-    private let cornerRadius: CGFloat
     private let hostingView: NSHostingView<Content>
     private var glassViewAny: NSView?
     private let veilView = NSView()
@@ -116,7 +115,6 @@ public final class GlassWindowHostView<Content: View>: NSView {
     private var axObserver: NSObjectProtocol?
 
     public init(rootView: Content, cornerRadius: CGFloat = 16) {
-        self.cornerRadius = cornerRadius
         self.hostingView = NSHostingView(rootView: rootView)
         super.init(frame: .zero)
         wantsLayer = true
@@ -599,7 +597,6 @@ enum IslandTheme {
         static let rimNeutral = Color.white.opacity(0.16)
         static let rimSubtle = Color.white.opacity(0.08)
         static let divider = Color.white.opacity(0.09)
-        static let dropShadow = Color.black.opacity(0.55)
 
         static let textPrimary = Color.white.opacity(0.96)
         static let textSecondary = Color.white.opacity(0.68)
@@ -629,45 +626,21 @@ enum IslandTheme {
         static let composerSendIdleFill = Color.white.opacity(0.14)
         static let composerSendReadyInk = Color.black
 
-        static let bubbleGlassDarkFill = Color(red: 0x28 / 255.0, green: 0x28 / 255.0, blue: 0x2c / 255.0).opacity(0.84)
         static let bubbleGlassDarkSolid = Color(red: 0x28 / 255.0, green: 0x28 / 255.0, blue: 0x2c / 255.0)
         static let bubbleGlassDarkText = Color.white.opacity(0.95)
         static let bubbleGlassDarkRim = Color.white.opacity(0.28)
-        static let bubbleGlassLightFill = Color(red: 0xfa / 255.0, green: 0xfa / 255.0, blue: 0xfc / 255.0).opacity(0.86)
         static let bubbleGlassLightSolid = Color(red: 0xfa / 255.0, green: 0xfa / 255.0, blue: 0xfc / 255.0)
         static let bubbleGlassLightText = Color(red: 0x12 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0)
         static let bubbleGlassLightRim = Color.white.opacity(0.85)
         static let bubbleUserDarkInk = Color(red: 0.03, green: 0.10, blue: 0.16)
-
-        static func accent(for phase: AgentPhase, micClosed: Bool = false) -> Color {
-            switch phase {
-            case .idle:
-                return .clear
-            case .connecting:
-                return accentConnect
-            case .listening:
-                return micClosed ? accentMuted : accentSystem
-            case .thinking:
-                return accentThinking
-            case .speaking:
-                return accentVoice
-            case .acting:
-                return accentSystem
-            case .error:
-                return accentError
-            }
-        }
     }
 
     enum Spacing {
-        static let xxs: CGFloat = 2
         static let xs: CGFloat = 4
         static let sm: CGFloat = 8
         static let md: CGFloat = 12
         static let lg: CGFloat = 16
         static let xl: CGFloat = 20
-        static let edgeInset: CGFloat = 10
-        static let fakeNotchTopInset: CGFloat = 6
         static let tooltipV: CGFloat = 3
         static let tooltipH: CGFloat = 8
         static let bubbleGap: CGFloat = 8
@@ -675,13 +648,9 @@ enum IslandTheme {
     }
 
     enum Radius {
-        static let notchTopCompact: CGFloat = 8
         static let notchTopExpanded: CGFloat = 12
-        static let bottomCompact: CGFloat = 12
         static let bottomExpanded: CGFloat = 18
         static let drop: CGFloat = 17
-        static let pill: CGFloat = 18
-        static let fakeNotch: CGFloat = 14
         static let card: CGFloat = 16
         static let row: CGFloat = 10
         static let button: CGFloat = 8
@@ -694,25 +663,19 @@ enum IslandTheme {
     }
 
     enum Size {
-        static let dropDiameter: CGFloat = 34
-        static let fakeNotchIdleWidth: CGFloat = 72
-        static let fakeNotchHeight: CGFloat = 28
         static let hoverButton: CGFloat = 24
         static let hoverIconGlyph: CGFloat = 15
         static let hoverIconStep: CGFloat = 26
-        static let hoverBarHeight: CGFloat = 44
         static let composerWidth: CGFloat = 356
         static let composerMinHeight: CGFloat = 48
         static let composerButton: CGFloat = 28
         static let pendingHeight: CGFloat = 26
         static let bubbleStackMaxHeight: CGFloat = 320
         static let onboardingWidth: CGFloat = 324
-        static let todayWidth: CGFloat = 316
         static let nudgeDot: CGFloat = 8
     }
 
     enum Typography {
-        static let microLabel = Font.system(size: 10.5, weight: .semibold, design: .rounded)
         static let wingLabel = Font.system(size: 10.5, weight: .semibold, design: .rounded)
         static let tooltip = Font.system(size: 11, weight: .regular)
         static let composerInput = Font.system(size: 14, weight: .regular)
@@ -724,7 +687,6 @@ enum IslandTheme {
         static let hint = Font.system(size: 11, weight: .medium, design: .rounded)
         static let actionButton = Font.system(size: 11, weight: .semibold, design: .rounded)
         static let todoText = Font.system(size: 12.5, weight: .regular, design: .default)
-        static let todoSource = Font.system(size: 10.5, weight: .regular, design: .default)
         static let badge = Font.system(size: 10, weight: .bold, design: .rounded).monospacedDigit()
     }
 
@@ -739,20 +701,14 @@ enum IslandTheme {
         static let contentFadeIn: TimeInterval = 0.26
         static let contentBlurIn: TimeInterval = 0.32
         static let contentExit: TimeInterval = 0.11
-        static let bubbleEnterDelay: TimeInterval = 0.09
         static let bubbleEnterStagger: TimeInterval = 0.028
-        static let bubbleExitDuration: TimeInterval = 0.34
         static let bubbleExitStagger: TimeInterval = 0.032
 
         static let hoverSpring = Animation.spring(duration: 0.5, bounce: 0.15)
         static let composeOpenSpring = Animation.spring(duration: 0.5, bounce: 0.18)
         static let composeCloseSpring = Animation.spring(duration: 0.42, bounce: 0.0)
-        static let latchSpring = Animation.spring(duration: 0.42, bounce: 0.32)
         static let bubbleMoveSpring = Animation.spring(duration: 0.5, bounce: 0.12)
         static let bubbleExitCurve = Animation.timingCurve(0.32, 0.0, 0.67, 0.0, duration: 0.34)
-        static let expandSpring = Animation.spring(duration: 0.5, bounce: 0.15)
-        static let collapseSpring = Animation.spring(duration: 0.42, bounce: 0.0)
-        static let contentFade = Animation.easeOut(duration: 0.16)
         static let reducedMotion = Animation.spring(duration: 0.22, bounce: 0.0)
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 
 @MainActor
 final class Proactive {
@@ -133,9 +132,9 @@ final class Proactive {
             record(text, kind: kind, at: now, next: next)
         }
 
+        let time = Self.formatter("HH:mm").string(from: now)
         for kind in ["morning", "evening"] {
             let morning = kind == "morning"
-            let time = Self.formatter("HH:mm").string(from: now)
             func due() -> Bool {
                 store.lastBrief[kind] != day && (morning
                     ? morningBrief && time >= morningTime && time < "12:00"

@@ -91,6 +91,20 @@ enum Config {
         }
     }
 
+    enum SpeechEngine: String, CaseIterable, Identifiable {
+        case parakeet, apple
+        var id: String { rawValue }
+        var label: String { self == .parakeet ? "Parakeet" : "Apple" }
+    }
+
+    static var speechEngine: SpeechEngine {
+        get { UserDefaults.standard.string(forKey: "speechEngine").flatMap(SpeechEngine.init) ?? .parakeet }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "speechEngine")
+            NotificationCenter.default.post(name: wakeChanged, object: nil)
+        }
+    }
+
     static let liveLocation = "us-central1"
     static let liveModel = "gemini-3.8-live"
     static let workerModel = "gemini-3.8-flash"

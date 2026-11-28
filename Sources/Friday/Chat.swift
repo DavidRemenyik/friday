@@ -46,22 +46,22 @@ final class Chat: ObservableObject {
         work = Task { [weak self] in
             guard let self else { return }
             var actions: [String] = []
-            var answer: String
+            let answer: String
             do {
-                answer = try await self.run(actions: &actions)
+                answer = try await run(actions: &actions)
             } catch is CancellationError {
                 return
             } catch {
                 answer = "Something went wrong: \(error.localizedDescription)"
-                self.contents.removeLast()
+                contents.removeLast()
             }
             Log.write("chat (\(Int(Date().timeIntervalSince(started) * 1000)) ms): user=\(text) | friday=\(answer.prefix(300))")
-            self.messages.append(Message(fromUser: false, text: answer))
-            self.replying = false
-            self.actionText = ""
-            self.lastUsed = Date()
+            messages.append(Message(fromUser: false, text: answer))
+            replying = false
+            actionText = ""
+            lastUsed = Date()
             Task { await Memory.shared.learn(user: text, assistant: answer, actions: actions) }
-            if !self.queued.isEmpty { self.reply(to: self.queued.removeFirst()) }
+            if !queued.isEmpty { reply(to: queued.removeFirst()) }
         }
     }
 
@@ -91,8 +91,8 @@ final class Chat: ObservableObject {
             if calls.isEmpty { return Vertex.text(of: content) }
             var responses: [JSON] = []
             for call in calls {
-                let name = (call["name"] as? String) ?? ""
-                let arguments = (call["args"] as? JSON) ?? [:]
+                let name = call["name"] as? String ?? ""
+                let arguments = call["args"] as? JSON ?? [:]
                 let description = Tools.describe(name, arguments)
                 actionText = description
                 actions.append(description)

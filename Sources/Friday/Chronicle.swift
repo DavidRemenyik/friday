@@ -1,7 +1,7 @@
 import Foundation
 
 enum Chronicle {
-    private enum Level: String, CaseIterable {
+    private enum Level: String {
         case hour, day, week, month
 
         var component: Calendar.Component {
@@ -169,7 +169,7 @@ enum Chronicle {
         store.rows("""
             SELECT kind,text,period_key FROM salient_flags WHERE status='open' AND kind IN ('TODO','COMMITMENT')
             ORDER BY period_key DESC,rowid DESC LIMIT ?
-            """, [max(0, limit)]).compactMap {
+            """, [limit]).compactMap {
             guard let kind = $0["kind"] as? String, let text = $0["text"] as? String,
                   let key = $0["period_key"] as? Double else { return nil }
             return (kind, text, Date(timeIntervalSince1970: key))
@@ -214,7 +214,8 @@ enum Chronicle {
         return totals.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, $0.value) }
     }
 
-    private static func range(_ name: String, now: Date = Date()) -> (DateInterval, Level)? {
+    private static func range(_ name: String) -> (DateInterval, Level)? {
+        let now = Date()
         let today = calendar.dateInterval(of: .day, for: now)!
         switch name {
         case "today": return (today, .day)

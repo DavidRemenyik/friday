@@ -165,10 +165,8 @@ final class MCPServer {
             }
             return ["today": list]
         case "friday_task":
-            let workers = Workers()
-            let job = workers.start(goal: args["goal"] as? String ?? "")
+            let job = Workers().start(goal: args["goal"] as? String ?? "")
             await job.work?.value
-            withExtendedLifetime(workers) {}
             guard job.status == "done" else { throw FridayError(job.result.isEmpty ? job.status : job.result) }
             return ["result": job.result]
         case "friday_wiki":

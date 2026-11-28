@@ -44,8 +44,7 @@ final class Memory: @unchecked Sendable {
     func add(kind: String, text: String) -> Bool {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return false }
-        let existing = query("SELECT id FROM memories WHERE lower(text) = lower(?) LIMIT 1", [cleaned])
-        guard existing.isEmpty else { return false }
+        guard query("SELECT id FROM memories WHERE lower(text) = lower(?) LIMIT 1", [cleaned]).isEmpty else { return false }
         query("INSERT INTO memories(kind, text, created) VALUES (?, ?, ?)", [kind, cleaned, Date().timeIntervalSince1970])
         return true
     }
@@ -147,7 +146,7 @@ final class Memory: @unchecked Sendable {
     }
 
     @discardableResult
-    private func query(_ sql: String, _ values: [Any] = []) -> [[String: Any]] {
+    private func query(_ sql: String, _ values: [Any]) -> [[String: Any]] {
         queue.sync {
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {

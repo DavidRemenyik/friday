@@ -35,7 +35,6 @@ struct IslandRootView: View {
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var shakeProgress: CGFloat = 1
@@ -48,10 +47,6 @@ struct IslandRootView: View {
         GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency)
     }
 
-    private var isGlassActive: Bool {
-        GlassSettings.isGlassActive(effectiveGlassStyle, reduceTransparency: reduceTransparency)
-    }
-
     private var notchHeight: CGFloat {
         max(model.screen.notchHeight, 32)
     }
@@ -61,7 +56,7 @@ struct IslandRootView: View {
     }
 
     private var hasNudge: Bool {
-        !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmedNudge.isEmpty
     }
 
     private var trimmedError: String {
@@ -130,8 +125,9 @@ struct IslandRootView: View {
         var rows = state.chat.map {
             DropBubbleItem(id: $0.id.uuidString, fromUser: $0.fromUser, text: $0.text, isNudge: false)
         }
-        if hasNudge && !rows.contains(where: { !$0.fromUser && $0.text == trimmedNudge }) {
-            rows.append(DropBubbleItem(id: "proactive-nudge", fromUser: false, text: trimmedNudge, isNudge: true))
+        let nudge = trimmedNudge
+        if !nudge.isEmpty && !rows.contains(where: { !$0.fromUser && $0.text == nudge }) {
+            rows.append(DropBubbleItem(id: "proactive-nudge", fromUser: false, text: nudge, isNudge: true))
         }
         return rows
     }
@@ -140,10 +136,7 @@ struct IslandRootView: View {
         if model.isComposing || model.bubblesExiting {
             return !bubbleItems.isEmpty || state.chatReplying
         }
-        if model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isDragging {
-            return true
-        }
-        return false
+        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isDragging
     }
 
     private var activeMorphAnimation: Animation {
@@ -912,6 +905,7 @@ struct IslandRootView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if item.id == "memory" && !item.done {
+                let actionTitle = item.actionTitle ?? ""
                 HStack(spacing: 5) {
                     Button {
                         state.onboardingAction("memory-skip")
@@ -931,7 +925,7 @@ struct IslandRootView: View {
                     Button {
                         state.onboardingAction("memory")
                     } label: {
-                        Text(item.actionTitle?.isEmpty == false ? item.actionTitle! : "Yes")
+                        Text(actionTitle.isEmpty ? "Yes" : actionTitle)
                             .font(IslandTheme.Typography.actionButton)
                             .foregroundStyle(palette.primaryButtonText)
                             .padding(.horizontal, 10)

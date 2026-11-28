@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { gateway } from "./index";
-import { MemoryQuota } from "./quota";
+import { MemoryInvites, MemoryQuota } from "./quota";
 
 const projectId = "friday-local";
 const issuer = `https://securetoken.google.com/${projectId}`;
@@ -35,16 +35,17 @@ const upstream = Bun.serve({
 const config = {
   firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
   jwksURL: new URL("/jwks", upstream.url),
-  limits: { live: 1, generate: 1 },
+  limits: { live: 1, generate: 1, invite: 2 },
   upstream: Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
     { preconnect: fetch.preconnect },
   ),
 };
+const invites = new MemoryInvites();
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: gateway({ ...config, quota: new MemoryQuota(), apiKey }),
+  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, apiKey }),
 });
 const keyed = server("test-value");
 const unkeyed = server();
@@ -90,6 +91,33 @@ test("health and sign-in are served without credentials", async () => {
   expect(signin.status).toBe(200);
   expect(signin.headers.get("content-type")).toContain("text/html");
   expect(await signin.text()).toContain("public-test-value");
+});
+
+test("invite requests need no sign-in, answer the browser preflight, validate input and are capped per caller", async () => {
+  const invite = "/v1/invite";
+  const from = (address: string, body: unknown) => fetch(new URL(invite, unkeyed.url), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": `10.0.0.1, ${address}` },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const preflight = await fetch(new URL(invite, unkeyed.url), { method: "OPTIONS" });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+
+  for (const bad of ["not json", {}, { email: "no-at-sign" }, { email: "a@b" }, { email: "a@b.co", github: "bad name" },
+    { email: `${"x".repeat(2000)}@b.co` }]) {
+    expect((await from("1.1.1.1", bad)).status).toBe(400);
+  }
+  expect(invites.entries.size).toBe(0);
+
+  const accepted = await from("2.2.2.2", { email: " Maya@Example.com ", github: "maya-dev" });
+  expect(accepted.status).toBe(200);
+  expect(accepted.headers.get("access-control-allow-origin")).toBe("*");
+  expect(await accepted.json()).toEqual({ ok: true });
+  expect((await from("2.2.2.2", { email: "maya@example.com" })).status).toBe(200);
+  expect((await from("2.2.2.2", { email: "third@example.com" })).status).toBe(429);
+  expect((await from("3.3.3.3", { email: "jonas@example.com" })).status).toBe(200);
+  expect([...invites.entries.values()]).toEqual([{ email: "maya@example.com" }, { email: "jonas@example.com" }]);
 });
 
 test.each(["missing", "garbage", "expired", "wrong audience", "wrong signature"])("rejects %s JWT before looking for a Gemini key", async (kind) => {

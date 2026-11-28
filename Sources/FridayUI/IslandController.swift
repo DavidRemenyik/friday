@@ -57,11 +57,6 @@ struct IslandSurfaceLayout: Equatable {
     let showsExtraHoverInfo: Bool
     let hoverGrowsUp: Bool
 
-    var effectiveEdge: DropEdge {
-        if isHardwareNotch || isFakeNotch { return .notch }
-        return .top
-    }
-
     @MainActor
     static func resolve(state: AppState, model: IslandModel) -> IslandSurfaceLayout {
         let screen = model.screen
@@ -75,13 +70,17 @@ struct IslandSurfaceLayout: Equatable {
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let showsExtra = hasErrorText || hasNudge || hasActionText
-        let hoverGrowsUp = isVerticalEdge ? model.placement.fraction >= 0.22 : false
+        let hoverGrowsUp = isVerticalEdge && model.placement.fraction >= 0.22
 
-        let stackUp: Bool = {
-            if isHardwareNotch || isFakeNotch || edge == .top { return false }
-            if edge == .bottom { return true }
-            return model.placement.fraction >= 0.25
-        }()
+        let stackUp: Bool
+        switch edge {
+        case .notch, .top:
+            stackUp = false
+        case .bottom:
+            stackUp = true
+        case .left, .right:
+            stackUp = model.placement.fraction >= 0.25
+        }
 
         let notchH = max(screen.notchHeight, 32)
         let composerH = max(IslandTheme.Size.composerMinHeight, min(140, model.measuredComposerHeight))
@@ -190,32 +189,26 @@ struct IslandSurfaceLayout: Equatable {
                     outR = 14
                 }
             } else if isVerticalEdge {
+                outR = 18
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 220
                     dropH = 40 + ear * 2
-                    outR = 18
                 } else if state.phase == .acting && state.runningTasks > 0 {
                     dropW = 68
                     dropH = 38 + ear * 2
-                    outR = 18
                 } else {
                     dropW = 36
                     dropH = 46 + ear * 2
-                    outR = 18
                 }
             } else {
+                dropH = 36
+                outR = 18
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 224 + ear * 2
-                    dropH = 36
-                    outR = 18
                 } else if state.phase == .acting && state.runningTasks > 0 {
                     dropW = 92 + ear * 2
-                    dropH = 36
-                    outR = 18
                 } else {
                     dropW = 46 + ear * 2
-                    dropH = 36
-                    outR = 18
                 }
             }
         }
@@ -238,16 +231,11 @@ struct IslandSurfaceLayout: Equatable {
                 panelH = baseComposerH + stackReserve + 28
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = stackUp ? (panelH - dropH - 6) : 6
-            } else if edge == .bottom {
-                panelW = bubbleColW + 44
-                panelH = baseComposerH + stackReserve + 18
-                originX = (panelW - dropW) * 0.5
-                originY = panelH - dropH
             } else {
                 panelW = bubbleColW + 44
                 panelH = baseComposerH + stackReserve + 18
                 originX = (panelW - dropW) * 0.5
-                originY = 0
+                originY = edge == .bottom ? panelH - dropH : 0
             }
 
         case .hover:
@@ -264,16 +252,11 @@ struct IslandSurfaceLayout: Equatable {
                 panelH = hoverH + 24
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = hoverGrowsUp ? (panelH - dropH - 12) : 12
-            } else if edge == .bottom {
-                panelW = 178 + 32
-                panelH = (showsExtra ? 56 : 36) + 38
-                originX = (panelW - dropW) * 0.5
-                originY = panelH - dropH
             } else {
                 panelW = 178 + 32
                 panelH = (showsExtra ? 56 : 36) + 38
                 originX = (panelW - dropW) * 0.5
-                originY = 0
+                originY = edge == .bottom ? panelH - dropH : 0
             }
 
         case .nudge:
@@ -284,16 +267,11 @@ struct IslandSurfaceLayout: Equatable {
                 panelH = max(dropH, 66) + stackReserve + 8
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = stackUp ? (panelH - dropH - 4) : 4
-            } else if edge == .bottom {
-                panelW = max(dropW, bubbleColW + 20)
-                panelH = dropH + stackReserve
-                originX = (panelW - dropW) * 0.5
-                originY = panelH - dropH
             } else {
                 panelW = max(dropW, bubbleColW + 20)
                 panelH = dropH + stackReserve
                 originX = (panelW - dropW) * 0.5
-                originY = 0
+                originY = edge == .bottom ? panelH - dropH : 0
             }
 
         case .compact, .onboarding, .dragging:
@@ -1147,14 +1125,9 @@ public final class IslandController {
         let w = layout.panelSize.width
         let h = layout.panelSize.height
 
-        if layout.isHardwareNotch {
-            let x = screen.notchCenterX - w * 0.5
-            let y = screen.screenFrame.maxY - h
-            return CGRect(x: round(x), y: round(y), width: w, height: h)
-        }
-
-        if layout.isFakeNotch {
-            let x = screen.screenFrame.midX - w * 0.5
+        if layout.isHardwareNotch || layout.isFakeNotch {
+            let centerX = layout.isHardwareNotch ? screen.notchCenterX : screen.screenFrame.midX
+            let x = centerX - w * 0.5
             let y = screen.screenFrame.maxY - h
             return CGRect(x: round(x), y: round(y), width: w, height: h)
         }
@@ -1165,26 +1138,16 @@ public final class IslandController {
         let x: CGFloat
         let y: CGFloat
         switch placement.edge {
-        case .left:
-            x = screen.screenFrame.minX
+        case .left, .right:
+            x = placement.edge == .left ? screen.screenFrame.minX : screen.screenFrame.maxX - w
             let anchorY = visible.maxY - frac * visible.height
             let dropCenterFromTop = layout.dropOriginInPanel.y + layout.dropHeight * 0.5
             let rawY = anchorY - (h - dropCenterFromTop)
             y = min(max(rawY, visible.minY + 4), max(visible.minY + 4, visible.maxY - h - 4))
-        case .right:
-            x = screen.screenFrame.maxX - w
-            let anchorY = visible.maxY - frac * visible.height
-            let dropCenterFromTop = layout.dropOriginInPanel.y + layout.dropHeight * 0.5
-            let rawY = anchorY - (h - dropCenterFromTop)
-            y = min(max(rawY, visible.minY + 4), max(visible.minY + 4, visible.maxY - h - 4))
-        case .top:
+        case .top, .bottom:
             let centerX = visible.minX + frac * visible.width
             x = min(max(centerX - w * 0.5, visible.minX + 4), max(visible.minX + 4, visible.maxX - w - 4))
-            y = screen.screenFrame.maxY - h
-        case .bottom:
-            let centerX = visible.minX + frac * visible.width
-            x = min(max(centerX - w * 0.5, visible.minX + 4), max(visible.minX + 4, visible.maxX - w - 4))
-            y = visible.minY
+            y = placement.edge == .top ? screen.screenFrame.maxY - h : visible.minY
         case .notch:
             x = screen.screenFrame.midX - w * 0.5
             y = screen.screenFrame.maxY - h

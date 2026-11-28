@@ -1,17 +1,15 @@
 import SwiftUI
 
-/// What the agent is doing right now. The island overlay renders one look per phase.
 public enum AgentPhase: String, CaseIterable, Sendable {
     case idle        // no conversation open
-    case connecting  // opening the Live session
+    case connecting
     case listening   // session open, waiting for or hearing the user
     case thinking    // user finished, model has not started speaking
-    case speaking    // model audio is playing
+    case speaking
     case acting      // a tool or background task is running
-    case error       // something failed; `errorText` says what
+    case error
 }
 
-/// What the drop's hover buttons do.
 public enum DropAction: String, CaseIterable, Sendable {
     case talk, chat, dashboard, today
 }
@@ -43,7 +41,6 @@ public struct ChatLine: Identifiable, Equatable, Sendable {
     }
 }
 
-/// One row of the first-run checklist. Ids: microphone, screen, accessibility, account, memory, lesson.
 public struct OnboardingItem: Identifiable, Equatable, Sendable {
     public let id: String
     public var title: String
@@ -73,11 +70,8 @@ public final class AppState: ObservableObject {
     @Published public var outLevel: Float = 0
     /// Latest line of transcript (what the user said or what FRIDAY is saying).
     @Published public var caption: String = ""
-    /// Short description of the action in progress, e.g. "Opening Safari".
     @Published public var actionText: String = ""
-    /// Number of background tasks still running.
     @Published public var runningTasks: Int = 0
-    /// Human-readable error for the `error` phase.
     @Published public var errorText: String = ""
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false
@@ -85,7 +79,6 @@ public final class AppState: ObservableObject {
     @Published public var onboarding: [OnboardingItem] = []
     /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
     public var showsOnboarding: Bool { (!onboarding.isEmpty || !onboardingLesson.isEmpty) && phase == .idle }
-    /// Lesson line under the checklist, e.g. "Hold the right ⌥ key and ask me anything".
     /// Right Option gestures still to try ("tap", "twice", "hold") once setup is done.
     @Published public var onboardingLesson: [String] = []
     @Published public var today: [TodoItem] = []
@@ -95,7 +88,6 @@ public final class AppState: ObservableObject {
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []
     @Published public var chatReplying: Bool = false
-    /// What the chat is doing while it replies, e.g. "Reading Safari".
     @Published public var chatAction: String = ""
 
     public var perform: (DropAction) -> Void = { _ in }

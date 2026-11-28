@@ -1,17 +1,21 @@
-// swift-tools-version:5.10
+// swift-tools-version:6.1
 import PackageDescription
 
 let package = Package(
     name: "Friday",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4", traits: []),
+    ],
     targets: [
         .target(name: "FridayUI", path: "Sources/FridayUI"),
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(
             name: "Friday",
-            dependencies: ["FridayUI"],
+            dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio")],
             path: "Sources/Friday",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )

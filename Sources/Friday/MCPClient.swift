@@ -33,10 +33,8 @@ private final class MCPPeer {
               fcntl(fds[0], F_SETFD, FD_CLOEXEC) != -1,
               fcntl(fds[1], F_SETFD, FD_CLOEXEC) != -1,
               fcntl(fds[0], F_SETFL, O_NONBLOCK) != -1 else { throw FridayError("Cannot configure MCP input") }
-        let inherited = ProcessInfo.processInfo.environment
-        var environment = inherited.filter { ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "FRIDAY_HOME", "FRIDAY_REGISTER_HOME"].contains($0.key) || $0.key.hasPrefix("LC_") }
-        let path = environment["PATH"] ?? "/usr/bin:/bin"
-        environment["PATH"] = path + ":/opt/homebrew/bin:/usr/local/bin"
+        var environment = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "FRIDAY_HOME", "FRIDAY_REGISTER_HOME"].contains($0.key) || $0.key.hasPrefix("LC_") }
+        environment["PATH"] = (environment["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
         environment.merge(server.env) { _, configured in configured }
         process.environment = environment
         process.currentDirectoryURL = MCPRegistration.userHome
@@ -95,8 +93,7 @@ private final class MCPPeer {
         } else if (discovery["error"] as? JSON)?["code"] as? Int == -32022 {
             throw FridayError("Server does not support MCP \(MCPWire.current)")
         } else {
-            let offer = MCPWire.legacy[0]
-            let result = try await call("initialize", ["protocolVersion": offer, "capabilities": JSON(), "clientInfo": MCPWire.identity], timeout: 15)
+            let result = try await call("initialize", ["protocolVersion": MCPWire.legacy[0], "capabilities": JSON(), "clientInfo": MCPWire.identity], timeout: 15)
             guard let version = result["protocolVersion"] as? String, MCPWire.legacy.contains(version) else {
                 throw FridayError("Server returned an unsupported MCP version")
             }
@@ -246,8 +243,7 @@ final class Connections: ObservableObject {
 
     func shutdown() {
         started = false
-        let names = Set(peers.keys).union(retries.keys)
-        for name in names { disconnect(name) }
+        for name in Set(peers.keys).union(retries.keys) { disconnect(name) }
         failures.removeAll()
         statuses.removeAll()
     }
@@ -435,22 +431,26 @@ final class Connections: ObservableObject {
     }
 
     private static func schema(_ input: JSON) -> JSON {
-        var output: JSON = [:]
-        let type = (input["type"] as? String)?.uppercased()
-        if let type, ["OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "BOOLEAN"].contains(type) { output["type"] = type }
-        else if input["properties"] is JSON { output["type"] = "OBJECT" }
-        else if input["items"] is JSON { output["type"] = "ARRAY" }
-        else { output["type"] = "STRING" }
+        let declared = (input["type"] as? String)?.uppercased()
+        let type: String
+        if let declared, ["OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "BOOLEAN"].contains(declared) { type = declared }
+        else if input["properties"] is JSON { type = "OBJECT" }
+        else if input["items"] is JSON { type = "ARRAY" }
+        else { type = "STRING" }
+        var output: JSON = ["type": type]
         if let text = input["description"] as? String { output["description"] = text }
-        if output["type"] as? String == "STRING", let values = input["enum"] as? [String], !values.isEmpty { output["enum"] = values }
-        if output["type"] as? String == "OBJECT", let props = input["properties"] as? JSON {
+        switch type {
+        case "STRING":
+            if let values = input["enum"] as? [String], !values.isEmpty { output["enum"] = values }
+        case "OBJECT":
+            guard let props = input["properties"] as? JSON else { break }
             output["properties"] = props.compactMapValues { ($0 as? JSON).map(schema) }
-            if let required = input["required"] as? [String] {
-                let valid = required.filter { props[$0] is JSON }
-                if !valid.isEmpty { output["required"] = valid }
-            }
+            let valid = (input["required"] as? [String] ?? []).filter { props[$0] is JSON }
+            if !valid.isEmpty { output["required"] = valid }
+        case "ARRAY":
+            output["items"] = schema(input["items"] as? JSON ?? [:])
+        default: break
         }
-        if output["type"] as? String == "ARRAY" { output["items"] = schema(input["items"] as? JSON ?? [:]) }
         return output
     }
 }

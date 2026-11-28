@@ -44,8 +44,9 @@ enum MCPRegistration {
             let hash = oldFile.map(digest)
             if let replacement {
                 let newHash = digest(replacement)
-                let original: Any = previous?["configHash"] as? String == hash && previous != nil
-                    ? previous?["original"] ?? NSNull() : oldFile?.base64EncodedString() as Any? ?? NSNull()
+                let original: Any
+                if let previous, previous["configHash"] as? String == hash { original = previous["original"] ?? NSNull() }
+                else { original = oldFile?.base64EncodedString() as Any? ?? NSNull() }
                 let updated = try transform(replacement)
                 try write(updated, to: url)
                 records[label] = ["path": url.path, "command": command, "configHash": newHash, "original": original]
@@ -62,7 +63,8 @@ enum MCPRegistration {
             let folder = home.appendingPathComponent(client.directory.isEmpty ? ".claude" : client.directory)
             var isDirectory: ObjCBool = false
             let installed = files.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue
-            if register ? !(installed || client.directory.isEmpty && files.fileExists(atPath: url.path)) : records[client.name] == nil { continue }
+            let wanted = register ? installed || client.directory.isEmpty && files.fileExists(atPath: url.path) : records[client.name] != nil
+            guard wanted else { continue }
             do {
                 let raw = try read(url)
                 if !register && raw == nil { records[client.name] = nil; continue }
@@ -178,7 +180,7 @@ enum MCPRegistration {
             let line = String(decoding: bytes[cursor..<lineEnd], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             if multiline == nil && depth == 0 {
                 if line.hasPrefix("[") {
-                    if active { active = false }
+                    active = false
                     inPreamble = false
                     inRoot = matches(rootTable, line)
                     if matches(table, line) {
@@ -266,7 +268,7 @@ enum MCPRegistration {
     private static let skill = """
         ---
         name: friday
-        description: Use Friday MCP for the user's own context on this Mac: what they did, saw or read (apps, documents, pages, chats), summaries of their days, time spent, saved facts and preferences, and the Today list. Use it whenever they refer to something they did or saw, even when Friday is not named. Also delegates a user-approved task.
+        description: "Use Friday MCP for the user's own context on this Mac: what they did, saw or read (apps, documents, pages, chats), summaries of their days, time spent, saved facts and preferences, and the Today list. Use it whenever they refer to something they did or saw, even when Friday is not named. Also delegates a user-approved task."
         ---
 
         # Friday

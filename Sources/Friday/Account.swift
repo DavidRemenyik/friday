@@ -7,14 +7,13 @@ final class Account: ObservableObject {
     static let shared = Account()
     @Published private(set) var email: String?
     var isSignedIn: Bool { refreshToken != nil }
-    var signedIn: Bool { isSignedIn }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
         return isSignedIn ? "Friday free tier · Daily limits reset at midnight UTC." : "Sign in to use Friday’s free tier."
     }
 
     private struct Credentials: Codable {
-        var refreshToken: String
+        let refreshToken: String
         let email: String?
     }
 

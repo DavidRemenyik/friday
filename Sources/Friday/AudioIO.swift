@@ -163,9 +163,7 @@ final class AudioIO {
     func stop() {
         guard running else { return }
         running = false
-        generation += 1
-        queued = 0
-        player.stop()
+        flush()
         engine.stop()
     }
 

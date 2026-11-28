@@ -1,9 +1,7 @@
 import AppKit
 import AVFoundation
 import FridayUI
-import ServiceManagement
 import SwiftUI
-
 
 struct HomePage: View {
     let navigate: (DashboardPage) -> Void
@@ -283,6 +281,7 @@ struct VoicePage: View {
     @State private var selectedVoice = Config.voice
     @State private var wakeWord = Config.wakeWord
     @State private var wakePhrase = Config.wakePhrase
+    @State private var speechEngine = Config.speechEngine
     @FocusState private var phraseFocused: Bool
 
     private let descriptions: [String: String] = [
@@ -333,6 +332,33 @@ struct VoicePage: View {
                 }
             }
 
+            DashboardSection("Speech Recognition") {
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("On-device engine")
+                            .font(.body.weight(.medium))
+                        Text("Hears the wake word and your dictation in the edit bar. Parakeet downloads about 480 MB once and stays loaded; Apple’s needs macOS 26.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Engine", selection: Binding(
+                        get: { speechEngine },
+                        set: { engine in
+                            speechEngine = engine
+                            Config.speechEngine = engine
+                        }
+                    )) {
+                        ForEach(Config.SpeechEngine.allCases) { engine in
+                            Text(engine.label).tag(engine)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 180)
+                }
+            }
+
             DashboardSection("Wake Word") {
                 HStack(alignment: .center, spacing: FridayStyle.Space.md) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -358,7 +384,7 @@ struct VoicePage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Wake phrase")
                             .font(.body.weight(.medium))
-                        Text("Recognized in English. Two or more words wake her less by accident.")
+                        Text("Two or more words wake her less by accident.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -397,9 +423,11 @@ struct VoicePage: View {
             selectedVoice = Config.voice
             wakeWord = Config.wakeWord
             wakePhrase = Config.wakePhrase
+            speechEngine = Config.speechEngine
         }
         .onReceive(NotificationCenter.default.publisher(for: Config.wakeChanged)) { _ in
             wakeWord = Config.wakeWord
+            speechEngine = Config.speechEngine
             if !phraseFocused { wakePhrase = Config.wakePhrase }
         }
     }

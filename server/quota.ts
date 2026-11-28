@@ -1,4 +1,4 @@
-export type Meter = "live" | "generate";
+export type Meter = "live" | "generate" | "invite";
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;
@@ -26,37 +26,80 @@ export class MemoryQuota implements Quota {
 
 class QuotaUnavailable extends Error {}
 
-export class FirestoreQuota implements Quota {
+const firestore = "https://firestore.googleapis.com/v1";
+let token: { readonly value: string; readonly expiresAt: number } | undefined;
+
+async function firestoreHeaders() {
+  if (!token || token.expiresAt < Date.now() + 60_000) {
+    const response = await fetch(
+      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+      { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(3000) },
+    );
+    if (!response.ok) throw new QuotaUnavailable("Metadata token unavailable");
+    const body = await response.json();
+    if (typeof body.access_token !== "string" || typeof body.expires_in !== "number") {
+      throw new QuotaUnavailable("Invalid metadata response");
+    }
+    token = { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
+  }
+  return { authorization: `Bearer ${token.value}`, "content-type": "application/json" };
+}
+
+const sha256 = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
+
+export type Invite = { readonly email: string; readonly github?: string };
+
+export interface Invites {
+  add(invite: Invite): Promise<void>;
+}
+
+export class MemoryInvites implements Invites {
+  readonly entries = new Map<string, Invite>();
+
+  async add(invite: Invite) {
+    this.entries.set(invite.email, invite);
+  }
+}
+
+export class FirestoreInvites implements Invites {
   private readonly database: string;
-  private token?: { readonly value: string; readonly expiresAt: number };
 
   constructor(project: string) {
     this.database = `projects/${project}/databases/(default)`;
   }
 
-  private async headers() {
-    if (!this.token || this.token.expiresAt < Date.now() + 60_000) {
-      const response = await fetch(
-        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
-        { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(3000) },
-      );
-      if (!response.ok) throw new QuotaUnavailable("Metadata token unavailable");
-      const token = await response.json();
-      if (typeof token.access_token !== "string" || typeof token.expires_in !== "number") {
-        throw new QuotaUnavailable("Invalid metadata response");
-      }
-      this.token = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
-    }
-    return { authorization: `Bearer ${this.token.value}`, "content-type": "application/json" };
+  async add(invite: Invite) {
+    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
+      method: "POST",
+      headers: await firestoreHeaders(),
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        writes: [{
+          update: { name: `${this.database}/documents/fridayInvites/${sha256(invite.email)}`, fields: {
+            email: { stringValue: invite.email },
+            github: { stringValue: invite.github ?? "" },
+            requestedAt: { timestampValue: new Date().toISOString() },
+          } },
+        }],
+      }),
+    });
+    if (!write.ok) throw new QuotaUnavailable("Invite write failed");
+  }
+}
+
+export class FirestoreQuota implements Quota {
+  private readonly database: string;
+
+  constructor(project: string) {
+    this.database = `projects/${project}/databases/(default)`;
   }
 
   async take(uid: string, meter: Meter, limit: number) {
     if (limit === 0) return false;
     const day = utcDay();
-    const id = new Bun.CryptoHasher("sha256").update(uid).digest("hex");
-    const name = `${this.database}/documents/fridayQuota/${id}-${day}-${meter}`;
-    const base = "https://firestore.googleapis.com/v1";
-    const headers = await this.headers();
+    const name = `${this.database}/documents/fridayQuota/${sha256(uid)}-${day}-${meter}`;
+    const base = firestore;
+    const headers = await firestoreHeaders();
     for (let attempt = 0; attempt < 6; attempt++) {
       const read = await fetch(`${base}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
       if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Counter read failed");

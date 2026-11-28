@@ -19,7 +19,7 @@ struct TimelinePage: View {
     }
 
     private struct TimeEntry: Identifiable {
-        let id: String
+        var id: String { name }
         let name: String
         let seconds: Double
     }
@@ -182,7 +182,7 @@ struct TimelinePage: View {
         let timeRows = (await timeResult)?["time"] as? [JSON] ?? []
         times = timeRows.compactMap { row in
             guard let name = row["name"] as? String, let seconds = row["seconds"] as? Double else { return nil }
-            return TimeEntry(id: name, name: name, seconds: seconds)
+            return TimeEntry(name: name, seconds: seconds)
         }
     }
 
@@ -198,7 +198,7 @@ struct TimelinePage: View {
 
 struct WikiPage: View {
     private struct PageItem: Identifiable {
-        let id: String
+        var id: String { name }
         let name: String
         let type: String
         let summary: String
@@ -372,7 +372,7 @@ struct WikiPage: View {
             guard let name = row["name"] as? String else { return nil }
             let type = row["type"] as? String ?? "topic"
             let summary = row["summary"] as? String ?? ""
-            return PageItem(id: name, name: name, type: type, summary: summary)
+            return PageItem(name: name, type: type, summary: summary)
         }
         if let selectedName, pages.contains(where: { $0.name == selectedName }) {
             await selectPage(selectedName)
@@ -405,23 +405,19 @@ struct WikiPage: View {
     }
 
     private func typeBadge(_ type: String) -> some View {
-        let color = typeColor(type)
+        let color: Color = switch type.lowercased() {
+        case "person": FridayStyle.accent
+        case "project": .blue
+        case "org": .purple
+        case "tool": FridayStyle.statusOK
+        default: .secondary
+        }
         return Text(type.capitalized)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(color.opacity(0.16)))
-    }
-
-    private func typeColor(_ type: String) -> Color {
-        switch type.lowercased() {
-        case "person": return FridayStyle.accent
-        case "project": return .blue
-        case "org": return .purple
-        case "tool": return FridayStyle.statusOK
-        default: return .secondary
-        }
     }
 }
 
@@ -674,13 +670,14 @@ struct RemindersPage: View {
                 } else {
                     ForEach(Array(history.enumerated()), id: \.element.id) { idx, entry in
                         if idx > 0 { DashboardDivider() }
+                        let color = kindColor(entry.kind)
                         HStack(alignment: .top, spacing: FridayStyle.Space.md) {
                             Text(entry.kind.capitalized)
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(kindColor(entry.kind))
+                                .foregroundStyle(color)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(kindColor(entry.kind).opacity(0.16)))
+                                .background(Capsule().fill(color.opacity(0.16)))
                                 .frame(minWidth: 70, alignment: .center)
 
                             VStack(alignment: .leading, spacing: 2) {

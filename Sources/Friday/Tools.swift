@@ -2,11 +2,10 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        var list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
+        let list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
             + Extensive.toolDeclarations + Proactive.toolDeclarations + Connections.shared.declarations()
-        if live { list += liveOnly }
         guard live else { return list }
-        return list.map { declaration in
+        return (list + liveOnly).map { declaration in
             var copy = declaration
             copy["behavior"] = (declaration["name"] as? String) == "delegate_task" ? "NON_BLOCKING" : "BLOCKING"
             return copy

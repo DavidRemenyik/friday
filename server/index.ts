@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { FirestoreQuota, MemoryQuota } from "./quota";
-import type { Meter, Quota } from "./quota";
+import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./quota";
+import type { Invites, Meter, Quota } from "./quota";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 
@@ -39,10 +39,24 @@ const fail = (message: string, status: number) => json({ error: { message } }, s
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const cors = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+  "access-control-max-age": "86400",
+};
+const open = (response: Response) => {
+  for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
+  return response;
+};
+const emailShape = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
+const githubShape = /^[A-Za-z0-9-]{1,39}$/;
+
 type Gateway = {
   readonly firebase: FirebaseConfig;
   readonly jwksURL: URL;
   readonly quota: Quota;
+  readonly invites: Invites;
   readonly limits: Readonly<Record<Meter, number>>;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
@@ -59,10 +73,40 @@ export function gateway(config: Gateway) {
     signal: AbortSignal.timeout(100_000),
   });
 
+  const invite = async (request: Request) => {
+    const text = await request.text();
+    let input: unknown = null;
+    try {
+      if (text.length <= 2000) input = JSON.parse(text);
+    } catch {
+      input = null;
+    }
+    const email = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const github = isObject(input) && input.github !== undefined ? input.github : "";
+    if (email.length > 254 || !emailShape.test(email) ||
+        typeof github !== "string" || (github !== "" && !githubShape.test(github))) {
+      return fail("Expected an email and an optional GitHub username", 400);
+    }
+    const caller = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
+    try {
+      if (!await config.quota.take(caller, "invite", config.limits.invite)) {
+        return fail("Too many invite requests today", 429);
+      }
+      await config.invites.add(github ? { email, github } : { email });
+    } catch {
+      return fail("Invite store unavailable", 503);
+    }
+    return json({ ok: true });
+  };
+
   return async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase);
+    if (path === "/v1/invite") {
+      if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
+      if (request.method === "POST") return open(await invite(request));
+    }
     const meter = path === "/v1/live-token" ? "live" : path === "/v1/generate" ? "generate" : null;
     if (!meter || request.method !== "POST") return fail("Not found", 404);
     const uid = await verify(request);
@@ -136,7 +180,12 @@ if (import.meta.main) {
       firebase: { projectId, apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "" },
       jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
       quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
-      limits: { live: limit("LIVE_SESSIONS_PER_DAY", 10), generate: limit("GENERATE_CALLS_PER_DAY", 100) },
+      invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
+      limits: {
+        live: limit("LIVE_SESSIONS_PER_DAY", 10),
+        generate: limit("GENERATE_CALLS_PER_DAY", 100),
+        invite: limit("INVITES_PER_DAY", 5),
+      },
       apiKey: env.GEMINI_API_KEY?.trim(),
     }),
   });

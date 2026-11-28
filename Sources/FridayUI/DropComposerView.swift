@@ -56,9 +56,7 @@ struct DropComposerBar: View {
                     .focused($inputFocused)
                     .padding(.vertical, 7)
                     .onKeyPress(.return) {
-                        if NSEvent.modifierFlags.contains(.shift) {
-                            return .ignored
-                        }
+                        guard !NSEvent.modifierFlags.contains(.shift) else { return .ignored }
                         submitDraft()
                         return .handled
                     }
@@ -157,19 +155,17 @@ struct DropBubbleStackView: View {
     let onTapNudge: (() -> Void)?
     let onDismissNudge: (() -> Void)?
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
     var body: some View {
         ScrollViewReader { proxy in
+            let bubbleWidth = columnWidth * 0.86
+            let pendingOffset = isReplying ? 1 : 0
             let scroll = ScrollView(.vertical) {
                 VStack(spacing: IslandTheme.Spacing.bubbleGap) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        let pendingOffset = (stackUp && isReplying) ? 1 : 0
-                        let staggerIndex = stackUp ? (max(0, items.count - 1 - index) + pendingOffset) : index
+                        let staggerIndex = stackUp ? items.count - 1 - index + pendingOffset : index
                         DropGlassBubbleRow(
                             item: item,
-                            maxBubbleWidth: columnWidth * 0.86,
+                            maxBubbleWidth: bubbleWidth,
                             stackUp: stackUp,
                             staggerIndex: staggerIndex,
                             visible: visible,
@@ -186,7 +182,7 @@ struct DropBubbleStackView: View {
                     if isReplying {
                         DropPendingReplyPill(
                             actionText: actionText,
-                            maxWidth: columnWidth * 0.86,
+                            maxWidth: bubbleWidth,
                             stackUp: stackUp,
                             staggerIndex: stackUp ? 0 : items.count,
                             visible: visible,
@@ -293,8 +289,7 @@ private struct DropGlassBubbleRow: View {
     }
 
     private var opacity: Double {
-        if exiting { return 0 }
-        return visible ? 1 : 0
+        visible && !exiting ? 1 : 0
     }
 
     private var bubbleAnimation: Animation {
@@ -400,11 +395,8 @@ private struct DropPendingReplyPill: View {
     private var effectiveGlass: GlassStyle {
         GlassSettings.effectiveStyle(glassStyle, reduceTransparency: reduceTransparency)
     }
-    private var trimmedAction: String {
-        actionText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     var body: some View {
+        let trimmedAction: String = actionText.trimmingCharacters(in: .whitespacesAndNewlines)
         let shape = RoundedRectangle(cornerRadius: IslandTheme.Radius.pendingPill, style: .continuous)
         let fg = isDark ? IslandTheme.Colors.bubbleGlassDarkText : IslandTheme.Colors.bubbleGlassLightText
         let sign: CGFloat = stackUp ? 1 : -1
@@ -439,7 +431,7 @@ private struct DropPendingReplyPill: View {
         }
         .offset(y: reduceMotion ? 0 : (exiting ? 12 * sign : (visible ? 0 : 14 * sign)))
         .scaleEffect(reduceMotion ? 1 : (exiting ? 0.94 : (visible ? 1 : 0.96)), anchor: .bottomLeading)
-        .opacity(exiting ? 0 : (visible ? 1 : 0))
+        .opacity(visible && !exiting ? 1 : 0)
         .animation(
             reduceMotion
                 ? .easeOut(duration: 0.16)

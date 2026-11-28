@@ -153,15 +153,14 @@ enum Personal {
 
     private static func refreshProfile(cutoff: Double) async throws {
         let current = profile
+        let blank = current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let last = readMeta("profile_refresh")
         let now = Date().timeIntervalSince1970
         let hours = store.rows("""
             SELECT period_key,summary_text FROM chronicle WHERE level='hour' AND is_dirty=0
             AND period_key<? ORDER BY period_key DESC LIMIT 14
             """, [cutoff])
-        guard (current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && hours.count >= 3)
-                || now - (last ?? now) > 7 * 86_400
-                || (last == nil && !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
+        guard (blank && hours.count >= 3) || now - (last ?? now) > 7 * 86_400 || (last == nil && !blank) else { return }
         let days = store.rows("""
             SELECT period_key,summary_text FROM chronicle WHERE level='day' AND is_dirty=0
             ORDER BY period_key DESC LIMIT 14
@@ -239,11 +238,12 @@ enum Personal {
             guard let query = arguments["name"] as? String, !slug(query).isEmpty else { return ["error": "Pass a page name."] }
             guard ready else { return ["error": "Wiki storage is unavailable."] }
             var row = store.rows("SELECT * FROM wiki_pages WHERE slug=?", [slug(query)]).first
-            if row == nil, !match(query, namesOnly: true).isEmpty {
+            let names = match(query, namesOnly: true)
+            if row == nil, !names.isEmpty {
                 row = store.rows("""
                     SELECT p.* FROM wiki_fts JOIN wiki_pages p ON p.rowid=wiki_fts.rowid
                     WHERE wiki_fts MATCH ? ORDER BY rank,p.updated_at DESC,p.slug LIMIT 1
-                    """, [match(query, namesOnly: true)]).first
+                    """, [names]).first
             }
             guard var page = row else { return ["error": "No wiki page found."] }
             page["facts"] = array(page["facts"]) as [JSON]

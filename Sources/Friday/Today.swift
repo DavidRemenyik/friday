@@ -184,12 +184,11 @@ final class Today {
         do {
             let reply = try await extract(Self.trackerInstruction, String(decoding: encodeJSON(payload), as: UTF8.self))
             guard !Task.isCancelled, let additions = reply["add"] as? [JSON], let closures = reply["close"] as? [JSON] else { return }
-            let current = Dictionary(uniqueKeysWithValues: activity.rows(sql, ids).compactMap { row in
-                (row["snapshot_id"] as? Int).map { ($0, row) }
-            })
-            let supplied = Dictionary(uniqueKeysWithValues: snapshots.compactMap { row in
-                (row["snapshot_id"] as? Int).map { ($0, row) }
-            })
+            func byID(_ rows: [JSON]) -> [Int: JSON] {
+                Dictionary(uniqueKeysWithValues: rows.compactMap { row in (row["snapshot_id"] as? Int).map { ($0, row) } })
+            }
+            let current = byID(activity.rows(sql, ids))
+            let supplied = byID(snapshots)
             func evidence(for candidate: JSON) -> (id: Int, quote: String, at: Double, row: JSON)? {
                 guard let id = candidate["snapshot_id"] as? Int, let row = supplied[id],
                       let fingerprint = row["fingerprint"] as? String,

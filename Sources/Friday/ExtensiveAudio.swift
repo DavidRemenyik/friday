@@ -73,7 +73,7 @@ final class ExtensiveAudio: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
         let now = Date().timeIntervalSince1970
-        for source in [mic, system] where !source.pcm.isEmpty && now - source.started >= 30 {
+        for source in [mic, system] where now - source.started >= 30 {
             flush(source)
         }
     }

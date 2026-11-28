@@ -443,10 +443,11 @@ final class Agent {
         actions = []
         guard !user.isEmpty || !assistant.isEmpty || !taken.isEmpty else { return }
         if !assistant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { noiseTurns = 0 }
+        let joinedActions = taken.joined(separator: "; ")
         transcript.append("User: \(user)")
-        if !taken.isEmpty { transcript.append("Actions: \(taken.joined(separator: "; "))") }
+        if !taken.isEmpty { transcript.append("Actions: \(joinedActions)") }
         transcript.append("Friday: \(assistant)")
-        let actionsText = taken.isEmpty ? "" : " | actions=\(taken.joined(separator: "; "))"
+        let actionsText = taken.isEmpty ? "" : " | actions=\(joinedActions)"
         Log.write("exchange\(ending ? " (last before the conversation ended)" : ""): user=\(user)\(actionsText) | friday=\(assistant)")
         background.append(Task { await Memory.shared.learn(user: user, assistant: assistant, actions: taken) })
         if !headless && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

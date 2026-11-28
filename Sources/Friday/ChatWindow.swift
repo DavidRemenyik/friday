@@ -64,7 +64,7 @@ final class ChatWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    func show(near: NSRect? = nil) {
+    func show(near: NSRect? = nil, activate: Bool = true) {
         let target = ensurePanel()
         let screen = screenFor(near) ?? NSScreen.main ?? NSScreen.screens.first
         if let screen {
@@ -72,6 +72,7 @@ final class ChatWindow: NSObject, NSWindowDelegate {
             let size = current.width >= 320 && current.height >= 360 ? current : Self.defaultSize
             target.setFrame(Self.anchoredFrame(size: size, near: near, visible: screen.visibleFrame), display: true)
         }
+        guard activate else { target.orderFrontRegardless(); return }
         NSApp.activate(ignoringOtherApps: true)
         target.makeKeyAndOrderFront(nil)
         if outsideClicks == nil {
@@ -161,25 +162,21 @@ final class ChatWindow: NSObject, NSWindowDelegate {
         let bounds = visible.insetBy(dx: margin, dy: margin)
         let width = min(size.width, bounds.width)
         let height = min(size.height, bounds.height)
-        var x: CGFloat
-        var y: CGFloat
+        let x: CGFloat
+        let y: CGFloat
 
         if let near {
             let gap: CGFloat = 10
-            if near.midX > visible.midX {
-                x = near.minX - width - gap
-            } else {
-                x = near.maxX + gap
-            }
+            x = near.midX > visible.midX ? near.minX - width - gap : near.maxX + gap
             y = near.maxY - height
         } else {
             x = visible.midX - width / 2
             y = bounds.maxY - height - 36
         }
 
-        x = min(max(x, bounds.minX), bounds.maxX - width)
-        y = min(max(y, bounds.minY), bounds.maxY - height)
-        return NSRect(x: round(x), y: round(y), width: width, height: height)
+        let clampedX = min(max(x, bounds.minX), bounds.maxX - width)
+        let clampedY = min(max(y, bounds.minY), bounds.maxY - height)
+        return NSRect(x: round(clampedX), y: round(clampedY), width: width, height: height)
     }
 }
 

@@ -20,7 +20,7 @@ final class Workers {
     var onStep: (Job, String) -> Void = { _, _ in }
     var onFinished: (Job) -> Void = { _ in }
 
-    var running: Int { jobs.filter { $0.status == "running" }.count }
+    var running: Int { jobs.count(where: { $0.status == "running" }) }
 
     @discardableResult
     func start(goal: String) -> Job {
@@ -67,7 +67,6 @@ final class Workers {
 
     nonisolated private static func execute(goal: String, onStep: @escaping (String) async -> Void) async throws -> String {
         var contents: [JSON] = [["role": "user", "parts": [["text": "Task: \(goal)"]] + screenshotParts(await capture())]]
-        let missingScreenshot = "No screenshot: screen recording permission is missing. Rely on read_ui and run_shell."
         for _ in 1...40 {
             try Task.checkCancellation()
             let reply = try await Vertex.generate(model: Config.workerModel, body: [
@@ -97,7 +96,7 @@ final class Workers {
                     if let jpeg = await capture() {
                         response["parts"] = screenshotParts(jpeg)
                     } else {
-                        result["screen"] = missingScreenshot
+                        result["screen"] = "No screenshot: screen recording permission is missing. Rely on read_ui and run_shell."
                     }
                 }
                 response["response"] = result

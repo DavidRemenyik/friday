@@ -60,7 +60,7 @@ private struct DemoOptions {
                     exit(2)
                 }
             case "--fraction":
-                if let val = next, let num = Double(val) {
+                if let num = next.flatMap(Double.init) {
                     opts.fraction = CGFloat(min(1, max(0, num)))
                     i += 1
                 }
@@ -85,14 +85,14 @@ private struct DemoOptions {
                     i += 1
                 }
             case "--animate-hover", "--hover-after":
-                if let val = next, let num = Double(val) {
+                if let num = next.flatMap(Double.init) {
                     opts.animateHoverDelay = max(0.05, num)
                     i += 1
                 } else {
                     opts.animateHoverDelay = 1.5
                 }
             case "--animate-compose", "--compose-after":
-                if let val = next, let num = Double(val) {
+                if let num = next.flatMap(Double.init) {
                     opts.animateComposeDelay = max(0.05, num)
                     i += 1
                 } else {
@@ -120,7 +120,7 @@ private struct DemoOptions {
                     exit(2)
                 }
             case "--clarity":
-                if let val = next, let num = Double(val) {
+                if let num = next.flatMap(Double.init) {
                     opts.clarity = min(1, max(0, num))
                     i += 1
                 } else {
@@ -128,18 +128,17 @@ private struct DemoOptions {
                     exit(2)
                 }
             case "--appearance":
-                if let name = next?.lowercased() {
-                    if name == "light" {
-                        opts.appearance = .aqua
-                        i += 1
-                    } else if name == "dark" {
-                        opts.appearance = .darkAqua
-                        i += 1
-                    } else {
-                        fputs("Unknown appearance. Valid values: light, dark\n", stderr)
-                        exit(2)
-                    }
+                guard let name = next?.lowercased() else { break }
+                switch name {
+                case "light":
+                    opts.appearance = .aqua
+                case "dark":
+                    opts.appearance = .darkAqua
+                default:
+                    fputs("Unknown appearance. Valid values: light, dark\n", stderr)
+                    exit(2)
                 }
+                i += 1
             case "--avatar":
                 if let name = next, let avatar = EyeAvatar(rawValue: name.lowercased()) {
                     opts.avatar = avatar
@@ -178,7 +177,7 @@ private struct DemoOptions {
                     i += 1
                 }
             case "--tasks":
-                if let val = next, let count = Int(val) {
+                if let count = next.flatMap(Int.init) {
                     opts.tasksOverride = count
                     i += 1
                 }

@@ -8,7 +8,6 @@ enum DropIconKind: Equatable {
     case newChat
     case openWindow
     case sendArrow
-    case latest
     case close
 
     init(action: DropAction) {
@@ -98,13 +97,6 @@ struct DropIconShape: Shape {
             path.move(to: p(4.3, 7.1))
             path.addLine(to: p(8, 3.4))
             path.addLine(to: p(11.7, 7.1))
-
-        case .latest:
-            path.move(to: p(8, 3.5))
-            path.addLine(to: p(8, 12.0))
-            path.move(to: p(4.2, 8.2))
-            path.addLine(to: p(8, 12.0))
-            path.addLine(to: p(11.8, 8.2))
 
         case .close:
             path.move(to: p(4.5, 4.5))

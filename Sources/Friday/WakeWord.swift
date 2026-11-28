@@ -5,21 +5,26 @@ import Speech
 final class WakeWord {
     var onWake: () -> Void = {}
     private var input: AsyncStream<Data>.Continuation?
-    private var task: Task<Void, Never>?
 
     var isListening: Bool { input != nil }
 
     func start(phrase: String) {
         guard input == nil else { return }
-        guard #available(macOS 26, *) else {
-            Log.write("wake: the wake word needs macOS 26 or later")
+        let engine = Config.speechEngine
+        if engine == .apple, #unavailable(macOS 26) {
+            Log.write("wake: Apple's speech engine needs macOS 26 or later")
             return
         }
         let (audio, input) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(100))
         self.input = input
-        task = Task { [weak self] in
+        Task { [weak self] in
             do {
-                try await WakeWord.listen(for: phrase, to: audio) { [weak self] in self?.heard(phrase) }
+                let heard: @MainActor () -> Void = { [weak self] in self?.heard(phrase) }
+                if engine == .parakeet {
+                    try await WakeWord.listenWithParakeet(for: phrase, to: audio, heard: heard)
+                } else if #available(macOS 26, *) {
+                    try await WakeWord.listen(for: phrase, to: audio, heard: heard)
+                }
             } catch is CancellationError {
             } catch {
                 Log.write("wake: stopped listening: \(error.localizedDescription)")
@@ -34,7 +39,6 @@ final class WakeWord {
     func stop() {
         input?.finish()
         input = nil
-        task = nil
     }
 
     private func heard(_ phrase: String) {
@@ -51,6 +55,28 @@ final class WakeWord {
 
     private static func words(_ text: String) -> [Substring] {
         text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+    }
+
+    private static func listenWithParakeet(for phrase: String, to audio: AsyncStream<Data>, heard: @escaping @MainActor () -> Void) async throws {
+        _ = try await Parakeet.shared.prepare()
+        Log.write("wake: listening for \"\(phrase)\" (Parakeet)")
+        let span = 16000 * 3, hop = 8000
+        var window: [Float] = [], fresh = 0
+        for await pcm in audio {
+            let samples = Parakeet.samples(pcm)
+            window += samples
+            fresh += samples.count
+            if window.count > span { window.removeFirst(window.count - span) }
+            guard fresh >= hop else { continue }
+            fresh = 0
+            let energy = window.reduce(0) { $0 + $1 * $1 } / Float(window.count)
+            guard energy > 0.000004 else { continue }
+            let text = try await Parakeet.shared.transcribe(window)
+            if matches(text, phrase: phrase) {
+                window = []
+                await heard()
+            }
+        }
     }
 
     @available(macOS 26, *)

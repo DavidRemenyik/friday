@@ -81,9 +81,8 @@ private enum FaceTrick {
         case .wink: return 1.6
         case .lookAround: return 2.6
         case .roll: return 2.2
-        case .dream: return 2.4
+        case .dream, .yawn: return 2.4
         case .heart: return 1.8
-        case .yawn: return 2.4
         case .snore: return 4.0
         case .startle: return 1.4
         }
@@ -146,7 +145,6 @@ final class FaceBrain {
         case .idle:
             if inputs.awake {
                 target = cursor
-                targetOpen = 1.0
                 rate = 13
             } else {
                 targetOpen = 0
@@ -169,7 +167,6 @@ final class FaceBrain {
             targetOpen = 1 - outLevel * 0.32
             pose.offset.y = -outLevel * 1.8
             pose.stretch = 1 + outLevel * 0.1
-            rate = 10
         case .acting:
             target = cursor
             targetOpen = 0.84
@@ -178,7 +175,7 @@ final class FaceBrain {
         case .error:
             shape = .cross
         }
-        if (!asleep || inputs.phase != .idle) && shape == .open {
+        if !asleep && shape == .open {
             targetOpen += mood.openBoost
         }
 

@@ -6,7 +6,7 @@ final class LevelSmoother {
 
     func step(target: Float, at time: TimeInterval) -> Double {
         let clamped = Double(max(0, min(1, target)))
-        let dt = lastTime == 0 ? (1.0 / 60.0) : min(max(time - lastTime, 0.001), 0.1)
+        let dt = lastTime == 0 ? 1.0 / 60.0 : min(max(time - lastTime, 0.001), 0.1)
         lastTime = time
         let rate = clamped > current ? 22.0 : 9.5
         let factor = 1.0 - exp(-rate * dt)
@@ -22,8 +22,7 @@ struct NudgeDotView: View {
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
-            let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 0.85 : (0.7 + 0.3 * sin(t * 2.8))
+            let pulse = reduceMotion ? 0.85 : 0.7 + 0.3 * sin(timeline.date.timeIntervalSinceReferenceDate * 2.8)
             ZStack {
                 Circle()
                     .fill(palette.accentNudge.opacity(0.45 * pulse))
@@ -62,8 +61,8 @@ struct ActingOrbitalSpinner: View {
                 ))
                 context.stroke(track, with: .color(palette.spinnerTrack), lineWidth: 1.7)
 
-                let baseAngle = reduceMotion ? -Double.pi * 0.5 : (t * 4.4)
-                let sweep = reduceMotion ? Double.pi * 1.15 : (Double.pi * 0.92 + 0.36 * sin(t * 2.4))
+                let baseAngle = reduceMotion ? -Double.pi * 0.5 : t * 4.4
+                let sweep = reduceMotion ? Double.pi * 1.15 : Double.pi * 0.92 + 0.36 * sin(t * 2.4)
                 let segments = 18
                 for s in 0..<segments {
                     let f0 = Double(s) / Double(segments)

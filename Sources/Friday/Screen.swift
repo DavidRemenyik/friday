@@ -25,14 +25,19 @@ enum Screen {
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
         let sorted = ids.prefix(Int(count)).sorted { CGDisplayBounds($0).minX < CGDisplayBounds($1).minX }
-        let main = CGDisplayBounds(CGMainDisplayID())
+        let mainID = CGMainDisplayID()
+        let main = CGDisplayBounds(mainID)
         return sorted.enumerated().map { index, id in
             let frame = CGDisplayBounds(id)
-            var place = "main"
-            if id != CGMainDisplayID() {
-                let dx = frame.midX - main.midX
-                let dy = frame.midY - main.midY
-                place = abs(dx) >= abs(dy) ? (dx < 0 ? "left of the main one" : "right of the main one") : (dy < 0 ? "above the main one" : "below the main one")
+            let dx = frame.midX - main.midX
+            let dy = frame.midY - main.midY
+            let place: String
+            if id == mainID {
+                place = "main"
+            } else if abs(dx) >= abs(dy) {
+                place = dx < 0 ? "left of the main one" : "right of the main one"
+            } else {
+                place = dy < 0 ? "above the main one" : "below the main one"
             }
             let kind = CGDisplayIsBuiltin(id) != 0 ? "built-in" : "external"
             return Display(id: id, number: index + 1, frame: frame, summary: "screen \(index + 1): \(kind), \(place)")

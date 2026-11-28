@@ -1,7 +1,5 @@
 import AppKit
-import AVFoundation
 import FridayUI
-import ServiceManagement
 import SwiftUI
 
 enum FridayStyle {
@@ -270,7 +268,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Manage your Friday free-tier sign-in or Google Cloud developer project."
-        case .help: return "What’s new, Friday’s manual, and quick controls."
+        case .help: return "The basics. Ask Friday for anything else."
         }
     }
 
@@ -300,17 +298,17 @@ final class DashboardModel: ObservableObject {
 
 @MainActor
 final class DashboardWindow: NSObject, NSWindowDelegate {
-    typealias Page = DashboardPage
     static let shared = DashboardWindow()
 
     let model = DashboardModel()
     private(set) var window: NSWindow?
     private var defaultsObserver: NSObjectProtocol?
 
-    func show(page: DashboardPage = .home) {
+    func show(page: DashboardPage = .home, activate: Bool = true) {
         Today.shared.attach(state: AppState.shared)
         model.page = page
         let target = ensureWindow()
+        guard activate else { target.orderFrontRegardless(); return }
         NSApp.activate(ignoringOtherApps: true)
         target.makeKeyAndOrderFront(nil)
     }
@@ -649,40 +647,40 @@ enum DashboardSelftest {
         }
 
         NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home)
+        DashboardWindow.shared.show(page: .home, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-light.png") else { return false }
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .home)
+        DashboardWindow.shared.show(page: .home, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-dark.png") else { return false }
 
         GlassSettings.style = .tinted
         GlassSettings.clarity = 0.2
         NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home)
+        DashboardWindow.shared.show(page: .home, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-02-light.png") else { return false }
 
         GlassSettings.style = .tinted
         GlassSettings.clarity = 0.9
         NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home)
+        DashboardWindow.shared.show(page: .home, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-09-light.png") else { return false }
 
         GlassSettings.style = .clear
         GlassSettings.clarity = 0.9
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .home)
+        DashboardWindow.shared.show(page: .home, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clear-dark.png") else { return false }
 
         GlassSettings.style = .tinted
         GlassSettings.clarity = GlassSettings.defaultClarity
 
         NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .appearance)
+        DashboardWindow.shared.show(page: .appearance, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-light.png") else { return false }
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .appearance)
+        DashboardWindow.shared.show(page: .appearance, activate: false)
         guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-dark.png") else { return false }
 
         NSApp.appearance = NSAppearance(named: .aqua)
@@ -699,7 +697,7 @@ enum DashboardSelftest {
             (.help, "dashboard-help.png"),
         ]
         for (page, file) in otherPages {
-            DashboardWindow.shared.show(page: page)
+            DashboardWindow.shared.show(page: page, activate: false)
             guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
         }
         DashboardWindow.shared.close()
@@ -716,11 +714,11 @@ enum DashboardSelftest {
         )
 
         NSApp.appearance = NSAppearance(named: .aqua)
-        ChatWindow.shared.show(near: nil)
+        ChatWindow.shared.show(near: nil, activate: false)
         guard await capture(window: ChatWindow.shared.window, filename: "chat-light.png") else { return false }
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        ChatWindow.shared.show(near: nil)
+        ChatWindow.shared.show(near: nil, activate: false)
         guard await capture(window: ChatWindow.shared.window, filename: "chat-dark.png") else { return false }
 
         ChatWindow.shared.close()
@@ -849,18 +847,11 @@ enum DashboardSelftest {
     }
 
     private static func captureWindow(_ window: NSWindow, to url: URL) async -> Bool {
-        let frame = window.frame
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? frame.maxY
-        let pad: CGFloat = 18
-        let rectX = max(0, Int(floor(frame.minX - pad)))
-        let rectY = max(0, Int(floor(primaryHeight - frame.maxY - pad)))
-        let rectW = Int(ceil(frame.width + pad * 2))
-        let rectH = Int(ceil(frame.height + pad * 2))
-        let rectArg = "\(rectX),\(rectY),\(rectW),\(rectH)"
+        let windowID = String(window.windowNumber)
         return await Task.detached(priority: .userInitiated) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", "-R", rectArg, url.path]
+            process.arguments = ["-x", "-l", windowID, url.path]
             process.standardError = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             do {

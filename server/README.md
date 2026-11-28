@@ -8,8 +8,9 @@ Run locally with `bun install`, `bun test`, and `bun run start`. The default lis
 | `GET /signin?state=<app nonce>` | Firebase Google and email-link sign-in page |
 | `POST /v1/live-token` | `{token,model,expiresAt}` |
 | `POST /v1/generate` with `{model,body}` | Gemini `generateContent` JSON and status |
+| `POST /v1/invite` with `{email,github?}` | `{ok:true}`; no sign-in, CORS open for the website's form |
 
-Both POSTs require `Authorization: Bearer <Firebase ID token>`. `401` means invalid/missing authentication; `429` means quota exhausted or Gemini rate-limited; `503` means missing Gemini key or unavailable quota storage. `LIVE_SESSIONS_PER_DAY` (default 10) and `GENERATE_CALLS_PER_DAY` (default 100) count accepted attempts independently per Firebase UID and UTC day, including upstream failures. Reconnecting with the same Live token and a resumption handle does not hit the gateway. Per-user quotas are not a project-wide spend cap.
+Invite requests are stored in the Firestore collection `fridayInvites` (one document per email, so a repeat overwrites) and capped by `INVITES_PER_DAY` (default 5) per calling address and UTC day; read them in the Firebase console. The other two POSTs require `Authorization: Bearer <Firebase ID token>`. `401` means invalid/missing authentication; `429` means quota exhausted or Gemini rate-limited; `503` means missing Gemini key or unavailable quota storage. `LIVE_SESSIONS_PER_DAY` (default 10) and `GENERATE_CALLS_PER_DAY` (default 100) count accepted attempts independently per Firebase UID and UTC day, including upstream failures. Reconnecting with the same Live token and a resumption handle does not hit the gateway. Per-user quotas are not a project-wide spend cap.
 
 ## Owner-approved setup only
 
@@ -34,7 +35,7 @@ BUILD_SA="$(gcloud builds get-default-service-account --project="$PROJECT")"
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$BUILD_SA" --role=roles/run.builder
 ```
 
-In Firebase Console, add Firebase to `agrointel-dd8f6` if needed and register a web app. Under Authentication → Sign-in method, enable Google (select a support email) and Email/Password → Email link (passwordless sign-in). Use the web app's `apiKey`, `authDomain`, and `projectId`. Do not use an HTTP-referrer-only browser key for the macOS refresh request; restrict the Firebase API key to the required Firebase APIs. Deny Firebase clients direct access to `fridayQuota` in Firestore Security Rules; the Cloud Run service account uses IAM.
+In Firebase Console, add Firebase to `agrointel-dd8f6` if needed and register a web app. Under Authentication → Sign-in method, enable Google (select a support email) and Email/Password → Email link (passwordless sign-in). Use the web app's `apiKey`, `authDomain`, and `projectId`. Do not use an HTTP-referrer-only browser key for the macOS refresh request; restrict the Firebase API key to the required Firebase APIs. Deny Firebase clients direct access to `fridayQuota` and `fridayInvites` in Firestore Security Rules; the Cloud Run service account uses IAM.
 
 In Google AI Studio → API keys, import/select `agrointel-dd8f6` and create a dedicated Gemini API key. Store it and the Firebase web key via hidden input (Bash; no key files):
 

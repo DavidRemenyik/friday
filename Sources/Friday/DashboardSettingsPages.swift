@@ -4,7 +4,6 @@ import FridayUI
 import ServiceManagement
 import SwiftUI
 
-
 private func openPrivacySettings(_ pane: String) {
     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
         NSWorkspace.shared.open(url)
@@ -18,7 +17,6 @@ struct AppearancePage: View {
     @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
 
     private var eyeColor: EyeColor {
         EyeColor(rawValue: eyeColorRaw) ?? .white
@@ -427,7 +425,6 @@ private struct GlassPreviewSwatch: View {
     }
 }
 
-
 struct ConnectionsPage: View {
     let preview: (servers: [Connections.Server], statuses: [String: Connections.Status])?
     @ObservedObject private var connections = Connections.shared
@@ -784,12 +781,9 @@ struct PrivacyPage: View {
                     }
                     Spacer()
                     if capturePaused {
-                        Button("Resume") {
-                            Capture.shared.pause(minutes: 0)
-                            capturePaused = Capture.shared.paused
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        Button("Resume") { pauseCapture(0) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
                     } else {
                         HStack(spacing: FridayStyle.Space.xs) {
                             Text("Pause")
@@ -1007,72 +1001,35 @@ struct PrivacyPage: View {
 }
 
 struct HelpPage: View {
-    private let preferredOrder = [
-        "talk", "setup", "drop", "chat", "desktop", "tasks", "today",
-        "memory", "activity", "wiki", "profile", "reminders", "extensive",
-        "connections", "account", "settings"
-    ]
-
-    private let whatsNew: [(symbol: String, title: String, detail: String)] = [
-        ("drop.fill", "Screen-edge drop", "Move Friday to any edge or the notch for quick Talk, Chat, Dashboard, and Today."),
-        ("sidebar.left", "Dashboard", "Manage voice, memory, MCP connections, permissions, and account in one window."),
-        ("bubble.left.and.bubble.right.fill", "Floating Chat", "Text-chat with Friday above any app with full tool access and markdown replies."),
-        ("checklist", "Today to-dos", "Automatic to-dos from conversations and from what Friday saw on your screen."),
-        ("point.3.connected.trianglepath.dotted", "Two-way MCP", "Use external MCP servers and register Friday in Claude Code, Codex, VS Code, and Cursor."),
-        ("person.crop.circle.badge.checkmark", "Friday Accounts", "Sign in for free with the Friday gateway or keep using your Google Cloud project."),
-    ]
-
-    private var guideSections: [(topic: String, title: String, symbol: String, body: String)] {
-        let available = (Guide.run([:])["topics"] as? [String]) ?? []
-        let ordered = preferredOrder.filter { available.contains($0) }
-            + available.filter { !preferredOrder.contains($0) }.sorted()
-        return ordered.compactMap { topic in
-            guard let text = Guide.run(["topic": topic])["guide"] as? String else { return nil }
-            return (topic, titleFor(topic), symbolFor(topic), text)
-        }
+    private var basics: [(symbol: String, title: String, detail: String)] {
+        [
+            ("waveform", "Talk", "Tap right ⌥ to start or end. Hold it to talk while held. Or say “\(Config.wakePhrase)”."),
+            ("pencil", "Write", "In any text field, tap right ⌥ to draft, fix or rewrite. Tap twice to edit."),
+            ("drop", "The drop", "Drag it to any edge. Hover for Talk, Chat, Dashboard and Today."),
+            ("macwindow", "Your Mac", "Ask her to open apps, switch tabs, type or click. She asks before anything risky."),
+            ("checkmark.circle", "Today", "To-dos picked up from your screen and conversations."),
+            ("stop.circle", "Stop", "Hold right ⌥ and press Esc to stop everything."),
+            ("questionmark.bubble", "Anything else", "Just ask Friday how something works."),
+        ]
     }
 
     var body: some View {
         DashboardScroll {
-            DashboardSection("What’s New — Friday 0.2") {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
-                    spacing: FridayStyle.Space.sm
-                ) {
-                    ForEach(whatsNew, id: \.title) { item in
-                        HStack(alignment: .top, spacing: FridayStyle.Space.sm) {
-                            Image(systemName: item.symbol)
-                                .foregroundStyle(FridayStyle.accent)
-                                .frame(width: 16)
-                                .padding(.top, 2)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(.callout.weight(.semibold))
-                                Text(item.detail)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(FridayStyle.Space.sm + 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(DashboardTileBackground(selected: false))
-                    }
-                }
-            }
-
-            DashboardSection("Manual") {
-                ForEach(Array(guideSections.enumerated()), id: \.element.topic) { idx, section in
+            DashboardSection("Basics") {
+                ForEach(Array(basics.enumerated()), id: \.element.title) { idx, item in
                     if idx > 0 { DashboardDivider() }
-                    VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
-                        Label(section.title, systemImage: section.symbol)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text(section.body)
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Image(systemName: item.symbol)
+                            .foregroundStyle(FridayStyle.accent)
+                            .frame(width: 20)
+                        Text(item.title)
+                            .font(.callout.weight(.semibold))
+                            .frame(width: 110, alignment: .leading)
+                        Text(item.detail)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
                     }
                 }
             }
@@ -1096,50 +1053,6 @@ struct HelpPage: View {
                     .buttonStyle(.bordered)
                 }
             }
-        }
-    }
-
-    private func titleFor(_ topic: String) -> String {
-        switch topic {
-        case "talk": return "Talking to Friday"
-        case "setup": return "Setup & Permissions"
-        case "drop": return "The Drop"
-        case "chat": return "Floating Chat"
-        case "desktop": return "Controlling Your Mac"
-        case "tasks": return "Background Tasks"
-        case "today": return "Today To-Dos"
-        case "memory": return "Memory"
-        case "activity": return "Activity & Timeline"
-        case "wiki": return "Wiki"
-        case "profile": return "About You"
-        case "reminders": return "Reminders & Briefs"
-        case "extensive": return "Extensive Capture"
-        case "connections": return "Connections & MCP"
-        case "account": return "Account"
-        case "settings": return "Settings"
-        default: return topic.capitalized
-        }
-    }
-
-    private func symbolFor(_ topic: String) -> String {
-        switch topic {
-        case "talk": return "waveform"
-        case "setup": return "checklist"
-        case "drop": return "drop"
-        case "chat": return "bubble.left.and.bubble.right"
-        case "desktop": return "macwindow"
-        case "tasks": return "square.stack.3d.up"
-        case "today": return "checkmark.circle"
-        case "memory": return "brain.head.profile"
-        case "activity": return "clock.arrow.circlepath"
-        case "wiki": return "books.vertical"
-        case "profile": return "person.text.rectangle"
-        case "reminders": return "bell.badge"
-        case "extensive": return "camera.viewfinder"
-        case "connections": return "point.3.connected.trianglepath.dotted"
-        case "account": return "person.crop.circle"
-        case "settings": return "gearshape"
-        default: return "book"
         }
     }
 }

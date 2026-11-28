@@ -245,7 +245,7 @@ final class Computer: @unchecked Sendable {
         return ["ok": true, "at_screen": Screen.number(of: point) ?? 1, "scrolled_over": describeElement(at: point)]
     }
 
-    func describeElement(at point: CGPoint) -> String {
+    private func describeElement(at point: CGPoint) -> String {
         var found: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               var element = found else { return "unknown" }
@@ -388,11 +388,10 @@ final class Computer: @unchecked Sendable {
         if let problem = bringToFront(app) { return ["error": problem] }
         let source = CGEventSource(stateID: .hidSystemState)
         for character in text {
-            if character == "\n" {
-                tap(key: 36, flags: [], source: source)
-            } else if character == "\t" {
-                tap(key: 48, flags: [], source: source)
-            } else {
+            switch character {
+            case "\n": tap(key: 36, flags: [], source: source)
+            case "\t": tap(key: 48, flags: [], source: source)
+            default:
                 let units = Array(String(character).utf16)
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)

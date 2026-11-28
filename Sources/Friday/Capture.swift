@@ -34,7 +34,6 @@ final class Capture: @unchecked Sendable {
     }
 
     var paused: Bool { lock.withLock { (settings.pausedUntil ?? .distantPast) > Date() } }
-    var isRunning: Bool { lock.withLock { timer != nil } }
 
     var ignoreList: [String] {
         get { lock.withLock { settings.ignored } }
@@ -56,10 +55,8 @@ final class Capture: @unchecked Sendable {
     private func saveSettings() {
         generation += 1
         previous = nil
-        if let data = try? JSONEncoder().encode(settings) {
-            do { try data.write(to: settingsFile, options: .atomic) }
-            catch { Log.write("Could not persist capture settings") }
-        }
+        do { try JSONEncoder().encode(settings).write(to: settingsFile, options: .atomic) }
+        catch { Log.write("Could not persist capture settings") }
     }
 
     func start() { start(testFixture: nil) }
@@ -69,7 +66,7 @@ final class Capture: @unchecked Sendable {
             guard timer == nil else { return }
             self.testFixture = testFixture
             let source = DispatchSource.makeTimerSource(queue: queue)
-            source.schedule(deadline: .now(), repeating: .seconds(6), leeway: .milliseconds(400))
+            source.schedule(deadline: .now(), repeating: .seconds(testFixture == nil ? 6 : 1), leeway: .milliseconds(400))
             source.setEventHandler { [weak self] in self?.sample() }
             timer = source
             source.resume()
@@ -130,6 +127,10 @@ final class Capture: @unchecked Sendable {
     ]
     private static let passwordApps = ["1password", "bitwarden", "keychain", "lastpass", "dashlane", "keepass",
                                        "protonpass", "proton pass", "com.apple.passwords", "enpass", "keeper password"]
+    private static let terminalApps: Set<String> = [
+        "com.mitchellh.ghostty", "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable",
+        "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper"
+    ]
     private static let browserNames = ["chrome", "chromium", "safari", "firefox", "brave", "edge", "opera",
                                        "vivaldi", "browser", "company.thebrowser", "torbrowser", "waterfox", "duckduckgo"]
     private static let sensitive = try! NSRegularExpression(pattern: #"(?i)\b(?:incognito|inkognito|inprivate|private (?:browsing|window)|sign[\s_-]*in|log[\s_-]*in|log[\s_-]*on|auth(?:enticate|entication)?|oauth2?|sso|passwords?|passcode|checkout|payments?|wallet|online[\s_-]*banking)\b"#)
@@ -180,6 +181,7 @@ final class Capture: @unchecked Sendable {
                 (url, domain) = safe
             }
             content = windowText(window)
+            if terminalApps.contains(id) { content = String(content.suffix(4000)) }
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier,
               let current = element(application, kAXFocusedWindowAttribute), CFEqual(window, current),
@@ -369,6 +371,50 @@ final class Capture: @unchecked Sendable {
         let control = "Not a card: 4111 1111 1111 1112"
         print("mask control: \(maskSecrets(control))")
         maskingOK = maskingOK && maskSecrets(control) == control
+        let fixtureName = "Friday Capture Fixture \(UUID().uuidString.prefix(8))"
+        let readings = [
+            Reading(app: "TextEdit", title: "\(fixtureName).txt", url: "", domain: "",
+                    content: """
+                        Capture verification with synthetic activity.
+                        TODO: Audit the fixture snapshots tomorrow.
+                        I committed to sending the capture verification report Friday.
+                        """, focusRole: "AXTextArea", focusName: ""),
+            Reading(app: "Finder", title: fixtureName, url: "", domain: "", content: "\(fixtureName).txt",
+                    focusRole: "AXOutline", focusName: "")
+        ]
+        let start = Date().addingTimeInterval(-30)
+        for (index, reading) in readings.enumerated() {
+            for step in 0..<3 {
+                let at = start.addingTimeInterval(Double(index * 12 + step * 4))
+                ActivityStore.shared.record(app: reading.app, title: reading.title, url: reading.url, domain: reading.domain,
+                                            content: reading.content, focusRole: reading.focusRole, focusName: reading.focusName,
+                                            fingerprint: reading.fingerprint, at: at,
+                                            since: step > 0 ? at.addingTimeInterval(-4) : nil, sameContent: step > 0)
+            }
+        }
+        let recorded = storeReport()
+        let results = await Chronicle.runTool("recall_activity", ["query": fixtureName])
+        let hits = (results?["snapshots"] as? [JSON])?.count ?? 0
+        print("FTS snapshot matches: \(hits)")
+        let rule = await Chronicle.runTool("add_time_rule", ["project": "Fixture Project", "app": "TextEdit"])
+        let time = await Chronicle.runTool("time_report", ["range": "today"])
+        if let time { print("time report: \(String(decoding: encodeJSON(time), as: UTF8.self))") }
+        let groups = time?["time"] as? [JSON] ?? []
+        let summarized = await Chronicle.tickForSelftest()
+        let summaries = ActivityStore.shared.rows("SELECT summary_text FROM chronicle WHERE level='hour' ORDER BY period_key")
+        let flags = ActivityStore.shared.rows("SELECT kind,text,snapshot_id,status FROM salient_flags ORDER BY rowid")
+        for row in summaries { print("summary: \(row["summary_text"] ?? "")") }
+        print("flags: \(String(decoding: encodeJSON(flags), as: UTF8.self))")
+        print("masking=\(maskingOK) summarized=\(summarized)")
+        return maskingOK && recorded && hits >= 2 && rule?["ok"] as? Bool == true
+            && groups.contains { $0["name"] as? String == "Fixture Project" } && summarized && !summaries.isEmpty
+    }
+
+    static func liveSelftest() async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+            print("Capture selftest needs a scratch FRIDAY_HOME")
+            return false
+        }
         guard Computer.isTrusted, unlocked else {
             print("Capture selftest requires Accessibility and an unlocked console (AX=\(Computer.isTrusted), unlocked=\(unlocked))")
             return false
@@ -378,7 +424,6 @@ final class Capture: @unchecked Sendable {
         let fixtureName = "Friday Capture Fixture \(UUID().uuidString.prefix(8))"
         let folder = Config.home.appendingPathComponent(fixtureName)
         let document = folder.appendingPathComponent("\(fixtureName).txt")
-        let editorName: String
         defer {
             shared.stop()
             _ = closeFixture(bundle: "com.apple.TextEdit", title: fixtureName)
@@ -397,8 +442,6 @@ final class Capture: @unchecked Sendable {
                 throw FridayError("TextEdit not found")
             }
             let app = try await ws.open([document], withApplicationAt: editor, configuration: .init())
-            guard let name = app.localizedName else { throw FridayError("TextEdit has no localized app name") }
-            editorName = name
             shared.start(testFixture: fixtureName)
             try await holdFixture(app, title: fixtureName)
             guard let finderURL = ws.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
@@ -415,6 +458,10 @@ final class Capture: @unchecked Sendable {
         _ = closeFixture(bundle: "com.apple.finder", title: fixtureName)
         print("TextEdit fixture closed without saving: \(editorClosed)")
         original?.activate()
+        return storeReport() && editorClosed
+    }
+
+    private static func storeReport() -> Bool {
         let store = ActivityStore.shared
         let snapshots = store.rows("SELECT app,window_title AS title,sighting_count,duration_s FROM snapshots ORDER BY snapshot_id")
         print("snapshots:")
@@ -422,48 +469,30 @@ final class Capture: @unchecked Sendable {
         let ledger = store.rows("SELECT * FROM time_ledger ORDER BY hour_ts,app,title")
         print("time_ledger:")
         for row in ledger { print(String(decoding: encodeJSON(row), as: UTF8.self)) }
-        let results = await Chronicle.runTool("recall_activity", ["query": fixtureName])
-        let hits = (results?["snapshots"] as? [JSON])?.count ?? 0
-        print("FTS snapshot matches: \(hits)")
-        let rule = await Chronicle.runTool("add_time_rule", ["project": "Fixture Project", "app": editorName])
-        let time = await Chronicle.runTool("time_report", ["range": "today"])
-        if let time { print("time report: \(String(decoding: encodeJSON(time), as: UTF8.self))") }
-        let groups = time?["time"] as? [JSON] ?? []
-        let summarized = await Chronicle.tickForSelftest()
-        let summaries = store.rows("SELECT summary_text FROM chronicle WHERE level='hour' ORDER BY period_key")
-        let flags = store.rows("SELECT kind,text,snapshot_id,status FROM salient_flags ORDER BY rowid")
-        for row in summaries { print("summary: \(row["summary_text"] ?? "")") }
-        print("flags: \(String(decoding: encodeJSON(flags), as: UTF8.self))")
         let apps = Set(snapshots.compactMap { $0["app"] as? String })
         let ledgerApps = Set(ledger.compactMap { $0["app"] as? String })
         let deduped = snapshots.contains { ($0["sighting_count"] as? Int ?? 0) > 1 }
-        print("masking=\(maskingOK) distinct_apps=\(apps.count) deduped=\(deduped) ledger_apps=\(ledgerApps.count) summarized=\(summarized)")
-        return maskingOK && editorClosed && apps.count >= 2 && deduped && ledgerApps.count >= 2 && hits >= 2
-            && rule?["ok"] as? Bool == true && groups.contains { $0["name"] as? String == "Fixture Project" }
-            && summarized && !summaries.isEmpty
+        print("distinct_apps=\(apps.count) deduped=\(deduped) ledger_apps=\(ledgerApps.count)")
+        return apps.count >= 2 && deduped && ledgerApps.count >= 2
     }
 
     @MainActor
     private static func holdFixture(_ app: NSRunningApplication, title: String) async throws {
         let application = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.25)
+        app.activate()
         var foreground = 0
-        for _ in 0..<20 {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
-                app.activate()
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(500))
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+                  let fixture = fixtureWindows(application, title: title).first else { continue }
+            if element(application, kAXFocusedWindowAttribute).map({ CFEqual($0, fixture) }) == true {
+                foreground += 1
+            } else {
+                _ = AXUIElementPerformAction(fixture, kAXRaiseAction as CFString)
             }
-            if let fixture = fixtureWindows(application, title: title).first {
-                let focused = element(application, kAXFocusedWindowAttribute)
-                if focused.map({ CFEqual($0, fixture) }) == true,
-                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
-                    foreground += 1
-                } else {
-                    _ = AXUIElementPerformAction(fixture, kAXRaiseAction as CFString)
-                }
-            }
-            try await Task.sleep(for: .seconds(1))
         }
-        print("\(app.localizedName ?? "App") confirmed foreground fixture checks: \(foreground)/20")
+        print("\(app.localizedName ?? "App") confirmed foreground fixture checks: \(foreground)/8")
     }
 
     private static func fixtureWindows(_ application: AXUIElement, title: String) -> [AXUIElement] {

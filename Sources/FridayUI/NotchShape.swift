@@ -1,41 +1,5 @@
 import SwiftUI
 
-struct NotchShape: Shape {
-    var topCornerRadius: CGFloat
-    var bottomCornerRadius: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(topCornerRadius, bottomCornerRadius) }
-        set {
-            topCornerRadius = newValue.first
-            bottomCornerRadius = newValue.second
-        }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        DockedDropShape(edge: .top, earRadius: topCornerRadius, outerCornerRadius: bottomCornerRadius)
-            .path(in: rect)
-    }
-}
-
-struct NotchContourShape: Shape {
-    var topCornerRadius: CGFloat
-    var bottomCornerRadius: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(topCornerRadius, bottomCornerRadius) }
-        set {
-            topCornerRadius = newValue.first
-            bottomCornerRadius = newValue.second
-        }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        DockedDropContourShape(edge: .top, earRadius: topCornerRadius, outerCornerRadius: bottomCornerRadius)
-            .path(in: rect)
-    }
-}
-
 struct DockedDropShape: Shape {
     var edge: DropEdge
     var earRadius: CGFloat

@@ -29,6 +29,7 @@ final class Selftest {
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
         case "capture": passed = await Capture.selftest()
+        case "capture-live": passed = await Capture.liveSelftest()
         case "writer": passed = await Writer.selftest()
         case "personal": passed = await Personal.selftest()
         case "extensive": passed = await Extensive.selftest()
@@ -41,6 +42,7 @@ final class Selftest {
         case "push-to-talk": passed = await test.pushToTalk()
         case "tap-to-talk": passed = await test.tapToTalk()
         case "wake": passed = await test.wake()
+        case "dictation": passed = await test.dictation()
         case "idle": passed = await test.idle()
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
@@ -249,9 +251,10 @@ final class Selftest {
             } ?? 0
             return start + 8000
         }
-        await feed(first.prefix(late(first)))
+        let firstCut = late(first)
+        await feed(first.prefix(firstCut))
         agent.talkKeyDown()
-        await feed(Data(first.dropFirst(late(first))) + Data(count: 48000))
+        await feed(Data(first.dropFirst(firstCut)) + Data(count: 48000))
         let early = await exchange(4)
         print("while the key was held after a pause: \(early.map { "answered \"\($0.assistant)\"" } ?? "quiet")")
         agent.talkKeyUp()
@@ -265,9 +268,10 @@ final class Selftest {
         let stray = await exchange(8)
         print("while the key was up: \(stray.map { "heard \"\($0.user)\"" } ?? "nothing heard")")
 
-        await feed(second.prefix(late(second)))
+        let secondCut = late(second)
+        await feed(second.prefix(secondCut))
         agent.talkKeyDown()
-        await feed(Data(second.dropFirst(late(second))))
+        await feed(Data(second.dropFirst(secondCut)))
         agent.talkKeyUp()
         guard let two = await exchange(30) else {
             print("no answer after the second hold")
@@ -328,11 +332,32 @@ final class Selftest {
         guard let call = synthesize("Hey Friday, what time is it?"),
               let other = synthesize("We are going to the store on Friday after work."),
               let custom = synthesize("Hello computer, open my mail.") else { return false }
+        print("engine: \(Config.speechEngine.label)")
+        if Config.speechEngine == .parakeet {
+            do { _ = try await Parakeet.shared.prepare() } catch { print("parakeet: \(error)"); return false }
+        }
         let woke = await wakes(on: call, phrase: Config.defaultWakePhrase)
         let stray = await wakes(on: other, phrase: Config.defaultWakePhrase)
         let changed = await wakes(on: custom, phrase: "Hello Computer")
         print("\"\(Config.defaultWakePhrase)\" heard: \(woke), triggered by \"on Friday\": \(stray), custom phrase heard: \(changed)")
         return woke && !stray && changed
+    }
+
+    private func dictation() async -> Bool {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-dictation-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let spoken = folder.appendingPathComponent("d.aiff").path, file = folder.appendingPathComponent("d.wav")
+        _ = Computer.shared.shell("say -o '\(spoken)' 'Please move the meeting to Thursday afternoon.' && afconvert -f WAVE -d LEI16@16000 -c 1 '\(spoken)' '\(file.path)'")
+        do {
+            let started = Date()
+            let text = try await WriterOverlay.transcribe(file)
+            print("\(Config.speechEngine.label) heard in \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(text)")
+            return text.lowercased().contains("thursday")
+        } catch {
+            print("dictation failed: \(error)")
+            return false
+        }
     }
 
     private func wakes(on pcm: Data, phrase: String) async -> Bool {

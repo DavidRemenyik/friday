@@ -6,6 +6,7 @@ import SwiftUI
 
 @MainActor final class WriterOverlay: NSObject {
     private final class EditPanel: NSPanel { override var canBecomeKey: Bool { true } }
+    private static let idleHint = "This draft · Hold right ⌥ to dictate"
     private var editor: NSPanel?, indicator: NSPanel?
     private var submit: ((String) -> Void)?, close: (() -> Void)?, stop: (() -> Void)?
     private let input = NSTextField()
@@ -45,19 +46,19 @@ import SwiftUI
         }
         input.frame = CGRect(x: 14, y: 29, width: 282, height: 23)
         input.placeholderString = "Tell Friday what to change…"; input.setAccessibilityLabel("Edit instruction")
-        input.stringValue = ""; input.isBordered = false; input.drawsBackground = false
+        input.isBordered = false; input.drawsBackground = false
         input.font = .systemFont(ofSize: 15); input.focusRingType = .none
         input.target = self; input.action = #selector(apply)
         (input.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         hint.frame = CGRect(x: 14, y: 9, width: 282, height: 16)
         hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor
-        hint.stringValue = "This draft · Hold right ⌥ to dictate"
+        hint.stringValue = Self.idleHint
         body.addSubview(input); body.addSubview(hint)
         editor = panel; self.submit = submit; self.close = close
         watch(); resumeEditor()
     }
 
-    func resumeEditor() {
+    private func resumeEditor() {
         guard let editor else { return }
         input.stringValue = ""
         editor.alphaValue = 0; editor.makeKeyAndOrderFront(nil); editor.makeFirstResponder(input)
@@ -135,7 +136,9 @@ import SwiftUI
 
     func dictateDown() {
         guard editor?.isKeyWindow == true, recorder == nil, speech == nil else { return }
-        guard #available(macOS 26, *) else { hint.stringValue = "Dictation needs macOS 26. Type an instruction."; return }
+        if Config.speechEngine == .apple, #unavailable(macOS 26) {
+            hint.stringValue = "Apple dictation needs macOS 26. Type an instruction."; return
+        }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             hint.stringValue = "Allow Microphone access or type an instruction."; return
         }
@@ -152,37 +155,45 @@ import SwiftUI
     func dictateCancel() {
         if let recorder { recorder.stop(); recorder.deleteRecording() }
         recorder = nil; speech?.cancel(); speech = nil
-        hint.stringValue = "This draft · Hold right ⌥ to dictate"
+        hint.stringValue = Self.idleHint
     }
     func dictateUp() {
-        guard #available(macOS 26, *), let mic = recorder else { return }
+        guard let mic = recorder else { return }
         mic.stop(); recorder = nil
         let url = mic.url
         hint.stringValue = "Transcribing on this Mac…"
         speech = Task {
             defer { try? FileManager.default.removeItem(at: url) }
             do {
-                guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
-                    throw FridayError("No local speech model for this language.")
-                }
-                let module = SpeechTranscriber(locale: locale, preset: .transcription)
-                if let install = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await install.downloadAndInstall() }
-                try Task.checkCancellation()
-                let analyzer = SpeechAnalyzer(modules: [module])
-                let result = try await withTaskCancellationHandler {
-                    try await analyzer.start(inputAudioFile: AVAudioFile(forReading: url), finishAfterFile: true)
-                    var segments: [String] = []
-                    for try await item in module.results where item.isFinal { segments.append(String(item.text.characters)) }
-                    return segments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                } onCancel: { Task { await analyzer.cancelAndFinishNow() } }
+                let result = try await Self.transcribe(url).trimmingCharacters(in: .whitespacesAndNewlines)
                 try Task.checkCancellation()
                 guard !result.isEmpty else { throw FridayError("No words heard. Try again.") }
                 input.stringValue = [input.stringValue, result].filter { !$0.isEmpty }.joined(separator: " ")
-                speech = nil; hint.stringValue = "This draft · Hold right ⌥ to dictate"; apply()
+                speech = nil; hint.stringValue = Self.idleHint; apply()
             } catch {
                 guard !Task.isCancelled else { return }
                 speech = nil; hint.stringValue = (error as? FridayError)?.message ?? "Couldn’t transcribe. Type an instruction."
             }
         }
+    }
+
+    static func transcribe(_ url: URL) async throws -> String {
+        if Config.speechEngine == .parakeet { return try await Parakeet.shared.transcribe(url) }
+        guard #available(macOS 26, *) else { throw FridayError("Apple dictation needs macOS 26.") }
+        var locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+        if locale == nil { locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) }
+        guard let locale else {
+            throw FridayError("No local speech model for this language.")
+        }
+        let module = SpeechTranscriber(locale: locale, preset: .transcription)
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await install.downloadAndInstall() }
+        try Task.checkCancellation()
+        let analyzer = SpeechAnalyzer(modules: [module])
+        return try await withTaskCancellationHandler {
+            try await analyzer.start(inputAudioFile: AVAudioFile(forReading: url), finishAfterFile: true)
+            var segments: [String] = []
+            for try await item in module.results where item.isFinal { segments.append(String(item.text.characters)) }
+            return segments.joined(separator: " ")
+        } onCancel: { Task { await analyzer.cancelAndFinishNow() } }
     }
 }

@@ -168,8 +168,8 @@ final class LiveSession {
                 }
             } catch {
                 guard mine == self.epoch, self.wanted else { return }
-                if accountMode, opened != nil {
-                    self.lost("Gemini Live connection closed (\(opened?.closeCode.rawValue ?? 0))")
+                if accountMode, let opened {
+                    self.lost("Gemini Live connection closed (\(opened.closeCode.rawValue))")
                 } else {
                     let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                     self.lost(reason.isEmpty ? error.localizedDescription : reason)

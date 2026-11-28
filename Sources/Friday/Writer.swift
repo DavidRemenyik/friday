@@ -249,7 +249,7 @@ private struct Clipboard {
                 if try await deliver(replacement.text, to: t, range: range, erase: replacement.erase) {
                     log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
-                    if instruction != nil { overlay.resumeEditor() }
+                    overlay.dismissEditor()
                 } else {
                     log("left result on clipboard, edit unconfirmed")
                     overlay.dismissEditor()

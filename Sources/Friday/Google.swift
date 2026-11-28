@@ -65,7 +65,7 @@ enum Vertex {
     }
 
     static func content(of reply: JSON) -> JSON? {
-        ((reply["candidates"] as? [JSON])?.first)?["content"] as? JSON
+        (reply["candidates"] as? [JSON])?.first?["content"] as? JSON
     }
 
     static func text(of content: JSON?) -> String {

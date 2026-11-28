@@ -57,8 +57,7 @@ public final class TodayPanelController {
     }
 
     public func show(state: AppState) {
-        let needsCreate = panel == nil || boundState !== state
-        if needsCreate {
+        if panel == nil || boundState !== state {
             panel?.close()
             boundState = state
 
@@ -256,14 +255,14 @@ private struct TodayPanelView: View {
     private var header: some View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
-            Image(systemName: "checklist")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.accentSuccess)
+                Image(systemName: "checklist")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.accentSuccess)
 
-            Text("Today")
-                .font(IslandTheme.Typography.panelTitle)
-                .foregroundStyle(palette.textPrimary)
-            Spacer()
+                Text("Today")
+                    .font(IslandTheme.Typography.panelTitle)
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
             }
             .frame(height: 28)
             .overlay(TodayDragHandle(onMove: onMove))
@@ -445,8 +444,7 @@ private struct TodayPanelView: View {
 
     private func commitEdit(_ item: TodoItem) {
         let trimmed = editDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        editingID = nil
-        editFocused = false
+        cancelEdit()
         if !trimmed.isEmpty && trimmed != item.text {
             state.editTodo(item.id, trimmed)
         }

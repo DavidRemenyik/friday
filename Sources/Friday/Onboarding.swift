@@ -89,7 +89,6 @@ final class Onboarding {
 
     private func watch() {
         polling?.cancel()
-        polling = nil
         guard isNeeded, state != nil else { dismiss(); return }
         refresh()
         guard isNeeded else { return }
