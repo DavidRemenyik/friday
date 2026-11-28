@@ -47,6 +47,7 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
+        case "steps": passed = await test.steps(imageOnly: arguments.dropFirst().first == "image")
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
         case "memory-write": passed = await test.memoryWrite()
@@ -451,6 +452,112 @@ final class Selftest {
         guard await exchange(150) != nil else { return false }
         print("MARKER=\(marker)")
         return true
+    }
+
+    private func steps(imageOnly: Bool) async -> Bool {
+        let oversized = Tools.capped(["text": String(repeating: "a", count: 200_000)])
+        let cappedSize = encodeJSON(oversized).count
+        print("oversized result: 200000 characters in, \(cappedSize) bytes out")
+
+        let word = ["GREEN", "SILVER", "PURPLE", "GOLDEN", "ORANGE"].randomElement()! + " " + ["MANGO", "WALRUS", "COBALT", "TULIP", "GRANITE"].randomElement()!
+        let script = """
+            tell me to activate
+            display dialog "Friday step test. Press Start." buttons {"Cancel", "Start"} with title "Friday steps"
+            display dialog "Step two. Press Next." buttons {"Cancel", "Next"} with title "Friday steps"
+            display dialog "The secret word is \(word). Press Done." buttons {"Done"} with title "Friday steps"
+            return "finished"
+            """
+        let dialogs = Process()
+        dialogs.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        dialogs.arguments = ["-e", script]
+        let output = Pipe()
+        dialogs.standardOutput = output
+        dialogs.standardError = output
+        do { try dialogs.run() } catch {
+            print("osascript did not start: \(error.localizedDescription)")
+            return false
+        }
+        defer { if dialogs.isRunning { dialogs.terminate() } }
+        let pid = dialogs.processIdentifier
+
+        guard let start = await waitForButton("Start", in: pid, seconds: 8) else {
+            print("the first dialog never appeared")
+            return false
+        }
+        let display = Screen.displays().first { $0.frame.contains(start) } ?? Screen.displays()[0]
+        _ = Screen.show(display.number)
+        CGWarpMouseCursorPosition(CGPoint(x: max(display.frame.minX + 20, start.x - 500), y: max(display.frame.minY + 20, start.y - 300)))
+        let x = (start.x - display.frame.minX) / display.frame.width * 1000
+        let y = (start.y - display.frame.minY) / display.frame.height * 1000
+        let shotPath = FileManager.default.temporaryDirectory.appendingPathComponent("friday-glide.png").path
+        let sampler = Task.detached { () -> [CGPoint] in
+            var points: [CGPoint] = []
+            let began = Date()
+            while Date().timeIntervalSince(began) < 1.2 {
+                let point = CGEvent(source: nil)?.location ?? .zero
+                if points.last != point { points.append(point) }
+                usleep(8000)
+            }
+            return points
+        }
+        let shooter = Task.detached { usleep(140_000); _ = Computer.shared.shell("screencapture -x -D \(display.number) '\(shotPath)'") }
+        let began = Date()
+        let clicked = await Task.detached { Computer.shared.click(x: x, y: y, right: false, double: false) }.value
+        let clickMilliseconds = Int(Date().timeIntervalSince(began) * 1000)
+        let points = await sampler.value
+        await shooter.value
+        _ = Screen.show(0)
+        let advanced = await waitForButton("Next", in: pid, seconds: 4) != nil
+        let path = points.count - 2
+        print("click: \(String(data: encodeJSON(clicked), encoding: .utf8) ?? "") in \(clickMilliseconds) ms, \(path) pointer positions on the way, mid-glide screenshot \(shotPath), dialog advanced: \(advanced)")
+        let glided = path >= 5 && clickMilliseconds >= 150 && ((clicked["clicked"] as? String) ?? "").contains("Start") && advanced
+
+        print("before her turn: Next dialog showing \(button("Next", in: pid) != nil), Done dialog showing \(button("Done", in: pid) != nil)")
+        guard await connect() else { return false }
+        agent.say("A dialog titled Friday steps is on my screen. Press its Next button, then read me the secret word that appears after that, then press Done. Do it yourself step by step; do not delegate.\(imageOnly ? " Work from the screen image only: do not use read_ui or press_element." : "")")
+        var replies = ""
+        let deadline = Date().addingTimeInterval(150)
+        while Date() < deadline, !replies.uppercased().contains(word) || dialogs.isRunning {
+            guard let reply = await exchange(deadline.timeIntervalSinceNow) else { break }
+            replies += " " + reply.assistant
+        }
+        if dialogs.isRunning { dialogs.terminate() }
+        dialogs.waitUntilExit()
+        let finished = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.contains("finished") == true
+        print("secret word \(word) in her reply: \(replies.uppercased().contains(word)), dialogs finished with Done: \(finished)")
+        return cappedSize <= Tools.resultLimit + 400 && glided && replies.uppercased().contains(word) && finished
+    }
+
+    private func waitForButton(_ title: String, in pid: pid_t, seconds: Double) async -> CGPoint? {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if let point = button(title, in: pid) { return point }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return nil
+    }
+
+    private func button(_ title: String, in pid: pid_t) -> CGPoint? {
+        func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
+            var result: AnyObject?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
+        }
+        var queue = (value(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        var visited = 0
+        while !queue.isEmpty, visited < 500 {
+            let element = queue.removeFirst()
+            visited += 1
+            if (value(element, kAXRoleAttribute) as? String) == kAXButtonRole, (value(element, kAXTitleAttribute) as? String) == title,
+               let position = value(element, kAXPositionAttribute), let size = value(element, kAXSizeAttribute) {
+                var origin = CGPoint.zero
+                var extent = CGSize.zero
+                AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+                AXValueGetValue(size as! AXValue, .cgSize, &extent)
+                return CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
+            }
+            queue += (value(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+        }
+        return nil
     }
 
     private func scroll() async -> Bool {

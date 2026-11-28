@@ -44,6 +44,8 @@ final class Agent {
     private var timedInputAt: Date?
     private var replying = false
     private var toolTime: TimeInterval = 0
+    private var silentActions = 0
+    private static let silentLimit = 6
     private let wake = WakeWord()
     private var recentAudio = Data()
     private static let wakePreroll = 16000 * 2 * 5 / 2
@@ -337,6 +339,7 @@ final class Agent {
         case .audio(let pcm):
             audioBytesReceived += pcm.count
             lastActivityAt = Date()
+            silentActions = 0
             if !replying {
                 replying = true
                 logReplyTiming()
@@ -401,20 +404,26 @@ final class Agent {
         frames = Task { [weak self] in await self?.sendFrame() }
     }
 
+    private static let freshScreen = "The screen as it is now is attached to this result. Look at it before you answer or take the next step, read text from it rather than from memory, and take coordinates only from it."
+
     private static let noScreen = "No screen image was sent: Friday cannot capture the screen because Screen Recording is not available. Do not guess what is on screen; use read_ui and list_open, and tell the user if you need to see it."
 
     @discardableResult private func sendFrame() async -> Bool {
-        guard session?.isReady == true else { return false }
+        await frame() != nil
+    }
+
+    private func frame(sharp: Bool = false) async -> Data? {
+        guard session?.isReady == true else { return nil }
         do {
             guard Onboarding.screenGranted else { throw FridayError("Screen Recording is not granted") }
-            let jpeg = try await Screen.capture(maxWidth: 1280)
-            guard !Task.isCancelled, let session, session.isReady else { return false }
+            let jpeg = try await Screen.capture(maxWidth: sharp ? 1920 : 1280, quality: sharp ? 0.8 : 0.6)
+            guard !Task.isCancelled, let session, session.isReady else { return nil }
             session.sendFrame(jpeg)
             framesSent += 1
-            return true
+            return jpeg
         } catch {
             Log.write("screen: no frame sent: \((error as? FridayError)?.message ?? error.localizedDescription)")
-            return false
+            return nil
         }
     }
 
@@ -467,6 +476,7 @@ final class Agent {
     private func runTools(_ calls: [JSON]) {
         toolWork = Task { [weak self] in
             var responses: [JSON] = []
+            var screenChanged = false
             for call in calls {
                 guard let self, !Task.isCancelled else { return }
                 let name = (call["name"] as? String) ?? ""
@@ -477,7 +487,9 @@ final class Agent {
                 self.actions.append(description)
                 Log.write("tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
                 let started = Date()
-                let result = await self.perform(name, arguments)
+                let result = screenChanged && Tools.coordinateTools.contains(name) ? Tools.staleCoordinates : await self.perform(name, arguments)
+                if Tools.changesScreen.contains(name) { screenChanged = true }
+                if name != "ignore_audio" { self.silentActions += 1 }
                 let elapsed = Date().timeIntervalSince(started)
                 self.toolTime += elapsed
                 Log.write("tool result (\(Int(elapsed * 1000)) ms): \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
@@ -489,12 +501,27 @@ final class Agent {
                 self.end(because: "only background noise")
                 return
             }
-            if calls.contains(where: { Tools.changesScreen.contains(($0["name"] as? String) ?? "") }), !(await self.sendFrame()) {
-                for i in responses.indices where Tools.changesScreen.contains((responses[i]["name"] as? String) ?? "") {
+            let framed = responses.indices.filter {
+                let name = (responses[$0]["name"] as? String) ?? ""
+                return Tools.changesScreen.contains(name) || name == "look_at_screen"
+            }
+            if let last = framed.last {
+                let jpeg = await self.frame(sharp: true)
+                for i in jpeg == nil ? framed : [last] {
                     var response = (responses[i]["response"] as? JSON) ?? [:]
-                    response["screen"] = Agent.noScreen
+                    response["screen"] = jpeg == nil ? Agent.noScreen : Agent.freshScreen
                     responses[i]["response"] = response
                 }
+                if let jpeg {
+                    responses[last]["parts"] = [["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()],
+                                                  "mediaResolution": ["level": "MEDIA_RESOLUTION_HIGH"]]]
+                }
+            }
+            if self.silentActions >= Agent.silentLimit, let last = responses.indices.last {
+                var response = (responses[last]["response"] as? JSON) ?? [:]
+                response["note_to_you"] = "You have taken \(self.silentActions) actions without saying anything, so the user hears silence. Tell them in a few words where you are, or ask if you are stuck, before more actions."
+                responses[last]["response"] = response
+                self.silentActions = 0
             }
             guard !Task.isCancelled else { return }
             self.lastActivityAt = Date()
@@ -520,7 +547,7 @@ final class Agent {
             endRequested = true
             return ["ok": true]
         case "look_at_screen":
-            return await sendFrame() ? ["ok": true, "note": "A fresh screen image was sent with this result."] : ["error": Agent.noScreen]
+            return ["ok": true]
         case "ignore_audio":
             noiseTurns += 1
             noiseEnd = noiseTurns >= Agent.noiseLimit
@@ -575,7 +602,10 @@ enum Persona {
             Acting:
             - Do short things yourself with your tools: opening apps and links, pressing a control, typing, a shortcut, a quick shell command.
             - Before opening an app, a page or a tab, call list_open to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one. Find and switch Chrome tabs with list_open and switch_tab, not by scrolling or clicking the tab strip.
-            - Prefer read_ui followed by press_element or set_text. Click by coordinates only when a control has no reference. Coordinates are 0-1000 relative to the latest screen image, x from the left edge and y from the top edge.
+            - Prefer read_ui followed by press_element or set_text. When a control has no reference, use click_on with a clear description of what you see; click by coordinates only if click_on cannot find it. Coordinates are 0-1000 relative to the latest screen image, x from the left edge and y from the top edge.
+            - Work on the screen one step at a time: after each click, key press or typing, a fresh image of the result comes back; look at it and check the step worked before the next one. Never assume what the next screen will look like, and never reuse coordinates from an image taken before your last action. For a sequence (search, open, type, then delete or undo), check each step on the fresh image.
+            - If read_ui does not list what you need, the app hides it: use the screen image and click_on only what you can actually see there. To type, first click the exact field and check that typed_into names it. If you cannot find the thing after one honest try, say what you see and ask instead of trying random clicks.
+            \(chat ? "" : "- When a request needs more than two actions, first say in a few words what you are going to do, so the user is never left in silence while you work.")
             \(chat ? "" : "- For anything that takes more than a few steps or involves waiting, call delegate_task with a complete, self-contained goal, tell the user you are on it, and keep talking with them. A message starting with [task arrives when it finishes; tell them the outcome in a sentence.")
             - Messages to a person or to another agent (chat, email, a comment, an agent's terminal prompt): type the text into the field without sending it, tell the user it is there or read it back, and press send or return only after they have seen it and explicitly told you to send. Being asked to write, reply or tell someone something is not permission to send.
             - Ask out loud and wait for a clear yes before anything that spends money, deletes something, changes an account or security setting, or cannot be undone. Everything else you just do.

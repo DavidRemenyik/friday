@@ -13,7 +13,7 @@ enum Tools {
     }
 
     static let changesScreen: Set<String> = [
-        "open_app", "open_url", "press_element", "set_text", "click", "type_text", "press_keys", "scroll", "switch_tab", "show_screen",
+        "open_app", "open_url", "press_element", "set_text", "click", "click_on", "type_text", "press_keys", "scroll", "switch_tab", "show_screen",
     ]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
@@ -25,6 +25,7 @@ enum Tools {
         case "press_element": return "Pressing a control"
         case "set_text", "type_text": return "Typing"
         case "click": return "Clicking"
+        case "click_on": return "Clicking \(text("target"))"
         case "press_keys": return "Pressing \(text("keys"))"
         case "scroll": return "Scrolling"
         case "list_open": return "Checking what is open"
@@ -55,7 +56,26 @@ enum Tools {
         }
     }
 
+    static let coordinateTools: Set<String> = ["click", "click_on", "scroll"]
+
+    static let staleCoordinates: JSON = [
+        "error": "Not done: the screen changed after your previous action in this batch, so you picked this target before seeing the result. Look at the attached screen image and call again if it is still right.",
+    ]
+
     static func run(_ name: String, _ arguments: JSON) async -> JSON {
+        capped(await dispatch(name, arguments))
+    }
+
+    static let resultLimit = 20_000
+
+    static func capped(_ result: JSON) -> JSON {
+        let data = encodeJSON(result)
+        guard data.count > resultLimit, let text = String(data: data, encoding: .utf8) else { return result }
+        return ["result_start": String(text.prefix(resultLimit)),
+                "note": "Cut to the first \(resultLimit) of \(text.count) characters. Ask the tool for something narrower if you need more."]
+    }
+
+    private static func dispatch(_ name: String, _ arguments: JSON) async -> JSON {
         let text = { (key: String) in (arguments[key] as? String) ?? "" }
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
@@ -75,6 +95,7 @@ enum Tools {
         case "press_element": return await input { computer.pressElement(text("ref")) }
         case "set_text": return await input { computer.setText(text("ref"), text: text("text")) }
         case "click": return await input { computer.click(x: number("x"), y: number("y"), right: flag("right"), double: flag("double")) }
+        case "click_on": return await clickOn(text("target"), right: flag("right"), double: flag("double"))
         case "type_text": return await input { computer.typeText(text("text"), app: text("app")) }
         case "press_keys": return await input { computer.pressKeys(text("keys"), app: text("app")) }
         case "scroll":
@@ -98,6 +119,37 @@ enum Tools {
         }
     }
 
+    private static func clickOn(_ target: String, right: Bool, double: Bool) async -> JSON {
+        guard Screen.hasPermission else { return ["error": "Screen Recording is off, so Friday cannot see where to click"] }
+        do {
+            let jpeg = try await Screen.capture(maxWidth: 1920)
+            let started = Date()
+            let reply = try await Vertex.generate(model: Config.workerModel, body: [
+                "systemInstruction": ["parts": [["text": locator]]],
+                "contents": [["role": "user", "parts": [["text": "Find: \(target)"], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]]],
+                "generationConfig": ["responseMimeType": "application/json", "thinkingConfig": ["thinkingLevel": "LOW"]],
+            ], timeout: 30)
+            let found = decodeJSON(Data(Vertex.text(of: Vertex.content(of: reply)).utf8)) ?? [:]
+            Log.write("click_on: located in \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(String(data: encodeJSON(found), encoding: .utf8) ?? "")")
+            guard (found["found"] as? Bool) == true, let point = found["point"] as? [NSNumber], point.count == 2 else {
+                return ["error": "Could not find \(target) on the screen", "seen": (found["seen"] as? String) ?? ""]
+            }
+            let x = point[1].doubleValue
+            let y = point[0].doubleValue
+            var result = await input { Computer.shared.click(x: x, y: y, right: right, double: double) }
+            result["located_at"] = ["x": Int(x), "y": Int(y)]
+            return result
+        } catch {
+            return ["error": "Could not locate \(target): \((error as? FridayError)?.message ?? error.localizedDescription)"]
+        }
+    }
+
+    private static let locator = """
+        You find one user-interface element on a Mac screenshot. Reply with JSON: {"found": true or false, "point": [y, x], "seen": "..."}.
+        point is the center of the element's clickable area, normalized 0-1000 (y from the top edge, x from the left edge).
+        Set found to false when the element is not clearly visible or the description fits several elements equally; then say in seen, in a few words, what is there instead.
+        """
+
     private static func offMain(_ work: @escaping () -> JSON) async -> JSON {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
@@ -106,7 +158,7 @@ enum Tools {
 
     private static func input(_ work: @escaping () -> JSON) async -> JSON {
         let result = await offMain(work)
-        try? await Task.sleep(nanoseconds: 350_000_000)
+        await Screen.settle()
         return result
     }
 
@@ -133,10 +185,14 @@ enum Tools {
         declaration("press_element", "Press a control by its reference from the latest read_ui.", ["ref": string("Reference such as e12")], required: ["ref"]),
         declaration("set_text", "Replace the text of a text field by its reference from the latest read_ui.",
                     ["ref": string("Reference such as e12"), "text": string("New text")], required: ["ref", "text"]),
-        declaration("click", "Click a point on the screen. Coordinates are 0-1000 relative to the latest screen image: x from the left edge, y from the top edge.",
+        declaration("click", "Click a point on the screen by coordinates; prefer click_on, which aims more precisely. The pointer glides there visibly first. Coordinates are 0-1000 relative to the latest screen image: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point; if that is not what you meant, look again and aim again.",
                     ["x": coordinate("0-1000 from left"), "y": coordinate("0-1000 from top"), "right": boolean("Right click"), "double": boolean("Double click")],
                     required: ["x", "y"]),
-        declaration("type_text", "Type text with the keyboard. A newline presses Return. The result names the app that received it.",
+        declaration("click_on", "Click something visible on the screen by describing it, for example 'the search field at the top of the WhatsApp chat list' or 'the Done button in the dialog'. Friday finds it precisely on a full-resolution screenshot and the pointer glides there. Use this instead of click with coordinates. If it is not found, the result says what is visible instead.",
+                    ["target": string("What to click, specific enough to be unique: its label or text, the kind of control, and where it is"),
+                     "right": boolean("Right click"), "double": boolean("Double click")],
+                    required: ["target"]),
+        declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
                     ["text": string("Text to type"), "app": string(keyboardTarget)], required: ["text"]),
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it.",
                     ["keys": string("Key combination"), "app": string(keyboardTarget)], required: ["keys"]),

@@ -27,11 +27,12 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + screen frames 
 
 ## Build and check
 - `swift build --product Friday`, then `scripts/bundle.sh` for the app.
-- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, wake, dictation, idle, noise, push-to-talk, tap-to-talk, end-mid-turn, chat, mcp, action, scroll, open-apps, memory-write, memory-read, capture, capture-live, writer, today, personal, extensive, reminders, guide, onboarding, worker, worker-cancel, soak.
+- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, wake, dictation, idle, noise, push-to-talk, tap-to-talk, end-mid-turn, chat, mcp, action, steps, scroll, open-apps, memory-write, memory-read, capture, capture-live, writer, today, personal, extensive, reminders, guide, onboarding, worker, worker-cancel, soak.
 - `capture` runs off-screen on synthetic readings (masking, store, ledger, search, time report, summary). `capture-live` opens a TextEdit and a Finder fixture for about 5 s each to prove real windows are read; it fails if you take focus meanwhile.
 - `dashboard-shots [dir]` is a visual review tool, not a regression test: it saves 19 window-only PNGs (`screencapture -l`) without activating Friday. Run it only when the dashboard or chat window changes, and look at the images.
 - Run selftests one at a time; parallel screen captures hang. Always set `FRIDAY_HOME` so the user's memory in `~/Library/Application Support/Friday` is untouched. Also set `FRIDAY_REGISTER_HOME=<scratch>` for `mcp` and any real-app launch.
 - Gateway: `cd server && bun test`.
+- `steps [image]` opens an osascript dialog chain on the user's screen (~30 s, takes focus): a scripted gliding click on Start, then Friday presses Next, reads a random two-word secret that appears only after it, and presses Done; `image` forbids read_ui so she must use `click_on` and the screenshot attached to each tool result. Use a fresh `FRIDAY_HOME` each run, or she may answer from the last run's memory.
 - `action` passing is not proof: read the TextEdit document back with AppleScript.
 - `doctor "Google Chrome"` prints exactly what `read_ui` returns for that app; `doctor` also prints `list_open` and captures each screen.
 - `scroll` and `open-apps` drive Friday on the user's real windows (`scroll` saves page screenshots to $TMPDIR; look at them, a playing clock alone also changes pixels). `open-apps` needs Chrome with two or more tabs and restores the active tab.

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import FridayUI
 
 final class Computer: @unchecked Sendable {
     static let shared = Computer()
@@ -172,11 +173,20 @@ final class Computer: @unchecked Sendable {
         lock.lock()
         elements = found
         lock.unlock()
-        return [
+        var result: JSON = [
             "app": target.localizedName ?? "",
             "window": (attribute(root, kAXTitleAttribute) as? String) ?? "",
             "ui": lines.joined(separator: "\n"),
         ]
+        let large = (attribute(root, kAXSizeAttribute)).map { value -> Bool in
+            var size = CGSize.zero
+            AXValueGetValue(value as! AXValue, .cgSize, &size)
+            return size.width * size.height > 300_000
+        } ?? false
+        if found.isEmpty || (large && found.count < 15) {
+            result["note"] = "This app shows little to accessibility. If what you need is not listed, it is hidden from read_ui: work from the screen image, click only what you can see in it, and look at the result before the next step."
+        }
+        return result
     }
 
     private static let readLimit = 6000
@@ -209,16 +219,17 @@ final class Computer: @unchecked Sendable {
     }
 
     func click(x: Double, y: Double, right: Bool, double: Bool) -> JSON {
-        click(at: screenPoint(x: x, y: y), right: right, double: double)
-        return ["ok": true]
+        let point = screenPoint(x: x, y: y)
+        let target = describeElement(at: point)
+        click(at: point, right: right, double: double)
+        return ["ok": true, "clicked": target, "at_screen": Screen.number(of: point) ?? 1]
     }
 
     func scroll(x: Double, y: Double, pages: Double, to edge: String, horizontal: Bool) -> JSON {
         let source = CGEventSource(stateID: .hidSystemState)
         let point = screenPoint(x: x, y: y)
-        let from = CGEvent(source: nil)?.location ?? point
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-        usleep(hypot(from.x - point.x, from.y - point.y) > 2 ? 300_000 : 60_000)
+        glide(to: point, source: source)
+        usleep(150_000)
         lock.lock()
         let frame = captureFrame
         lock.unlock()
@@ -249,6 +260,8 @@ final class Computer: @unchecked Sendable {
         var found: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               var element = found else { return "unknown" }
+        var pid: pid_t = 0
+        if AXUIElementGetPid(element, &pid) == .success, pid == getpid() { return "one of Friday's own overlays" }
         var role = ""
         var label = ""
         for _ in 0..<7 {
@@ -401,7 +414,27 @@ final class Computer: @unchecked Sendable {
             }
             usleep(4000)
         }
-        return keyboardResult()
+        usleep(80_000)
+        var result = keyboardResult()
+        result["typed_into"] = focusedField()
+        return result
+    }
+
+    private func focusedField() -> String {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        guard let focused = attribute(system, kAXFocusedUIElementAttribute) else { return "no focused field" }
+        let element = focused as! AXUIElement
+        let role = ((attribute(element, kAXRoleAttribute) as? String) ?? "").replacingOccurrences(of: "AX", with: "")
+        var label = Computer.label(title: Computer.oneLine((attribute(element, kAXTitleAttribute) as? String) ?? ""),
+                                   description: Computer.oneLine((attribute(element, kAXDescriptionAttribute) as? String) ?? ""))
+        if label.isEmpty { label = Computer.oneLine((attribute(element, kAXPlaceholderValueAttribute) as? String) ?? "") }
+        var text = role + (label.isEmpty ? "" : " \"\(label.prefix(60))\"")
+        let secure = (attribute(element, kAXSubroleAttribute) as? String) == kAXSecureTextFieldSubrole
+        if !secure, let value = attribute(element, kAXValueAttribute) as? String {
+            text += " now ending \"\(Computer.oneLine(String(value.suffix(80))))\""
+        }
+        return text
     }
 
     func pressKeys(_ combination: String, app: String) -> JSON {
@@ -481,18 +514,40 @@ final class Computer: @unchecked Sendable {
         return CGPoint(x: position.x + size.width / 2, y: position.y + size.height / 2)
     }
 
+    private func glide(to target: CGPoint, source: CGEventSource?) {
+        let from = CGEvent(source: nil)?.location ?? target
+        let distance = hypot(target.x - from.x, target.y - from.y)
+        CursorHalo.show(at: from)
+        if distance > 2 {
+            let duration = min(0.55, 0.18 + Double(distance) / 3000)
+            let steps = max(2, Int(duration * 120))
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+                let point = CGPoint(x: from.x + (target.x - from.x) * eased, y: from.y + (target.y - from.y) * eased)
+                CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+                CursorHalo.show(at: point)
+                usleep(useconds_t(duration / Double(steps) * 1_000_000))
+            }
+        }
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
+        CursorHalo.show(at: target)
+    }
+
     private func click(at point: CGPoint, right: Bool, double: Bool) {
         let source = CGEventSource(stateID: .hidSystemState)
         let button: CGMouseButton = right ? .right : .left
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: button)?.post(tap: .cghidEventTap)
-        usleep(30000)
+        glide(to: point, source: source)
+        usleep(70_000)
+        CursorHalo.press(at: point)
         for press in 1...(double ? 2 : 1) {
             for type in [right ? CGEventType.rightMouseDown : .leftMouseDown, right ? .rightMouseUp : .leftMouseUp] {
                 let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button)
                 event?.setIntegerValueField(.mouseEventClickState, value: Int64(press))
                 event?.post(tap: .cghidEventTap)
+                usleep(45_000)
             }
-            usleep(40000)
+            usleep(40_000)
         }
     }
 

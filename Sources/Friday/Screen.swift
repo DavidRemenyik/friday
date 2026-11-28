@@ -4,8 +4,43 @@ import ScreenCaptureKit
 enum Screen {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
-    static func capture(maxWidth: Double = 1440) async throws -> Data {
-        try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth) } }
+    static func capture(maxWidth: Double = 1440, quality: Double = 0.6) async throws -> Data {
+        try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality) } }
+    }
+
+    static func settle() async {
+        guard hasPermission else {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            return
+        }
+        let started = Date()
+        var previous: [UInt8]?
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        while Date().timeIntervalSince(started) < 1.2 {
+            guard let pixels = try? await queue.next({ try await withDeadline(seconds: 2) { try await thumbnail() } }) else { return }
+            if let previous, changed(previous, pixels) < 0.002 { return }
+            previous = pixels
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    private static func changed(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 1 }
+        return Double(zip(a, b).count { abs(Int($0) - Int($1)) > 24 }) / Double(a.count)
+    }
+
+    private static func thumbnail() async throws -> [UInt8] {
+        let image = try await shot(maxWidth: 240, cursor: false)
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                                          bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        guard drawn else { throw FridayError("Could not read the screen thumbnail") }
+        return pixels
     }
 
     private static let queue = SerialQueue()
@@ -88,7 +123,15 @@ enum Screen {
         return pointer
     }
 
-    private static func grab(maxWidth: Double) async throws -> Data {
+    private static func grab(maxWidth: Double, quality: Double) async throws -> Data {
+        let image = try await shot(maxWidth: maxWidth, cursor: true)
+        guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+            throw FridayError("Could not encode the screen capture")
+        }
+        return jpeg
+    }
+
+    private static func shot(maxWidth: Double, cursor: Bool) async throws -> CGImage {
         let shown = shownDisplay()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == shown }) ?? content.displays.first else {
@@ -100,13 +143,10 @@ enum Screen {
         let configuration = SCStreamConfiguration()
         configuration.width = Int(Double(display.width) * scale)
         configuration.height = Int(Double(display.height) * scale)
-        configuration.showsCursor = true
+        configuration.showsCursor = cursor
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.6]) else {
-            throw FridayError("Could not encode the screen capture")
-        }
         if shownDisplay() == display.displayID { Computer.shared.setCaptureFrame(display.frame) }
-        return jpeg
+        return image
     }
 }
 
