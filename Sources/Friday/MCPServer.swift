@@ -164,11 +164,6 @@ final class MCPServer {
                 throw FridayError("today.json must contain an array of objects")
             }
             return ["today": list]
-        case "friday_task":
-            let job = Workers().start(goal: args["goal"] as? String ?? "")
-            await job.work?.value
-            guard job.status == "done" else { throw FridayError(job.result.isEmpty ? job.status : job.result) }
-            return ["result": job.result]
         case "friday_wiki":
             let page = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).isEmpty ? "wiki_search" : "wiki_page"
             guard let result = await Personal.runTool(page, args) else { throw FridayError("Unknown tool \(name)") }
@@ -212,8 +207,6 @@ final class MCPServer {
              fields: ["query": "Terms to look up"], required: ["query"]),
         Tool(name: "friday_remember", description: "Save a durable note to Friday's long-term memory.",
              fields: ["text": "One self-contained note", "kind": "Fact, preference or procedure; defaults to fact"], required: ["text"]),
-        Tool(name: "friday_task", description: "Run a task on this Mac through Friday's background worker and wait for the result. The worker can see the screen, control apps, and run shell commands. Use only for a specific task the user has approved.",
-             fields: ["goal": "Self-contained approved task and desired result"], required: ["goal"]),
         Tool(name: "friday_today", description: "Read Friday's current Today list, including done items."),
         Tool(name: "friday_recent_activity", description: "What the user was just doing on this Mac: the windows seen in the last minutes, oldest first, with their on-screen text. Start here when they say 'this' or 'that thing'.",
              fields: ["minutes": "How far back to look, default 30"]),

@@ -415,7 +415,7 @@ struct VoicePage: View {
                 shortcutRow(
                     keys: "Right ⌥ + Esc",
                     title: "Stop everything",
-                    detail: "Ends the active voice conversation and cancels all running background tasks immediately."
+                    detail: "Ends the active voice conversation and stops whatever she is doing immediately."
                 )
             }
         }

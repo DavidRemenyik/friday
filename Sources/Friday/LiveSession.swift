@@ -81,10 +81,24 @@ final class LiveSession {
         send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true]])
     }
 
-    func sendToolResponses(_ responses: [JSON]) {
+    func sendToolResponses(_ responses: [JSON], screenshot: Data? = nil) {
         guard isReady else { return }
-        send(["toolResponse": ["functionResponses": responses]])
+        guard let screenshot, !responses.isEmpty else {
+            send(["toolResponse": ["functionResponses": responses]])
+            return
+        }
+        let image: JSON = ["inlineData": ["mimeType": "image/jpeg", "data": screenshot.base64EncodedString()]]
+        if accountMode {
+            var attached = responses
+            attached[attached.count - 1]["parts"] = [image]
+            send(["toolResponse": ["functionResponses": attached]])
+            return
+        }
+        send(["toolResponse": ["functionResponses": responses.map { $0.merging(["scheduling": "SILENT"]) { $1 } }]])
+        send(["clientContent": ["turns": [["role": "user", "parts": [image, ["text": LiveSession.screenshotCaption]]]], "turnComplete": true]])
     }
+
+    static let screenshotCaption = "[screenshot] The screen after your action. Check it before your next step and take coordinates only from it."
 
     private func setup(accountModel: String?) -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]

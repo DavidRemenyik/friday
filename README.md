@@ -37,7 +37,7 @@ drives your apps, writes in any text field, and remembers - all from one key.
 Real-time conversation over Gemini Live. Friday sees the screen your pointer is on (and can look at the others), knows which apps and Chrome tabs are open, and answers out loud with barge-in.
 
 ### 🖱️ Hands on the desktop
-Clicks, types, scrolls, switches tabs and runs AppleScript through Accessibility. Long jobs go to a background worker so the conversation stays responsive.
+Looks at the screen, then clicks, types, scrolls and switches tabs herself, one checked step at a time.
 
 ### ✍️ Write anywhere
 Tap <kbd>right ⌥</kbd> in any text field. An empty field gets a reply drafted from the thread around it; a draft is fixed or continued; a selection is rewritten. Tap twice for the edit bar.
@@ -93,7 +93,7 @@ flowchart LR
     end
 
     Live["☁️ Gemini Live<br/><sub>voice + vision</sub>"]
-    Worker["⚙️ Gemini worker<br/><sub>long tasks, summaries</sub>"]
+    Worker["⚙️ Gemini Flash<br/><sub>chat, memory, summaries</sub>"]
     Gateway["🛡️ Friday gateway<br/><sub>server/ on Cloud Run</sub>"]
     Clients["🤖 Claude Code · Codex<br/>VS Code · Cursor"]
 
@@ -141,7 +141,7 @@ gcloud auth application-default login
 gcloud config set project <project-id>
 ```
 
-The project needs Vertex AI enabled. The voice model `gemini-3.8-live` runs in `us-central1`; the worker and memory models (`gemini-3.8-flash`) run on location `global`.
+The project needs Vertex AI enabled. The voice model `gemini-3.8-live` runs in `us-central1`; the chat and memory models (`gemini-3.8-flash`) run on location `global`.
 
 </details>
 
@@ -184,7 +184,7 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 
 Other AI apps on your Mac can call:
 
-`friday_recall` · `friday_remember` · `friday_core_memory` · `friday_today` · `friday_task` · `friday_recent_activity` · `friday_search_activity` · `friday_snapshots` · `friday_chronicle` · `friday_time_report` · `friday_wiki` · `friday_about_me`
+`friday_recall` · `friday_remember` · `friday_core_memory` · `friday_today` · `friday_recent_activity` · `friday_search_activity` · `friday_snapshots` · `friday_chronicle` · `friday_time_report` · `friday_wiki` · `friday_about_me`
 
 ---
 
@@ -213,7 +213,7 @@ swift build --product Friday
 FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor
 ```
 
-`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `tap-to-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `personal` · `extensive` · `reminders` · `guide` · `onboarding` · `worker` · `worker-cancel` · `soak`
+`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `tap-to-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `personal` · `extensive` · `reminders` · `guide` · `onboarding` · `soak`
 
 Preview the notch overlay without the agent:
 

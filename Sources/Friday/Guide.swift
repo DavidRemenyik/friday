@@ -7,7 +7,7 @@ enum Guide {
         "description": "Read Friday's own manual before answering how to use or troubleshoot Friday. Omit topic to see the available sections.",
         "parameters": [
             "type": "OBJECT",
-            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, tasks, today, memory, activity, wiki, profile, reminders, extensive, connections, account, or settings."]],
+            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, today, memory, activity, wiki, profile, reminders, extensive, connections, account, or settings."]],
         ],
     ]
 
@@ -20,7 +20,7 @@ enum Guide {
             (see the write section); a hold still talks. During a conversation the key always talks or ends it. \
             Option shortcuts like ⌥2 for @ still type normally and never wake her. Without Accessibility the key is off, \
             and the drop shows a message with a link to the setting. \
-            Hold right ⌥ and press Esc to stop the conversation and all running background tasks. \
+            Hold right ⌥ and press Esc to stop the conversation and whatever she is doing. \
             Or just say "Hey Friday": she listens for her wake phrase on the Mac itself and opens a conversation when she hears it. \
             Change the phrase or turn it off in Dashboard > Voice & Keys > Wake Word, or from the menu. A conversation closes by itself after 30 seconds of quiet, \
             or after a few turns of only background noise. You can also use Talk on the drop.
@@ -45,16 +45,12 @@ enum Guide {
             If a permission was denied, reopen it from the checklist or System Settings → Privacy & Security.
             """,
         "desktop": """
-            Ask Friday what is on your screen, to open or switch apps and tabs, or to type and operate controls. \
+            Ask Friday what is on your screen, to open or switch apps and tabs, or to click and type for you. She works from what she sees on the screen. \
             Friday sees the screen with the pointer by default; ask to see another display by number. \
             When she clicks, the pointer glides there with an orange ring and pulses on the click; she works one step at a time \
             and looks at the screen after each step before the next. \
             Friday asks before sending messages, spending money, deleting things, changing account/security settings, \
             or doing something irreversible.
-            """,
-        "tasks": """
-            Ask Friday to do longer work in the background while you keep talking. Ask for task status or to cancel tasks. \
-            Hold right ⌥ and press Esc when you want to stop everything. Background tasks are distinct from the to-dos in Today.
             """,
         "today": """
             Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
@@ -118,7 +114,7 @@ enum Guide {
             """,
         "connections": """
             Friday registers herself as an MCP server in Claude Code, Codex, VS Code, Claude Desktop, and Cursor, so \
-            those apps can search her memory, read Today, hand her a task, or read your recent activity, activity \
+            those apps can search her memory, read Today, or read your recent activity, activity \
             search, snapshots, chronicle summaries, time reports, wiki, and About you profile. She also uses external \
             MCP servers: the Connections page in the Dashboard lists the ones found in your Claude configs plus any \
             you add, and their tools work by voice and in chat.

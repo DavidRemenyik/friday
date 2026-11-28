@@ -48,13 +48,11 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
-        case "steps": passed = await test.steps(mode: arguments.dropFirst().first ?? "")
+        case "steps": passed = await test.steps()
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
         case "memory-write": passed = await test.memoryWrite()
         case "memory-read": passed = await test.memoryRead()
-        case "worker": passed = await test.worker()
-        case "worker-cancel": passed = await test.workerCancel()
         case "soak": passed = await test.soak(seconds: Double(arguments.dropFirst().first ?? "") ?? 160)
         default:
             print("Unknown selftest '\(name)'")
@@ -111,14 +109,6 @@ final class Selftest {
             print("capture: \(seen.app) | \(seen.title) | \(seen.url) | focus \(seen.focusRole) | \(seen.content.count) characters")
         } else {
             print("capture: nothing (the front window is excluded, private or unreadable)")
-        }
-        if let app = arguments.dropFirst().first {
-            let find = arguments.dropFirst(2).first
-            let started = Date()
-            let ui = (Computer.shared.readUI(app: app, find: find)["ui"] as? String) ?? ""
-            let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
-            print("read_ui \(app)\(find.map { " find=\($0)" } ?? ""): \(ui.split(separator: "\n").count) lines, \(ui.count) characters, \(milliseconds) ms")
-            print(ui)
         }
         print("list_open: \(String(data: encodeJSON(Computer.shared.listOpen()), encoding: .utf8) ?? "")")
         print("accessibility: \(Computer.isTrusted)")
@@ -464,14 +454,14 @@ final class Selftest {
     private func action() async -> Bool {
         let marker = ProcessInfo.processInfo.environment["FRIDAY_MARKER"] ?? "FRIDAY-QA"
         guard await connect() else { return false }
-        agent.say("Open TextEdit, make a new empty document, and type exactly \(marker) into it. Do it yourself with your tools; do not delegate.")
+        agent.say("Open TextEdit, make a new empty document, and type exactly \(marker) into it.")
         guard await exchange(150) != nil else { return false }
         print("MARKER=\(marker)")
         return true
     }
 
-    private func steps(mode: String) async -> Bool {
-        let oversized = Tools.capped(["text": String(repeating: "a", count: 200_000)])
+    private func steps() async -> Bool {
+        let oversized = Tools.finished(["text": String(repeating: "a", count: 200_000)])
         let cappedSize = encodeJSON(oversized).count
         print("oversized result: 200000 characters in, \(cappedSize) bytes out")
 
@@ -522,7 +512,7 @@ final class Selftest {
 
         guard await connect() else { return false }
         let started = Date()
-        agent.say("A window titled Friday steps is on my screen. Follow its instructions one at a time until it shows a secret phrase, read me the phrase, then press Done. The window moves and its buttons change after every step. Do it yourself step by step; do not delegate.\(["image": " Work from the screen image only: do not use read_ui or press_element.", "coords": " Work from the screen image only and aim yourself: use click with coordinates; do not use read_ui, press_element or click_on."][mode] ?? "")")
+        agent.say("A window titled Friday steps is on my screen. Follow its instructions one at a time until it shows a secret phrase, read me the phrase, then press Done. The window moves and its buttons change after every step.")
         var replies = ""
         let deadline = Date().addingTimeInterval(240)
         while Date() < deadline, !replies.uppercased().contains(word) || fixture.isRunning {
@@ -638,43 +628,6 @@ final class Selftest {
         agent.say("What is my favourite code editor? Answer in one short sentence.")
         guard let reply = await exchange(60) else { return false }
         return reply.assistant.lowercased().contains("zed")
-    }
-
-    private func worker() async -> Bool {
-        guard await connect() else { return false }
-        agent.say("Use delegate_task to find out how many entries are in the /usr/share/dict directory using the shell. Tell me the number when the task is done.")
-        let finished = await wait(180) { if case .taskFinished = $0 { return true } else { return false } }
-        guard case .taskFinished(let job)? = finished else {
-            print("task never finished")
-            return false
-        }
-        print("task \(job.id): \(job.status): \(job.result)")
-        var announcement = ""
-        while let reply = await exchange(40) {
-            announcement = reply.assistant
-            if reply.user.isEmpty { break }
-        }
-        return job.status == "done" && !job.result.isEmpty && !announcement.isEmpty
-    }
-
-    private func workerCancel() async -> Bool {
-        let job = agent.workers.start(goal: "Run the shell command 'sleep 4' twelve times, one tool call at a time, then report done.")
-        let stepped = await wait(90) {
-            switch $0 {
-            case .taskStep(let job): return job.steps >= 2
-            case .taskFinished: return true
-            default: return false
-            }
-        }
-        guard case .taskStep? = stepped else {
-            print("worker did not reach two steps: \(job.status) \(job.result)")
-            return false
-        }
-        let stepsAtCancel = job.steps
-        agent.stopEverything()
-        let later = await wait(10) { if case .taskStep = $0 { return true } else { return false } }
-        print("status: \(job.status), steps at cancel: \(stepsAtCancel), steps now: \(job.steps), step after cancel: \(later != nil)")
-        return job.status == "cancelled" && later == nil && job.steps == stepsAtCancel
     }
 
     private func soak(seconds: Double) async -> Bool {

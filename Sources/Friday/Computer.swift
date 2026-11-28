@@ -64,134 +64,9 @@ final class Computer: @unchecked Sendable {
         return NSRunningApplication(processIdentifier: pid)
     }
 
-    private func bringToFront(_ name: String) -> String? {
-        guard !name.isEmpty else { return nil }
-        guard let target = runningApp(named: name) else { return "\(name) is not running; open it first" }
-        for attempt in 0..<20 {
-            if focusedApp()?.processIdentifier == target.processIdentifier { return nil }
-            if attempt == 0, let path = target.bundleURL?.path { _ = run(executable: "/usr/bin/open", arguments: [path], timeout: 10) }
-            usleep(100_000)
-        }
-        return "Could not bring \(name) to the front; \(focusedApp()?.localizedName ?? "another app") has the keyboard"
-    }
-
     private func keyboardResult() -> JSON {
         ["ok": true, "received_by": focusedApp()?.localizedName ?? "unknown"]
     }
-
-    func readUI(app name: String?, find: String?) -> JSON {
-        let target = name.flatMap { runningApp(named: $0) } ?? focusedApp()
-        guard let target else { return ["error": "No such app is running"] }
-        guard Computer.isTrusted else { return ["error": "Accessibility permission is not granted to Friday"] }
-
-        let application = AXUIElementCreateApplication(target.processIdentifier)
-        AXUIElementSetMessagingTimeout(application, 2)
-        let windows = (attribute(application, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        let focused = attribute(application, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
-        guard let root = focused ?? windows.first else {
-            return ["app": target.localizedName ?? "", "ui": "(no open window)"]
-        }
-
-        let needle = find?.lowercased()
-        var found: [String: AXUIElement] = [:]
-        var lines: [String] = []
-        var characters = 0
-        var notShown = 0
-        var visited = 0
-
-        func emit(_ line: String) {
-            lines.append(line)
-            characters += line.count + 1
-        }
-
-        func walk(_ element: AXUIElement, depth: Int, level: Int) {
-            guard visited < 3000, depth < 60 else { return }
-            visited += 1
-            let role = (attribute(element, kAXRoleAttribute) as? String) ?? ""
-            let title = Computer.oneLine((attribute(element, kAXTitleAttribute) as? String) ?? "")
-            let description = Computer.oneLine((attribute(element, kAXDescriptionAttribute) as? String) ?? "")
-            let rawValue = attribute(element, kAXValueAttribute)
-            let value = Computer.oneLine((rawValue as? String) ?? (rawValue as? NSNumber)?.stringValue ?? "")
-            let label = Computer.label(title: title, description: description)
-            var childLevel = level
-            if Computer.interactiveRoles.contains(role) || (role == "AXStaticText" && !value.isEmpty) || !label.isEmpty {
-                childLevel = level + 1
-                let matches = needle.map { label.lowercased().contains($0) || value.lowercased().contains($0) } ?? true
-                if matches && characters < Computer.readLimit {
-                    let reference = "e\(found.count + 1)"
-                    found[reference] = element
-                    var line = "\(String(repeating: " ", count: min(level, 6)))\(reference) \(role.replacingOccurrences(of: "AX", with: ""))"
-                    if !label.isEmpty { line += " \"\(label.prefix(70))\"" }
-                    if !value.isEmpty && value != label { line += " value=\"\(value.prefix(90))\"" }
-                    emit(line)
-                } else if matches {
-                    notShown += 1
-                }
-            }
-            let children = (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
-            for (child, skipped) in collapse(children, searching: needle != nil) {
-                if let child { walk(child, depth: depth + 1, level: childLevel) }
-                if skipped > 0 {
-                    emit("\(String(repeating: " ", count: min(childLevel, 6)))… \(skipped) more like these; read_ui with find to search them")
-                }
-            }
-        }
-
-        func collapse(_ children: [AXUIElement], searching: Bool) -> [(AXUIElement?, Int)] {
-            guard !searching, children.count > Computer.runLimit else { return children.map { ($0, 0) } }
-            let roles = children.map { (attribute($0, kAXRoleAttribute) as? String) ?? "" }
-            var counts: [String: Int] = [:]
-            roles.forEach { counts[$0, default: 0] += 1 }
-            var result: [(AXUIElement?, Int)] = []
-            var seen: [String: Int] = [:]
-            var skipped: [String: Int] = [:]
-            for (index, child) in children.enumerated() {
-                let role = roles[index]
-                seen[role, default: 0] += 1
-                let selected = (attribute(child, kAXValueAttribute) as? NSNumber)?.intValue == 1
-                    || (attribute(child, kAXSelectedAttribute) as? Bool) == true
-                if counts[role, default: 0] <= Computer.runLimit || seen[role, default: 0] <= Computer.runKeep || selected {
-                    result.append((child, 0))
-                } else {
-                    skipped[role, default: 0] += 1
-                }
-                if seen[role] == counts[role], let count = skipped[role], count > 0 {
-                    result.append((nil, count))
-                }
-            }
-            return result
-        }
-
-        walk(root, depth: 0, level: 0)
-        if notShown > 0 {
-            lines.append("(\(notShown) more not shown; call read_ui with find to narrow)")
-        }
-        if lines.isEmpty, let needle {
-            lines.append("(nothing matches \"\(needle)\")")
-        }
-
-        lock.lock()
-        elements = found
-        lock.unlock()
-        var result: JSON = [
-            "app": target.localizedName ?? "",
-            "window": (attribute(root, kAXTitleAttribute) as? String) ?? "",
-            "ui": lines.joined(separator: "\n"),
-        ]
-        let large = (attribute(root, kAXSizeAttribute)).map { value -> Bool in
-            var size = CGSize.zero
-            AXValueGetValue(value as! AXValue, .cgSize, &size)
-            return size.width * size.height > 300_000
-        } ?? false
-        if found.isEmpty || (large && found.count < 15) {
-            result["note"] = "This app shows little to accessibility. If what you need is not listed, it is hidden from read_ui: work from the screen image, click only what you can see in it, and look at the result before the next step."
-        }
-        return result
-    }
-
-    private static let readLimit = 6000
-    private static let runLimit = 12
-    private static let runKeep = 5
 
     private static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -201,21 +76,6 @@ final class Computer: @unchecked Sendable {
         if title.isEmpty || description.contains(title) { return description }
         if description.isEmpty || title.contains(description) { return title }
         return "\(title) / \(description)"
-    }
-
-    func pressElement(_ reference: String) -> JSON {
-        guard let element = element(reference) else { return Computer.staleReference }
-        if AXUIElementPerformAction(element, kAXPressAction as CFString) == .success { return ["ok": true] }
-        guard let center = center(of: element) else { return ["error": "Element cannot be pressed"] }
-        click(at: center, right: false, double: false)
-        return ["ok": true, "method": "click"]
-    }
-
-    func setText(_ reference: String, text: String) -> JSON {
-        guard let element = element(reference) else { return Computer.staleReference }
-        AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        let status = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFString)
-        return status == .success ? ["ok": true] : ["error": "Element does not accept text; use type_text instead"]
     }
 
     func click(x: Double, y: Double, right: Bool, double: Bool) -> JSON {
@@ -366,7 +226,7 @@ final class Computer: @unchecked Sendable {
 
     func switchTab(_ id: String) -> JSON {
         if id.hasPrefix("t") {
-            guard let tab = element(id) else { return Computer.staleReference }
+            guard let tab = element(id) else { return ["error": "Unknown tab id; call list_open again"] }
             guard AXUIElementPerformAction(tab, kAXPressAction as CFString) == .success else { return ["error": "Could not press that tab"] }
             if let window = attribute(tab, kAXWindowAttribute) { AXUIElementPerformAction(window as! AXUIElement, kAXRaiseAction as CFString) }
             runningApp(named: "Google Chrome")?.activate()
@@ -397,8 +257,7 @@ final class Computer: @unchecked Sendable {
         return ["error": output == "missing" ? "No Chrome tab \(id); call list_open again" : output]
     }
 
-    func typeText(_ text: String, app: String) -> JSON {
-        if let problem = bringToFront(app) { return ["error": problem] }
+    func typeText(_ text: String) -> JSON {
         let source = CGEventSource(stateID: .hidSystemState)
         for character in text {
             switch character {
@@ -437,7 +296,7 @@ final class Computer: @unchecked Sendable {
         return text
     }
 
-    func pressKeys(_ combination: String, app: String) -> JSON {
+    func pressKeys(_ combination: String) -> JSON {
         var flags: CGEventFlags = []
         var key: CGKeyCode?
         for part in combination.lowercased().split(separator: "+").map({ $0.trimmingCharacters(in: .whitespaces) }) {
@@ -453,7 +312,6 @@ final class Computer: @unchecked Sendable {
             }
         }
         guard let key else { return ["error": "No key in '\(combination)'"] }
-        if let problem = bringToFront(app) { return ["error": problem] }
         tap(key: key, flags: flags, source: CGEventSource(stateID: .hidSystemState))
         return keyboardResult()
     }
@@ -558,13 +416,6 @@ final class Computer: @unchecked Sendable {
             event?.post(tap: .cghidEventTap)
         }
     }
-
-    private static let staleReference: JSON = ["error": "Unknown element reference; call read_ui again"]
-
-    private static let interactiveRoles: Set<String> = [
-        "AXButton", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox",
-        "AXLink", "AXMenuItem", "AXMenuButton", "AXTab", "AXSlider", "AXSearchField", "AXDisclosureTriangle", "AXCell",
-    ]
 
     private static let keyCodes: [String: CGKeyCode] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,

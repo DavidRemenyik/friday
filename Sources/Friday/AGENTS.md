@@ -6,7 +6,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Task | Location | Notes |
 |------|----------|-------|
 | Add or change a tool | `Tools.swift` | see "Adding a tool" below |
-| Session-only tools | `Agent.swift` `perform` | `delegate_task`, `task_status`, `cancel_tasks`, `end_conversation`, `look_at_screen`, `ignore_audio` |
+| Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
 | Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
 | Text chat | `Chat.swift` (loop), `ChatWindow.swift` (`ChatPanel`) | uses `Tools.declarations(live: false)` |
@@ -29,7 +29,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 1. Declaration in `Tools.declarations(live:)` (live-only tools gated by the flag).
 2. Status label in the switch at the top of `Tools.swift`.
 3. Handler: device switch in `Tools.swift`, or `Agent.perform` for session-level tools.
-4. If it changes the screen, add it to `Tools.changesScreen` so Live gets a fresh frame.
+4. If it changes the screen, add it to `Tools.showsScreen` so Live gets a screenshot after it. Results go through `Tools.finished`: every one carries `status` (`ok` or `error`) and, when there is something to say, `message`.
 5. MCP exposure: a case in `MCPServer.swift` plus its client-facing text in `MCPRegistration.swift`.
 6. `Guide.swift` has its own topics; update the matching one.
 
