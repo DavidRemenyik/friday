@@ -221,11 +221,8 @@ function buildHome() {
   const inWork = (v) => v >= 0.2 && v <= 0.45;
   const slotAt = (v) => (v - 0.2) / 0.25 * items.length - 0.5;
   const move = (delta) => {
-    if (!gesture) {
-      const s = slotAt(target), up = Math.max(Math.floor(s + 0.01) + 1, 0), down = Math.min(Math.ceil(s - 0.01) - 1, lastIdx);
-      gesture = { anchor: inWork(target) ? Math.round(carouselAt(target)) : null, lo: down >= 0 ? centre(down) : 0, hi: up <= lastIdx ? centre(up) : 1 };
-    }
-    go(Math.max(gesture.lo, Math.min(gesture.hi, target + delta)));
+    gesture ??= { anchor: inWork(target) ? Math.round(carouselAt(target)) : null };
+    go(target + delta);
   };
   const settleSoon = () => {
     clearTimeout(settle);
@@ -235,7 +232,7 @@ function buildHome() {
       gesture = null;
       if (blocked() || !inWork(target)) return;
       const slot = slotAt(target), moved = anchor === null ? 0 : slot - anchor;
-      const next = Math.abs(moved) < 0.15 ? (anchor ?? Math.round(slot)) : moved > 0 ? Math.ceil(slot) : Math.floor(slot);
+      const next = anchor === null || Math.abs(moved) >= 1 ? Math.round(slot) : Math.abs(moved) < 0.08 ? anchor : anchor + Math.sign(moved);
       go(centre(Math.max(0, Math.min(lastIdx, next))));
     }, 160);
   };
