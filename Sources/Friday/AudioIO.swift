@@ -5,6 +5,11 @@ final class AudioIO {
     var onOutputLevel: (Float) -> Void = { _ in }
     var onPlaybackFinished: () -> Void = {}
     private(set) var cancelsEcho = false
+    let listenOnly: Bool
+
+    init(listenOnly: Bool = false) {
+        self.listenOnly = listenOnly
+    }
 
     private var engine = AVAudioEngine()
     private var player = AVAudioPlayerNode()
@@ -36,21 +41,20 @@ final class AudioIO {
         await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    func prepareIfAllowed() {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        do { try prepare() } catch { Log.write("audio: could not prepare: \(error.localizedDescription)") }
-    }
-
     func prepare() throws {
         guard !configured else { return }
-        do {
-            try configure(voiceProcessing: true)
-            cancelsEcho = true
-        } catch {
-            Log.write("audio: echo cancellation unavailable (\(error.localizedDescription)); muting the microphone while Friday speaks instead")
-            rebuild()
+        if listenOnly {
             try configure(voiceProcessing: false)
-            cancelsEcho = false
+        } else {
+            do {
+                try configure(voiceProcessing: true)
+                cancelsEcho = true
+            } catch {
+            Log.write("audio: echo cancellation unavailable (\(error.localizedDescription)); muting the microphone while Friday speaks instead")
+                rebuild()
+                try configure(voiceProcessing: false)
+                cancelsEcho = false
+            }
         }
         configured = true
         configurationWatch = NotificationCenter.default.addObserver(
@@ -120,9 +124,11 @@ final class AudioIO {
         if captureFormat.channelCount > 1 { converter.channelMap = [0] }
         let ratio = sendFormat.sampleRate / captureFormat.sampleRate
 
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
-        if outputFormat.sampleRate > 0, outputFormat.channelCount > 0 {
+        if !listenOnly {
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
+        }
+        if !listenOnly, outputFormat.sampleRate > 0, outputFormat.channelCount > 0 {
             let plainOutput = AVAudioFormat(standardFormatWithSampleRate: outputFormat.sampleRate, channels: outputFormat.channelCount)
             engine.connect(engine.mainMixerNode, to: engine.outputNode, format: plainOutput)
         }
@@ -147,13 +153,15 @@ final class AudioIO {
             self.onMicrophone(pcm, AudioIO.level(of: pcm))
         }
 
-        player.installTap(onBus: 0, bufferSize: 1024, format: playbackFormat) { [weak self] buffer, _ in
-            guard let self, let samples = buffer.floatChannelData?[0] else { return }
-            let count = Int(buffer.frameLength)
-            guard count > 0 else { return }
-            var energy: Float = 0
-            for index in 0..<count { energy += samples[index] * samples[index] }
-            self.onOutputLevel(min(1, (energy / Float(count)).squareRoot() * 5))
+        if !listenOnly {
+            player.installTap(onBus: 0, bufferSize: 1024, format: playbackFormat) { [weak self] buffer, _ in
+                guard let self, let samples = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                guard count > 0 else { return }
+                var energy: Float = 0
+                for index in 0..<count { energy += samples[index] * samples[index] }
+                self.onOutputLevel(min(1, (energy / Float(count)).squareRoot() * 5))
+            }
         }
 
         engine.prepare()
@@ -164,7 +172,7 @@ final class AudioIO {
         guard running else { return }
         running = false
         flush()
-        engine.stop()
+        rebuild()
     }
 
     var isPlaying: Bool { queued > 0 }

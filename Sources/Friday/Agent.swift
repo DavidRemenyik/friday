@@ -23,6 +23,7 @@ final class Agent {
 
     private let headless: Bool
     private let audio = AudioIO()
+    private let listener = AudioIO(listenOnly: true)
     private var audioStarted = false
     private var frames: Task<Void, Never>?
     private var toolWork: Task<Void, Never>?
@@ -72,7 +73,7 @@ final class Agent {
             self.observer(.taskStep(job))
         }
         workers.onFinished = { [weak self] job in self?.taskFinished(job) }
-        audio.onMicrophone = { [weak self] pcm, level in
+        let microphone: (Data, Float) -> Void = { [weak self] pcm, level in
             DispatchQueue.main.async {
                 guard let self else { return }
                 let echo = !self.audio.cancelsEcho && self.audio.isPlaying
@@ -80,15 +81,14 @@ final class Agent {
                 self.state.micLevel = heard ? level : 0
             }
         }
+        audio.onMicrophone = microphone
+        listener.onMicrophone = microphone
         audio.onOutputLevel = { [weak self] level in
             DispatchQueue.main.async { self?.state.outLevel = level }
         }
         audio.onPlaybackFinished = { [weak self] in self?.playbackFinished() }
         if !headless {
-            DispatchQueue.main.async { [weak self] in
-                self?.audio.prepareIfAllowed()
-                self?.listenForWakeWord()
-            }
+            DispatchQueue.main.async { [weak self] in self?.listenForWakeWord() }
         }
     }
 
@@ -97,9 +97,8 @@ final class Agent {
         recentAudio = Data()
         if Config.wakeWord || transcribing {
             listenForWakeWord()
-        } else if session == nil {
-            audio.stop()
-            audioStarted = false
+        } else {
+            listener.stop()
         }
     }
 
@@ -109,8 +108,7 @@ final class Agent {
         guard !headless, session == nil, Config.wakeWord || transcribing,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         do {
-            try audio.start()
-            audioStarted = true
+            try listener.start()
         } catch {
             Log.write("wake: microphone could not start: \(error.localizedDescription)")
             return
@@ -390,6 +388,7 @@ final class Agent {
                 guard let self, self.session != nil else { return }
                 do {
                     try self.audio.start()
+                    self.listener.stop()
                     Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
                 } catch {
                     Log.write("agent: audio start failed: \(error)")
