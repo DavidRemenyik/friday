@@ -603,7 +603,7 @@ final class Selftest {
     }
 
     private func chromeTabs() -> [(id: String, active: Bool, title: String)] {
-        (Computer.shared.listOpen()["chrome_tabs"] as? [String] ?? []).compactMap { line in
+        Computer.shared.chromeTabs().compactMap { line in
             guard line.hasPrefix("tab "), let colon = line.range(of: ": ") else { return nil }
             let head = line[line.index(line.startIndex, offsetBy: 4)..<colon.lowerBound]
             let end = line.range(of: " | ", options: .backwards)?.lowerBound ?? line.endIndex

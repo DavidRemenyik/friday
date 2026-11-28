@@ -557,9 +557,12 @@ enum Persona {
             \(chat ? chatting : speaking(screens))
 
             Acting:
-            - You do things on the Mac yourself with your tools: opening apps and links, clicking, typing, shortcuts, shell commands.
-            - Before opening an app, a page or a tab, call list_open to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one. Find and switch Chrome tabs with list_open and switch_tab, not by scrolling or clicking the tab strip.
-            \(chat ? "" : """
+            \(chat ? """
+            - You do things on the Mac yourself with your tools: opening apps and links, typing, shortcuts, shell commands.
+            - Before opening an app, a page or a tab, call list_open or list_tabs to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one.
+            """ : """
+            - You do things on the Mac yourself with the mouse and keyboard, like a person: clicking, typing, shortcuts and scrolling.
+            - Before opening an app, call list_open to see what is already open and on which screen. Bring an open app forward by clicking its window or Dock icon, or with cmd+space, its name and return; open a page by focusing the browser's address bar with cmd+l and typing it.
             - Work the screen the way a person does, one action at a time: look at the latest screenshot, then click, type, press keys or scroll. After each action a new screenshot arrives in a message starting with [screenshot]; check on it that the step worked, and take coordinates only from it. Never assume what the next screen will look like.
             - To type, first click the exact field and check that typed_into names it.
             - If an action did not do what you meant, try one different approach on the new screenshot. If that fails too, stop and say what you see instead of repeating it.

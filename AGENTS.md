@@ -37,7 +37,7 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + screen frames 
 - `doctor` prints `list_open` and captures each screen.
 - `scroll` and `open-apps` drive Friday on the user's real windows (`scroll` saves page screenshots to $TMPDIR; look at them, a playing clock alone also changes pixels). `open-apps` needs Chrome with two or more tabs and restores the active tab.
 - AppleScript `tell application "Google Chrome"` can hit a second Chrome instance (an automation browser) and see 0 windows; Chrome tabs then come from accessibility (titles only, ids like t3).
-- Chrome's full-screen vertical tab strip is not hit-testable through accessibility, and Friday aims poorly at the 56 pt strip; she uses list_open/switch_tab for tabs.
+- Chrome's full-screen vertical tab strip is not hit-testable through accessibility, and Friday aims poorly at the 56 pt strip; voice has no tab tools (user decision 2026-11-28: mouse and keyboard only, no open_app, open_url, switch_tab or run_shell), so she clicks tabs or uses shortcuts; text chat keeps those tools, with list_tabs for tab ids.
 
 ## Facts that cost time to learn
 - Live model `gemini-3.8-live` works only in `us-central1`; chat and memory models only on location `global`. Project comes from `gcloud config`.
