@@ -42,17 +42,18 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
+for (const name of ["alice", "bob", "generate-user"]) invites.approvals.add(`${name}@example.com`);
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, apiKey }),
+  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), apiKey }),
 });
 const keyed = server("test-value");
 const unkeyed = server();
 
-function sign(subject: string, audience = projectId, expiresIn = 3600, correctKey = true) {
+function sign(subject: string, audience = projectId, expiresIn = 3600, correctKey = true, verified = true) {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ auth_time: now })
+  return new SignJWT({ auth_time: now, email: `${subject}@Example.com`, email_verified: verified })
     .setProtectedHeader({ alg: "RS256", kid: "local" })
     .setIssuedAt(now)
     .setIssuer(issuer)
@@ -135,6 +136,26 @@ test("valid signed JWT reaches the missing-key gate on both POSTs", async () => 
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: { message: "Gemini API key is not configured" } });
   }
+});
+
+test("only approved, verified emails and owners reach Gemini; others are told they are on the list", async () => {
+  const waiting = await post(keyed.url, live, await sign("stranger"));
+  expect(waiting.status).toBe(403);
+  expect((await waiting.json()).error.message).toContain("on the list");
+  expect((await post(keyed.url, generate, await sign("stranger"), { model: "gemini-3.8-flash", body: {} })).status).toBe(403);
+  expect((await post(keyed.url, live, await sign("alice", projectId, 3600, true, false))).status).toBe(403);
+  expect((await post(keyed.url, live, await sign("owner"))).status).toBe(200);
+});
+
+test("access reports approval and puts unapproved callers on the waitlist", async () => {
+  const access = "/v1/access";
+  expect((await post(unkeyed.url, access)).status).toBe(401);
+  const approved = await post(unkeyed.url, access, await sign("alice"));
+  expect(await approved.json()).toEqual({ email: "alice@example.com", access: "approved" });
+  const waiting = await post(unkeyed.url, access, await sign("newcomer"));
+  expect(await waiting.json()).toEqual({ email: "newcomer@example.com", access: "waitlist" });
+  expect(invites.entries.get("newcomer@example.com")).toEqual({ email: "newcomer@example.com" });
+  expect(invites.approvals.has("newcomer@example.com")).toBe(false);
 });
 
 test("only one concurrent mint succeeds per UID, and another UID can mint", async () => {

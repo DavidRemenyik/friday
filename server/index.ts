@@ -9,9 +9,11 @@ const gemini = "https://generativelanguage.googleapis.com";
 const liveModel = "gemini-3.8-live";
 const generateModels = new Set(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
 
+export type Caller = { readonly uid: string; readonly email: string | null };
+
 export function firebaseVerifier(project: string, jwksURL: URL) {
   const jwks = createRemoteJWKSet(jwksURL);
-  return async (request: Request): Promise<string | null> => {
+  return async (request: Request): Promise<Caller | null> => {
     const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     if (!token || !project) return null;
     try {
@@ -26,7 +28,9 @@ export function firebaseVerifier(project: string, jwksURL: URL) {
           !payload.sub || payload.sub.length > 128 ||
           typeof payload.iat !== "number" || payload.iat > now ||
           typeof payload.auth_time !== "number" || payload.auth_time > now) return null;
-      return payload.sub;
+      const email = payload.email_verified === true && typeof payload.email === "string" &&
+        payload.email.length <= 254 ? payload.email.toLowerCase() : null;
+      return { uid: payload.sub, email };
     } catch {
       return null;
     }
@@ -57,6 +61,7 @@ type Gateway = {
   readonly jwksURL: URL;
   readonly quota: Quota;
   readonly invites: Invites;
+  readonly owners: ReadonlySet<string>;
   readonly limits: Readonly<Record<Meter, number>>;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
@@ -65,6 +70,15 @@ type Gateway = {
 export function gateway(config: Gateway) {
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
   const upstream = config.upstream ?? fetch;
+  const approvedUntil = new Map<string, number>();
+  const allowed = async (email: string | null) => {
+    if (!email) return false;
+    if (config.owners.has(email) || (approvedUntil.get(email) ?? 0) > Date.now()) return true;
+    if (!await config.invites.approved(email)) return false;
+    approvedUntil.set(email, Date.now() + 5 * 60_000);
+    return true;
+  };
+  const waitlisted = "Friday Cloud is invite-only and you're on the list. We'll email you when you're in.";
   const send = (path: string, body: unknown) => upstream(`${gemini}/${path}`, {
     method: "POST",
     headers: { "x-goog-api-key": config.apiKey ?? "", "content-type": "application/json" },
@@ -108,9 +122,29 @@ export function gateway(config: Gateway) {
       if (request.method === "POST") return open(await invite(request));
     }
     const meter = path === "/v1/live-token" ? "live" : path === "/v1/generate" ? "generate" : null;
-    if (!meter || request.method !== "POST") return fail("Not found", 404);
-    const uid = await verify(request);
-    if (!uid) return fail("Invalid or missing Firebase ID token", 401);
+    if ((!meter && path !== "/v1/access") || request.method !== "POST") return fail("Not found", 404);
+    const caller = await verify(request);
+    if (!caller) return fail("Invalid or missing Firebase ID token", 401);
+    if (!caller.email) return fail("Sign in with a verified email address", 403);
+    let access: boolean;
+    try {
+      access = await allowed(caller.email);
+    } catch {
+      return fail("Invite store unavailable", 503);
+    }
+    if (!meter) {
+      if (access) return json({ email: caller.email, access: "approved" });
+      try {
+        if (await config.quota.take(caller.uid, "invite", config.limits.invite)) {
+          await config.invites.add({ email: caller.email });
+        }
+      } catch {
+        return fail("Invite store unavailable", 503);
+      }
+      return json({ email: caller.email, access: "waitlist" });
+    }
+    if (!access) return fail(waitlisted, 403);
+    const uid = caller.uid;
     if (!config.apiKey) return fail("Gemini API key is not configured", 503);
 
     let generation: { model: string; body: Record<string, unknown> } | undefined;
@@ -181,6 +215,7 @@ if (import.meta.main) {
       jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
       quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
+      owners: new Set((env.OWNER_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean)),
       limits: {
         live: limit("LIVE_SESSIONS_PER_DAY", 10),
         generate: limit("GENERATE_CALLS_PER_DAY", 100),

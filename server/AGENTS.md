@@ -5,10 +5,11 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the website's invite form) |
+| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, `POST /v1/access`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
+| Approve invites | `approve.ts` | `bun approve.ts <email>...` sets `approved` on `fridayInvites` with the owner's gcloud login |
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run |
 | Invite requests | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` (collection `fridayInvites`, one document per email) on Cloud Run |
-| Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store |
+| Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it (the website's Get Friday) it shows Friday Cloud access and the DMG download (`download`) |
 | Tests | `gateway.test.ts` | local JWKS + fake Gemini upstream |
 | Deploy | `deploy.sh` | `gcloud run deploy --source`, service `friday-gateway`, us-central1 |
 | Owner-only setup | `README.md` | GCP/Firestore/IAM/secret commands |
@@ -22,7 +23,9 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 - Quota is per user per UTC day (`LIVE_SESSIONS_PER_DAY` 10, `GENERATE_CALLS_PER_DAY` 100); attempts count even when upstream fails.
 - `/v1/invite` needs no token and answers CORS preflight; it is capped per calling address (last `x-forwarded-for` entry) by `INVITES_PER_DAY` (5) through the same quota store. `site/main.js` holds the gateway URL it posts to.
 - Health is `/health`: Cloud Run reserves paths ending in `z`.
-- Service is public (`--no-invoker-iam-check`, required by the org policy); access control is the in-app Firebase check alone.
+- Service is public (`--no-invoker-iam-check`, required by the org policy); access control is the Firebase token plus the invite allowlist: `live-token` and `generate` need a verified email that is in `OWNER_EMAILS` or has `approved: true` in `fridayInvites` (approvals cached 5 min), else 403. `POST /v1/access` answers `{email, access: approved|waitlist}` and records a waitlist request.
+- Invite writes use an `updateMask`, so a repeat request never clears `approved`.
+- The sign-in page keeps the Firebase session in the browser; when it already has one, the app handoff still needs a click, so no other site can push a refresh token into a `friday://` launch.
 
 ## ANTI-PATTERNS
 - Never ship the Gemini key to the app; it lives only in Secret Manager (`friday-gemini-api-key`).
@@ -37,4 +40,5 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 cd server && bun test
 cd server && bun index.ts           # local, HOST 127.0.0.1, PORT 8080
 server/deploy.sh                    # owner only
+bun server/approve.ts a@b.com       # owner only: give Friday Cloud access
 ```

@@ -6,10 +6,13 @@ import Security
 final class Account: ObservableObject {
     static let shared = Account()
     @Published private(set) var email: String?
+    @Published private(set) var waitlisted = false
     var isSignedIn: Bool { refreshToken != nil }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
-        return isSignedIn ? "Friday free tier · Daily limits reset at midnight UTC." : "Sign in to use Friday’s free tier."
+        if !isSignedIn { return "Sign in to use Friday Cloud." }
+        return waitlisted ? "You’re on the Friday Cloud list. We’ll email you when you’re in." :
+            "Friday Cloud · Daily limits reset at midnight UTC."
     }
 
     private struct Credentials: Codable {
@@ -72,6 +75,18 @@ final class Account: ObservableObject {
         resetRefresh()
         refreshToken = nil
         email = nil
+        waitlisted = false
+    }
+
+    func checkAccess() {
+        guard isSignedIn else { return }
+        Task {
+            do {
+                waitlisted = decodeJSON(try await request("access", timeout: 20))?["access"] as? String == "waitlist"
+            } catch {
+                Log.write("account: access check failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func handle(url: URL) -> Bool {
@@ -90,6 +105,7 @@ final class Account: ObservableObject {
             resetRefresh()
             refreshToken = token
             self.email = email
+            checkAccess()
             return true
         } catch {
             Log.write("account: could not save sign-in to Keychain")

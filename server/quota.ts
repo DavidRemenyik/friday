@@ -51,13 +51,19 @@ export type Invite = { readonly email: string; readonly github?: string };
 
 export interface Invites {
   add(invite: Invite): Promise<void>;
+  approved(email: string): Promise<boolean>;
 }
 
 export class MemoryInvites implements Invites {
   readonly entries = new Map<string, Invite>();
+  readonly approvals = new Set<string>();
 
   async add(invite: Invite) {
     this.entries.set(invite.email, invite);
+  }
+
+  async approved(email: string) {
+    return this.approvals.has(email);
   }
 }
 
@@ -66,6 +72,17 @@ export class FirestoreInvites implements Invites {
 
   constructor(project: string) {
     this.database = `projects/${project}/databases/(default)`;
+  }
+
+  async approved(email: string) {
+    const read = await fetch(`${firestore}/${this.database}/documents/fridayInvites/${sha256(email)}`, {
+      headers: await firestoreHeaders(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (read.status === 404) return false;
+    if (!read.ok) throw new QuotaUnavailable("Invite read failed");
+    const doc = await read.json();
+    return doc.fields?.approved?.booleanValue === true && doc.fields?.email?.stringValue === email;
   }
 
   async add(invite: Invite) {
@@ -80,6 +97,7 @@ export class FirestoreInvites implements Invites {
             github: { stringValue: invite.github ?? "" },
             requestedAt: { timestampValue: new Date().toISOString() },
           } },
+          updateMask: { fieldPaths: ["email", "github", "requestedAt"] },
         }],
       }),
     });

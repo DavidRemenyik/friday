@@ -51,6 +51,7 @@ final class Onboarding {
             save()
         }
         if progress.memoryAllowed && !progress.memorySeeded { seedAfterConsent() }
+        if isNeeded { Account.shared.checkAccess() }
         if isNeeded && progress.splashShown != true {
             progress.splashShown = true
             save()
@@ -120,7 +121,8 @@ final class Onboarding {
     private func refresh(mic: AVAuthorizationStatus, screen: Bool, accessibility: Bool, project: String) {
         guard let state, isNeeded else { return }
         let signedIn = isSignedIn()
-        let account = signedIn || !project.isEmpty
+        let waiting = signedIn && project.isEmpty && Account.shared.waitlisted
+        let account = (signedIn && !waiting) || !project.isEmpty
         let memory = progress.steps["memory"] == true
         let ready = mic == .authorized && screen && accessibility && account && memory
         let rows = [
@@ -128,8 +130,8 @@ final class Onboarding {
                            actionTitle: mic == .authorized ? nil : mic == .notDetermined ? "Allow" : "Open Settings"),
             permission("screen", "Screen Recording", screen),
             permission("accessibility", "Accessibility", accessibility),
-            OnboardingItem(id: "account", title: "Account", detail: "",
-                           done: account, actionTitle: account ? nil : "Sign in"),
+            OnboardingItem(id: "account", title: waiting ? "On the Friday Cloud list" : "Account", detail: "",
+                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in"),
             OnboardingItem(id: "memory", title: progress.memoryAllowed ? "Getting to know you…" : "Remember your name?", detail: "", done: memory,
                            actionTitle: memory || progress.memoryAllowed ? nil : "Yes")
         ]
@@ -182,7 +184,7 @@ final class Onboarding {
                 AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             } else { openSettings("Privacy_Accessibility") }
         case "account":
-            if !isSignedIn(), Config.project.isEmpty { signIn() }
+            if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
         case "memory", "memory-skip":
             chooseMemory(allow: id == "memory")
         case _ where id.hasPrefix("lesson-"):
