@@ -41,20 +41,11 @@ final class Account: ObservableObject {
     private var refresh: Task<String, Error>?
     private var generation = 0
 
-    private static var keychain: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Friday",
-            kSecAttrAccount as String: "firebase-refresh-token",
-        ]
-    }
+    private let file: URL
 
-    private init() {
-        var query = Self.keychain
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-           let data = item as? Data,
+    private init(file: URL = Config.home.appendingPathComponent("account.json")) {
+        self.file = file
+        if let data = try? Data(contentsOf: file),
            let saved = try? JSONDecoder().decode(Credentials.self, from: data) {
             refreshToken = saved.refreshToken
             email = saved.email
@@ -75,9 +66,8 @@ final class Account: ObservableObject {
     }
 
     func signOut() {
-        let status = SecItemDelete(Self.keychain as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            Log.write("account: Keychain sign-out failed (\(status))")
+        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {} catch {
+            Log.write("account: sign-out failed: \(error.localizedDescription)")
             return
         }
         pendingState = nil
@@ -137,7 +127,7 @@ final class Account: ObservableObject {
             checkAccess()
             return true
         } catch {
-            Log.write("account: could not save sign-in to Keychain")
+            Log.write("account: could not save the sign-in: \(error.localizedDescription)")
             return false
         }
     }
@@ -218,12 +208,20 @@ final class Account: ObservableObject {
 
     private func store(_ credentials: Credentials) throws {
         let data = try JSONEncoder().encode(credentials)
-        let attributes = [kSecValueData as String: data]
-        var status = SecItemUpdate(Self.keychain as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            let query = Self.keychain.merging(attributes) { _, new in new }
-            status = SecItemAdd(query as CFDictionary, nil)
+        guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw FridayError("Could not write \(file.lastPathComponent)")
         }
-        guard status == errSecSuccess else { throw FridayError("Could not save Friday sign-in (\(status))") }
+    }
+
+    static func selftest() -> Bool {
+        let file = Config.home.appendingPathComponent("account-selftest-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let account = Account(file: file)
+        guard !account.isSignedIn, (try? account.store(Credentials(refreshToken: "token", email: "a@b.c"))) != nil else { return false }
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        let reloaded = Account(file: file)
+        guard mode == 0o600, reloaded.isSignedIn, reloaded.email == "a@b.c" else { return false }
+        reloaded.signOut()
+        return !reloaded.isSignedIn && !FileManager.default.fileExists(atPath: file.path)
     }
 }
