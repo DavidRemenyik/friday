@@ -151,9 +151,15 @@ private struct PracticeField: View {
 @MainActor
 public enum Splash {
     private static var windows: [NSWindow] = []
+    private static let font: Void = {
+        if let url = Bundle.main.url(forResource: "Doto-latin", withExtension: "woff2") {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }()
 
     public static func show(completion: @escaping () -> Void = {}) {
         guard windows.isEmpty else { return }
+        _ = font
         for screen in NSScreen.screens {
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isOpaque = false
@@ -191,10 +197,10 @@ private struct SplashView: View {
         ZStack {
             Color.black.opacity(dark ? 0.86 : 0)
             Text("FRIDAY")
-                .font(.system(size: 104, weight: .bold).width(.expanded))
-                .tracking(shown ? 18 : 42)
-                .foregroundStyle(.white)
-                .shadow(color: IslandTheme.Colors.accentSystemLight.opacity(shown ? 0.55 : 0), radius: 28)
+                .font(.custom("Doto-Black", size: 120))
+                .tracking(shown ? -8.4 : 24)
+                .foregroundStyle(Color(white: 0.9))
+                .shadow(color: Color(white: 0.9).opacity(shown ? 0.7 : 0), radius: 14)
                 .opacity(shown ? 1 : 0)
                 .blur(radius: shown ? 0 : 14)
                 .scaleEffect(shown ? 1 : 0.94)

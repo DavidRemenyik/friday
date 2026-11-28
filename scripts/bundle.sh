@@ -12,6 +12,7 @@ BIN="$(swift build -c release --show-bin-path)/Friday"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
+cp site-v2/fonts/Doto-latin.woff2 site-v2/fonts/Doto-OFL.txt "$APP/Contents/Resources/"
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
