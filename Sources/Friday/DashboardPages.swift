@@ -236,6 +236,7 @@ struct HomePage: View {
         switch Config.mode {
         case .account: return "Friday Account"
         case .developer: return "Developer Mode"
+        case .local: return "Local (on this Mac)"
         case nil: return "Not Configured"
         }
     }
@@ -244,7 +245,8 @@ struct HomePage: View {
         switch Config.mode {
         case .account: return account.email ?? "Signed in to Friday’s free tier"
         case .developer: return "Google Cloud project: \(Config.project)"
-        case nil: return "Sign in for free or set a gcloud project to talk with Friday."
+        case .local: return "\(Config.localModel) at \(Config.localURL.absoluteString)"
+        case nil: return "Start a local model, sign in, or set a gcloud project to talk with Friday."
         }
     }
 

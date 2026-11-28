@@ -14,7 +14,7 @@ final class Agent {
 
     var observer: (Notice) -> Void = { _ in }
     let state = AppState.shared
-    private(set) var session: LiveSession?
+    private(set) var session: (any VoiceSession)?
     private(set) var audioBytesReceived = 0
     private(set) var framesSent = 0
 
@@ -82,6 +82,7 @@ final class Agent {
         audio.onPlaybackFinished = { [weak self] in self?.playbackFinished() }
         if !headless {
             DispatchQueue.main.async { [weak self] in self?.listenForWakeWord() }
+            if Config.mode == .local { Task { await LocalSession.prime() } }
         }
     }
 
@@ -218,7 +219,11 @@ final class Agent {
         }
         let field = fieldApp.map { "\n\nThis conversation began with the talk key held in a text field in \($0). Unless the user clearly asks for something else, what they say is what belongs in that field: write it the way they would (their language and tone, without filler words, as a reply if they describe one), type it there with type_text, never press return or send, and confirm in a few words." } ?? ""
         fieldApp = nil
-        let session = LiveSession(instruction: Persona.instruction() + field, declarations: Tools.declarations(live: true))
+        let instruction = Persona.instruction() + field
+        let declarations = Tools.declarations(live: true)
+        let session: any VoiceSession = Config.mode == .local
+            ? LocalSession(instruction: instruction, declarations: declarations)
+            : LiveSession(instruction: instruction, declarations: declarations)
         session.holdsTurns = { [weak self] in
             guard let self else { return false }
             return self.pushToTalk || (self.keyHeld && !self.activeAtPress)
@@ -344,7 +349,7 @@ final class Agent {
             heard += text
             lastActivityAt = Date()
             state.caption = String(heard.suffix(120))
-            if toolWork == nil { state.phase = .listening }
+            if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
             said += text
             state.caption = String(said.suffix(120))
@@ -396,6 +401,7 @@ final class Agent {
     }
 
     private func sendScreen() {
+        guard session?.wantsAutomaticFrames != false else { return }
         frames?.cancel()
         frames = Task { [weak self] in
             guard let jpeg = await self?.capture(maxWidth: 1280, quality: 0.6), !Task.isCancelled else { return }
@@ -437,7 +443,20 @@ final class Agent {
         guard let input = lastInputAt, input != timedInputAt else { return }
         timedInputAt = input
         let total = Int(Date().timeIntervalSince(input) * 1000)
-        Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(Int(toolTime * 1000)) ms of that in tools)")
+        let toolMs = Int(toolTime * 1000)
+        Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(toolMs) ms of that in tools)")
+        if Config.mode != .local {
+            var phases: [LatencyTracker.Phase] = []
+            if toolMs > 0 {
+                let netBefore = max(0, (total - toolMs) / 2)
+                phases.append(.init(kind: .cloud, startMs: 0, durationMs: max(1, netBefore)))
+                phases.append(.init(kind: .tools, startMs: netBefore, durationMs: toolMs))
+                phases.append(.init(kind: .cloud, startMs: netBefore + toolMs, durationMs: max(1, total - netBefore - toolMs)))
+            } else {
+                phases.append(.init(kind: .cloud, startMs: 0, durationMs: max(1, total)))
+            }
+            LatencyTracker.shared.record(.init(mode: "cloud", model: Config.liveModel, prompt: heard, totalMs: total, phases: phases))
+        }
         toolTime = 0
         observer(.firstSound(milliseconds: total))
     }

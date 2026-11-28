@@ -30,6 +30,8 @@ final class Selftest {
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
+        case "local": passed = await LocalSession.selftest()
+        case "local-routing": passed = LocalSession.routingSelftest()
         case "capture": passed = await Capture.selftest()
         case "capture-live": passed = await Capture.liveSelftest()
         case "writer": passed = await Writer.selftest()

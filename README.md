@@ -117,7 +117,7 @@ Screen frames go to Live only when a conversation opens, when speech starts afte
 
 ## 🚀 Quick start
 
-**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and either a Google Cloud project or a Friday gateway account.
+**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and a local model server, Google Cloud project, or Friday gateway account.
 
 ```bash
 git clone https://github.com/kristianvast/friday.git
@@ -149,6 +149,20 @@ The project needs Vertex AI enabled. The voice model `gemini-3.8-live` runs in `
 <summary><b>🛡️ Friday gateway</b> (sign in, no Cloud project)</summary>
 
 Sign in from the app. The gateway in [`server/`](server/) verifies a Firebase ID token, meters a daily quota and calls Gemini with a server-held key, so no key ever ships in the app. See [`server/README.md`](server/README.md) to run your own.
+
+</details>
+
+<details>
+<summary><b>💻 Local, on this Mac</b> (no cloud account)</summary>
+
+Friday uses an MLX model server on `127.0.0.1`, Parakeet for speech to text, and Kokoro for speech out. Local mode is the default when no account or gcloud project is configured.
+
+```bash
+bash scripts/local-server.sh                    # downloads Qwen3.5-9B (4-bit, about 6 GB) on first run
+FRIDAY_HOME=/tmp/friday-check FRIDAY_REGISTER_HOME=/tmp/friday-register swift run Friday --selftest local
+```
+
+Set `FRIDAY_LOCAL=1` to force local mode, `FRIDAY_LOCAL=0` to disable it, `FRIDAY_LOCAL_URL` for another OpenAI-compatible text endpoint, `FRIDAY_LOCAL_VISION_URL` for a vision endpoint, and `FRIDAY_LOCAL_MODEL` for a different model. Both endpoints must be running for screen-based tasks. Friday requests screenshots after screen actions and when it needs a fresh look; it does not stream the screen continuously in local mode.
 
 </details>
 

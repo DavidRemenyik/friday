@@ -38,6 +38,7 @@ actor GoogleAuth {
 
 enum Vertex {
     static func generate(model: String, body: JSON, timeout: Double = 120) async throws -> JSON {
+        if await Config.mode == .local { return try await LocalLLM.generate(body: body, timeout: timeout) }
         if await Config.mode == .account {
             let data = try await Account.shared.request("generate", body: encodeJSON(["model": model, "body": body]), timeout: timeout)
             guard let reply = decodeJSON(data) else {

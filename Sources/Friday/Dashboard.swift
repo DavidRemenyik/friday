@@ -236,6 +236,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case aboutYou
     case reminders
     case connections
+    case local
     case privacy
     case account
     case help
@@ -253,6 +254,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .aboutYou: return "About you"
         case .reminders: return "Reminders"
         case .connections: return "Connections"
+        case .local: return "Local Models"
         case .privacy: return "Privacy & Permissions"
         case .account: return "Account"
         case .help: return "Help"
@@ -270,6 +272,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .aboutYou: return "Your editable profile refreshed weekly from your activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
+        case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Manage your Friday free-tier sign-in or Google Cloud developer project."
         case .help: return "The basics. Ask Friday for anything else."
@@ -287,6 +290,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .aboutYou: return "person.text.rectangle"
         case .reminders: return "bell.badge"
         case .connections: return "point.3.connected.trianglepath.dotted"
+        case .local: return "cpu"
         case .privacy: return "hand.raised"
         case .account: return "person.crop.circle"
         case .help: return "questionmark.circle"
@@ -461,6 +465,7 @@ private struct DashboardRootView: View {
                 sidebarButton(.voice)
                 sidebarButton(.appearance)
                 sidebarButton(.connections)
+                sidebarButton(.local)
                 sidebarButton(.privacy)
                 sidebarButton(.account)
                 sidebarButton(.help)
@@ -573,6 +578,8 @@ private struct DashboardRootView: View {
             RemindersPage()
         case .connections:
             ConnectionsPage(preview: model.previewConnections)
+        case .local:
+            LocalPage()
         case .privacy:
             PrivacyPage()
         case .account:
@@ -692,6 +699,7 @@ enum DashboardSelftest {
             (.aboutYou, "dashboard-about-you.png"),
             (.reminders, "dashboard-reminders.png"),
             (.connections, "dashboard-connections.png"),
+            (.local, "dashboard-local.png"),
             (.privacy, "dashboard-privacy.png"),
             (.account, "dashboard-account.png"),
             (.help, "dashboard-help.png"),
@@ -701,7 +709,7 @@ enum DashboardSelftest {
             guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
         }
         DashboardWindow.shared.close()
-        return shots.count == 17
+        return shots.count == 18
     }
 
     private static func seedScratchState() async {

@@ -17,7 +17,61 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
-    enum Mode { case account, developer }
+    enum Mode { case account, developer, local }
+
+    static var localEnabled: Bool {
+        if let forced = ProcessInfo.processInfo.environment["FRIDAY_LOCAL"] { return forced != "0" }
+        return UserDefaults.standard.object(forKey: "localMode") as? Bool ?? false
+    }
+
+    static var localURL: URL {
+        let text = ProcessInfo.processInfo.environment["FRIDAY_LOCAL_URL"]
+            ?? UserDefaults.standard.string(forKey: "localURL") ?? "http://127.0.0.1:8080/v1"
+        return URL(string: text) ?? URL(string: "http://127.0.0.1:8080/v1")!
+    }
+
+    static var localVisionURL: URL {
+        let text = ProcessInfo.processInfo.environment["FRIDAY_LOCAL_VISION_URL"]
+            ?? UserDefaults.standard.string(forKey: "localVisionURL") ?? "http://127.0.0.1:8081/v1"
+        return URL(string: text) ?? URL(string: "http://127.0.0.1:8081/v1")!
+    }
+
+    static var localModel: String {
+        ProcessInfo.processInfo.environment["FRIDAY_LOCAL_MODEL"]
+            ?? UserDefaults.standard.string(forKey: "localModel") ?? "mlx-community/Qwen3.5-9B-4bit"
+    }
+
+    static var localVisionModel: String {
+        ProcessInfo.processInfo.environment["FRIDAY_LOCAL_VISION_MODEL"]
+            ?? UserDefaults.standard.string(forKey: "localVisionModel") ?? "mlx-community/Qwen3.5-2B-4bit"
+    }
+
+    static var localVisionResolution: String {
+        ProcessInfo.processInfo.environment["FRIDAY_LOCAL_VISION_RESOLUTION"]
+            ?? UserDefaults.standard.string(forKey: "localVisionResolution") ?? "auto"
+    }
+
+    static func visionMaxWidth(for request: String) -> Double {
+        if let fixed = Double(localVisionResolution), fixed >= 320, fixed <= 2560 {
+            return fixed
+        }
+        let lower = request.lowercased()
+        let detailKeywords = [
+            "read", "error", "code", "text", "line", "click", "button",
+            "small", "tiny", "number", "table", "email", "message",
+            "diff", "log", "terminal", "url", "link", "type", "spell",
+        ]
+        return detailKeywords.contains { lower.contains($0) } ? 1024 : 768
+    }
+
+    static var localVoice: String {
+        ProcessInfo.processInfo.environment["FRIDAY_LOCAL_VOICE"]
+            ?? UserDefaults.standard.string(forKey: "localVoice") ?? "af_heart"
+    }
+
+    static var localThinking: Bool {
+        ProcessInfo.processInfo.environment["FRIDAY_LOCAL_THINK"] == "1"
+    }
 
     static var gatewayURL: URL? {
         guard let value = UserDefaults.standard.string(forKey: "gatewayURL")
@@ -36,8 +90,12 @@ enum Config {
     }
 
     @MainActor static var mode: Mode? {
+        if localEnabled { return .local }
         if gatewayURL != nil, Account.shared.isSignedIn { return .account }
-        return project.isEmpty ? nil : .developer
+        if !project.isEmpty { return .developer }
+        if ProcessInfo.processInfo.environment["FRIDAY_LOCAL"] == "0"
+            || UserDefaults.standard.object(forKey: "localMode") as? Bool == false { return nil }
+        return .local
     }
 
     static let home: URL = {

@@ -139,10 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Log.write("app: quitting")
         Connections.shared.shutdown()
+        LocalServer.shared.stop()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IslandController.shared.install(state: agent.state)
+        if Config.mode == .local, LocalServer.autoStart { Task { await LocalServer.shared.startIfNeeded() } }
 
         let menu = NSMenu()
         menu.delegate = self
@@ -282,7 +284,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.keyEquivalentModifierMask = modifiers
         item.target = self
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
         return item
     }
 

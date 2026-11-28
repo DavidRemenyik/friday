@@ -420,7 +420,7 @@ struct IslandPalette {
         primaryButtonText: Color.white,
         accentSystem: Color(red: 0.0, green: 0.48, blue: 0.84),
         accentSystemLight: Color(red: 0.06, green: 0.56, blue: 0.90),
-        accentThinking: Color(red: 0.32, green: 0.35, blue: 0.84),
+        accentThinking: Color(red: 0.90, green: 0.44, blue: 0.06),
         accentVoice: Color(red: 0.82, green: 0.48, blue: 0.0),
         accentVoiceLight: Color(red: 0.92, green: 0.60, blue: 0.06),
         accentError: Color(red: 0.82, green: 0.14, blue: 0.22),
@@ -596,7 +596,7 @@ enum IslandTheme {
 
         static let accentSystem = Color(red: 0.22, green: 0.74, blue: 0.97)
         static let accentSystemLight = Color(red: 0.56, green: 0.87, blue: 1.0)
-        static let accentThinking = Color(red: 0.51, green: 0.55, blue: 0.98)
+        static let accentThinking = Color(red: 1.0, green: 0.55, blue: 0.14)
         static let accentVoice = Color(red: 0.98, green: 0.75, blue: 0.19)
         static let accentVoiceLight = Color(red: 1.0, green: 0.91, blue: 0.62)
         static let accentError = Color(red: 0.96, green: 0.28, blue: 0.36)

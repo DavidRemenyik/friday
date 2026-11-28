@@ -119,7 +119,7 @@ final class Onboarding {
         guard let state, isNeeded else { return }
         let signedIn = isSignedIn()
         let waiting = signedIn && project.isEmpty && Account.shared.waitlisted
-        let account = (signedIn && !waiting) || !project.isEmpty
+        let account = (signedIn && !waiting) || !project.isEmpty || Config.mode == .local
         let ready = mic == .granted && screen == .granted && accessibility == .granted && account
         let rows = [
             permission(.microphone, mic),
@@ -155,7 +155,9 @@ final class Onboarding {
             case .missing: Permissions.shared.request(kind)
             }
         case "account":
-            if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
+            if Config.project.isEmpty, Config.mode != .local {
+                isSignedIn() ? Account.shared.checkAccess() : signIn()
+            }
         case _ where id.hasPrefix("lesson-"):
             noteGesture(String(id.dropFirst("lesson-".count)))
             return
@@ -213,7 +215,10 @@ final class Onboarding {
         onboarding.state = state
         onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, project: "")
         onboarding.noteGesture("tap")
-        guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
+        let expected = Config.mode == .local
+            ? ["microphone", "screen", "accessibility"]
+            : ["microphone", "screen", "accessibility", "account"]
+        guard onboarding.isNeeded, state.onboarding.map(\.id) == expected,
               state.onboardingLesson.isEmpty, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, project: "test-project")
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",

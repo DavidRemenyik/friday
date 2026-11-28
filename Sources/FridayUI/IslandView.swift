@@ -282,7 +282,7 @@ struct IslandRootView: View {
                 if accentColor != .clear && !model.isComposing {
                     shape.fill(
                         RadialGradient(
-                            colors: [accentColor.opacity(state.phase == .error ? 0.16 : 0.10), Color.clear],
+                            colors: [accentColor.opacity(state.phase == .thinking ? 0.22 : (state.phase == .error ? 0.16 : 0.10)), Color.clear],
                             center: .center,
                             startRadius: 2,
                             endRadius: max(layout.dropWidth, layout.dropHeight) * 0.55
