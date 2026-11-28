@@ -137,6 +137,7 @@ function buildHome() {
     <div class="ov intro" aria-hidden="true">
       <div class="intro-name"><strong>Friday</strong><p><span>// The voice computer</span><span>©2026</span></p></div>
       <p class="intro-tag">${$("#tagline").textContent}</p>
+      <div class="scroll-cue"><span>Scroll</span><i></i><small>0${items.length} features below</small></div>
     </div>`);
   const work = el(`
     <nav class="ov work" aria-labelledby="work-nav">
@@ -183,6 +184,7 @@ function buildHome() {
   };
   const sceneName = (v) => v < 0.16 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
   const activeAt = (v) => Math.max(0, Math.min(items.length - 1, Math.floor((v - 0.2) / 0.25 * items.length)));
+  const carouselAt = (v) => Math.max(0, Math.min(items.length - 1, (v - 0.2) / 0.25 * items.length - 0.5));
 
   let target = 0, current = 0, active = -1, open = null, running = false;
   const buttons = $$("button", work);
@@ -194,8 +196,8 @@ function buildHome() {
     if (next !== active) {
       active = next;
       buttons.forEach((button, i) => button.setAttribute("aria-current", String(i === active)));
-      scene?.setActiveScreen(active);
     }
+    scene?.setActiveScreen(carouselAt(current));
     scene?.setProgress(toScene(current));
     const lift = Math.min(current / 0.14, 1);
     intro.style.setProperty("--lift", (lift * innerHeight * 0.45).toFixed(1));

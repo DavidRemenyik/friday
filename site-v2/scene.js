@@ -902,12 +902,7 @@ function buildWorkSection(screens, screenTextures, disposables) {
     floorMesh.position.y = isPortrait ? -5.1 : -3.55;
     const count = entries.length;
     for (let i = 0; i < count; i++) {
-      let delta = i - carouselPos;
-      if (count > 2) {
-        const half = count * 0.5;
-        while (delta > half) delta -= count;
-        while (delta < -half) delta += count;
-      }
+      const delta = i - carouselPos;
 
       const { holder, mat } = entries[i];
       const absD = Math.abs(delta);
@@ -2660,7 +2655,7 @@ export function mountScene(canvas, options = {}) {
     },
     setActiveScreen(i) {
       const maxIdx = Math.max(screens.length - 1, 0);
-      activeScreen = clamp(Math.round(Number(i) || 0), 0, maxIdx);
+      activeScreen = clamp(Number(i) || 0, 0, maxIdx);
       requestRender();
     },
     setOpenScreen(i) {

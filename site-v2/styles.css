@@ -148,6 +148,15 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
 .intro-name { color: #e6e6e6; text-shadow: var(--glow); }
 .intro-name strong { display: block; font-size: 2rem; font-weight: 900; line-height: .72; padding: .35rem 0 .7rem; }
 .intro-name p { display: flex; justify-content: space-between; gap: 2rem; font-size: .8rem; font-weight: 500; line-height: .66; color: rgb(230 230 230 / .6); }
+.scroll-cue { position: absolute; left: 50%; bottom: 1.8rem; transform: translateX(-50%); display: grid; justify-items: center; gap: .55rem; color: rgb(230 230 230 / .85); text-shadow: var(--glow); }
+.scroll-cue span { font-size: .8rem; font-weight: 900; line-height: 1; letter-spacing: .2em; padding-left: .2em; animation: cue-flicker 3.2s steps(1) infinite; }
+.scroll-cue small { font-size: .62rem; font-weight: 700; line-height: 1; color: var(--ink-dim); margin-top: .35rem; }
+.scroll-cue i { position: relative; width: 1px; height: 3.4rem; background: repeating-linear-gradient(rgb(255 255 255 / .45) 0 2px, transparent 2px 5px); }
+.scroll-cue i::before { content: ""; position: absolute; left: -.15rem; top: 0; width: .3rem; height: .3rem; background: var(--ok); box-shadow: 0 0 .5rem var(--ok); animation: cue-drop 1.9s cubic-bezier(.6, 0, .3, 1) infinite; }
+.scroll-cue i::after { content: ""; position: absolute; left: -.2rem; bottom: -.45rem; border: .2rem solid transparent; border-top-color: var(--ink); animation: cue-nudge 1.9s cubic-bezier(.6, 0, .3, 1) infinite; }
+@keyframes cue-drop { 0% { translate: 0 0; opacity: 0; } 15%, 75% { opacity: 1; } 100% { translate: 0 3.1rem; opacity: 0; } }
+@keyframes cue-nudge { 0%, 70%, 100% { translate: 0 0; } 85% { translate: 0 .25rem; } }
+@keyframes cue-flicker { 0%, 100% { opacity: 1; } 92% { opacity: .3; } 94% { opacity: 1; } 96% { opacity: .5; } }
 .intro-tag { width: 14.75rem; font-size: 1.15rem; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; text-align: right; text-wrap: balance; text-shadow: 0 0 .25rem rgb(255 255 255 / .7); }
 
 .work { left: 0; right: 0; top: 49.2%; padding: 0 var(--edge); color: #000; transform: translateY(-1rem); }
@@ -278,7 +287,8 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
   .footer { grid-template-columns: auto 1fr auto; font-size: .62rem; gap: .6rem; padding-bottom: 1rem; }
   .footer > :nth-child(2) { text-align: center; }
 
-  .intro { align-items: flex-end; padding-bottom: 1.4rem; }
+  .intro { align-items: flex-end; padding-bottom: 9.5rem; }
+  .scroll-cue { bottom: 1.4rem; }
   .intro-name { display: none; }
   .intro-tag { width: 100%; font-size: 1.6rem; line-height: 1.1; text-align: left; }
   .work { top: auto; bottom: 0; transform: none; padding: 1rem var(--edge) 1.2rem; background: rgb(255 255 255 / .9); }
