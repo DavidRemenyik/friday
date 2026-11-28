@@ -18,6 +18,7 @@ drives your apps, writes in any text field, and remembers - all from one key.
 ![Gemini Live](https://img.shields.io/badge/Gemini-Live-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)
 ![Local first](https://img.shields.io/badge/memory-local%20first-2ea44f?style=for-the-badge)
 ![MCP](https://img.shields.io/badge/MCP-server%20%2B%20client-8A2BE2?style=for-the-badge)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=for-the-badge)](LICENSE)
 
 <br>
 
@@ -224,7 +225,9 @@ swift run IslandDemo --phase listening --edge notch --hover
 
 <div align="center">
 
-**[Website](https://friday.vastveit.dev)** · **[Contributing](CONTRIBUTING.md)** · **[Gateway](server/README.md)** · **[Code map](Sources/Friday/AGENTS.md)**
+**[Website](https://friday.vastveit.dev)** · **[Contributing](CONTRIBUTING.md)** · **[Security](SECURITY.md)** · **[Gateway](server/README.md)** · **[Code map](Sources/Friday/AGENTS.md)**
+
+<sub>Licensed under [Apache 2.0](LICENSE). Contributions are made under the [CLA](CLA.md).</sub>
 
 <br>
 

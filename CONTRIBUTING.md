@@ -20,6 +20,20 @@ Friday is deliberately **slim**. Before you open a PR, check it against these:
 
 ---
 
+## ✍️ License and CLA
+
+Friday is licensed under the [Apache License 2.0](LICENSE). Before your first pull request can be merged, you sign the [Contributor License Agreement](CLA.md) once:
+
+1. Open your pull request. The CLA Assistant bot comments on it.
+2. Reply on the pull request with exactly: `I have read the CLA Document and I hereby sign the CLA`
+3. The check turns green and covers all your later pull requests. If it doesn't update, comment `recheck`.
+
+The CLA lets the project keep shipping your work under its license, including Friday Cloud, while you keep the copyright. If your employer owns what you write, email kristian@agrointel.no before signing.
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+---
+
 ## ⚡ Setup
 
 | You need | Why |
@@ -115,6 +129,7 @@ No fixed sleeps, and no tests that pass by timing luck. Wait on the exact event 
 - [ ] The relevant selftest output (`SELFTEST PASS ...`) or a screenshot is in the description.
 - [ ] Docs updated where behavior changed: `README.md`, the nearest `AGENTS.md`, `Guide.swift`.
 - [ ] No secrets, personal memory files, or `friday.log` excerpts with private content.
+- [ ] The CLA is signed.
 
 Commit messages describe the user-visible result in plain words, for example:
 
@@ -137,7 +152,7 @@ Open an issue with:
 
 ## 🔐 Security
 
-Found a way to get audio, screen content or memory off the Mac unexpectedly, or a gateway bypass? Please **don't open a public issue**. Report it privately through GitHub's [security advisories](../../security/advisories/new).
+Found a way to get audio, screen content or memory off the Mac unexpectedly, or a gateway bypass? Please **don't open a public issue**. See [SECURITY.md](SECURITY.md) for how to report it privately.
 
 ---
 
