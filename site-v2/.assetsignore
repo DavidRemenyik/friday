@@ -1,5 +1,6 @@
 AGENTS.md
 wrangler.jsonc
+worker.js
 .assetsignore
 .DS_Store
 .wrangler

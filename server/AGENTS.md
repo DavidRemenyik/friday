@@ -10,7 +10,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 | Send invites | `invite.ts` | `bun invite.ts <email>...` approves in `fridayInvites` and emails the invite through the logged-in `resend` CLI (reply-to `INVITE_REPLY_TO`); `--list` shows who is waiting; `--no-email` only approves |
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run |
 | Invite requests and user invites | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` on Cloud Run: `fridayInvites` (one document per email: `approved`, `invitedBy`, `joinedAt`) and `fridayInviters` (one per inviter: `sent` list); `grant` appends to `sent` and approves the invitee in one commit guarded by `updateTime` |
-| Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it (the website's Get Friday) it shows Friday Cloud access and the DMG download (`download`) |
+| Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it it is the account page (also served as friday.vastveit.dev/account by the site Worker): Friday Cloud access, the DMG download (`download`), invites. It calls the gateway at the absolute `api` origin |
 | Tests | `gateway.test.ts` | local JWKS + fake Gemini upstream |
 | Deploy | `deploy.sh` | `gcloud run deploy --source`, service `friday-gateway`, us-central1 |
 | Owner-only setup | `README.md` | GCP/Firestore/IAM/secret commands |
@@ -23,6 +23,8 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 - Errors: 401 bad auth, 429 quota, 503 missing key or quota store, 502 upstream.
 - Quota is per user per UTC day (`LIVE_SESSIONS_PER_DAY` 10, `GENERATE_CALLS_PER_DAY` 100); attempts count even when upstream fails.
 - `/v1/invite` needs no token and answers CORS preflight; it is capped per calling address (last `x-forwarded-for` entry) by `INVITES_PER_DAY` (5) through the same quota store. `site/main.js` holds the gateway URL it posts to.
+- `/v1/email-link`, `/v1/access`, `/v1/invites`, `/v1/invites/send` allow CORS from `https://friday.vastveit.dev` only. An email link asked for from there without `state` returns to `friday.vastveit.dev/account`.
+- Firebase's auth domain is `friday.vastveit.dev` (`deploy.sh`); the site Worker proxies `/__/auth/*` to firebaseapp.com. It must stay in Firebase's authorized domains and its `/__/auth/handler` in the Google OAuth client's redirect URIs.
 - Health is `/health`: Cloud Run reserves paths ending in `z`.
 - Service is public (`--no-invoker-iam-check`, required by the org policy); access control is the Firebase token plus the invite allowlist: `live-token` and `generate` need a verified email that is in `OWNER_EMAILS` or has `approved: true` in `fridayInvites` (approvals cached 5 min), else 403. `POST /v1/access` answers `{email, access: approved|waitlist}` and records a waitlist request.
 - Invite writes use an `updateMask`, so a repeat request never clears `approved`.

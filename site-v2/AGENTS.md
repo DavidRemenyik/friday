@@ -15,13 +15,13 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - The company one-liner is "It's not dictation. It's delegation." It is the home hero tagline and the home page title; say it once per page.
 - The home page has no document scroll. Wheel, touch and keys move a 0..1 position that `PATH` in `app.js` maps to the scene's progress; `sceneName` decides which overlay shows.
 - Show and hide interactive overlays with opacity plus `inert`, never with `visibility` under a transition: focus calls fail on an element that is still hidden.
-- Getting Friday is `contact/`: Sign in with Google (the gateway's `/signin`, which shows Friday Cloud access and puts others on the list), then `download/Friday.dmg`. The DMG is not in git: `scripts/release.sh` builds it and the deploy copies it to `download/Friday.dmg`.
+- Getting Friday is `contact/`: Sign in with Google at `/account`, then `download/Friday.dmg`. `worker.js` serves `/account` from the gateway's `/signin` page (email, Friday Cloud access or the list, download, invites, sign out; it calls the gateway across origins) and passes `/__/auth/*` to `friday-voice-tvomt.firebaseapp.com`, so Firebase's auth domain, and the domain Google's account screen names, is friday.vastveit.dev. Everything else is a static asset. The DMG is not in git: `scripts/release.sh` builds it and the deploy copies it to `download/Friday.dmg`.
 - No analytics, cookies or third-party requests; `privacy/` says so.
 - The page never names a model or cloud vendor: the cloud is "Friday Cloud".
 - No comments in code unless essential.
 
 ## Deploy
-Production is https://friday.vastveit.dev, the Cloudflare Worker `friday` (`wrangler.jsonc`; `.assetsignore` keeps this file and the config off it). Deploy: `env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy` from this folder, which uploads only changed files. `download/Friday.dmg` is git-ignored, so copy `.build/Friday-<version>.dmg` from `scripts/release.sh` there before deploying. The deploy token needs Workers edit plus Zone DNS edit on `vastveit.dev`.
+Production is https://friday.vastveit.dev, the Cloudflare Worker `friday` (`wrangler.jsonc`, script `worker.js`; `.assetsignore` keeps this file, the script and the config off the assets). Deploy: `env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy` from this folder, which uploads only changed files. `download/Friday.dmg` is git-ignored, so copy `.build/Friday-<version>.dmg` from `scripts/release.sh` there before deploying. The deploy token needs Workers edit plus Zone DNS edit on `vastveit.dev`.
 
 ## Check
 Serve the folder, open it in headless Chrome with GPU (`--headless --enable-gpu --use-angle=metal`), wait for `html[data-ready]`, then look at screenshots at 1440 and 390 wide. Twelve wheel steps of 900 px on the home page must pass through `body[data-scene]` values `intro`, `work`, `about`, `who`, `last`.

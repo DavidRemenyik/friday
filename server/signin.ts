@@ -8,7 +8,7 @@ export const download = "https://friday.vastveit.dev/download/Friday.dmg";
 const font = `data:font/woff2;base64,${Buffer.from(await Bun.file(new URL("./Doto-latin.woff2", import.meta.url)).arrayBuffer()).toString("base64")}`;
 const eyes = `<svg viewBox="0 0 29 29" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>`;
 
-export function signInPage(config: FirebaseConfig) {
+export function signInPage(config: FirebaseConfig, api: string) {
   const nonce = crypto.randomUUID();
   const settings = JSON.stringify(config).replaceAll("<", "\\u003c");
   return new Response(`<!doctype html>
@@ -45,7 +45,11 @@ h1 { font-size: 2.15rem; font-weight: 900; line-height: 1.1; text-align: center;
 .ghost { justify-self: center; display: flex; gap: .4rem; align-items: center; min-height: 2.2rem; font-size: .875rem; font-weight: 700; }
 .ghost::before { content: ">"; color: rgb(255 255 255 / .5); }
 .ghost:disabled { opacity: .5; cursor: default; }
-form:not([hidden]), #signed:not([hidden]) { display: grid; gap: 1rem; }
+form:not([hidden]), #signed:not([hidden]), #invites:not([hidden]) { display: grid; gap: 1rem; }
+#sent { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; font-size: .75rem; font-weight: 700; }
+#sent li { display: flex; justify-content: space-between; gap: 1rem; text-transform: none; }
+#sent li span:last-child { color: var(--dim); text-transform: uppercase; }
+#sent li[data-joined] span:last-child { color: var(--ok); }
 .or { display: flex; align-items: center; gap: .9rem; font-size: .75rem; font-weight: 900; color: var(--dim); }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
 label { display: grid; gap: .45rem; font-size: .75rem; font-weight: 700; line-height: 1.1; color: var(--dim); }
@@ -61,7 +65,7 @@ input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow
 <body>
 <main>
 <span class="mark">${eyes}</span>
-<h1>Sign in to Friday</h1>
+<h1 id="heading">Sign in to Friday</h1>
 <section class="card">
 <p id="status" class="note" role="status">Waking up…</p>
 <button type="button" id="google" class="primary" disabled>Continue with Google</button>
@@ -74,6 +78,16 @@ input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow
 <p id="access" class="note"></p>
 <button type="button" id="open" class="primary" hidden>Open Friday</button>
 <a class="primary" id="download" href="${download}" hidden>Download for Mac</a>
+<section id="invites" hidden>
+<p class="or">Invites</p>
+<p id="left" class="note"></p>
+<ul id="sent"></ul>
+<form id="invite">
+<label for="invitee">Invite a friend<input id="invitee" type="email" autocomplete="off" inputmode="email" placeholder="friend@example.com" required></label>
+<button id="invite-submit" class="ghost">Send invite</button>
+</form>
+<p id="invite-status" class="note" role="status"></p>
+</section>
 <button type="button" id="signout" class="ghost">Sign out</button>
 </div>
 </section>
@@ -81,14 +95,16 @@ input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow
 </main>
 <script nonce="${nonce}" type="module">
 const config = ${settings};
+const api = ${JSON.stringify(api)};
 const $ = (selector) => document.querySelector(selector);
-const [status, google, form, email, submit, signed, access, open, getApp, out] =
-  ["#status", "#google", "#form", "#email", "#email-submit", "#signed", "#access", "#open", "#download", "#signout"].map($);
+const [status, google, form, email, submit, signed, access, open, getApp, out, heading, invites, left, sentList, inviteForm, invitee, inviteSubmit, inviteStatus] =
+  ["#status", "#google", "#form", "#email", "#email-submit", "#signed", "#access", "#open", "#download", "#signout",
+   "#heading", "#invites", "#left", "#sent", "#invite", "#invitee", "#invite-submit", "#invite-status"].map($);
 const query = new URLSearchParams(location.search);
 const state = query.get("state") ?? "";
 const fromApp = /^[a-f0-9]{64}$/.test(state);
 const emailSlot = "friday.email";
-const here = "/signin" + (fromApp ? "?" + new URLSearchParams({ state }) : "");
+const here = location.pathname + (fromApp ? "?" + new URLSearchParams({ state }) : "");
 const begin = async () => {
   if (!config.apiKey || !config.authDomain || !config.projectId) {
     status.textContent = "Friday sign-in is not configured.";
@@ -118,27 +134,75 @@ const begin = async () => {
     open.onclick = () => location.assign(callback.href);
     location.assign(callback.href);
   };
+  const call = async (user, path, body) => {
+    const reply = await fetch(api + path, {
+      method: "POST",
+      headers: { authorization: "Bearer " + await user.getIdToken(), ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await reply.json().catch(() => ({}));
+    if (!reply.ok) throw new Error(data.error?.message ?? "");
+    return data;
+  };
+  const showInvites = (list) => {
+    left.textContent = list.left === null ? "Unlimited invites" : list.left === 1 ? "1 invite left" : list.left + " invites left";
+    sentList.replaceChildren(...list.sent.map((entry) => {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      const state = document.createElement("span");
+      name.textContent = entry.email;
+      state.textContent = entry.joined ? "Joined" : "Invited";
+      if (entry.joined) row.dataset.joined = "";
+      row.append(name, state);
+      return row;
+    }));
+    inviteForm.hidden = list.left === 0;
+    invites.hidden = false;
+  };
+  const loadInvites = async (user) => {
+    try {
+      showInvites(await call(user, "/v1/invites"));
+    } catch {
+      invites.hidden = false;
+      inviteForm.hidden = true;
+      inviteStatus.dataset.kind = "bad";
+      inviteStatus.textContent = "Couldn’t load your invites. Reload to try again.";
+    }
+    inviteForm.onsubmit = async (event) => {
+      event.preventDefault();
+      inviteSubmit.disabled = true;
+      delete inviteStatus.dataset.kind;
+      try {
+        const address = invitee.value.trim();
+        showInvites(await call(user, "/v1/invites/send", { email: address }));
+        invitee.value = "";
+        inviteStatus.dataset.kind = "ok";
+        inviteStatus.textContent = "Invite sent to " + address + ".";
+      } catch (error) {
+        inviteStatus.dataset.kind = "bad";
+        inviteStatus.textContent = error.message || "Couldn’t send the invite. Try again.";
+      } finally { inviteSubmit.disabled = false; }
+    };
+  };
   const welcome = async (user) => {
+    heading.textContent = document.title = "Your Friday account";
     status.textContent = "Signed in as " + (user.email ?? "you") + ".";
     getApp.hidden = false;
     access.textContent = "Checking Friday Cloud access…";
     delete access.dataset.kind;
+    let approved = false;
     try {
-      const reply = await fetch("/v1/access", {
-        method: "POST",
-        headers: { authorization: "Bearer " + await user.getIdToken() },
-        signal: AbortSignal.timeout(15000),
-      });
-      const body = await reply.json();
-      if (!reply.ok) throw new Error();
-      access.dataset.kind = body.access === "approved" ? "ok" : "";
-      access.textContent = body.access === "approved"
+      approved = (await call(user, "/v1/access")).access === "approved";
+      access.dataset.kind = approved ? "ok" : "";
+      access.textContent = approved
         ? "You have Friday Cloud. Install Friday, open it and choose Sign in."
         : "You’re on the Friday Cloud list. We’ll email you when you’re in. Until then Friday runs on your own Google Cloud project.";
     } catch {
       access.dataset.kind = "bad";
       access.textContent = "Couldn’t check Friday Cloud access. Reload to try again.";
     }
+    if (approved) await loadInvites(user);
   };
   const finish = async (user) => {
     showSigned();
@@ -191,7 +255,7 @@ const begin = async () => {
     if (complete) return completeLink();
     busy(true);
     try {
-      const reply = await fetch("/v1/email-link", {
+      const reply = await fetch(api + "/v1/email-link", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(fromApp ? { email: email.value, state } : { email: email.value }),

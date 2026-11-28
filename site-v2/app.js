@@ -11,7 +11,7 @@ const el = (markup) => {
 };
 
 const REPO = "https://github.com/kristianvast/friday";
-const NAV = [["home", "", "Home"], ["about", "about/", "About"], ["contact", "contact/", "Contact"], ["guide", "guide/", "Guide"], ["tools", "tools/", "Tools"], ["credits", "credits/", "Credits"]];
+const NAV = [["home", "", "Home"], ["about", "about/", "About"], ["contact", "contact/", "Contact"], ["guide", "guide/", "Guide"], ["tools", "tools/", "Tools"], ["credits", "credits/", "Credits"], ["account", "account", "Account"]];
 const LINKS = [["Download", `${REPO}/releases/latest`], ["Source", REPO], ["Issues", `${REPO}/issues`]];
 const href = (path) => `${root}/${path}`;
 

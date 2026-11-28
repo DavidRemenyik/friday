@@ -155,6 +155,28 @@ test("email sign-in links go out through the mailer to /signin with the app stat
   expect(sent.length).toBe(2);
 });
 
+test("the website's account page calls the gateway across origins and its sign-in links return to /account", async () => {
+  const site = "https://friday.vastveit.dev";
+  const page = await (await fetch(new URL("/signin", keyed.url))).text();
+  expect(page).toContain(`const api = ${JSON.stringify(new URL(keyed.url).origin)};`);
+  const preflight = await fetch(new URL("/v1/access", keyed.url), { method: "OPTIONS" });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe(site);
+  expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization");
+  const unsigned = await post(keyed.url, "/v1/invites");
+  expect(unsigned.status).toBe(401);
+  expect(unsigned.headers.get("access-control-allow-origin")).toBe(site);
+  expect((await fetch(new URL(live, keyed.url), { method: "OPTIONS" })).headers.get("access-control-allow-origin")).toBeNull();
+  const before = sent.length;
+  const reply = await fetch(new URL("/v1/email-link", keyed.url), {
+    method: "POST", headers: { "content-type": "application/json", origin: site }, body: JSON.stringify({ email: "site@example.com" }),
+  });
+  expect(reply.status).toBe(200);
+  const link = new URL(/Sign in: (\S+)/.exec(sent[before]?.text ?? "")?.[1] ?? "");
+  expect(link.origin + link.pathname).toBe(`${site}/account`);
+  expect(link.searchParams.get("oobCode")).toBe("code-site@example.com");
+});
+
 test.each(["missing", "garbage", "expired", "wrong audience", "wrong signature"])("rejects %s JWT before looking for a Gemini key", async (kind) => {
   const token = kind === "missing" ? undefined : kind === "garbage" ? "garbage" :
     kind === "expired" ? await sign("alice", projectId, -60) :

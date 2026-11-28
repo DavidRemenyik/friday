@@ -3,8 +3,11 @@
   "workers_dev": false,
   "routes": [{ "pattern": "friday.vastveit.dev", "custom_domain": true }],
   "compatibility_date": "2026-10-12",
+  "main": "worker.js",
   "assets": {
     "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/__/auth/*", "/account", "/account/"],
     "not_found_handling": "404-page"
   }
 }

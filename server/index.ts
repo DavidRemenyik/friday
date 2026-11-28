@@ -51,9 +51,23 @@ const cors = {
   "access-control-allow-headers": "content-type",
   "access-control-max-age": "86400",
 };
-const open = (response: Response) => {
-  for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
+const site = "https://friday.vastveit.dev";
+const fromSite = {
+  "access-control-allow-origin": site,
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-max-age": "86400",
+  vary: "origin",
+};
+const sitePaths = new Set(["/v1/email-link", "/v1/access", "/v1/invites", "/v1/invites/send"]);
+const open = (response: Response, headers: Record<string, string> = cors) => {
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
+};
+const origin = (request: Request) => {
+  const url = new URL(request.url);
+  if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") url.protocol = "https:";
+  return url.origin;
 };
 const emailShape = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 const stateShape = /^[a-f0-9]{64}$/;
@@ -147,10 +161,7 @@ export function gateway(config: Gateway) {
     } catch {
       return fail("Quota store unavailable", 503);
     }
-    const page = new URL(request.url);
-    page.protocol = page.hostname === "localhost" || page.hostname === "127.0.0.1" ? page.protocol : "https:";
-    page.pathname = "/signin";
-    page.search = "";
+    const page = new URL(!state && request.headers.get("origin") === site ? `${site}/account` : `${origin(request)}/signin`);
     try {
       const oob = new URL(await config.mail.link(email, page.href)).searchParams;
       for (const name of ["apiKey", "mode", "oobCode", "lang"]) {
@@ -185,10 +196,10 @@ export function gateway(config: Gateway) {
     return json({ ok: true });
   };
 
-  return async (request: Request) => {
+  const handle = async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
-    if (request.method === "GET" && path === "/signin") return signInPage(config.firebase);
+    if (request.method === "GET" && path === "/signin") return signInPage(config.firebase, origin(request));
     if (request.method === "POST" && path === "/v1/email-link") return emailLink(request);
     if (path === "/v1/invite") {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
@@ -280,6 +291,12 @@ export function gateway(config: Gateway) {
     } catch {
       return fail("Gemini request failed", 502);
     }
+  };
+
+  return async (request: Request) => {
+    if (!sitePaths.has(new URL(request.url).pathname)) return handle(request);
+    if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }), fromSite);
+    return open(await handle(request), fromSite);
   };
 }
 

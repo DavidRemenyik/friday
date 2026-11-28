@@ -6,7 +6,7 @@ PROJECT="${PROJECT:-friday-voice-tvomt}"
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-friday-gateway}"
 FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-$PROJECT}"
-FIREBASE_AUTH_DOMAIN="${FIREBASE_AUTH_DOMAIN:-$FIREBASE_PROJECT_ID.firebaseapp.com}"
+FIREBASE_AUTH_DOMAIN="${FIREBASE_AUTH_DOMAIN:-friday.vastveit.dev}"
 IDENTITY="friday-gateway@$PROJECT.iam.gserviceaccount.com"
 
 gcloud run deploy "$SERVICE" \
