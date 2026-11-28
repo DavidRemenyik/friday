@@ -25,7 +25,7 @@ enum Guide {
             """,
         "write": """
             Put the cursor in any text field and tap the right ⌥ Option key: Friday writes there. In an empty field she \
-            drafts a reply to the conversation or page around it, in your tone, or opens the edit bar when there is nothing to reply to. With a draft she fixes it; if the draft \
+            drafts a reply to the conversation or page around it, in your tone. With a draft she fixes it; if the draft \
             stops mid-sentence she continues it. With text selected she rewrites only the selection. If the field holds \
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \

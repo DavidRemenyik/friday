@@ -137,7 +137,6 @@ private struct Clipboard {
         }
     }
     private struct Replacement { let text: String; var insert = false; var erase = 0 }
-    private struct Declined: Error { let reason: String }
 
     private func generate(_ r: Request) async throws -> Replacement {
         let t = r.target, s = t.text as NSString
@@ -154,9 +153,6 @@ private struct Clipboard {
         if t.paste, !fixture {
             do { image = try await Screen.capture() } catch { Log.write("writer: screen capture failed: \(error.localizedDescription)") }
             try Task.checkCancellation()
-        }
-        if r.scope == .reply, !fixture, !practice, image == nil, (reading?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
-            throw Declined(reason: "nothing here to reply to")
         }
         let rows = ActivityStore.shared.rows("SELECT app,window_title,substr(content,1,600) AS excerpt FROM snapshots ORDER BY last_seen_at DESC LIMIT 4")
         let tail = before.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last
@@ -179,14 +175,16 @@ private struct Clipboard {
             2. scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction
                asks for when the field is empty.
             3. scope ask: replace; text is the answer to the /f line and replaces that line only.
-            4. scope reply: replace; text is the user's next reply to the conversation, message or page shown in window.
+            4. scope reply: replace; text is the user's next reply to the conversation, message or page shown in window or
+               the image. Always write one: when no message is waiting, answer the latest visible one, or write the user's
+               likely next message for what is on screen. Leave out any fact you cannot see instead of inventing it.
             5. scope draft and the field is a request to you (a message addressed to Friday, or an instruction describing
                text to produce): replace; text is the requested text.
             6. scope draft and draft_ends_unfinished is true: insert; text is only the words that finish the sentence the
                user started, beginning with a space if one is needed. Do not repeat, correct or rephrase what is written.
             7. scope draft otherwise: replace; text is the same draft with spelling, grammar and clarity fixed.
                Ambiguous cases are drafts.
-            Use none, with a reason of at most eight words as text, when the rule needs a fact you cannot see (a date,
+            Except in scope reply, use none, with a reason of at most eight words as text, when the rule needs a fact you cannot see (a date,
             name, number or decision) or there is nothing to answer. Never put placeholders such as [date], explanations,
             introductions or wrapper quotes in text. Keep the user's language, voice and intent. Every name, number, date
             and commitment must be supported by the field, window or recent activity; never invent one. Never add a second
@@ -198,7 +196,6 @@ private struct Clipboard {
             replaces all of it. In a terminal running an agent, a reply is the user's next message to that agent.
             """, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], timeout: 8)
         if reply["operation"] as? String == "none" {
-            if r.scope == .reply { throw Declined(reason: reply["text"] as? String ?? "") }
             throw FridayError((reply["text"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Nothing here to write.")
         }
         guard let text = reply["text"] as? String, let op = reply["operation"] as? String,
@@ -264,13 +261,6 @@ private struct Clipboard {
                 }
             } catch {
                 if Task.isCancelled { log("cancelled"); return }
-                if let declined = error as? Declined {
-                    log("nothing to reply to (\(declined.reason)), opened the edit bar")
-                    work = nil
-                    overlay.hideIndicator()
-                    edit(t.el)
-                    return
-                }
                 let message = (error as? FridayError)?.message ?? "Couldn’t finish writing. Try again."
                 log("stopped: \(message)\((error as? FridayError) == nil ? " [\(error)]" : "")")
                 overlay.dismissEditor()
