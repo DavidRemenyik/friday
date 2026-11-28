@@ -7,3 +7,7 @@ clips-v2/renders/
 clips-v2/.hyperframes/
 site-v2/.wrangler/
 site-v2/download/
+.omo/
+.wrangler/
+film-v2/renders/
+film-v2/.hyperframes/
