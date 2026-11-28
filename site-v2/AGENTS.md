@@ -21,9 +21,7 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - No comments in code unless essential.
 
 ## Deploy
-Production is https://friday.vastveit.dev: Caddy on the VM `kv-terminal` (project `agrointel-dd8f6`, zone `europe-north1-a`) serves `/srv/sites/friday`. Deploy by tarring this folder without `AGENTS.md`, `wrangler.jsonc`, `.assetsignore`, `.wrangler`, `.DS_Store`, copying it with `gcloud compute scp`, and swapping the directory over SSH with sudo (`/srv/sites` is root-owned; keep `friday.prev` and `chown` the new tree to `kristianvastveit:staff`). Caddy has no error page there, so misses get an empty 404. Include `download/Friday.dmg` (copy `.build/Friday-<version>.dmg` from `scripts/release.sh`) in the tar. Earlier copies: `site/` in `/srv/sites/friday-v1-2026-11-27` and `-11-28`, an older site-v2 in `friday-v2-2026-11-27`.
-
-A copy also runs as the Cloudflare Worker `friday` (`wrangler.jsonc`, `.assetsignore` keeps this file and the config off it) at https://friday.kristian-218.workers.dev: `env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy` from this folder. It cannot take `friday.vastveit.dev`, because that name has its own DNS record to the VM.
+Production is https://friday.vastveit.dev, the Cloudflare Worker `friday` (`wrangler.jsonc`; `.assetsignore` keeps this file and the config off it). Deploy: `env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy` from this folder, which uploads only changed files. `download/Friday.dmg` is git-ignored, so copy `.build/Friday-<version>.dmg` from `scripts/release.sh` there before deploying. The deploy token needs Workers edit plus Zone DNS edit on `vastveit.dev`.
 
 ## Check
 Serve the folder, open it in headless Chrome with GPU (`--headless --enable-gpu --use-angle=metal`), wait for `html[data-ready]`, then look at screenshots at 1440 and 390 wide. Twelve wheel steps of 900 px on the home page must pass through `body[data-scene]` values `intro`, `work`, `about`, `who`, `last`.

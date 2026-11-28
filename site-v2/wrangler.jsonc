@@ -1,6 +1,7 @@
 {
   "name": "friday",
-  "workers_dev": true,
+  "workers_dev": false,
+  "routes": [{ "pattern": "friday.vastveit.dev", "custom_domain": true }],
   "compatibility_date": "2026-10-12",
   "assets": {
     "directory": ".",
