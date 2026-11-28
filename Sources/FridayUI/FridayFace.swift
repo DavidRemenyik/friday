@@ -7,6 +7,7 @@ struct FaceInputs {
     var micLevel: Float = 0
     var outLevel: Float = 0
     var dragging = false
+    var travel: CGPoint?
     var awake = false
     var cheer = false
 }
@@ -190,6 +191,12 @@ final class FaceBrain {
             targetOpen = 1.22
             pupil = 0.7
             rate = 16
+        }
+        if let travel = inputs.travel {
+            target = travel
+            targetOpen = 1.15
+            pupil = 0.8
+            rate = 24
         }
 
         let follow = 1 - exp(-rate * dt)

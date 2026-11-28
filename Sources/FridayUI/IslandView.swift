@@ -78,6 +78,7 @@ struct IslandRootView: View {
             micLevel: state.micLevel,
             outLevel: state.outLevel,
             dragging: model.isDragging,
+            travel: model.travel,
             awake: model.isPointerOver || model.isHovered || model.isComposing,
             cheer: state.onboardingCheer
         )
