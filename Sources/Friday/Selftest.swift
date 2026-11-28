@@ -47,7 +47,7 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
-        case "steps": passed = await test.steps(imageOnly: arguments.dropFirst().first == "image")
+        case "steps": passed = await test.steps(mode: arguments.dropFirst().first ?? "")
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
         case "memory-write": passed = await test.memoryWrite()
@@ -454,7 +454,7 @@ final class Selftest {
         return true
     }
 
-    private func steps(imageOnly: Bool) async -> Bool {
+    private func steps(mode: String) async -> Bool {
         let oversized = Tools.capped(["text": String(repeating: "a", count: 200_000)])
         let cappedSize = encodeJSON(oversized).count
         print("oversized result: 200000 characters in, \(cappedSize) bytes out")
@@ -514,7 +514,7 @@ final class Selftest {
 
         print("before her turn: Next dialog showing \(button("Next", in: pid) != nil), Done dialog showing \(button("Done", in: pid) != nil)")
         guard await connect() else { return false }
-        agent.say("A dialog titled Friday steps is on my screen. Press its Next button, then read me the secret word that appears after that, then press Done. Do it yourself step by step; do not delegate.\(imageOnly ? " Work from the screen image only: do not use read_ui or press_element." : "")")
+        agent.say("A dialog titled Friday steps is on my screen. Press its Next button, then read me the secret word that appears after that, then press Done. Do it yourself step by step; do not delegate.\(["image": " Work from the screen image only: do not use read_ui or press_element.", "coords": " Work from the screen image only and aim yourself: use click with coordinates; do not use read_ui, press_element or click_on."][mode] ?? "")")
         var replies = ""
         let deadline = Date().addingTimeInterval(150)
         while Date() < deadline, !replies.uppercased().contains(word) || dialogs.isRunning {
