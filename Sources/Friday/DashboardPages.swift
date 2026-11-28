@@ -283,6 +283,11 @@ struct VoicePage: View {
     @State private var wakePhrase = Config.wakePhrase
     @State private var speechEngine = Config.speechEngine
     @FocusState private var phraseFocused: Bool
+    @State private var phraseSaved = false
+
+    private var phraseChanged: Bool {
+        wakePhrase.trimmingCharacters(in: .whitespacesAndNewlines) != Config.wakePhrase
+    }
 
     private let descriptions: [String: String] = [
         "Aoede": "Warm and natural",
@@ -387,6 +392,11 @@ struct VoicePage: View {
                         Text("Two or more words wake her less by accident.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if phraseSaved {
+                            Label("Saved. Friday now listens for “\(Config.wakePhrase)”.", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(FridayStyle.statusOK)
+                        }
                     }
                     Spacer()
                     TextField("Wake phrase", text: $wakePhrase, prompt: Text(Config.defaultWakePhrase))
@@ -395,7 +405,12 @@ struct VoicePage: View {
                         .focused($phraseFocused)
                         .onSubmit(saveWakePhrase)
                         .onChange(of: phraseFocused) { _, focused in if !focused { saveWakePhrase() } }
+                        .onChange(of: wakePhrase) { _, _ in if phraseChanged { phraseSaved = false } }
                         .disabled(!wakeWord)
+                    Button("Save", action: saveWakePhrase)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!wakeWord || !phraseChanged)
                 }
             }
 
@@ -436,6 +451,7 @@ struct VoicePage: View {
         guard wakePhrase.trimmingCharacters(in: .whitespacesAndNewlines) != Config.wakePhrase else { return }
         Config.wakePhrase = wakePhrase
         wakePhrase = Config.wakePhrase
+        phraseSaved = true
     }
 
     private func shortcutRow(keys: String, title: String, detail: String) -> some View {
@@ -463,6 +479,9 @@ struct MemoryPage: View {
     @State private var showSaved = false
     @State private var searchQuery = ""
     @State private var items: [Memory.Item] = []
+    @State private var editingID: Int?
+    @State private var editDraft = ""
+    @State private var pendingDelete: Memory.Item?
 
     private var hasUnsavedCore: Bool { coreDraft != savedCore }
 
@@ -570,9 +589,43 @@ struct MemoryPage: View {
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(kindColor(item.kind).opacity(0.16)))
                                 .frame(minWidth: 74, alignment: .center)
-                            Text(item.text)
-                                .font(.callout)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if editingID == item.id {
+                                VStack(alignment: .trailing, spacing: FridayStyle.Space.xs) {
+                                    TextField("Memory", text: $editDraft, axis: .vertical)
+                                        .textFieldStyle(.roundedBorder)
+                                        .lineLimit(1...6)
+                                        .onSubmit { saveEdit(item) }
+                                    HStack(spacing: FridayStyle.Space.sm) {
+                                        Button("Cancel") { editingID = nil }
+                                            .buttonStyle(.bordered)
+                                            .controlSize(.small)
+                                        Button("Save") { saveEdit(item) }
+                                            .buttonStyle(.borderedProminent)
+                                            .controlSize(.small)
+                                            .disabled(!canSaveEdit(item))
+                                    }
+                                }
+                            } else {
+                                Text(item.text)
+                                    .font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Button {
+                                    editDraft = item.text
+                                    editingID = item.id
+                                } label: {
+                                    Image(systemName: "pencil")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Edit this memory")
+                                Button {
+                                    pendingDelete = item
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Delete this memory")
+                            }
                         }
                     }
                 }
@@ -583,10 +636,35 @@ struct MemoryPage: View {
             coreDraft = savedCore
             reloadMemories()
         }
+        .confirmationDialog("Delete this memory?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        ), presenting: pendingDelete) { item in
+            Button("Delete", role: .destructive) {
+                Memory.shared.delete(id: item.id)
+                if editingID == item.id { editingID = nil }
+                reloadMemories()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(item.text)
+        }
     }
 
     private func reloadMemories() {
         items = Memory.shared.search(searchQuery, limit: 100)
+    }
+
+    private func canSaveEdit(_ item: Memory.Item) -> Bool {
+        let text = editDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !text.isEmpty && text != item.text
+    }
+
+    private func saveEdit(_ item: Memory.Item) {
+        guard canSaveEdit(item) else { return }
+        Memory.shared.update(id: item.id, text: editDraft)
+        editingID = nil
+        reloadMemories()
     }
 
     private func kindColor(_ kind: String) -> Color {

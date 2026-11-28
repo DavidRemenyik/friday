@@ -49,6 +49,18 @@ final class Memory: @unchecked Sendable {
         return true
     }
 
+    @discardableResult
+    func update(id: Int, text: String) -> Bool {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return false }
+        query("UPDATE memories SET text = ? WHERE id = ?", [cleaned, id])
+        return true
+    }
+
+    func delete(id: Int) {
+        query("DELETE FROM memories WHERE id = ?", [id])
+    }
+
     func search(_ text: String, limit: Int = 8) -> [Item] {
         let terms = text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
