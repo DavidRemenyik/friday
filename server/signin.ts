@@ -5,6 +5,8 @@ export type FirebaseConfig = {
 };
 
 export const download = "https://friday.vastveit.dev/download/Friday.dmg";
+const font = `data:font/woff2;base64,${Buffer.from(await Bun.file(new URL("./Doto-latin.woff2", import.meta.url)).arrayBuffer()).toString("base64")}`;
+const eyes = `<svg viewBox="0 0 29 29" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>`;
 
 export function signInPage(config: FirebaseConfig) {
   const nonce = crypto.randomUUID();
@@ -15,31 +17,67 @@ export function signInPage(config: FirebaseConfig) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in to Friday</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23000'/%3E%3Cellipse cx='11.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Cellipse cx='20.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Ccircle cx='12.5' cy='16' r='1.6'/%3E%3Ccircle cx='21.5' cy='16' r='1.6'/%3E%3C/svg%3E">
 <style nonce="${nonce}">
-:root { color-scheme: light dark; font: 100% system-ui, sans-serif; }
-body { max-width: 25rem; margin: 12vh auto 0; padding: 0 1.25rem; }
-form:not([hidden]), #signed:not([hidden]) { display: grid; gap: .5rem; margin-block: 1.5rem; }
-button, input, a.button { font: inherit; padding: .55rem; min-height: 2.75rem; box-sizing: border-box; }
-a.button { display: grid; place-items: center; border-radius: .4rem; background: CanvasText; color: Canvas; text-decoration: none; font-weight: 600; }
-#google { width: 100%; }
+@font-face { font-family: "Doto"; src: url("${font}") format("woff2"); font-weight: 100 900; font-display: swap; }
+:root { --bg: #050505; --ink: #fff; --dim: rgb(255 255 255 / .6); --line: rgb(255 255 255 / .5); --ok: #adfaa7; --bad: #ff9a8a; --glow: 0 0 .375rem rgb(230 230 230 / .7); color-scheme: dark; }
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: clamp(15px, 1.2037vw, 24px); background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 2rem 1.2rem; background: var(--bg); color: var(--ink); font: 400 1rem/1.5 "Doto", ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; -webkit-font-smoothing: antialiased; caret-color: var(--ok); }
+::selection { background: var(--ink); color: #000; }
+h1, p { margin: 0; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; text-transform: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 1px solid var(--ink); outline-offset: .25rem; }
+[hidden] { display: none !important; }
+main { width: min(29.4rem, 100%); display: grid; justify-items: center; gap: 2.2rem; }
+.mark { width: 2.4rem; color: #e6e6e6; filter: drop-shadow(0 0 .3rem rgb(230 230 230 / .6)); }
+h1 { font-size: 2.15rem; font-weight: 900; line-height: 1.1; text-align: center; text-shadow: var(--glow); }
+.card { position: relative; width: 100%; display: grid; gap: 1.6rem; padding: 3rem 2.8rem 2.6rem; border: 1px solid var(--line); border-radius: 3.2rem / 2.6rem; }
+.note { font-size: .75rem; font-weight: 700; line-height: 1.2; color: var(--dim); text-align: center; }
+.note[data-kind="ok"] { color: var(--ok); }
+.note[data-kind="bad"] { color: var(--bad); }
+.primary { display: flex; justify-content: center; align-items: center; gap: .6rem; width: 100%; min-height: 2.2rem; padding: .5rem .8rem; background: var(--ink); color: #000; border-radius: .3rem; font-size: .875rem; font-weight: 900; line-height: 1; }
+.primary::before { content: ">"; }
+.primary::after { content: "<"; }
+.primary:active { background: #cfcfcf; }
+.primary:disabled { background: #8a8a8a; cursor: default; }
+.ghost { justify-self: center; display: flex; gap: .4rem; align-items: center; min-height: 2.2rem; font-size: .875rem; font-weight: 700; }
+.ghost::before { content: ">"; color: rgb(255 255 255 / .5); }
+.ghost:disabled { opacity: .5; cursor: default; }
+form:not([hidden]), #signed:not([hidden]) { display: grid; gap: 1rem; }
+.or { display: flex; align-items: center; gap: .9rem; font-size: .75rem; font-weight: 900; color: var(--dim); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
+label { display: grid; gap: .45rem; font-size: .75rem; font-weight: 700; line-height: 1.1; color: var(--dim); }
+input { width: 100%; min-height: 2rem; padding: .2rem 0; font: inherit; font-weight: 400; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-transform: none; }
+input::placeholder { color: rgb(255 255 255 / .45); }
+input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+.back { font-size: .75rem; font-weight: 700; color: var(--dim); }
+.back::before { content: "< "; }
+@media (hover: hover) { .primary:not(:disabled):hover { box-shadow: var(--glow); } .ghost:not(:disabled):hover, .back:hover { text-shadow: var(--glow); color: var(--ink); } }
+@media (max-width: 40rem) { .card { padding: 2.6rem 1.4rem 2.4rem; border-radius: 2.4rem; } .primary, .ghost { min-height: 2.95rem; } input { min-height: 2.95rem; font-size: 1.07rem; } .note, label { font-size: .87rem; } }
 </style>
 </head>
 <body>
 <main>
+<span class="mark">${eyes}</span>
 <h1>Sign in to Friday</h1>
-<p id="status" role="status">Loading sign-in…</p>
-<button type="button" id="google" disabled>Continue with Google</button>
+<section class="card">
+<p id="status" class="note" role="status">Waking up…</p>
+<button type="button" id="google" class="primary" disabled>Continue with Google</button>
 <form id="form">
-<label for="email">Or use your email address</label>
-<input id="email" type="email" autocomplete="email" required>
-<button id="email-submit" disabled>Email me a sign-in link</button>
+<p class="or">or</p>
+<label for="email">Email address<input id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required></label>
+<button id="email-submit" class="ghost" disabled>Email me a sign-in link</button>
 </form>
 <div id="signed" hidden>
-<p id="access"></p>
-<button type="button" id="open" hidden>Open Friday</button>
-<a class="button" id="download" href="${download}" hidden>Download Friday for Mac</a>
-<button type="button" id="signout">Sign out</button>
+<p id="access" class="note"></p>
+<button type="button" id="open" class="primary" hidden>Open Friday</button>
+<a class="primary" id="download" href="${download}" hidden>Download for Mac</a>
+<button type="button" id="signout" class="ghost">Sign out</button>
 </div>
+</section>
+<a class="back" href="https://friday.vastveit.dev/">friday.vastveit.dev</a>
 </main>
 <script nonce="${nonce}" type="module">
 const config = ${settings};
@@ -84,6 +122,7 @@ const begin = async () => {
     status.textContent = "Signed in as " + (user.email ?? "you") + ".";
     getApp.hidden = false;
     access.textContent = "Checking Friday Cloud access…";
+    delete access.dataset.kind;
     try {
       const reply = await fetch("/v1/access", {
         method: "POST",
@@ -92,10 +131,12 @@ const begin = async () => {
       });
       const body = await reply.json();
       if (!reply.ok) throw new Error();
+      access.dataset.kind = body.access === "approved" ? "ok" : "";
       access.textContent = body.access === "approved"
         ? "You have Friday Cloud. Install Friday, open it and choose Sign in."
         : "You’re on the Friday Cloud list. We’ll email you when you’re in. Until then Friday runs on your own Google Cloud project.";
     } catch {
+      access.dataset.kind = "bad";
       access.textContent = "Couldn’t check Friday Cloud access. Reload to try again.";
     }
   };
