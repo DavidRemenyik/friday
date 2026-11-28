@@ -30,6 +30,7 @@ struct IslandRootView: View {
     @ObservedObject var model: IslandModel
     let onLayoutNeeded: () -> Void
     let onFaceClick: () -> Void
+    let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
 
@@ -437,7 +438,7 @@ struct IslandRootView: View {
                 reduceMotion: reduceMotion,
                 onTapNudge: {
                     if !model.isComposing {
-                        onFaceClick()
+                        onNudgeClick()
                     }
                 },
                 onDismissNudge: {
@@ -671,7 +672,7 @@ struct IslandRootView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         } else if hasNudge {
             Button {
-                onFaceClick()
+                onNudgeClick()
             } label: {
                 HStack(spacing: 5) {
                     Circle()

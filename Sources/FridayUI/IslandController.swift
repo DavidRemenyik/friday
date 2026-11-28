@@ -461,6 +461,9 @@ public final class IslandController {
                 self?.relayout(animated: false)
             },
             onFaceClick: { [weak self] in
+                self?.handleCompactClick()
+            },
+            onNudgeClick: { [weak self] in
                 self?.openCompose(animated: true, focus: true)
             },
             onHoverActionChanged: { [weak self] action in
@@ -1180,7 +1183,8 @@ public final class IslandController {
     private func handleCompactClick() {
         guard let model, let state else { return }
         guard !model.isHovered && !model.isComposing && !state.showsOnboarding else { return }
-        openCompose(animated: true, focus: true)
+        hoverOpenTimer?.invalidate()
+        openHover()
     }
 
     private func beginDrag(at point: CGPoint) {
