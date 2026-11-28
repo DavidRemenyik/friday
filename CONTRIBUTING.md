@@ -55,10 +55,10 @@ To build, sign and install the app in `/Applications`:
 scripts/bundle.sh
 ```
 
-It signs with the first Developer ID or Apple Development certificate on your Mac (sign in to Xcode with any Apple ID to get a free one). With neither, it creates a self-signed "Friday Local" certificate in your login keychain once and uses that. `FRIDAY_SIGN_IDENTITY` picks one by name.
+It signs with the first Developer ID or Apple Development certificate on your Mac (sign in to Xcode with any Apple ID to get a free one). With neither, it creates a self-signed "Friday Local" certificate in your login keychain once and uses that. `FRIDAY_SIGN_IDENTITY` picks one by name. macOS may ask once whether `codesign` can use the key; choose **Always Allow**.
 
 > [!IMPORTANT]
-> macOS ties Accessibility and Screen Recording grants to the certificate, so they survive your rebuilds. They reset when the certificate changes, for example between the downloaded app and your own build: remove Friday from **System Settings → Privacy & Security** and let her ask again. Ad hoc signing (`FRIDAY_SIGN_IDENTITY="-"`) resets them on every build.
+> macOS ties Accessibility and Screen Recording grants to the certificate. Grant them once when Friday asks; they survive your rebuilds. They reset when the certificate changes: switching between the downloaded app and your own build, or getting an Apple certificate after building with "Friday Local". If you built ad hoc (`FRIDAY_SIGN_IDENTITY="-"`) before, reset once too; ad hoc signing resets them on every build. To reset, remove Friday from **System Settings → Privacy & Security** and let her ask again.
 
 ---
 
