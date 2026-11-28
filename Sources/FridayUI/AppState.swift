@@ -71,7 +71,6 @@ public final class AppState: ObservableObject {
     /// Latest line of transcript (what the user said or what FRIDAY is saying).
     @Published public var caption: String = ""
     @Published public var actionText: String = ""
-    @Published public var runningTasks: Int = 0
     @Published public var errorText: String = ""
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false

@@ -768,8 +768,6 @@ struct IslandRootView: View {
                     .foregroundStyle(palette.accentErrorLight)
                     .lineLimit(1)
                     .truncationMode(.tail)
-            } else if state.phase == .acting && state.runningTasks > 0 {
-                compactTaskBadge(count: state.runningTasks)
             }
         }
         .padding(.horizontal, padH + (state.phase != .idle ? 6 : 0))
@@ -787,32 +785,12 @@ struct IslandRootView: View {
         case .connecting, .listening, .thinking, .speaking:
             meter()
         case .acting:
-            if state.runningTasks > 0 {
-                compactTaskBadge(count: state.runningTasks)
-            } else {
-                ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 12, palette: palette)
-            }
+            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 12, palette: palette)
         case .error:
             Image(systemName: "exclamationmark")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(palette.accentErrorLight)
         }
-    }
-
-    private func compactTaskBadge(count: Int) -> some View {
-        Text("\(count)")
-            .font(IslandTheme.Typography.badge)
-            .foregroundStyle(palette.accentSystemLight)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(palette.surfaceBadge)
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(palette.surfaceBadgeStroke, lineWidth: 0.6)
-                    )
-            )
     }
 
     private var onboardingContent: some View {

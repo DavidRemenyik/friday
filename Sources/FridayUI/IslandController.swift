@@ -178,13 +178,7 @@ struct IslandSurfaceLayout: Equatable {
                     dropH = notchH + 26
                     outR = 16
                 } else {
-                    let extraW: CGFloat
-                    switch state.phase {
-                    case .acting:
-                        extraW = state.runningTasks > 0 ? 92 : 72
-                    default:
-                        extraW = 68
-                    }
+                    let extraW: CGFloat = state.phase == .acting ? 72 : 68
                     dropW = screen.notchWidth + extraW + ear * 2
                     dropH = notchH
                     outR = 14
@@ -194,9 +188,6 @@ struct IslandSurfaceLayout: Equatable {
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 220
                     dropH = 40 + ear * 2
-                } else if state.phase == .acting && state.runningTasks > 0 {
-                    dropW = 68
-                    dropH = 38 + ear * 2
                 } else {
                     dropW = 36
                     dropH = 46 + ear * 2
@@ -206,8 +197,6 @@ struct IslandSurfaceLayout: Equatable {
                 outR = 18
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 224 + ear * 2
-                } else if state.phase == .acting && state.runningTasks > 0 {
-                    dropW = 92 + ear * 2
                 } else {
                     dropW = 46 + ear * 2
                 }
@@ -752,7 +741,6 @@ public final class IslandController {
             state.$onboardingCheer.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
-            state.$runningTasks.map { _ in () }.eraseToAnyPublisher(),
             state.$chat.map { _ in () }.eraseToAnyPublisher(),
             state.$chatReplying.map { _ in () }.eraseToAnyPublisher(),
             state.$chatAction.map { _ in () }.eraseToAnyPublisher(),

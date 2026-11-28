@@ -349,8 +349,6 @@ struct IslandPalette {
     let surfaceRow: Color
     let surfaceRowHover: Color
     let surfaceRowDone: Color
-    let surfaceBadge: Color
-    let surfaceBadgeStroke: Color
     let surfaceButton: Color
     let surfaceButtonHover: Color
     let surfaceInput: Color
@@ -380,8 +378,6 @@ struct IslandPalette {
         surfaceRow: IslandTheme.Colors.surfaceRow,
         surfaceRowHover: IslandTheme.Colors.surfaceRowHover,
         surfaceRowDone: IslandTheme.Colors.surfaceRowDone,
-        surfaceBadge: IslandTheme.Colors.surfaceBadge,
-        surfaceBadgeStroke: IslandTheme.Colors.surfaceBadgeStroke,
         surfaceButton: IslandTheme.Colors.surfaceButton,
         surfaceButtonHover: IslandTheme.Colors.surfaceButtonHover,
         surfaceInput: IslandTheme.Colors.surfaceInput,
@@ -412,8 +408,6 @@ struct IslandPalette {
         surfaceRow: Color.black.opacity(0.06),
         surfaceRowHover: Color.black.opacity(0.12),
         surfaceRowDone: Color.black.opacity(0.03),
-        surfaceBadge: Color.black.opacity(0.08),
-        surfaceBadgeStroke: Color.black.opacity(0.14),
         surfaceButton: Color.black.opacity(0.09),
         surfaceButtonHover: Color.black.opacity(0.15),
         surfaceInput: Color.black.opacity(0.06),
@@ -588,8 +582,6 @@ enum IslandTheme {
         static let surfaceRow = Color.white.opacity(0.05)
         static let surfaceRowHover = Color.white.opacity(0.11)
         static let surfaceRowDone = Color.white.opacity(0.025)
-        static let surfaceBadge = Color.white.opacity(0.12)
-        static let surfaceBadgeStroke = Color.white.opacity(0.16)
         static let surfaceButton = Color.white.opacity(0.14)
         static let surfaceButtonHover = Color.white.opacity(0.22)
         static let surfaceInput = Color.white.opacity(0.07)
