@@ -1,26 +1,43 @@
-export type Meter = "live" | "generate" | "invite" | "email" | "emailCaller";
+export type Meter = "invite" | "email" | "emailCaller";
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;
+  spent(uid: string): Promise<number>;
+  charge(uid: string, microdollars: number): Promise<void>;
 }
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
+const expiry = (day: string) => new Date(Date.parse(day) + 2 * 86_400_000).toISOString();
 
 export class MemoryQuota implements Quota {
   private day = "";
   private counts = new Map<string, number>();
 
-  async take(uid: string, meter: Meter, limit: number) {
+  private today() {
     const day = utcDay();
     if (day !== this.day) {
       this.counts.clear();
       this.day = day;
     }
+  }
+
+  async take(uid: string, meter: Meter, limit: number) {
+    this.today();
     const key = `${meter}:${uid}`;
     const used = this.counts.get(key) ?? 0;
     if (used >= limit) return false;
     this.counts.set(key, used + 1);
     return true;
+  }
+
+  async spent(uid: string) {
+    this.today();
+    return this.counts.get(`usage:${uid}`) ?? 0;
+  }
+
+  async charge(uid: string, microdollars: number) {
+    this.today();
+    this.counts.set(`usage:${uid}`, (this.counts.get(`usage:${uid}`) ?? 0) + microdollars);
   }
 }
 
@@ -220,7 +237,7 @@ export class FirestoreQuota implements Quota {
           writes: [{
             update: { name, fields: {
               count: { integerValue: String(used + 1) },
-              deleteAfter: { timestampValue: new Date(Date.parse(day) + 2 * 86_400_000).toISOString() },
+              deleteAfter: { timestampValue: expiry(day) },
             } },
             currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
           }],
@@ -234,5 +251,37 @@ export class FirestoreQuota implements Quota {
       await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
     }
     throw new QuotaUnavailable("Counter contention");
+  }
+
+  private usage(uid: string, day: string) {
+    return `${this.database}/documents/fridayQuota/${sha256(uid)}-${day}-usage`;
+  }
+
+  async spent(uid: string) {
+    const read = await fetch(`${firestore}/${this.usage(uid, utcDay())}`, {
+      headers: await googleHeaders(), signal: AbortSignal.timeout(5000),
+    });
+    if (read.status === 404) return 0;
+    if (!read.ok) throw new QuotaUnavailable("Usage read failed");
+    const spent = Number((await read.json()).fields?.spent?.integerValue ?? 0);
+    if (!Number.isSafeInteger(spent) || spent < 0) throw new QuotaUnavailable("Invalid usage document");
+    return spent;
+  }
+
+  async charge(uid: string, microdollars: number) {
+    const day = utcDay();
+    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
+      method: "POST",
+      headers: await googleHeaders(),
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        writes: [{
+          update: { name: this.usage(uid, day), fields: { deleteAfter: { timestampValue: expiry(day) } } },
+          updateMask: { fieldPaths: ["deleteAfter"] },
+          updateTransforms: [{ fieldPath: "spent", increment: { integerValue: String(microdollars) } }],
+        }],
+      }),
+    });
+    if (!write.ok) throw new QuotaUnavailable("Usage write failed");
   }
 }

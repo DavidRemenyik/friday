@@ -21,7 +21,7 @@ final class Account: ObservableObject {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
         if !isSignedIn { return "Sign in to use Friday Cloud." }
         return waitlisted ? "You’re on the Friday Cloud list. We’ll email you when you’re in." :
-            "Friday Cloud · Daily limits reset at midnight UTC."
+            "Friday Cloud · Daily usage resets at midnight UTC."
     }
 
     private struct Credentials: Codable {
@@ -156,6 +156,19 @@ final class Account: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: gatewayRequest(path, body, timeout))
         try check(response, data)
         return data
+    }
+
+    static let usageSpent = "You've used today's Friday Cloud usage. It resets at midnight UTC."
+
+    func liveRequest() async throws -> URLRequest {
+        guard let gateway = Config.gatewayURL,
+              var address = URLComponents(url: gateway.appendingPathComponent("v1/live"), resolvingAgainstBaseURL: false)
+        else { throw FridayError("Friday gateway is not configured") }
+        address.scheme = address.scheme == "http" ? "ws" : "wss"
+        guard let url = address.url else { throw FridayError("Invalid Friday gateway address") }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(try await idToken())", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     func stream(_ path: String, body: Data, timeout: Double = 120) async throws -> URLSession.AsyncBytes {

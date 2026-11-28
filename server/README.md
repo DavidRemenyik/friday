@@ -12,11 +12,11 @@ Run locally with `bun install`, `bun test`, and `bun run start`. The default lis
 | `POST /v1/invites` | `{left,sent:[{email,joined}]}` for a Cloud user; `left` is null for `OWNER_EMAILS` |
 | `POST /v1/invites/send` with `{email}` | Approves and emails the invitee, answers the updated list; 403 when none are left (`INVITES_PER_USER`, default 3), 409 when they already have Cloud |
 | `POST /v1/access` | `{email,access:"approved"|"waitlist"}`; a waitlisted caller is recorded in `fridayInvites` |
-| `POST /v1/live-token` | `{token,model,expiresAt}`; 403 unless the verified email is approved (`bun invite.ts <email>`) or in `OWNER_EMAILS` |
-| `POST /v1/generate` with `{model,body}` | Gemini `generateContent` JSON and status |
+| `GET /v1/live` (WebSocket, `Authorization: Bearer`) | Relays Gemini Live with the model pinned to `gemini-3.8-live`, charges each turn's `usageMetadata`, closes with 1008 when the day's budget is spent; 403 unless the verified email is approved (`bun invite.ts <email>`) or in `OWNER_EMAILS` |
+| `POST /v1/generate` with `{model,body,stream?}` | Gemini `generateContent` JSON and status, or the SSE stream; charged from `usageMetadata` |
 | `POST /v1/invite` with `{email,github?}` | `{ok:true}`; no sign-in, CORS open for the website's form |
 
-Invite requests are stored in the Firestore collection `fridayInvites` (one document per email, so a repeat overwrites) and capped by `INVITES_PER_DAY` (default 5) per calling address and UTC day; read them in the Firebase console. The other two POSTs require `Authorization: Bearer <Firebase ID token>`. `401` means invalid/missing authentication; `429` means quota exhausted or Gemini rate-limited; `503` means missing Gemini key or unavailable quota storage. `LIVE_SESSIONS_PER_DAY` (default 10) and `GENERATE_CALLS_PER_DAY` (default 100) count accepted attempts independently per Firebase UID and UTC day, including upstream failures. Reconnecting with the same Live token and a resumption handle does not hit the gateway. Per-user quotas are not a project-wide spend cap.
+Invite requests are stored in the Firestore collection `fridayInvites` (one document per email, so a repeat overwrites) and capped by `INVITES_PER_DAY` (default 5) per calling address and UTC day; read them in the Firebase console. Live and generate require `Authorization: Bearer <Firebase ID token>`. `401` means invalid/missing authentication; `429` means the day's usage is spent or Gemini rate-limited; `503` means missing Gemini key or unavailable quota storage. Every Firebase UID gets `DAILY_BUDGET_USD` (default 3) of Gemini usage per UTC day, owners included, priced from each reply's real token counts at the paid-tier rates in `index.ts` `prices`. A request or Live session starts only while some budget is left, so the last one can overshoot slightly. Per-user budgets are not a project-wide spend cap.
 
 ## Owner-approved setup only
 
@@ -24,7 +24,7 @@ Confirm billing is enabled on `friday-voice-tvomt`. Run these from the repositor
 
 ```bash
 PROJECT=friday-voice-tvomt
-REGION=us-central1
+REGION=europe-west1
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   firestore.googleapis.com secretmanager.googleapis.com generativelanguage.googleapis.com \
   firebase.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com --project="$PROJECT"

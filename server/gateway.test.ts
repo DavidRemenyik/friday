@@ -9,38 +9,48 @@ const issuer = `https://securetoken.google.com/${projectId}`;
 const keys = await generateKeyPair("RS256");
 const { privateKey: unrelated } = await generateKeyPair("RS256");
 const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
-const streamed = 'data: {"candidates":[{"content":{"parts":[{"text":"ans"}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"wer"}]}}]}\r\n\r\n';
+const streamed = 'data: {"candidates":[{"content":{"parts":[{"text":"ans"}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"wer"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":10}}\r\n\r\n';
+const liveSetups: unknown[] = [];
+const liveUsage = {
+  promptTokenCount: 600, promptTokensDetails: [{ modality: "TEXT", tokenCount: 400 }, { modality: "AUDIO", tokenCount: 200 }],
+  responseTokenCount: 50, responseTokensDetails: [{ modality: "AUDIO", tokenCount: 50 }], thoughtsTokenCount: 20,
+};
 const upstream = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  async fetch(request) {
+  async fetch(request, server) {
     const path = new URL(request.url).pathname;
     if (path === "/jwks") return Response.json({ keys: [jwk] });
+    if (path === "/live" && new URL(request.url).searchParams.get("key") === "test-value" && server.upgrade(request)) return;
     if (request.method !== "POST" || request.headers.get("x-goog-api-key") !== "test-value") {
       return Response.json({ error: { message: "Wrong upstream method or auth" } }, { status: 400 });
     }
     const body = await request.json();
-    if (path === "/v1beta/auth_tokens" && body.uses === 1 &&
-        body.bidiGenerateContentSetup?.model === "models/gemini-3.8-live" &&
-        body.fieldMask === "model,generationConfig.responseModalities" &&
-        body.bidiGenerateContentSetup.generationConfig?.responseModalities?.[0] === "AUDIO" &&
-        Math.abs(Date.parse(body.expireTime) - Date.now() - 1_800_000) < 5000 &&
-        Math.abs(Date.parse(body.newSessionExpireTime) - Date.now() - 60_000) < 5000) {
-      return Response.json({ name: "auth_tokens/test-ephemeral" });
-    }
     if (path === "/v1beta/models/gemini-3.8-flash:generateContent" && body.contents?.[0] === "test prompt") {
-      return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } });
     }
     if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "test prompt") {
       return new Response(streamed, { headers: { "content-type": "text/event-stream" } });
     }
     return Response.json({ error: { message: "Unexpected upstream payload" } }, { status: 400 });
   },
+  websocket: {
+    message(socket, raw) {
+      const message = JSON.parse(String(raw));
+      if (message.setup) {
+        liveSetups.push(message.setup);
+        socket.send(JSON.stringify({ setupComplete: {} }));
+      }
+      if (message.realtimeInput) socket.send(JSON.stringify({ serverContent: { turnComplete: true }, usageMetadata: liveUsage }));
+    },
+  },
 });
 const config = {
   firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
   jwksURL: new URL("/jwks", upstream.url),
-  limits: { live: 1, generate: 1, invite: 2, email: 2, emailCaller: 10 },
+  limits: { invite: 2, email: 2, emailCaller: 10 },
+  budget: 1000,
+  liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
   upstream: Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
     { preconnect: fetch.preconnect },
@@ -54,10 +64,11 @@ const mail = {
     `https://friday-local.firebaseapp.com/__/auth/action?apiKey=web-key&mode=signIn&oobCode=code-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(continueUrl)}&lang=en`,
   send: async (to: string, message: Mail, replyTo?: string) => { sent.push({ to, replyTo, ...message }); },
 };
+const quota = new MemoryQuota();
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey,
+  ...gateway({ ...config, quota: apiKey ? quota : new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey,
     mail: apiKey ? mail : undefined }),
 });
 const keyed = server("test-value");
@@ -83,7 +94,8 @@ const post = (base: URL, path: string, token?: string, body?: unknown) => fetch(
   },
   body: body ? JSON.stringify(body) : undefined,
 });
-const live = "/v1/live-token";
+const live = "/v1/live";
+const liveRequest = (base: URL, token: string) => fetch(new URL(live, base), { headers: { Authorization: `Bearer ${token}` } });
 const generate = "/v1/generate";
 let alice: string;
 let bob: string;
@@ -189,25 +201,25 @@ test.each(["missing", "garbage", "expired", "wrong audience", "wrong signature"]
     kind === "expired" ? await sign("alice", projectId, -60) :
     kind === "wrong audience" ? await sign("alice", "other-project") :
     await sign("alice", projectId, 3600, false);
-  const result = await post(unkeyed.url, live, token);
+  const result = await post(unkeyed.url, generate, token);
   expect(result.status).toBe(401);
 });
 
-test("valid signed JWT reaches the missing-key gate on both POSTs", async () => {
-  for (const path of [live, generate]) {
-    const response = await post(unkeyed.url, path, alice);
+test("valid signed JWT reaches the missing-key gate for generation and Live", async () => {
+  for (const response of [await post(unkeyed.url, generate, alice), await liveRequest(unkeyed.url, alice)]) {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: { message: "Gemini API key is not configured" } });
   }
 });
 
 test("only approved, verified emails and owners reach Gemini; others are told they are on the list", async () => {
-  const waiting = await post(keyed.url, live, await sign("stranger"));
+  const waiting = await liveRequest(keyed.url, await sign("stranger"));
   expect(waiting.status).toBe(403);
   expect((await waiting.json()).error.message).toContain("on the list");
-  expect((await post(keyed.url, generate, await sign("stranger"), { model: "gemini-3.8-flash", body: {} })).status).toBe(403);
-  expect((await post(keyed.url, live, await sign("alice", projectId, 3600, true, false))).status).toBe(403);
-  expect((await post(keyed.url, live, await sign("owner"))).status).toBe(200);
+  const prompt = { model: "gemini-3.8-flash", body: { contents: ["test prompt"] } };
+  expect((await post(keyed.url, generate, await sign("stranger"), prompt)).status).toBe(403);
+  expect((await post(keyed.url, generate, await sign("alice", projectId, 3600, true, false), prompt)).status).toBe(403);
+  expect((await post(keyed.url, generate, await sign("owner"), prompt)).status).toBe(200);
 });
 
 test("access reports approval and puts unapproved callers on the waitlist", async () => {
@@ -221,26 +233,37 @@ test("access reports approval and puts unapproved callers on the waitlist", asyn
   expect(invites.approvals.has("newcomer@example.com")).toBe(false);
 });
 
-test("only one concurrent mint succeeds per UID, and another UID can mint", async () => {
-  const requests = await Promise.all([post(keyed.url, live, alice), post(keyed.url, live, alice)]);
-  expect(requests.map((response) => response.status).sort()).toEqual([200, 429]);
-  const success = requests.find((response) => response.ok);
-  expect(await success?.json()).toEqual({
-    token: "auth_tokens/test-ephemeral", model: "gemini-3.8-live", expiresAt: expect.any(String),
-  });
-  expect((await post(keyed.url, live, bob)).status).toBe(200);
+test("Live is relayed with the model pinned, charged from real usage and cut off once the budget is spent", async () => {
+  const url = new URL(live, keyed.url);
+  url.protocol = "ws:";
+  const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
+  const socket = new BunWebSocket(url.href, { headers: { Authorization: `Bearer ${bob}` } });
+  const received: unknown[] = [];
+  const closed = new Promise<CloseEvent>((resolve) => { socket.onclose = resolve; });
+  socket.onmessage = (event) => {
+    const message = JSON.parse(String(event.data));
+    received.push(message);
+    if (message.setupComplete) socket.send(JSON.stringify({ realtimeInput: { text: "hi" } }));
+  };
+  socket.onopen = () => socket.send(JSON.stringify({ setup: { model: "models/other", generationConfig: { responseModalities: ["AUDIO"] } } }));
+  expect((await closed).code).toBe(1008);
+  expect(liveSetups).toEqual([{ model: "models/gemini-3.8-live", generationConfig: { responseModalities: ["AUDIO"] } }]);
+  expect(received).toEqual([{ setupComplete: {} }, { serverContent: { turnComplete: true }, usageMetadata: liveUsage }]);
+  expect(await quota.spent("bob")).toBe(1590);
+  expect((await liveRequest(keyed.url, bob)).status).toBe(429);
 });
 
-test("generation allowlists models, forwards the body and meters independently of Live", async () => {
+test("generation allowlists models, forwards the body, charges real usage and stops at the daily budget", async () => {
   const token = await sign("generate-user");
-  expect((await post(keyed.url, live, token)).status).toBe(200);
   const body = { contents: ["test prompt"] };
   expect((await post(keyed.url, generate, token, { model: "gemini-3.8-live", body })).status).toBe(400);
   const allowed = { model: "gemini-3.8-flash", body };
   const response = await post(keyed.url, generate, token, allowed);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
+  expect((await response.json()).candidates).toEqual([{ content: { parts: [{ text: "answer" }] } }]);
+  expect(await quota.spent("generate-user")).toBe(1125);
   expect((await post(keyed.url, generate, token, allowed)).status).toBe(429);
+  expect((await liveRequest(keyed.url, token)).status).toBe(429);
 });
 
 test("generation streams server-sent events when asked", async () => {
@@ -251,6 +274,7 @@ test("generation streams server-sent events when asked", async () => {
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("text/event-stream");
   expect(await response.text()).toBe(streamed);
+  expect(await quota.spent("stream-user")).toBe(90);
 });
 
 test("Cloud users invite up to their allowance; invitees get Friday Cloud, show as joined, and owners are unlimited", async () => {

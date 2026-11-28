@@ -379,7 +379,7 @@ syncSwitch.addEventListener("click", () => {
   $("#sync-say").textContent = on ? "On, because you said so." : "Off. Nothing leaves your Mac.";
 });
 
-const GATEWAY = "https://friday-gateway-620690384067.us-central1.run.app";
+const GATEWAY = "https://friday-gateway-620690384067.europe-west1.run.app";
 const inviteForm = $("#invite-form"), inviteStatus = $("#invite-status");
 const inviteSay = (kind, text) => { inviteStatus.dataset.kind = kind; inviteStatus.textContent = text; };
 inviteForm.addEventListener("submit", async event => {

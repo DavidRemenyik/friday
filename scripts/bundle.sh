@@ -39,7 +39,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
         <key>CFBundleURLName</key><string>com.kristianvastveit.friday.auth</string>
         <key>CFBundleURLSchemes</key><array><string>friday</string></array>
     </dict></array>
-    <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.us-central1.run.app</string>
+    <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.europe-west1.run.app</string>
     <key>FirebaseAPIKey</key><string>AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>

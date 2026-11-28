@@ -1,5 +1,5 @@
 const firebase = "https://friday-voice-tvomt.firebaseapp.com";
-const gateway = "https://friday-gateway-620690384067.us-central1.run.app";
+const gateway = "https://friday-gateway-620690384067.europe-west1.run.app";
 
 export default {
   async fetch(request, env) {

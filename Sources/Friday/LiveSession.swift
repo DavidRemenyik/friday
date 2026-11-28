@@ -29,7 +29,6 @@ final class LiveSession {
     private var epoch = 0
     private var failures = 0
     private var accountMode = false
-    private var ticket: (request: URLRequest, model: String, expiresAt: Date)?
     private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
 
     init(instruction: String, declarations: [JSON]) {
@@ -49,7 +48,6 @@ final class LiveSession {
         isReady = false
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
-        ticket = nil
         if accountMode { handle = nil }
     }
 
@@ -100,11 +98,11 @@ final class LiveSession {
 
     static let screenshotCaption = "[screenshot] The screen after your action. Check it before your next step and take coordinates only from it."
 
-    private func setup(accountModel: String?) -> JSON {
+    private func setup() -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
         var setup: JSON = [
-            "model": accountModel.map { "models/\($0)" }
-                ?? "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
+            "model": accountMode ? "models/\(Config.liveModel)"
+                : "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
@@ -120,23 +118,6 @@ final class LiveSession {
         return setup
     }
 
-    private func accountConnection() async throws -> (request: URLRequest, model: String, expiresAt: Date) {
-        if let handle, !handle.isEmpty, let ticket, ticket.expiresAt > Date() {
-            return ticket
-        }
-        let data = try await Account.shared.request("live-token")
-        guard let reply = decodeJSON(data), let token = reply["token"] as? String, !token.isEmpty,
-              let model = reply["model"] as? String, !model.isEmpty,
-              let expires = reply["expiresAt"] as? String,
-              let expiresAt = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(expires),
-              var address = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained")
-        else { throw FridayError("Friday gateway returned an invalid Live token response") }
-        address.queryItems = [URLQueryItem(name: "access_token", value: token)]
-        address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        guard let url = address.url else { throw FridayError("Invalid Gemini Live endpoint") }
-        return (URLRequest(url: url), model, expiresAt)
-    }
-
     private func connect() {
         epoch += 1
         let mine = epoch
@@ -147,13 +128,8 @@ final class LiveSession {
             let accountMode = self.accountMode
             do {
                 let request: URLRequest
-                let accountModel: String?
                 if accountMode {
-                    let connection = try await self.accountConnection()
-                    guard mine == self.epoch, self.wanted else { return }
-                    self.ticket = connection
-                    request = connection.request
-                    accountModel = connection.model
+                    request = try await Account.shared.liveRequest()
                 } else {
                     let token = try await GoogleAuth.shared.token()
                     guard mine == self.epoch, self.wanted else { return }
@@ -162,7 +138,6 @@ final class LiveSession {
                     vertex.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                     vertex.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
                     request = vertex
-                    accountModel = nil
                 }
                 guard mine == self.epoch, self.wanted else { return }
                 let socket = URLSession.shared.webSocketTask(with: request)
@@ -170,7 +145,7 @@ final class LiveSession {
                 opened = socket
                 self.socket = socket
                 socket.resume()
-                self.send(["setup": self.setup(accountModel: accountModel)])
+                self.send(["setup": self.setup()])
                 while true {
                     let message = try await socket.receive()
                     guard mine == self.epoch else { return }
@@ -183,7 +158,15 @@ final class LiveSession {
             } catch {
                 guard mine == self.epoch, self.wanted else { return }
                 if accountMode, let opened {
-                    self.lost("Gemini Live connection closed (\(opened.closeCode.rawValue))")
+                    let status = (opened.response as? HTTPURLResponse)?.statusCode ?? 0
+                    guard opened.closeCode == .policyViolation || (400..<500).contains(status) else {
+                        self.lost("Friday Cloud Live connection closed (\(opened.closeCode.rawValue))")
+                        return
+                    }
+                    let reason = opened.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    self.wanted = false
+                    self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 ? Account.usageSpent
+                        : "Friday Cloud refused the Live connection (\(status))."))
                 } else {
                     let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                     self.lost(reason.isEmpty ? error.localizedDescription : reason)
@@ -201,10 +184,7 @@ final class LiveSession {
             onEvent(.closed(reason))
             return
         }
-        if failures >= 2 {
-            handle = nil
-            ticket = nil
-        }
+        if failures >= 2 { handle = nil }
         reconnects += 1
         onEvent(.reconnecting)
         let delay = UInt64(failures) * 400_000_000

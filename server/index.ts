@@ -1,3 +1,4 @@
+import type { Server, ServerWebSocket } from "bun";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./quota";
 import type { Invites, Meter, Quota } from "./quota";
@@ -8,8 +9,43 @@ import type { FirebaseConfig } from "./signin";
 
 const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
+const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
 const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+
+type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
+// USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
+const prices: Readonly<Record<string, Rates>> = {
+  [liveModel]: { input: { TEXT: 0.75, AUDIO: 3, IMAGE: 1, VIDEO: 1 }, output: { TEXT: 4.5, AUDIO: 12 } },
+  "gemini-4-hydrogen": { input: { TEXT: 1.5 }, output: { TEXT: 7.5 } },
+  "gemini-3.8-flash": { input: { TEXT: 0.75 }, output: { TEXT: 3.75 } },
+  "gemini-3.5-flash-lite": { input: { TEXT: 0.3 }, output: { TEXT: 2.5 } },
+};
+
+export function cost(model: string, usage: unknown) {
+  const rates = prices[model];
+  if (!rates || !isObject(usage)) return 0;
+  const tokens = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+  const priced = (total: unknown, details: unknown, table: Readonly<Record<string, number>>) => {
+    const text = table.TEXT ?? 0;
+    let rest = tokens(total);
+    let sum = 0;
+    for (const item of Array.isArray(details) ? details : []) {
+      if (!isObject(item)) continue;
+      const count = Math.min(tokens(item.tokenCount), rest);
+      rest -= count;
+      sum += count * (table[String(item.modality)] ?? text);
+    }
+    return sum + rest * text;
+  };
+  return Math.ceil(
+    priced(usage.promptTokenCount, usage.promptTokensDetails, rates.input) +
+    priced(usage.toolUsePromptTokenCount, usage.toolUsePromptTokensDetails, rates.input) +
+    priced(usage.candidatesTokenCount ?? usage.responseTokenCount,
+      usage.candidatesTokensDetails ?? usage.responseTokensDetails, rates.output) +
+    tokens(usage.thoughtsTokenCount) * (rates.output.TEXT ?? 0),
+  );
+}
 
 export type Caller = { readonly uid: string; readonly email: string | null };
 
@@ -42,8 +78,16 @@ export function firebaseVerifier(project: string, jwksURL: URL) {
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const fail = (message: string, status: number) => json({ error: { message } }, status);
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+const parseJSON = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 
 const cors = {
   "access-control-allow-origin": "*",
@@ -73,12 +117,10 @@ const emailShape = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
 const stateShape = /^[a-f0-9]{64}$/;
 const readJSON = async (request: Request): Promise<unknown> => {
   const text = await request.text();
-  try {
-    return text.length <= 2000 ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
+  return text.length <= 2000 ? parseJSON(text) : null;
 };
+const spentOut = "You've used today's Friday Cloud usage. It resets at midnight UTC.";
+type Relay = { readonly uid: string; spent: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
 const callerOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 const githubShape = /^[A-Za-z0-9-]{1,39}$/;
 
@@ -90,8 +132,10 @@ type Gateway = {
   readonly owners: ReadonlySet<string>;
   readonly allowance: number;
   readonly limits: Readonly<Record<Meter, number>>;
+  readonly budget: number;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
+  readonly liveURL?: string;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
     send(to: string, message: Mail, replyTo?: string): Promise<void>;
@@ -196,7 +240,39 @@ export function gateway(config: Gateway) {
     return json({ ok: true });
   };
 
-  const handle = async (request: Request) => {
+  const charge = async (uid: string, microdollars: number) => {
+    if (microdollars <= 0) return;
+    try {
+      await config.quota.charge(uid, microdollars);
+    } catch (error) {
+      console.error(`usage: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const metered = (uid: string, model: string, body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let usage: unknown;
+    const scan = (text: string) => {
+      const lines = (buffer + text).split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const chunk = line.startsWith("data:") ? parseJSON(line.slice(5)) : null;
+        if (isObject(chunk) && chunk.usageMetadata) usage = chunk.usageMetadata;
+      }
+    };
+    return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        controller.enqueue(chunk);
+        scan(decoder.decode(chunk, { stream: true }));
+      },
+      async flush() {
+        scan(decoder.decode() + "\n");
+        await charge(uid, cost(model, usage));
+      },
+    }));
+  };
+
+  const handle = async (request: Request, server: Server<Relay>): Promise<Response | undefined> => {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/source") return Response.redirect("https://github.com/kristianvast/friday", 302);
@@ -206,9 +282,10 @@ export function gateway(config: Gateway) {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
       if (request.method === "POST") return open(await invite(request));
     }
-    const meter = path === "/v1/live-token" ? "live" : path === "/v1/generate" ? "generate" : null;
-    const signedIn = meter !== null || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
-    if (!signedIn || request.method !== "POST") return fail("Not found", 404);
+    const live = path === "/v1/live";
+    const usage = live || path === "/v1/generate";
+    const signedIn = usage || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    if (!signedIn || request.method !== (live ? "GET" : "POST")) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
     const email = caller.email;
@@ -241,7 +318,7 @@ export function gateway(config: Gateway) {
       return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
-    if (!meter) {
+    if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
       } catch {
@@ -252,7 +329,7 @@ export function gateway(config: Gateway) {
     if (!config.apiKey) return fail("Gemini API key is not configured", 503);
 
     let generation: { model: string; body: Record<string, unknown>; stream: boolean } | undefined;
-    if (meter === "generate") {
+    if (!live) {
       const input: unknown = await request.json().catch(() => null);
       if (!isObject(input) || typeof input.model !== "string" || !generateModels.has(input.model) ||
           !isObject(input.body) || (input.stream !== undefined && typeof input.stream !== "boolean")) {
@@ -260,51 +337,84 @@ export function gateway(config: Gateway) {
       }
       generation = { model: input.model, body: input.body, stream: input.stream === true };
     }
+    let spent: number;
     try {
-      if (!await config.quota.take(uid, meter, config.limits[meter])) {
-        return fail("Daily quota exceeded (resets at midnight UTC)", 429);
-      }
+      spent = await config.quota.spent(uid);
     } catch {
       return fail("Quota store unavailable", 503);
     }
+    if (spent >= config.budget) return fail(spentOut, 429);
+    if (!generation) {
+      const relay: Relay = { uid, spent, setup: false, pending: [] };
+      return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
+    }
     try {
-      if (generation?.stream) {
+      if (generation.stream) {
         const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
         if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
-        return new Response(reply.body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+        return new Response(metered(uid, generation.model, reply.body), {
+          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+        });
       }
-      if (generation) {
-        const reply = await send(`v1beta/models/${generation.model}:generateContent`, generation.body);
-        const body: unknown = await reply.json();
-        return json(body, reply.status);
-      }
-      const now = Date.now();
-      const expiresAt = new Date(now + 30 * 60_000).toISOString();
-      const reply = await send("v1beta/auth_tokens", {
-        uses: 1,
-        expireTime: expiresAt,
-        newSessionExpireTime: new Date(now + 60_000).toISOString(),
-        bidiGenerateContentSetup: {
-          model: `models/${liveModel}`,
-          generationConfig: { responseModalities: ["AUDIO"] },
-        },
-        fieldMask: "model,generationConfig.responseModalities",
-      });
-      if (!reply.ok) return fail("Gemini Live token mint failed", reply.status === 429 ? 429 : 502);
+      const reply = await send(`v1beta/models/${generation.model}:generateContent`, generation.body);
       const body: unknown = await reply.json();
-      if (!isObject(body) || typeof body.name !== "string" || !body.name.startsWith("auth_tokens/")) {
-        return fail("Invalid Gemini Live token response", 502);
-      }
-      return json({ token: body.name, model: liveModel, expiresAt });
+      if (isObject(body)) await charge(uid, cost(generation.model, body.usageMetadata));
+      return json(body, reply.status);
     } catch {
       return fail("Gemini request failed", 502);
     }
   };
 
-  return async (request: Request) => {
-    if (!sitePaths.has(new URL(request.url).pathname)) return handle(request);
-    if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }), fromSite);
-    return open(await handle(request), fromSite);
+  const decoder = new TextDecoder();
+  const text = (message: string | ArrayBuffer | Uint8Array) => typeof message === "string" ? message : decoder.decode(message);
+  const closable = (code: number) => [1005, 1006, 1015].includes(code) ? 1011 : code;
+  const websocket = {
+    maxPayloadLength: 32 * 1024 * 1024,
+    idleTimeout: 960,
+    open(client: ServerWebSocket<Relay>) {
+      const upstream = new WebSocket(`${config.liveURL ?? geminiLive}?key=${encodeURIComponent(config.apiKey ?? "")}`);
+      upstream.binaryType = "arraybuffer";
+      client.data.upstream = upstream;
+      upstream.onopen = () => {
+        for (const message of client.data.pending.splice(0)) upstream.send(message);
+      };
+      upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
+        const message = text(event.data);
+        client.send(message);
+        if (!message.includes("\"usageMetadata\"")) return;
+        const reply = parseJSON(message);
+        const amount = isObject(reply) ? cost(liveModel, reply.usageMetadata) : 0;
+        client.data.spent += amount;
+        void charge(client.data.uid, amount);
+        if (client.data.spent >= config.budget) client.close(1008, spentOut);
+      };
+      upstream.onclose = (event: CloseEvent) => client.close(closable(event.code), event.reason);
+    },
+    message(client: ServerWebSocket<Relay>, raw: string | Buffer) {
+      let message = text(raw);
+      if (!client.data.setup) {
+        const first = parseJSON(message);
+        if (!isObject(first) || !isObject(first.setup)) return client.close(1008, "Expected a setup message first");
+        client.data.setup = true;
+        message = JSON.stringify({ ...first, setup: { ...first.setup, model: `models/${liveModel}` } });
+      }
+      const upstream = client.data.upstream;
+      if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
+      else client.data.pending.push(message);
+    },
+    close(client: ServerWebSocket<Relay>) {
+      client.data.upstream?.close();
+    },
+  };
+
+  return {
+    websocket,
+    async fetch(request: Request, server: Server<Relay>) {
+      if (!sitePaths.has(new URL(request.url).pathname)) return handle(request, server);
+      if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }), fromSite);
+      const response = await handle(request, server);
+      return response && open(response, fromSite);
+    },
   };
 }
 
@@ -322,21 +432,22 @@ if (import.meta.main) {
   if (cloud && (!projectId || !firestoreProject || env.JWKS_URL)) {
     throw new Error("Cloud Run requires project IDs and the Google JWKS");
   }
+  const budget = Number(env.DAILY_BUDGET_USD ?? 3);
+  if (!Number.isFinite(budget) || budget < 0) throw new Error("Invalid DAILY_BUDGET_USD");
   const server = Bun.serve({
     hostname: cloud ? "0.0.0.0" : (env.HOST ?? "127.0.0.1"),
     port: Number(env.PORT ?? 8080),
     idleTimeout: 120,
     maxRequestBodySize: 8 * 1024 * 1024,
-    fetch: gateway({
+    ...gateway({
       firebase: { projectId, apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "" },
       jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
       quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
       allowance: limit("INVITES_PER_USER", 3),
       owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
+      budget: Math.round(budget * 1_000_000),
       limits: {
-        live: limit("LIVE_SESSIONS_PER_DAY", 10),
-        generate: limit("GENERATE_CALLS_PER_DAY", 100),
         invite: limit("INVITES_PER_DAY", 5),
         email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
         emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
