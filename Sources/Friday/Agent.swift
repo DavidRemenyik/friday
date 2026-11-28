@@ -104,6 +104,7 @@ final class Agent {
             try listener.start()
         } catch {
             Log.write("wake: microphone could not start: \(error.localizedDescription)")
+            if state.nudge.isEmpty { state.nudge = "I can't listen right now: \(error.localizedDescription)" }
             return
         }
         if Config.wakeWord { wake.start(phrase: Config.wakePhrase) }
@@ -388,7 +389,7 @@ final class Agent {
                     Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
                 } catch {
                     Log.write("agent: audio start failed: \(error)")
-                    self.fail("Microphone or speaker could not start")
+                    self.fail((error as? FridayError)?.message ?? "Microphone or speaker could not start. Try another input in System Settings > Sound.")
                 }
             }
         }
