@@ -391,15 +391,23 @@ final class Agent {
 
     private static let noScreen = "No screenshot was sent: Friday cannot capture the screen because Screen Recording is not available. Do not guess what is on screen; tell the user you cannot see it."
 
+    static func withoutScreen(_ responses: [JSON]) -> [JSON] {
+        guard var last = responses.last, var response = last["response"] as? JSON else { return responses }
+        response["screen"] = noScreen
+        if last["name"] as? String == "look_at_screen" { response["status"] = "error" }
+        last["response"] = response
+        return responses.dropLast() + [last]
+    }
+
     private func capture(maxWidth: Double, quality: Double) async -> Data? {
         guard session?.isReady == true else { return nil }
         do {
-            guard Onboarding.screenGranted else { throw FridayError("Screen Recording is not granted") }
             let jpeg = try await Screen.capture(maxWidth: maxWidth, quality: quality)
             framesSent += 1
             return jpeg
         } catch {
             Log.write("screen: no frame sent: \((error as? FridayError)?.message ?? error.localizedDescription)")
+            Task { await Permissions.shared.failed(.screen) }
             return nil
         }
     }
@@ -478,10 +486,7 @@ final class Agent {
                 return
             }
             let screenshot = showsScreen ? await self.capture(maxWidth: 1920, quality: 0.75) : nil
-            if showsScreen, screenshot == nil, var response = responses.last?["response"] as? JSON {
-                response["screen"] = Agent.noScreen
-                responses[responses.count - 1]["response"] = response
-            }
+            if showsScreen, screenshot == nil { responses = Agent.withoutScreen(responses) }
             guard !Task.isCancelled else { return }
             self.lastActivityAt = Date()
             self.toolWork = nil

@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import FridayUI
 import SwiftUI
 
@@ -12,9 +11,7 @@ struct HomePage: View {
     @State private var newTodo = ""
     @State private var editingID: String?
     @State private var editingText = ""
-    @State private var micOK = false
-    @State private var screenOK = false
-    @State private var axOK = false
+    @ObservedObject private var permissions = Permissions.shared
 
     private var isGlassActive: Bool {
         GlassSettings.isGlassActive(
@@ -133,10 +130,10 @@ struct HomePage: View {
         }
         .onAppear {
             Today.shared.attach(state: AppState.shared)
-            refreshPermissions()
+            Task { await permissions.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshPermissions()
+            Task { await permissions.refresh() }
         }
     }
 
@@ -205,20 +202,15 @@ struct HomePage: View {
 
     @ViewBuilder
     private var permissionBadges: some View {
+        let badges = HStack(spacing: FridayStyle.Space.sm) {
+            permissionBadge("Microphone", granted: permissions[.microphone] == .granted)
+            permissionBadge("Screen", granted: permissions[.screen] == .granted)
+            permissionBadge("Accessibility", granted: permissions[.accessibility] == .granted)
+        }
         if #available(macOS 26, *), isGlassActive {
-            GlassEffectContainer(spacing: FridayStyle.Space.sm) {
-                HStack(spacing: FridayStyle.Space.sm) {
-                    permissionBadge("Microphone", granted: micOK)
-                    permissionBadge("Screen", granted: screenOK)
-                    permissionBadge("Accessibility", granted: axOK)
-                }
-            }
+            GlassEffectContainer(spacing: FridayStyle.Space.sm) { badges }
         } else {
-            HStack(spacing: FridayStyle.Space.sm) {
-                permissionBadge("Microphone", granted: micOK)
-                permissionBadge("Screen", granted: screenOK)
-                permissionBadge("Accessibility", granted: axOK)
-            }
+            badges
         }
     }
 
@@ -270,11 +262,6 @@ struct HomePage: View {
         editingID = nil
     }
 
-    private func refreshPermissions() {
-        micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        screenOK = Onboarding.screenGranted
-        axOK = Computer.isTrusted
-    }
 }
 
 struct VoicePage: View {

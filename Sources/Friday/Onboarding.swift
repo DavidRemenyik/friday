@@ -1,6 +1,4 @@
 import AppKit
-import ApplicationServices
-import AVFoundation
 import FridayUI
 import ServiceManagement
 
@@ -10,7 +8,6 @@ final class Onboarding {
 
     private struct Progress: Codable, Equatable {
         var steps: [String: Bool] = [:]
-        var requested: Set<String> = []
         var memorySeeded = false
         var activated = false
         var completedAt: Date?
@@ -28,12 +25,10 @@ final class Onboarding {
     private var isSignedIn: () -> Bool = { false }
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
-    private var screenAtLaunch: Bool
 
     private init(file: URL) {
         self.file = file
         progress = (try? JSONDecoder().decode(Progress.self, from: Data(contentsOf: file))) ?? Progress()
-        screenAtLaunch = Self.screenGranted
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
@@ -115,35 +110,27 @@ final class Onboarding {
     }
 
     private func refresh() {
-        refresh(
-            mic: AVCaptureDevice.authorizationStatus(for: .audio),
-            screen: Self.screenGranted,
-            accessibility: AXIsProcessTrusted(),
-            project: Config.project
-        )
+        let permissions = Permissions.shared
+        refresh(mic: permissions[.microphone], screen: permissions[.screen],
+                accessibility: permissions[.accessibility], project: Config.project)
     }
 
-    private func refresh(mic: AVAuthorizationStatus, screen: Bool, accessibility: Bool, project: String) {
+    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State, project: String) {
         guard let state, isNeeded else { return }
         let signedIn = isSignedIn()
         let waiting = signedIn && project.isEmpty && Account.shared.waitlisted
         let account = (signedIn && !waiting) || !project.isEmpty
-        let restart = screen && !screenAtLaunch
-        let ready = mic == .authorized && screen && !restart && accessibility && account
+        let ready = mic == .granted && screen == .granted && accessibility == .granted && account
         let rows = [
-            OnboardingItem(id: "microphone", title: "Microphone", detail: "", done: mic == .authorized,
-                           actionTitle: mic == .authorized ? nil : mic == .notDetermined ? "Allow" : "Open Settings"),
-            restart ? OnboardingItem(id: "screen", title: "Screen Recording", detail: "", actionTitle: "Restart")
-                : permission("screen", "Screen Recording", screen),
-            permission("accessibility", "Accessibility", accessibility),
+            permission(.microphone, mic),
+            permission(.screen, screen),
+            permission(.accessibility, accessibility),
             OnboardingItem(id: "account", title: waiting ? "On the Friday Cloud list" : "Account", detail: "",
                            done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in")
         ]
         let steps = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.done) })
-        let requested = progress.requested.union(["screen", "accessibility"].filter { steps[$0] == true })
-        if progress.steps != steps || progress.requested != requested {
+        if progress.steps != steps {
             progress.steps = steps
-            progress.requested = requested
             save()
         }
         let shown = ready ? [] : rows.filter { !$0.done }
@@ -152,44 +139,21 @@ final class Onboarding {
         if state.onboardingLesson != lesson { state.onboardingLesson = lesson }
     }
 
-    private func permission(_ id: String, _ title: String, _ granted: Bool) -> OnboardingItem {
-        OnboardingItem(id: id, title: title, detail: "", done: granted,
-                       actionTitle: granted ? nil : progress.requested.contains(id) ? "Open Settings" : "Allow")
-    }
-
-    static var screenGranted: Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        // Preflight can lag after a grant; check whether WindowServer exposes foreign window titles.
-        let windows = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        return windows?.contains { window in
-            guard let owner = window[kCGWindowOwnerPID as String] as? Int32, owner != getpid(),
-                  (window[kCGWindowLayer as String] as? Int) == 0,
-                  let name = window[kCGWindowName as String] as? String else { return false }
-            return !name.isEmpty
-        } ?? false
+    private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) -> OnboardingItem {
+        OnboardingItem(id: kind.rawValue, title: kind.title, detail: "", done: state == .granted,
+                       actionTitle: state == .granted ? nil : state == .restart ? "Restart" : "Allow")
     }
 
     private func act(_ id: String) {
         guard isNeeded else { return }
         switch id {
-        case "microphone":
-            switch AVCaptureDevice.authorizationStatus(for: .audio) {
-            case .notDetermined: AVCaptureDevice.requestAccess(for: .audio) { _ in }
-            case .authorized: break
-            default: openSettings("Privacy_Microphone")
+        case "microphone", "screen", "accessibility":
+            guard let kind = Permissions.Kind(rawValue: id) else { return }
+            switch Permissions.shared[kind] {
+            case .granted: break
+            case .restart: if let url = URL(string: "friday://restart") { NSWorkspace.shared.open(url) }
+            case .missing: Permissions.shared.request(kind)
             }
-        case "screen":
-            guard !Self.screenGranted else {
-                if !screenAtLaunch, let url = URL(string: "friday://restart") { NSWorkspace.shared.open(url) }
-                return
-            }
-            if markRequested(id) { CGRequestScreenCaptureAccess() }
-            else { openSettings("Privacy_ScreenCapture") }
-        case "accessibility":
-            guard !AXIsProcessTrusted() else { return }
-            if markRequested(id) {
-                AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-            } else { openSettings("Privacy_Accessibility") }
         case "account":
             if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
         case _ where id.hasPrefix("lesson-"):
@@ -211,21 +175,9 @@ final class Onboarding {
         }
     }
 
-    private func markRequested(_ id: String) -> Bool {
-        let inserted = progress.requested.insert(id).inserted
-        if inserted { save() }
-        return inserted
-    }
-
     private func save() {
         do { try JSONEncoder().encode(progress).write(to: file, options: .atomic) }
         catch { Log.write("onboarding: save failed: \(error.localizedDescription)") }
-    }
-
-    private func openSettings(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     private nonisolated static func seedMemory() {
@@ -259,20 +211,18 @@ final class Onboarding {
         let state = AppState()
         let onboarding = Onboarding(file: file)
         onboarding.state = state
-        onboarding.screenAtLaunch = false
-        onboarding.refresh(mic: .denied, screen: false, accessibility: false, project: "")
+        onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, project: "")
         onboarding.noteGesture("tap")
         guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
               state.onboardingLesson.isEmpty, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
-        onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, project: "test-project")
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
               state.onboardingLesson.isEmpty else { return false }
-        onboarding.screenAtLaunch = true
-        onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
         guard state.onboarding.isEmpty, state.onboardingLesson == gestures, onboarding.practicing else { return false }
         onboarding.noteGesture("tap")
         onboarding.act("lesson-twice")
-        onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
         guard state.onboardingLesson == ["hold"], onboarding.isNeeded, !onboarding.practicing else { return false }
         onboarding.noteGesture("hold")
         let reloaded = Onboarding(file: file)
@@ -281,8 +231,7 @@ final class Onboarding {
         reloaded.reset()
         let replayed = AppState()
         reloaded.state = replayed
-        reloaded.screenAtLaunch = true
-        reloaded.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
         return reloaded.isNeeded && !reloaded.progress.activated
             && replayed.onboarding.isEmpty && replayed.onboardingLesson == gestures
     }

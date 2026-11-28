@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import Carbon
 import Combine
 import FridayUI
@@ -116,8 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
-    private var screenTimer: Timer?
-    private var screenNoteShown = false, screenNoteDismissed = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -138,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Log.write("app: quitting")
         Connections.shared.shutdown()
     }
 
@@ -148,11 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         phaseWatch = agent.state.$phase.sink { [weak self] phase in
-            let symbol = phase == .idle ? "waveform.circle" : "waveform.circle.fill"
-            self?.statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Friday")
+            self?.statusItem.button?.image = Self.eyes(awake: phase != .idle)
         }
 
-        TalkKey.install(ready: { [weak self] in self?.checkAccessibility() ?? false },
+        TalkKey.install(ready: {
+                            if !Computer.isTrusted { Task { await Permissions.shared.failed(.accessibility) } }
+                            return Computer.isTrusted
+                        },
                         active: { [weak self] in self?.agent.isActive ?? false },
                         stop: { [weak self] in self?.agent.stopEverything() },
                         pressed: { [weak self] field in self?.agent.talkKeyDown(field: field) },
@@ -178,56 +178,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
                                 isSignedIn: { Account.shared.isSignedIn })
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
-        if !checkAccessibility() { Log.write("app: Accessibility is not granted; the talk key is off") }
-        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self?.checkAccessibility() }
-        }
-        if !Onboarding.screenGranted {
-            Log.write("app: Screen Recording is not granted; Friday cannot see the screen")
-            screenTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.checkScreen() }
+        Permissions.shared.changed = { [weak self] in self?.permission($0, $1) }
+        Task { await Permissions.shared.refresh() }
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                await Permissions.shared.refresh()
             }
-            checkScreen()
         }
     }
 
-    private static let screenWarning = "I can't see your screen: Screen Recording is off for Friday. If she is already switched on there, remove her with − and add her again. [Open Screen Recording settings](x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture)"
-    private static let screenRestart = "Screen Recording is on. Restart Friday so she can see your screen. [Restart Friday](friday://restart)"
+    private static func eyes(awake: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { rect in
+            let eyes = NSBezierPath()
+            for x in [5.4, 11.2] { eyes.appendOval(in: NSRect(x: x, y: 4.5, width: 3.4, height: 7)) }
+            let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1.5), xRadius: 6.5, yRadius: 6.5)
+            if awake {
+                pill.append(eyes)
+                pill.windingRule = .evenOdd
+                pill.fill()
+            } else {
+                pill.lineWidth = 1.2
+                pill.stroke()
+                eyes.fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Friday"
+        return image
+    }
 
-    private func checkScreen() {
-        let state = agent.state
-        if screenNoteShown, state.nudge != Self.screenWarning {
-            screenNoteShown = false
-            if state.nudge.isEmpty { screenNoteDismissed = true }
+    private static func warning(_ kind: Permissions.Kind) -> String {
+        let lead: String
+        switch kind {
+        case .microphone: lead = "I can't hear you: Microphone is off for Friday."
+        case .screen: lead = "I can't see your screen: Screen Recording is off for Friday."
+        case .accessibility: lead = "I need Accessibility to tell the right ⌥ key from shortcuts and to use your apps, so the key is off."
         }
-        if Onboarding.screenGranted {
-            screenTimer?.invalidate()
-            screenTimer = nil
-            Log.write("app: Screen Recording was granted; Friday needs a restart to use it")
-            if !Onboarding.shared.isNeeded { state.nudge = Self.screenRestart }
-            return
+        return "\(lead) If Friday is already switched on there, remove her with − and add her again. [Open \(kind.title) settings](\(kind.settings.absoluteString))"
+    }
+
+    private static let restartNote = "Screen Recording is on. Restart Friday so she can see your screen. [Restart Friday](friday://restart)"
+
+    private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) {
+        Log.write("permissions: \(kind.rawValue) \(state.rawValue)")
+        switch state {
+        case .granted:
+            if [Self.warning(kind), Self.restartNote].contains(agent.state.nudge) { agent.state.nudge = "" }
+        case .restart:
+            if agent.isActive { agent.state.nudge = Self.restartNote } else { restart() }
+        case .missing:
+            if !Onboarding.shared.isNeeded { agent.state.nudge = Self.warning(kind) }
         }
-        guard !screenNoteDismissed, !screenNoteShown, !Onboarding.shared.isNeeded, state.nudge.isEmpty else { return }
-        state.nudge = Self.screenWarning
-        screenNoteShown = true
     }
 
     private func restart() {
         Log.write("app: restarting")
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        relaunch.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; open \"$0\"", Bundle.main.bundlePath]
+        let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done"
+        relaunch.arguments = ["-c", "\(wait); open \"$0\"", Bundle.main.bundlePath]
         do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
         NSApp.terminate(nil)
-    }
-
-    private static let accessibilityWarning = "I need Accessibility to tell the right ⌥ key from shortcuts and to use your apps, so the key is off. If Friday is already switched on there, remove her with − and add her again. [Open Accessibility settings](x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility)"
-
-    private func checkAccessibility() -> Bool {
-        let trusted = Computer.isTrusted
-        if trusted, agent.state.nudge == Self.accessibilityWarning { agent.state.nudge = "" }
-        if !trusted, !Onboarding.shared.isNeeded { agent.state.nudge = Self.accessibilityWarning }
-        return trusted
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -247,13 +260,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(wakeWord)
         menu.addItem(item("Stop Everything", symbol: "stop.circle", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
 
-        let missing = [("Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone"),
-                       ("Screen Recording", Onboarding.screenGranted, "Privacy_ScreenCapture"),
-                       ("Accessibility", Computer.isTrusted, "Privacy_Accessibility")].filter { !$0.1 }
+        let missing = Permissions.shared.missing
+        Task { await Permissions.shared.refresh() }
         if !missing.isEmpty { menu.addItem(.separator()) }
-        for (name, _, pane) in missing {
-            let allow = item("Allow \(name)…", symbol: "exclamationmark.circle", #selector(openPrivacyPane(_:)))
-            allow.representedObject = pane
+        for kind in missing {
+            let allow = item("Allow \(kind.title)…", symbol: "exclamationmark.circle", #selector(allowPermission(_:)))
+            allow.representedObject = kind.rawValue
             menu.addItem(allow)
         }
         menu.addItem(.separator())
@@ -294,9 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func openPrivacyPane(_ sender: NSMenuItem) {
-        guard let pane = sender.representedObject as? String,
-              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
-        NSWorkspace.shared.open(url)
+    @objc private func allowPermission(_ sender: NSMenuItem) {
+        guard let kind = (sender.representedObject as? String).flatMap(Permissions.Kind.init) else { return }
+        Permissions.shared.request(kind)
     }
 }

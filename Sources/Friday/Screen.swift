@@ -5,7 +5,8 @@ enum Screen {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6) async throws -> Data {
-        try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality) } }
+        guard hasPermission else { throw FridayError("Screen Recording is not granted") }
+        return try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality) } }
     }
 
     static func settle() async {

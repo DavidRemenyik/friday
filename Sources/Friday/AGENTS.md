@@ -15,7 +15,8 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
 | Vertex calls | `Google.swift` `enum Vertex` (`generate`, `structured`), `actor GoogleAuth` | ADC from gcloud |
-| Gateway / sign-in | `Account.swift` | Firebase tokens in Keychain; see `server/AGENTS.md` |
+| Gateway / sign-in | `Account.swift` | Firebase refresh token in `account.json` (0600) under `Config.home`; see `server/AGENTS.md` |
+| macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |

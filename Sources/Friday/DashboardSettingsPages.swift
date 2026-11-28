@@ -1,14 +1,7 @@
 import AppKit
-import AVFoundation
 import FridayUI
 import ServiceManagement
 import SwiftUI
-
-private func openPrivacySettings(_ pane: String) {
-    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-        NSWorkspace.shared.open(url)
-    }
-}
 
 struct AppearancePage: View {
     @AppStorage(GlassSettings.styleKey) private var styleRaw = GlassSettings.defaultStyle.rawValue
@@ -723,9 +716,7 @@ private struct AddMCPServerSheet: View {
 }
 
 struct PrivacyPage: View {
-    @State private var micGranted = false
-    @State private var screenGranted = false
-    @State private var axGranted = false
+    @ObservedObject private var permissions = Permissions.shared
     @State private var capturePaused = Capture.shared.paused
     @State private var ignoreList = Capture.shared.ignoreList
     @State private var newIgnored = ""
@@ -747,26 +738,11 @@ struct PrivacyPage: View {
                         .foregroundStyle(FridayStyle.accent)
                 }
             } content: {
-                permissionRow(
-                    title: "Microphone",
-                    detail: "Lets Friday hear you when you hold the talk key, and listen for her wake word.",
-                    granted: micGranted,
-                    pane: "Privacy_Microphone"
-                )
+                permissionRow(.microphone, "Lets Friday hear you when you hold the talk key, and listen for her wake word.")
                 DashboardDivider()
-                permissionRow(
-                    title: "Screen Recording",
-                    detail: "Lets Friday see the active screen while a voice conversation is open.",
-                    granted: screenGranted,
-                    pane: "Privacy_ScreenCapture"
-                )
+                permissionRow(.screen, "Lets Friday see the active screen while a voice conversation is open.")
                 DashboardDivider()
-                permissionRow(
-                    title: "Accessibility",
-                    detail: "Lets Friday read controls, switch tabs, and act on your desktop when asked.",
-                    granted: axGranted,
-                    pane: "Privacy_Accessibility"
-                )
+                permissionRow(.accessibility, "Lets Friday read controls, switch tabs, and act on your desktop when asked.")
             }
 
             DashboardSection("Memory capture") {
@@ -953,14 +929,16 @@ struct PrivacyPage: View {
         ignoreList = Capture.shared.ignoreList
     }
 
-    private func permissionRow(title: String, detail: String, granted: Bool, pane: String) -> some View {
-        HStack(spacing: FridayStyle.Space.md) {
+    private func permissionRow(_ kind: Permissions.Kind, _ detail: String) -> some View {
+        let state = permissions[kind]
+        let granted = state == .granted
+        return HStack(spacing: FridayStyle.Space.md) {
             StatusDot(color: granted ? FridayStyle.statusOK : FridayStyle.statusWarn)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: FridayStyle.Space.sm) {
-                    Text(title)
+                    Text(kind.title)
                         .font(.body.weight(.medium))
-                    Text(granted ? "Allowed" : "Not allowed")
+                    Text(granted ? "Working" : state == .restart ? "Allowed, restart needed" : "Not working")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(granted ? FridayStyle.statusOK : FridayStyle.statusWarn)
                 }
@@ -969,17 +947,21 @@ struct PrivacyPage: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Open Settings") { openPrivacySettings(pane) }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            if state == .restart, let restart = URL(string: "friday://restart") {
+                Button("Restart Friday") { NSWorkspace.shared.open(restart) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            } else {
+                Button("Open Settings") { NSWorkspace.shared.open(kind.settings) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
         .padding(.vertical, 1)
     }
 
     private func refresh() {
-        micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        screenGranted = Onboarding.screenGranted
-        axGranted = Computer.isTrusted
+        Task { await permissions.refresh() }
         capturePaused = Capture.shared.paused
         ignoreList = Capture.shared.ignoreList
         extensiveEnabled = Extensive.shared.enabled

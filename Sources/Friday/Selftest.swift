@@ -26,6 +26,7 @@ final class Selftest {
         let passed: Bool
         switch name {
         case "onboarding": passed = Onboarding.selftest()
+        case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
         case "chat": passed = await Chat.selftest()
@@ -111,8 +112,8 @@ final class Selftest {
             print("capture: nothing (the front window is excluded, private or unreadable)")
         }
         print("list_open: \(String(data: encodeJSON(Computer.shared.listOpen()), encoding: .utf8) ?? "")")
-        print("accessibility: \(Computer.isTrusted)")
-        print("screen recording preflight: \(Screen.hasPermission)")
+        await Permissions.shared.refresh()
+        for kind in Permissions.Kind.allCases { print("\(kind.title): \(Permissions.shared[kind].rawValue)") }
         do {
             for display in Screen.displays() {
                 _ = Screen.show(display.number)
