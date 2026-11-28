@@ -21,7 +21,7 @@ drives your apps, writes in any text field, and remembers - all from one key.
 
 <br>
 
-<kbd>right ⌥</kbd> tap to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> hold for walkie-talkie &nbsp;·&nbsp; <kbd>right ⌥</kbd> in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free
+<kbd>right ⌥</kbd> hold to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free
 
 </div>
 
@@ -64,8 +64,7 @@ Friday registers herself with Claude Code, Codex, VS Code, Claude Desktop and Cu
 
 | Gesture | What happens |
 | :-- | :-- |
-| <kbd>right ⌥</kbd> **tap** | Open a conversation with the mic on. Tap again to end it. |
-| <kbd>right ⌥</kbd> **hold** | Walkie-talkie: she hears you only while the key is down and keeps the half second before the press. Good when others are talking nearby. |
+| <kbd>right ⌥</kbd> **hold** | Talk: she hears you only while the key is down and keeps the half second before the press. Tap to end the conversation. |
 | <kbd>right ⌥</kbd> **tap** in a text field | Write there: reply, fix, continue, or rewrite the selection. A line starting with `/f` is a question to her. |
 | <kbd>right ⌥</kbd> **double tap** in a text field | Open the edit bar: type or say what to change, as many rounds as you like. |
 | <kbd>right ⌥</kbd> + <kbd>esc</kbd> | Stop everything, background tasks included. |
@@ -213,7 +212,7 @@ swift build --product Friday
 FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor
 ```
 
-`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `tap-to-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `personal` · `extensive` · `reminders` · `guide` · `onboarding` · `soak`
+`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `open-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `personal` · `extensive` · `reminders` · `guide` · `onboarding` · `soak`
 
 Preview the notch overlay without the agent:
 

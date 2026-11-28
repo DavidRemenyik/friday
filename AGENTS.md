@@ -27,7 +27,7 @@ Native macOS menu bar app: talk to your Mac. Gemini Live (voice + screen frames 
 
 ## Build and check
 - `swift build --product Friday`, then `scripts/bundle.sh` for the app.
-- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, wake, dictation, idle, noise, push-to-talk, tap-to-talk, end-mid-turn, chat, mcp, action, steps, scroll, open-apps, memory-write, memory-read, capture, capture-live, writer, today, personal, extensive, reminders, guide, onboarding, soak.
+- Selftests hit the real service and print `SELFTEST PASS|FAIL <name>`: `FRIDAY_HOME=<scratch dir> .build/debug/Friday --selftest <name>`. Names: doctor, live, voice, audio, wake, dictation, idle, noise, push-to-talk, open-talk, end-mid-turn, chat, mcp, action, steps, scroll, open-apps, memory-write, memory-read, capture, capture-live, writer, today, personal, extensive, reminders, guide, onboarding, soak.
 - `capture` runs off-screen on synthetic readings (masking, store, ledger, search, time report, summary). `capture-live` opens a TextEdit and a Finder fixture for about 5 s each to prove real windows are read; it fails if you take focus meanwhile.
 - `dashboard-shots [dir]` is a visual review tool, not a regression test: it saves 19 window-only PNGs (`screencapture -l`) without activating Friday. Run it only when the dashboard or chat window changes, and look at the images.
 - Run selftests one at a time; parallel screen captures hang. Always set `FRIDAY_HOME` so the user's memory in `~/Library/Application Support/Friday` is untouched. Also set `FRIDAY_REGISTER_HOME=<scratch>` for `mcp` and any real-app launch.

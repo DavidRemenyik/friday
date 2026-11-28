@@ -402,14 +402,14 @@ struct VoicePage: View {
             DashboardSection("Talk Shortcuts") {
                 shortcutRow(
                     keys: "Hold right ⌥",
-                    title: "Push to talk",
-                    detail: "Speak while holding the keys, then release to hear Friday’s reply. Best when others are nearby."
+                    title: "Talk",
+                    detail: "Speak while holding the key, then release to hear Friday’s reply. Tap to end the conversation."
                 )
                 DashboardDivider()
                 shortcutRow(
                     keys: "Tap right ⌥",
-                    title: "Toggle conversation",
-                    detail: "Tap to open a conversation with the microphone on. Tap again to close, even in a text field."
+                    title: "Write",
+                    detail: "In a text field, Friday drafts, fixes or rewrites. Tap twice to open the edit bar."
                 )
                 DashboardDivider()
                 shortcutRow(

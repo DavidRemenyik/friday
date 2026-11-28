@@ -41,7 +41,7 @@ final class Selftest {
         case "live": passed = await test.live()
         case "end-mid-turn": passed = await test.endMidTurn()
         case "push-to-talk": passed = await test.pushToTalk()
-        case "tap-to-talk": passed = await test.tapToTalk()
+        case "open-talk": passed = await test.openTalk()
         case "wake": passed = await test.wake()
         case "dictation": passed = await test.dictation()
         case "idle": passed = await test.idle()
@@ -293,7 +293,7 @@ final class Selftest {
             && !agent.isActive && reason == "you closed it"
     }
 
-    private func tapToTalk() async -> Bool {
+    private func openTalk() async -> Bool {
         guard let first = synthesize("What is the capital of Norway?"),
               let second = synthesize("What is two plus two?"),
               let third = synthesize("And what is the capital of Sweden?") else { return false }
@@ -305,8 +305,7 @@ final class Selftest {
             previous(notice)
         }
 
-        agent.talkKeyDown()
-        agent.talkKeyUp()
+        agent.start()
         guard await wait(30, for: { if case .ready = $0 { return true } else { return false } }) != nil else { return false }
         await feed(first + pause)
         guard let one = await exchange(30) else {

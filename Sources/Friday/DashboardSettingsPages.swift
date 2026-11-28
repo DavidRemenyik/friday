@@ -749,7 +749,7 @@ struct PrivacyPage: View {
             } content: {
                 permissionRow(
                     title: "Microphone",
-                    detail: "Lets Friday hear you when you hold or tap the talk key, and listen for her wake word.",
+                    detail: "Lets Friday hear you when you hold the talk key, and listen for her wake word.",
                     granted: micGranted,
                     pane: "Privacy_Microphone"
                 )
@@ -1003,7 +1003,7 @@ struct PrivacyPage: View {
 struct HelpPage: View {
     private var basics: [(symbol: String, title: String, detail: String)] {
         [
-            ("waveform", "Talk", "Tap right ⌥ to start or end. Hold it to talk while held. Or say “\(Config.wakePhrase)”."),
+            ("waveform", "Talk", "Hold right ⌥ to talk, tap to end. Or say “\(Config.wakePhrase)”."),
             ("pencil", "Write", "In any text field, tap right ⌥ to draft, fix or rewrite. Tap twice to edit."),
             ("drop", "The drop", "Drag it to any edge. Hover for Talk, Chat, Dashboard and Today."),
             ("macwindow", "Your Mac", "Ask her to open apps, switch tabs, type or click. She asks before anything risky."),

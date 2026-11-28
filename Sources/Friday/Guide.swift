@@ -13,11 +13,9 @@ enum Guide {
 
     private static let sections: [String: String] = [
         "talk": """
-            The right ⌥ Option key is the talk key. Tap it to open a conversation with the microphone on; tap again to end it. \
-            Hold it to talk walkie-talkie style: Friday hears you only while the key is down and answers when you let go. \
-            Hold again for the next question; tap to end. She keeps the half second before the press, so start speaking as you press. \
-            While no conversation is open and the cursor is in a text field of another app, a tap writes there instead \
-            (see the write section); a hold still talks. During a conversation the key always talks or ends it. \
+            Hold the right ⌥ Option key to talk: Friday hears you only while the key is down and answers when you let go. \
+            Hold again for the next question; tap to end the conversation. She keeps the half second before the press, so start speaking as you press. \
+            A hold always talks, also in a text field. A tap never opens a conversation: in a text field it writes (see the write section). \
             Option shortcuts like ⌥2 for @ still type normally and never wake her. Without Accessibility the key is off, \
             and the drop shows a message with a link to the setting. \
             Hold right ⌥ and press Esc to stop the conversation and whatever she is doing. \
@@ -32,7 +30,7 @@ enum Guide {
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
-            Hold right ⌥ in a field and say what to write: Friday types it there in your words and tone, without sending. \
+            Hold right ⌥ in a field and ask her to write something: she types it there in your words and tone, without sending. \
             Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
             right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \

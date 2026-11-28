@@ -367,7 +367,8 @@ extension Writer {
             gesture("hold in field", [[], [.press], [.release(true)]]) { [$0.press(.field(probe), 0), $0.tick(0.41), $0.release(1)] },
             gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },
-            gesture("tap without field", [[], [.press, .release(false)]]) { [$0.press(.voice, 0), $0.release(0.05)] },
+            gesture("tap without field", [[], []]) { [$0.press(.voice, 0), $0.release(0.05)] },
+            gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
             gesture("voice hold", [[], [.press], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
             gesture("slow chord", [[], [], [], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
         ].allSatisfy { $0 }

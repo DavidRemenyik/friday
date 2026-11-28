@@ -7,7 +7,7 @@ import ServiceManagement
 
 @MainActor enum TalkKey {
     private static var monitors: [Any] = []
-    enum Route: Equatable { case voice, field(AXUIElement), editor }
+    enum Route: Equatable { case voice, conversation, field(AXUIElement), editor }
     enum Action: Equatable { case press, release(Bool), cancel, write(AXUIElement), edit(AXUIElement), record, submit, discard }
 
     struct Gesture {
@@ -49,8 +49,8 @@ import ServiceManagement
                 return actions + [down.route == .editor ? .submit : .release(true)]
             }
             switch down.route {
-            case .voice: return [.press, .release(false)]
-            case .editor: return []
+            case .conversation: return [.press, .release(false)]
+            case .voice, .editor: return []
             case .field(let field):
                 if second { return [.edit(field)] }
                 first = (field, time + 0.3)
@@ -91,7 +91,7 @@ import ServiceManagement
                 if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape), gesture.down != nil { stop() }
             } else if event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0 {
                 guard gesture.down == nil, ready() else { return }
-                let route: Route = writer.overlay.editing ? .editor : active() ? .voice : writer.focused().map(Route.field) ?? .voice
+                let route: Route = writer.overlay.editing ? .editor : active() ? .conversation : writer.focused().map(Route.field) ?? .voice
                 perform(gesture.press(route, event.timestamp))
                 if !event.modifierFlags.intersection([.shift, .control, .command, .function]).isEmpty { perform(gesture.shortcut()) }
             } else {

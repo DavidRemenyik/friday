@@ -152,13 +152,9 @@ final class Agent {
         let held = held || Date().timeIntervalSince(pressedAt) >= Agent.holdThreshold
         if !activeAtPress {
             guard isActive else { return }
-            if held {
-                pushToTalk = true
-                Log.write("agent: hold-to-talk conversation (started by holding the key)")
-                finishHeldSpeech()
-            } else {
-                Log.write("agent: open conversation (started by a tap; the microphone stays on)")
-            }
+            pushToTalk = true
+            Log.write("agent: hold-to-talk conversation (started by holding the key)")
+            finishHeldSpeech()
         } else if !held {
             end(because: "you closed it")
         } else if pushToTalk {
