@@ -64,13 +64,14 @@ import ServiceManagement
         var gesture = Gesture()
         var timer: DispatchWorkItem?
         func perform(_ actions: [Action]) {
+            guard Onboarding.shared.allows(actions) else { return }
             for action in actions {
                 switch action {
                 case .press:
                     if case .field(let field)? = gesture.down?.route { pressed(field) } else { pressed(nil) }
                 case .release(let held):
+                    if !held { Onboarding.shared.noteGesture("stop") }
                     released(held)
-                    if held { Onboarding.shared.noteGesture("hold") }
                 case .cancel: cancelled()
                 case .write(let field): writer.tap(field)
                 case .edit(let field):
@@ -79,12 +80,15 @@ import ServiceManagement
                 case .record: writer.overlay.dictateDown()
                 case .submit:
                     writer.overlay.dictateUp()
-                    Onboarding.shared.noteGesture("hold")
+                    Onboarding.shared.noteGesture("dictate")
                 case .discard: writer.overlay.dictateCancel()
                 }
             }
         }
         let handle: (NSEvent) -> Void = { event in
+            if event.type == .flagsChanged, [UInt16(kVK_Option), UInt16(kVK_RightOption)].contains(event.keyCode) {
+                Onboarding.shared.optionKey(event)
+            }
             if event.type != .flagsChanged || event.keyCode != UInt16(kVK_RightOption) {
                 guard gesture.down != nil || gesture.first != nil else { return }
                 perform(gesture.shortcut())
@@ -179,7 +183,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
-                                isSignedIn: { Account.shared.isSignedIn })
+                                isSignedIn: { Account.shared.isSignedIn },
+                                endConversation: { [weak self] in self?.agent.end(because: "the onboarding step finished") })
         Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
         Permissions.shared.changed = { [weak self] in self?.permission($0, $1) }
         Task { await Permissions.shared.refresh() }

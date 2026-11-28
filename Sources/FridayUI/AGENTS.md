@@ -16,7 +16,7 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Drop outline | `NotchShape.swift` | `DockedDropShape`, `DockedDropContourShape` |
 | Hover icons | `DropIcons.swift` | |
 | Today widget | `TodayPanel.swift` | `TodayPanelController` (typealias `TodayPanel`) |
-| Onboarding lesson and first-launch splash | `Welcome.swift` | `OptionKeyLesson` (shown while `AppState.onboardingLesson`), `Splash.show` (dims every screen behind the FRIDAY wordmark for ~4 s) |
+| Onboarding lessons and first-launch splash | `Welcome.swift` | `LessonWindow` (iMessage-style window shown while `AppState.onboardingLesson`, live right/left ⌥ key row, shake on `lessonMisses`), `Splash.show` (dims every screen behind the FRIDAY wordmark for ~4 s) |
 
 ## CONVENTIONS
 - The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat) and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose` and `triggerAnimated*` exist for `IslandDemo`.

@@ -112,7 +112,7 @@ struct IslandSurfaceLayout: Equatable {
         if hasOnboarding {
             let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
             let w = IslandTheme.Size.onboardingWidth
-            let estimatedRows = state.onboardingCheer ? 60 : state.onboardingLesson == nil ? CGFloat(state.onboarding.count) * 40 : 73
+            let estimatedRows = state.onboardingCheer ? 60 : CGFloat(state.onboarding.count) * 40
             let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
             let fallbackH = headerH + estimatedRows + 22
             let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)
@@ -298,12 +298,11 @@ private final class DropPanel: NSPanel {
     var onEscape: (() -> Void)?
     var canStartDrag: (() -> Bool)?
     var allowsKeyFocus: Bool = false
-    var lessonFocus: () -> Bool = { false }
 
     private var mouseDownScreen: CGPoint?
     private var dragActive = false
 
-    override var canBecomeKey: Bool { allowsKeyFocus || lessonFocus() }
+    override var canBecomeKey: Bool { allowsKeyFocus }
     override var canBecomeMain: Bool { false }
 
     override func cancelOperation(_ sender: Any?) {
@@ -432,7 +431,6 @@ public final class IslandController {
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        panel.lessonFocus = { [weak state] in state?.lessonNeedsField == true }
         panel.canStartDrag = { [weak self] in
             guard let self, let state = self.state, let model = self.model else { return true }
             return !state.showsOnboarding && !model.isComposing
@@ -741,7 +739,6 @@ public final class IslandController {
             state.$micClosed.map { _ in () }.eraseToAnyPublisher(),
             state.$nudge.map { _ in () }.eraseToAnyPublisher(),
             state.$onboarding.map { _ in () }.eraseToAnyPublisher(),
-            state.$onboardingLesson.map { _ in () }.eraseToAnyPublisher(),
             state.$onboardingCheer.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),

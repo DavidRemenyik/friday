@@ -1,4 +1,6 @@
 import AppKit
+import Carbon
+import Combine
 import FridayUI
 import ServiceManagement
 
@@ -16,13 +18,16 @@ final class Onboarding {
         var learned: [String]?
     }
 
-    static let gestures = ["tap", "twice", "hold"]
+    static let gestures = ["tap", "twice", "dictate", "hold", "wake", "stop", "appearance"]
 
     private let file: URL
     private var progress: Progress
     private weak var state: AppState?
     private var signIn: () -> Void = {}
     private var isSignedIn: () -> Bool = { false }
+    private var endConversation: () -> Void = {}
+    private var phaseWatch: AnyCancellable?
+    private var lastPhase: AgentPhase = .idle
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
 
@@ -35,11 +40,12 @@ final class Onboarding {
     var practicing: Bool { isNeeded && state?.lessonNeedsField == true }
     private var nextGesture: String? { Self.gestures.first { !(progress.learned ?? []).contains($0) } }
 
-    func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool) {
-        self.state = state
+    func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool, endConversation: @escaping () -> Void) {
+        bind(state)
         self.signIn = signIn
         self.isSignedIn = isSignedIn
-        state.onboardingAction = { [weak self] in self?.act($0) }
+        self.endConversation = endConversation
+        LessonWindow.shared.install(state: state)
         if !progress.autostartSeeded {
             if SMAppService.mainApp.status == .notRegistered {
                 do { try SMAppService.mainApp.register() }
@@ -59,10 +65,62 @@ final class Onboarding {
         }
     }
 
+    private func bind(_ state: AppState) {
+        self.state = state
+        state.onboardingAction = { [weak self] in self?.act($0) }
+        phaseWatch = state.$phase.sink { [weak self] in self?.phaseChanged($0) }
+    }
+
+    func allows(_ actions: [TalkKey.Action]) -> Bool {
+        guard isNeeded, let state else { return true }
+        let lesson = state.onboardingLesson
+        let allowed = actions.allSatisfy { action in
+            switch action {
+            case .release, .cancel, .submit, .discard: return true
+            case .press: return lesson == "hold" || lesson == "stop"
+            case .write: return lesson == "tap"
+            case .edit: return lesson == "twice" || lesson == "dictate"
+            case .record: return lesson == "dictate"
+            }
+        }
+        if !allowed && lesson != nil { state.lessonMisses += 1 }
+        return allowed
+    }
+
+    func optionKey(_ event: NSEvent) {
+        guard isNeeded, let state, state.onboardingLesson != nil else { return }
+        let flags = event.modifierFlags.rawValue
+        state.leftOptionDown = flags & UInt(NX_DEVICELALTKEYMASK) != 0
+        state.rightOptionDown = flags & UInt(NX_DEVICERALTKEYMASK) != 0
+    }
+
+    private func phaseChanged(_ phase: AgentPhase) {
+        defer { lastPhase = phase }
+        guard isNeeded, let lesson = state?.onboardingLesson else { return }
+        switch lesson {
+        case "hold", "wake":
+            guard lastPhase == .speaking, phase == .listening else { return }
+            noteGesture(lesson)
+            if lesson == "hold" { Task { [weak self] in self?.endConversation() } }
+        case "stop" where phase == .idle:
+            show("wake")
+        default: break
+        }
+    }
+
+    private func show(_ lesson: String?) {
+        guard let state, state.onboardingLesson != lesson else { return }
+        if lesson == "wake" {
+            state.wakePhrase = Config.wakePhrase
+            if !Config.wakeWord { Config.wakeWord = true }
+        }
+        state.onboardingLesson = lesson
+    }
+
     func noteGesture(_ id: String) {
         guard isNeeded, let state, state.onboardingLesson == id else { return }
         progress.learned = (progress.learned ?? []) + [id]
-        state.onboardingLesson = nextGesture
+        show(nextGesture)
         if state.onboardingLesson == nil {
             progress.activated = true
             progress.completedAt = Date()
@@ -137,7 +195,7 @@ final class Onboarding {
         let shown = ready ? [] : rows.filter { !$0.done }
         let lesson = ready ? nextGesture : nil
         if state.onboarding != shown { state.onboarding = shown }
-        if state.onboardingLesson != lesson { state.onboardingLesson = lesson }
+        show(lesson)
     }
 
     private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) -> OnboardingItem {
@@ -157,6 +215,9 @@ final class Onboarding {
             }
         case "account":
             if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
+        case "open-appearance":
+            DashboardWindow.shared.show(page: .appearance)
+            return
         case _ where id.hasPrefix("lesson-"):
             noteGesture(String(id.dropFirst("lesson-".count)))
             return
@@ -211,30 +272,52 @@ final class Onboarding {
         defer { try? FileManager.default.removeItem(at: file) }
         let state = AppState()
         let onboarding = Onboarding(file: file)
-        onboarding.state = state
+        onboarding.bind(state)
+        let field = AXUIElementCreateSystemWide()
+        func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
         onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, project: "")
         onboarding.noteGesture("tap")
         guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
-              state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
+              state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing,
+              !onboarding.allows([.press]), state.lessonMisses == 0 else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, project: "test-project")
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
               state.onboardingLesson == nil else { return false }
         onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
-        guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing else { return false }
+        guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing,
+              !onboarding.allows([.press]), state.lessonMisses == 1, !onboarding.allows([.edit(field)]),
+              onboarding.allows([.write(field)]), onboarding.allows([.release(true)]) else { return false }
         onboarding.noteGesture("hold")
         guard state.onboardingLesson == "tap" else { return false }
         onboarding.noteGesture("tap")
-        guard state.onboardingLesson == "twice", onboarding.practicing else { return false }
+        guard state.onboardingLesson == "twice", onboarding.practicing, !onboarding.allows([.write(field)]),
+              onboarding.allows([.edit(field)]) else { return false }
         onboarding.act("lesson-twice")
-        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
-        guard state.onboardingLesson == "hold", onboarding.isNeeded, !onboarding.practicing else { return false }
-        onboarding.noteGesture("hold")
+        guard state.onboardingLesson == "dictate", onboarding.allows([.record]), onboarding.allows([.edit(field)]) else { return false }
+        onboarding.noteGesture("dictate")
+        guard state.onboardingLesson == "hold", !onboarding.practicing, onboarding.allows([.press]),
+              !onboarding.allows([.record]) else { return false }
+        state.phase = .listening
+        state.phase = .idle
+        guard state.onboardingLesson == "hold" else { return false }
+        talk()
+        guard state.onboardingLesson == "wake", !onboarding.allows([.press]) else { return false }
+        state.phase = .idle
+        talk()
+        guard state.onboardingLesson == "stop", onboarding.allows([.press, .release(false)]) else { return false }
+        state.phase = .idle
+        guard state.onboardingLesson == "wake" else { return false }
+        talk()
+        onboarding.noteGesture("stop")
+        state.phase = .idle
+        guard state.onboardingLesson == "appearance", !onboarding.allows([.press]) else { return false }
+        onboarding.noteGesture("appearance")
         let reloaded = Onboarding(file: file)
-        guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty,
+        guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty, onboarding.allows([.press]),
               state.onboardingLesson == nil, state.onboardingCheer, state.showsOnboarding else { return false }
         reloaded.reset()
         let replayed = AppState()
-        reloaded.state = replayed
+        reloaded.bind(replayed)
         reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
         return reloaded.isNeeded && !reloaded.progress.activated
             && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap"

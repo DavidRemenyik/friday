@@ -39,7 +39,9 @@ enum Guide {
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \
             or use an existing Google Cloud project. You can say Yes or Skip when asked to seed memory from your \
-            Mac account, git config, and local GitHub CLI account. To finish the lesson, hold the right ⌥ key and ask a real question. \
+            Mac account, git config, and local GitHub CLI account. Then a lesson window walks through the right ⌥ key one step at a time: tap to reply, double tap for the edit bar, \
+            hold in the edit bar to dictate, hold to talk, “Hey Friday” to talk freely, tap to stop, and Appearance in the dashboard. \
+            Only the current step's gesture works until it is done. \
             If a permission was denied, reopen it from the checklist or System Settings → Privacy & Security.
             """,
         "desktop": """
@@ -126,7 +128,7 @@ enum Guide {
             Timeline, Wiki, About you, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, extensive capture, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
-            repeats the right Option lesson; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
+            repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
             """,
     ]
 

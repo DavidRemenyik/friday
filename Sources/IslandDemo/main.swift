@@ -102,7 +102,7 @@ private struct DemoOptions {
             case "--onboarding":
                 opts.onboarding = true
             case "--lesson":
-                if let step = next, ["tap", "twice", "hold"].contains(step) {
+                if let step = next, ["tap", "twice", "dictate", "hold", "wake", "stop", "appearance"].contains(step) {
                     opts.lesson = step
                     i += 1
                 } else {
@@ -330,6 +330,7 @@ MainActor.assumeIsolated {
             OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
         ]
     }
+    LessonWindow.shared.install(state: state)
     state.onboardingLesson = options.lesson
     state.onboardingCheer = options.cheer
     if options.splash {

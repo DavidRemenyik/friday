@@ -41,6 +41,8 @@ struct AppearancePage: View {
         )
     }
 
+    private var choices: [String] { [avatarRaw, eyeColorRaw, moodRaw, styleRaw, String(clarity)] }
+
     var body: some View {
         DashboardScroll {
             DashboardSection("Face") {
@@ -142,6 +144,7 @@ struct AppearancePage: View {
                 }
             }
         }
+        .onChange(of: choices) { _, _ in Onboarding.shared.noteGesture("appearance") }
     }
 }
 

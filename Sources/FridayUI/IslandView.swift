@@ -806,12 +806,6 @@ struct IslandRootView: View {
                     .frame(width: 96, height: 72)
                     .frame(maxWidth: .infinity)
                     .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
-            } else if let step = state.onboardingLesson {
-                OptionKeyLesson(step: step, palette: palette, reduceMotion: reduceMotion) {
-                    state.onboardingAction("lesson-\($0)")
-                }
-                    .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-                    .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
             } else {
             HStack {
                 HStack(spacing: 6) {
