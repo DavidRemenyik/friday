@@ -22,7 +22,7 @@ if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; the
     exit 1
 fi
 
-git push origin main
+[ -n "${GITHUB_ACTIONS:-}" ] || git push origin main
 scripts/bundle.sh
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 DMG=".build/Friday-$VERSION.dmg"
