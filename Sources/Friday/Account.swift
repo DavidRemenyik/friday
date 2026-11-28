@@ -7,6 +7,15 @@ final class Account: ObservableObject {
     static let shared = Account()
     @Published private(set) var email: String?
     @Published private(set) var waitlisted = false
+    @Published private(set) var invitesLoaded = false
+    @Published private(set) var invitesLeft: Int?
+    @Published private(set) var sentInvites: [SentInvite] = []
+
+    struct SentInvite: Identifiable, Equatable {
+        let email: String
+        let joined: Bool
+        var id: String { email }
+    }
     var isSignedIn: Bool { refreshToken != nil }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
@@ -76,6 +85,26 @@ final class Account: ObservableObject {
         refreshToken = nil
         email = nil
         waitlisted = false
+        invitesLoaded = false
+        invitesLeft = nil
+        sentInvites = []
+    }
+
+    func loadInvites() async throws {
+        applyInvites(try await request("invites", timeout: 20))
+    }
+
+    func sendInvite(_ address: String) async throws {
+        applyInvites(try await request("invites/send", body: encodeJSON(["email": address]), timeout: 30))
+    }
+
+    private func applyInvites(_ data: Data) {
+        guard let reply = decodeJSON(data) else { return }
+        invitesLeft = reply["left"] as? Int
+        sentInvites = (reply["sent"] as? [JSON] ?? []).compactMap { item in
+            (item["email"] as? String).map { SentInvite(email: $0, joined: item["joined"] as? Bool ?? false) }
+        }
+        invitesLoaded = true
     }
 
     func checkAccess() {

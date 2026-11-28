@@ -598,6 +598,83 @@ struct MemoryPage: View {
     }
 }
 
+struct InvitesSection: View {
+    @ObservedObject private var account = Account.shared
+    @State private var address = ""
+    @State private var sending = false
+    @State private var result: (text: String, ok: Bool)?
+    @State private var loadFailed = false
+
+    var body: some View {
+        DashboardSection("Invites") {
+            Text(summary)
+                .foregroundStyle(.secondary)
+            HStack(spacing: FridayStyle.Space.sm) {
+                TextField("Email address", text: $address)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(send)
+                Button(sending ? "Sending…" : "Send Invite", action: send)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSend)
+            }
+            if let result {
+                Text(result.text)
+                    .font(.caption)
+                    .foregroundStyle(result.ok ? FridayStyle.statusOK : FridayStyle.statusError)
+            }
+            if !account.sentInvites.isEmpty {
+                DashboardDivider()
+                ForEach(account.sentInvites) { invite in
+                    HStack {
+                        Text(invite.email)
+                        Spacer()
+                        HStack(spacing: 6) {
+                            StatusDot(color: invite.joined ? FridayStyle.statusOK : FridayStyle.statusMuted)
+                            Text(invite.joined ? "Joined" : "Invited")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            do {
+                try await account.loadInvites()
+            } catch {
+                loadFailed = true
+                result = (error.localizedDescription, false)
+            }
+        }
+    }
+
+    private var summary: String {
+        guard account.invitesLoaded else { return loadFailed ? "Couldn’t load invites" : "Loading…" }
+        guard let left = account.invitesLeft else { return "Unlimited invites" }
+        return left == 1 ? "1 invite left" : "\(left) invites left"
+    }
+
+    private var canSend: Bool {
+        account.invitesLoaded && account.invitesLeft != 0 && !sending && address.contains("@")
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let invitee = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        sending = true
+        result = nil
+        Task {
+            do {
+                try await account.sendInvite(invitee)
+                result = ("Invite sent to \(invitee)", true)
+                address = ""
+            } catch {
+                result = (error.localizedDescription, false)
+            }
+            sending = false
+        }
+    }
+}
+
 struct AccountPage: View {
     @ObservedObject private var account = Account.shared
 
@@ -638,6 +715,10 @@ struct AccountPage: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            if account.isSignedIn && !account.waitlisted {
+                InvitesSection()
             }
 
             DashboardSection("Developer Mode") {
