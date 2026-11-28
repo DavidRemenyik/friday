@@ -249,7 +249,7 @@ struct IslandRootView: View {
             contentLayer
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dropContentAlignment)
         }
-        .clipShape(model.isDragging ? AnyShape(Circle()) : AnyShape(clipShape))
+        .clipShape(clipShape)
         .shadow(
             color: (model.isDragging || layout.isHardwareNotch) ? .clear : Color.black.opacity(model.isComposing ? 0.42 : 0.28),
             radius: model.isComposing ? 12 : 6,
@@ -261,11 +261,7 @@ struct IslandRootView: View {
 
     @ViewBuilder
     private var surfaceFill: some View {
-        if model.travel != nil {
-            Circle()
-                .fill(IslandTheme.Colors.surface)
-                .overlay(Circle().strokeBorder(IslandTheme.Colors.rimNeutral, lineWidth: 0.75))
-        } else if model.isDragging {
+        if model.isDragging {
             Circle()
                 .fill(Color.black.opacity(0.001))
         } else {

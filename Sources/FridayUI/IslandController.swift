@@ -386,6 +386,7 @@ public final class IslandController {
     private var canvasShrinkTimer: Timer?
     private var composeRevealTimer: Timer?
     private var springTimer: Timer?
+    private var travelHome: (placement: DropPlacement, screen: ScreenMetrics)?
     private var forcedHover = false
     private var forcedCompose = false
     private var persistPlacement = true
@@ -854,7 +855,8 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let panel, let state, let model, !model.isDragging, !model.isHovered, !model.isComposing, !model.screen.screenFrame.contains(mouse),
+        guard let panel, let state, let model, !model.isDragging, model.travel == nil, !model.isHovered, !model.isComposing,
+              !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
         let from = dropScreenRect(panelFrame: panel.frame, layout: IslandSurfaceLayout.resolve(state: state, model: model))
@@ -871,12 +873,14 @@ public final class IslandController {
 
     private func fly(_ panel: DropPanel, from start: CGPoint, fromScreen: ScreenMetrics) {
         guard let state, let model else { return }
-        let d: CGFloat = 44
+        let home = model.placement
+        let destination = model.screen
         let restLayout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let rest = dropScreenRect(panelFrame: computeFrame(layout: restLayout, placement: model.placement, screen: model.screen), layout: restLayout)
-        let path = Self.edgePath(from: start, to: CGPoint(x: rest.midX, y: rest.midY), edge: model.placement.edge,
-                                 frames: NSScreen.screens.map(\.frame), fromFrame: fromScreen.screenFrame,
-                                 toFrame: model.screen.screenFrame, inset: d * 0.5)
+        let rest = dropScreenRect(panelFrame: computeFrame(layout: restLayout, placement: home, screen: destination), layout: restLayout)
+        let screens = NSScreen.screens.map(ScreenMetrics.from(screen:))
+        let path = Self.edgePath(from: start, to: CGPoint(x: rest.midX, y: rest.midY), edge: home.edge,
+                                 frames: screens.map(\.screenFrame), fromFrame: fromScreen.screenFrame,
+                                 toFrame: destination.screenFrame, inset: 22)
         let lengths = zip(path, path.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
         let total = max(1, lengths.reduce(0, +))
         let heading = { (i: Int) -> CGPoint in
@@ -885,9 +889,9 @@ public final class IslandController {
         }
 
         var segment = lengths.firstIndex(where: { $0 > 0.5 }) ?? 0
+        travelHome = (home, destination)
         model.travel = heading(segment)
-        model.isDragging = true
-        model.canvasMode = .dragging
+        model.canvasMode = .compact
 
         let duration = min(1.2, max(0.6, Double(total) / 2200))
         let began = ProcessInfo.processInfo.systemUptime
@@ -906,14 +910,40 @@ public final class IslandController {
                     model.travel = heading(i)
                 }
                 let t = lengths[i] > 0 ? min(1, left / lengths[i]) : 1
-                let x = path[i].x + (path[i + 1].x - path[i].x) * t
-                let y = path[i].y + (path[i + 1].y - path[i].y) * t
-                panel.setFrame(CGRect(x: round(x - d * 0.5), y: round(y - d * 0.5), width: d, height: d), display: true)
+                let point = CGPoint(x: path[i].x + (path[i + 1].x - path[i].x) * t,
+                                    y: path[i].y + (path[i + 1].y - path[i].y) * t)
+                let screen = screens.first { $0.screenFrame.insetBy(dx: -1, dy: -1).contains(point) } ?? model.screen
+                let edge = Self.nearestEdge(point, in: screen.screenFrame, horizontal: abs(path[i + 1].x - path[i].x) >= abs(path[i + 1].y - path[i].y))
+                if edge != model.placement.edge || screen.screenID != model.screen.screenID {
+                    model.screen = screen
+                    model.placement = DropPlacement(edge: edge, fraction: home.fraction, screenID: screen.screenID)
+                }
+                let size = IslandSurfaceLayout.resolve(state: state, model: model).panelSize
+                panel.setFrame(Self.dockedFrame(size: size, at: point, edge: edge, screen: screen), display: true)
                 guard p >= 1 else { return }
                 self.settleTravel()
                 let layout = IslandSurfaceLayout.resolve(state: state, model: model)
                 self.animatePanel(panel, to: self.computeFrame(layout: layout, placement: model.placement, screen: model.screen))
             }
+        }
+    }
+
+    private static func nearestEdge(_ p: CGPoint, in f: CGRect, horizontal: Bool) -> DropEdge {
+        let side: (DropEdge, CGFloat) = p.x - f.minX < f.maxX - p.x ? (.left, p.x - f.minX) : (.right, f.maxX - p.x)
+        let level: (DropEdge, CGFloat) = p.y - f.minY < f.maxY - p.y ? (.bottom, p.y - f.minY) : (.top, f.maxY - p.y)
+        if abs(side.1 - level.1) < 1 { return horizontal ? level.0 : side.0 }
+        return side.1 < level.1 ? side.0 : level.0
+    }
+
+    private static func dockedFrame(size: CGSize, at p: CGPoint, edge: DropEdge, screen: ScreenMetrics) -> CGRect {
+        let f = screen.screenFrame
+        let x = round(min(max(p.x - size.width / 2, f.minX), f.maxX - size.width))
+        let y = round(min(max(p.y - size.height / 2, f.minY), f.maxY - size.height))
+        switch edge {
+        case .left: return CGRect(origin: CGPoint(x: f.minX, y: y), size: size)
+        case .right: return CGRect(origin: CGPoint(x: f.maxX - size.width, y: y), size: size)
+        case .bottom: return CGRect(origin: CGPoint(x: x, y: screen.visibleFrame.minY), size: size)
+        case .top, .notch: return CGRect(origin: CGPoint(x: x, y: f.maxY - size.height), size: size)
         }
     }
 
@@ -1010,8 +1040,12 @@ public final class IslandController {
 
     private func settleTravel() {
         guard let model else { return }
+        if let home = travelHome {
+            model.placement = home.placement
+            model.screen = home.screen
+        }
+        travelHome = nil
         model.travel = nil
-        model.isDragging = false
         model.canvasMode = desiredRestCanvasMode()
     }
 
@@ -1027,7 +1061,7 @@ public final class IslandController {
 
     private func handlePointerMoved() {
         followPointerScreen(NSEvent.mouseLocation)
-        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
+        guard let panel, let model, let state, !model.isDragging, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
@@ -1162,7 +1196,9 @@ public final class IslandController {
         model.bubblesVisible = false
         model.bubblesExiting = false
         model.isPointerOver = true
-        model.travel = nil
+        if model.travel != nil {
+            settleTravel()
+        }
         model.isDragging = true
         model.canvasMode = .dragging
         panel.allowsKeyFocus = false
@@ -1255,7 +1291,7 @@ public final class IslandController {
     }
 
     private func relayout(animated: Bool) {
-        guard let panel, let state, let model, !model.isDragging else { return }
+        guard let panel, let state, let model, !model.isDragging, model.travel == nil else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let target = computeFrame(layout: layout, placement: model.placement, screen: model.screen)
         if animated {
