@@ -1,0 +1,345 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s08-blob-a {
+      width: 980px;
+      height: 980px;
+      right: -140px;
+      top: -180px;
+      background: var(--eye-sky);
+      opacity: 0.54;
+    }
+    .s08-blob-b {
+      width: 820px;
+      height: 820px;
+      left: -140px;
+      bottom: -200px;
+      background: var(--eye-mint);
+      opacity: 0.4;
+    }
+    .s08-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 92px 120px;
+      display: flex;
+      flex-direction: column;
+      gap: 40px;
+    }
+    .s08-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s08-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 80px;
+      line-height: 1.04;
+      letter-spacing: -0.032em;
+      color: var(--ink);
+    }
+    .s08-coming {
+      padding: 14px 30px;
+      border-radius: 999px;
+      background: rgba(107, 78, 255, 0.16);
+      border: 1.5px solid rgba(107, 78, 255, 0.34);
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 800;
+      color: #4b2ee0;
+    }
+    .s08-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+      position: relative;
+    }
+    .s08-mac {
+      width: 780px;
+      height: 676px;
+      border-radius: 40px;
+      background: var(--obsidian);
+      padding: 18px;
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .s08-mac-inner {
+      flex: 1;
+      border-radius: 26px;
+      background: #f8f7fc;
+      padding: 28px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .s08-mac-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s08-device-lbl {
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    .s08-mac-pill {
+      width: 176px;
+      height: 76px;
+      border-radius: 38px;
+      background: var(--obsidian);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s08-face-mac {
+      width: 144px;
+      height: 60px;
+      display: block;
+    }
+    .s08-chat {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      flex: 1;
+      justify-content: center;
+    }
+    .s08-msg-user {
+      align-self: flex-end;
+      padding: 20px 26px;
+      border-radius: 26px 26px 8px 26px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 30px;
+      font-weight: 600;
+      max-width: 85%;
+    }
+    .s08-msg-friday {
+      align-self: flex-start;
+      padding: 20px 26px;
+      border-radius: 26px 26px 26px 8px;
+      background: #ffffff;
+      border: 1.5px solid rgba(21, 19, 31, 0.08);
+      color: var(--ink);
+      font-size: 30px;
+      font-weight: 500;
+      max-width: 88%;
+    }
+    .s08-bridge {
+      flex: 1;
+      height: 120px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s08-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(115, 191, 255, 0.45), rgba(107, 78, 255, 0.45));
+      position: relative;
+    }
+    .s08-pulse {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      width: 56px;
+      height: 22px;
+      margin-top: -11px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #73bfff, #6b4eff);
+      box-shadow: 0 0 28px rgba(107, 78, 255, 0.65);
+    }
+    .s08-phone {
+      width: 440px;
+      height: 710px;
+      border-radius: 62px;
+      background: var(--obsidian);
+      padding: 18px;
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .s08-phone-screen {
+      flex: 1;
+      border-radius: 46px;
+      background: #f8f7fc;
+      padding: 24px 24px 30px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+    .s08-island {
+      width: 190px;
+      height: 76px;
+      border-radius: 38px;
+      background: var(--obsidian);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s08-face-phone {
+      width: 152px;
+      height: 62px;
+      display: block;
+    }
+    .s08-phone-chat {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      justify-content: center;
+    }
+    .s08-phone-msg {
+      padding: 18px 22px;
+      border-radius: 24px;
+      font-size: 28px;
+      line-height: 1.3;
+    }
+    .s08-phone-msg.u {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .s08-phone-msg.f {
+      align-self: flex-start;
+      background: #ffffff;
+      border: 1.5px solid rgba(21, 19, 31, 0.08);
+      color: var(--ink);
+      font-weight: 500;
+    }
+    .s08-sync-tag {
+      padding: 12px 24px;
+      border-radius: 999px;
+      background: rgba(115, 191, 255, 0.24);
+      color: #0e4a8a;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s08-everywhere" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s08-blob-a"></div>
+      <div class="blob s08-blob-b"></div>
+    </div>
+
+    <div class="s08-wrap">
+      <div class="s08-head">
+        <h2 id="s08-title" class="s08-title">Same Friday <span class="accent-word">on your phone.</span></h2>
+        <div id="s08-coming" class="s08-coming">Coming</div>
+      </div>
+
+      <div class="s08-stage">
+        <div id="s08-mac" class="s08-mac">
+          <div class="s08-mac-inner">
+            <div class="s08-mac-bar">
+              <span class="s08-device-lbl">MacBook</span>
+              <div class="s08-mac-pill">
+                <canvas id="s08-face-mac" class="s08-face-mac" width="288" height="120"></canvas>
+              </div>
+            </div>
+            <div class="s08-chat">
+              <div class="s08-msg-friday">Still on for 2pm?</div>
+              <div class="s08-msg-user">Coffee’s on me at 2:10?</div>
+              <div class="s08-msg-friday">See you there!</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="s08-bridge" data-layout-ignore>
+          <div class="s08-track">
+            <div id="s08-pulse" class="s08-pulse"></div>
+          </div>
+        </div>
+
+        <div id="s08-phone" class="s08-phone">
+          <div class="s08-phone-screen">
+            <div class="s08-island">
+              <canvas id="s08-face-phone" class="s08-face-phone" width="304" height="124"></canvas>
+            </div>
+            <div class="s08-phone-chat">
+              <div class="s08-phone-msg u">Coffee’s on me at 2:10?</div>
+              <div id="s08-phone-reply" class="s08-phone-msg f">Synced from your Mac.</div>
+            </div>
+            <div id="s08-sync-tag" class="s08-sync-tag">Synced</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 2.75;
+      const cMac = document.getElementById("s08-face-mac");
+      const cPhone = document.getElementById("s08-face-phone");
+
+      function renderAt(t) {
+        if (!window.FridayFace) return;
+        const synced = t > 1.32;
+        window.FridayFace.render(cMac, t, {
+          phase: synced ? "happy" : "awake",
+          look: { x: 0.72, y: 0.05 },
+          blinks: [0.9],
+          avatar: "classic",
+          color: "sky",
+          mood: "happy",
+        });
+        window.FridayFace.render(cPhone, t, {
+          phase: synced ? "happy" : "awake",
+          look: { x: -0.72, y: 0.05 },
+          blinks: [0.96],
+          avatar: "classic",
+          color: "sky",
+          mood: "happy",
+        });
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s08-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.04);
+      tl.fromTo("#s08-coming", { scale: 0.85, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(1.6)" }, 0.14);
+      tl.fromTo("#s08-mac", { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, ease: "power4.out" }, 0.06);
+      tl.fromTo("#s08-phone", { x: 220, opacity: 0 }, { x: 0, opacity: 1, duration: 0.42, ease: "power4.out" }, 0.18);
+
+      tl.fromTo("#s08-pulse", { x: 0 }, { x: 320, duration: 0.56, ease: "power2.inOut" }, 0.76);
+      tl.fromTo("#s08-pulse", { opacity: 0 }, { opacity: 1, duration: 0.12, ease: "power2.out" }, 0.76);
+      tl.to("#s08-pulse", { opacity: 0, duration: 0.12, ease: "power2.in" }, 1.32);
+
+      tl.fromTo("#s08-phone-reply", { y: 24, opacity: 0, scale: 0.94 }, { y: 0, opacity: 1, scale: 1, duration: 0.26, ease: "back.out(1.5)" }, 1.22);
+      tl.fromTo("#s08-sync-tag", { scale: 0.85, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(1.6)" }, 1.32);
+
+      renderAt(0);
+      window.__timelines["s08-everywhere"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

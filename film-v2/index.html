@@ -1,0 +1,210 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"brandName","type":"string","label":"Brand","default":"Friday"},{"id":"tagline","type":"string","label":"End Tagline","default":"Open source. Free. Local first."},{"id":"wakePhrase","type":"string","label":"Wake Phrase","default":"Hey Friday"},{"id":"accentColor","type":"color","label":"Accent","default":"#6b4eff"}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/css/daylight.css" />
+    <script src="assets/js/friday-face.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="33.8"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div
+        id="s01-open"
+        class="clip"
+        data-composition-id="s01-open"
+        data-composition-src="compositions/01-open.html"
+        data-start="0"
+        data-duration="2.6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Message arrives"
+      ></div>
+      <div
+        id="s02-zero-input"
+        class="clip"
+        data-composition-id="s02-zero-input"
+        data-composition-src="compositions/02-zero-input.html"
+        data-start="2.6"
+        data-duration="4.6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Say nothing. She already knows."
+      ></div>
+      <div
+        id="s03-nudge-type"
+        class="clip"
+        data-composition-id="s03-nudge-type"
+        data-composition-src="compositions/03-nudge-type.html"
+        data-start="7.2"
+        data-duration="3.4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Or nudge her."
+      ></div>
+      <div
+        id="s04-nudge-voice"
+        class="clip"
+        data-composition-id="s04-nudge-voice"
+        data-composition-src="compositions/04-nudge-voice.html"
+        data-start="10.6"
+        data-duration="3.4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Or say one word."
+      ></div>
+      <div
+        id="s05-does-it"
+        class="clip"
+        data-composition-id="s05-does-it"
+        data-composition-src="compositions/05-does-it.html"
+        data-start="14"
+        data-duration="3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Or just ask. Friday does it."
+      ></div>
+      <div
+        id="s06-remembers"
+        class="clip"
+        data-composition-id="s06-remembers"
+        data-composition-src="compositions/06-remembers.html"
+        data-start="17"
+        data-duration="2.75"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Remembers your day."
+      ></div>
+      <div
+        id="s07-local"
+        class="clip"
+        data-composition-id="s07-local"
+        data-composition-src="compositions/07-local.html"
+        data-start="19.75"
+        data-duration="2.75"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Yours. Local."
+      ></div>
+      <div
+        id="s08-everywhere"
+        class="clip"
+        data-composition-id="s08-everywhere"
+        data-composition-src="compositions/08-everywhere.html"
+        data-start="22.5"
+        data-duration="2.75"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Same Friday on your phone."
+      ></div>
+      <div
+        id="s09-agents"
+        class="clip"
+        data-composition-id="s09-agents"
+        data-composition-src="compositions/09-agents.html"
+        data-start="25.25"
+        data-duration="2.75"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Calls your agents."
+      ></div>
+      <div
+        id="s10-avatars"
+        class="clip"
+        data-composition-id="s10-avatars"
+        data-composition-src="compositions/10-avatars.html"
+        data-start="28"
+        data-duration="2.3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Make her yours."
+      ></div>
+      <div
+        id="s11-end"
+        class="clip"
+        data-composition-id="s11-end"
+        data-composition-src="compositions/11-end.html"
+        data-start="30.3"
+        data-duration="3.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        data-beat="Friday"
+      ></div>
+
+      <audio
+        id="bgm"
+        class="clip"
+        src="assets/music/bed.mp3"
+        data-start="0"
+        data-duration="33.8"
+        data-media-start="7.885"
+        data-fade-in="0.35"
+        data-fade-out="1.8"
+        data-track-index="2"
+        data-volume="0.62"
+        data-audio-group="music"
+      ></audio>
+
+      <audio id="sfx-msg-in" class="clip" src="assets/sfx/receive.mp3" data-start="0.58" data-duration="0.8" data-track-index="3" data-volume="0.64" data-audio-group="sfx"></audio>
+      <audio id="sfx-zero-tap" class="clip" src="assets/sfx/talk.mp3" data-start="3.0" data-duration="0.68" data-track-index="3" data-volume="0.56" data-audio-group="sfx"></audio>
+      <audio id="sfx-zero-type" class="clip" src="assets/sfx/typing.mp3" data-start="3.5" data-duration="2.0" data-fade-out="0.18" data-track-index="4" data-volume="0.58" data-audio-group="sfx"></audio>
+      <audio id="sfx-zero-done" class="clip" src="assets/sfx/pay.mp3" data-start="5.54" data-duration="0.6" data-track-index="3" data-volume="0.82" data-audio-group="sfx"></audio>
+      <audio id="sfx-nudge-user" class="clip" src="assets/sfx/typing.mp3" data-start="7.34" data-duration="0.56" data-fade-out="0.1" data-track-index="4" data-volume="0.56" data-audio-group="sfx"></audio>
+      <audio id="sfx-nudge-tap" class="clip" src="assets/sfx/talk.mp3" data-start="8.04" data-duration="0.68" data-track-index="3" data-volume="0.52" data-audio-group="sfx"></audio>
+      <audio id="sfx-nudge-expand" class="clip" src="assets/sfx/typing.mp3" data-start="8.34" data-duration="1.05" data-fade-out="0.15" data-track-index="4" data-volume="0.58" data-audio-group="sfx"></audio>
+      <audio id="sfx-voice-hold" class="clip" src="assets/sfx/talk.mp3" data-start="10.9" data-duration="0.68" data-track-index="3" data-volume="0.52" data-audio-group="sfx"></audio>
+      <audio id="sfx-voice-rewrite" class="clip" src="assets/sfx/typing.mp3" data-start="11.88" data-duration="0.9" data-fade-out="0.15" data-track-index="4" data-volume="0.58" data-audio-group="sfx"></audio>
+      <audio id="sfx-voice-done" class="clip" src="assets/sfx/pay.mp3" data-start="12.82" data-duration="0.6" data-track-index="3" data-volume="0.84" data-audio-group="sfx"></audio>
+      <audio id="sfx-acts-send" class="clip" src="assets/sfx/send.mp3" data-start="14.74" data-duration="0.6" data-track-index="3" data-volume="0.62" data-audio-group="sfx"></audio>
+      <audio id="sfx-acts-maps" class="clip" src="assets/sfx/click1.mp3" data-start="15.56" data-duration="0.48" data-track-index="3" data-volume="0.92" data-audio-group="sfx"></audio>
+      <audio id="sfx-todo-1" class="clip" src="assets/sfx/click1.mp3" data-start="17.64" data-duration="0.48" data-track-index="3" data-volume="0.88" data-audio-group="sfx"></audio>
+      <audio id="sfx-todo-2" class="clip" src="assets/sfx/click2.mp3" data-start="17.98" data-duration="0.48" data-track-index="5" data-volume="0.95" data-audio-group="sfx"></audio>
+      <audio id="sfx-todo-3" class="clip" src="assets/sfx/receive.mp3" data-start="18.34" data-duration="0.8" data-track-index="3" data-volume="0.66" data-audio-group="sfx"></audio>
+      <audio id="sfx-switch-off" class="clip" src="assets/sfx/click1.mp3" data-start="20.82" data-duration="0.48" data-track-index="3" data-volume="1" data-audio-group="sfx"></audio>
+      <audio id="sfx-sync-pulse" class="clip" src="assets/sfx/pay.mp3" data-start="23.76" data-duration="0.6" data-track-index="3" data-volume="0.88" data-audio-group="sfx"></audio>
+      <audio id="sfx-agent-1" class="clip" src="assets/sfx/click1.mp3" data-start="25.62" data-duration="0.48" data-track-index="3" data-volume="0.88" data-audio-group="sfx"></audio>
+      <audio id="sfx-agent-2" class="clip" src="assets/sfx/click2.mp3" data-start="25.84" data-duration="0.48" data-track-index="5" data-volume="0.95" data-audio-group="sfx"></audio>
+      <audio id="sfx-agent-3" class="clip" src="assets/sfx/receive.mp3" data-start="26.12" data-duration="0.8" data-track-index="3" data-volume="0.64" data-audio-group="sfx"></audio>
+      <audio id="sfx-hearts" class="clip" src="assets/sfx/pay.mp3" data-start="29.28" data-duration="0.6" data-track-index="3" data-volume="0.9" data-audio-group="sfx"></audio>
+      <audio id="sfx-end-wake" class="clip" src="assets/sfx/talk.mp3" data-start="31.68" data-duration="0.68" data-track-index="3" data-volume="0.5" data-audio-group="sfx"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

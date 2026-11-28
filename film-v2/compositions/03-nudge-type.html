@@ -1,0 +1,344 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s03-blob-a {
+      width: 980px;
+      height: 980px;
+      right: -140px;
+      top: -180px;
+      background: var(--eye-amber);
+      opacity: 0.5;
+    }
+    .s03-blob-b {
+      width: 840px;
+      height: 840px;
+      left: -140px;
+      bottom: -200px;
+      background: var(--eye-pink);
+      opacity: 0.4;
+    }
+    .s03-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 92px 144px;
+      display: flex;
+      flex-direction: column;
+      gap: 40px;
+    }
+    .s03-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s03-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 92px;
+      line-height: 1.02;
+      letter-spacing: -0.034em;
+      color: var(--ink);
+    }
+    .s03-hint {
+      padding: 16px 32px;
+      border-radius: 999px;
+      background: var(--glass-bg-strong);
+      border: 1.5px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow);
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    .s03-card {
+      flex: 1;
+      border-radius: 40px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .s03-card-head {
+      height: 98px;
+      padding: 0 40px;
+      border-bottom: 1.5px solid rgba(21, 19, 31, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s03-head-l {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .s03-avatar {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .s03-name {
+      font-family: var(--font-display);
+      font-size: 34px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .s03-badge {
+      padding: 10px 26px;
+      border-radius: 999px;
+      background: rgba(23, 185, 128, 0.16);
+      color: #0b7a53;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+    }
+    .s03-body {
+      flex: 1;
+      padding: 40px 56px 46px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 28px;
+    }
+    .s03-in-bubble {
+      align-self: flex-start;
+      padding: 22px 32px;
+      border-radius: 28px 28px 28px 10px;
+      background: #ecebf5;
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 38px;
+      font-weight: 700;
+    }
+    .s03-bottom-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 28px;
+    }
+    .s03-field {
+      flex: 1;
+      min-height: 210px;
+      border-radius: 32px;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 18px 44px rgba(107, 78, 255, 0.12);
+      padding: 36px 42px;
+      display: flex;
+      align-items: center;
+    }
+    .s03-text {
+      font-family: var(--font-ui);
+      font-size: 46px;
+      font-weight: 500;
+      line-height: 1.38;
+      color: var(--ink);
+    }
+    .s03-text.rough {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
+    .s03-caret-wrap {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }
+    .s03-caret {
+      display: inline-block;
+      width: 5px;
+      height: 50px;
+      border-radius: 3px;
+      background: var(--accent);
+      margin-left: 6px;
+    }
+    .s03-mini-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 118px;
+      height: 54px;
+      border-radius: 27px;
+      background: var(--obsidian);
+      border: 1.5px solid var(--obsidian-rim);
+      box-shadow: 0 12px 26px rgba(11, 10, 20, 0.28);
+      margin-left: 14px;
+    }
+    .s03-mini-face {
+      width: 96px;
+      height: 44px;
+      display: block;
+    }
+    .s03-key-bed {
+      padding: 8px 8px 14px 8px;
+      border-radius: 28px;
+      background: rgba(21, 19, 31, 0.1);
+      flex: none;
+    }
+    .s03-keycap {
+      width: 184px;
+      height: 104px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, #ffffff 0%, #f1eff9 100%);
+      border: 2px solid rgba(255, 255, 255, 0.96);
+      box-shadow: 0 10px 0 #d5d0e6, 0 16px 32px rgba(21, 19, 31, 0.14);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .s03-key-sym {
+      font-family: var(--font-display);
+      font-size: 36px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1;
+    }
+    .s03-key-lbl {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+  </style>
+
+  <div id="root" data-composition-id="s03-nudge-type" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s03-blob-a"></div>
+      <div class="blob s03-blob-b"></div>
+    </div>
+
+    <div class="s03-wrap">
+      <div class="s03-head">
+        <h2 id="s03-title" class="s03-title">Or <span class="accent-word">nudge her.</span></h2>
+        <div id="s03-hint" class="s03-hint">Type a few words + tap ⌥</div>
+      </div>
+
+      <div id="s03-card" class="s03-card">
+        <div class="s03-card-head">
+          <div class="s03-head-l">
+            <img class="s03-avatar" src="assets/img/maya.jpg" alt="" />
+            <span class="s03-name">Maya</span>
+          </div>
+          <div id="s03-badge" class="s03-badge">Polished</div>
+        </div>
+
+        <div class="s03-body">
+          <div class="s03-in-bubble">Still on for 2pm?</div>
+          <div class="s03-bottom-row">
+            <div class="s03-field">
+              <p class="s03-text" id="s03-text-wrap">
+                <span id="s03-txt"></span><span class="s03-caret-wrap"><span id="s03-caret" class="s03-caret"></span><span id="s03-mini-pill" class="s03-mini-pill"><canvas id="s03-face" class="s03-mini-face" width="192" height="88"></canvas></span></span>
+              </p>
+            </div>
+            <div class="s03-key-bed">
+              <div id="s03-keycap" class="s03-keycap">
+                <span class="s03-key-sym">⌥</span>
+                <span class="s03-key-lbl">option</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 3.4;
+      const canvas = document.getElementById("s03-face");
+      const txtEl = document.getElementById("s03-txt");
+      const wrapEl = document.getElementById("s03-text-wrap");
+      const caretEl = document.getElementById("s03-caret");
+      const rough = "10 min late";
+      const polished = "Running ten minutes late — see you at 2:10!";
+
+      function renderAt(t) {
+        let phase = "acting";
+        let look = { x: -0.5, y: 0.1 };
+        if (t < 1.15) {
+          phase = "wake";
+          look = { x: 0, y: 0 };
+        } else if (t > 2.25) {
+          phase = "happy";
+          look = { x: 0, y: 0 };
+        } else {
+          look = { x: -0.45 + Math.sin(t * 8) * 0.25, y: 0.1 };
+        }
+        if (window.FridayFace) {
+          window.FridayFace.render(canvas, t, {
+            phase,
+            wakeAt: 0.96,
+            look,
+            blinks: [1.65],
+            avatar: "classic",
+            color: "amber",
+            mood: "happy",
+          });
+        }
+        if (t < 0.72) {
+          const p = Math.max(0, (t - 0.12) / 0.56);
+          const n = Math.min(rough.length, Math.floor(p * rough.length));
+          txtEl.textContent = rough.slice(0, n);
+          wrapEl.className = "s03-text rough";
+        } else if (t < 1.12) {
+          txtEl.textContent = rough;
+          wrapEl.className = "s03-text rough";
+        } else if (t < 2.18) {
+          const p = (t - 1.12) / 1.06;
+          const n = Math.min(polished.length, Math.max(1, Math.floor(p * polished.length)));
+          txtEl.textContent = polished.slice(0, n);
+          wrapEl.className = "s03-text";
+        } else {
+          txtEl.textContent = polished;
+          wrapEl.className = "s03-text";
+        }
+        caretEl.style.opacity = Math.floor(t * 3.5) % 2 === 0 || (t >= 0.12 && t <= 2.18) ? "1" : "0.25";
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s03-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.04);
+      tl.fromTo("#s03-hint", { opacity: 0, x: 24 }, { opacity: 1, x: 0, duration: 0.22, ease: "power4.out" }, 0.1);
+      tl.fromTo("#s03-card", { y: 28, opacity: 0 }, { y: 0, opacity: 1, duration: 0.26, ease: "power4.out" }, 0.04);
+
+      tl.fromTo(
+        "#s03-keycap",
+        { y: 0, scale: 1, boxShadow: "0 10px 0 #d5d0e6, 0 16px 32px rgba(21, 19, 31, 0.14)", borderColor: "rgba(255,255,255,0.96)" },
+        { y: 9, scale: 0.95, boxShadow: "0 2px 0 #6b4eff, 0 8px 20px rgba(107, 78, 255, 0.3)", borderColor: "#6b4eff", duration: 0.1, ease: "power3.in" },
+        0.82,
+      );
+      tl.to(
+        "#s03-keycap",
+        { y: 0, scale: 1, boxShadow: "0 10px 0 #d5d0e6, 0 16px 32px rgba(21, 19, 31, 0.14)", borderColor: "rgba(255,255,255,0.96)", duration: 0.22, ease: "back.out(1.7)" },
+        0.94,
+      );
+
+      tl.fromTo("#s03-mini-pill", { scale: 0.45, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(1.8)" }, 0.94);
+      tl.fromTo("#s03-badge", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(1.6)" }, 2.22);
+
+      renderAt(0);
+      window.__timelines["s03-nudge-type"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

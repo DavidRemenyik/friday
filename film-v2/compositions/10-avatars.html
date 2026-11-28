@@ -1,0 +1,147 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s10-blob-a {
+      width: 1080px;
+      height: 1080px;
+      left: 50%;
+      top: 50%;
+      margin-left: -540px;
+      margin-top: -540px;
+      background: var(--eye-lavender);
+      opacity: 0.58;
+    }
+    .s10-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 104px 192px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 54px;
+    }
+    .s10-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 94px;
+      line-height: 1.02;
+      letter-spacing: -0.034em;
+      color: var(--ink);
+    }
+    .s10-pill {
+      width: 680px;
+      height: 288px;
+      border-radius: 144px;
+      background: var(--obsidian);
+      border: 2.5px solid var(--obsidian-rim);
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s10-face {
+      width: 580px;
+      height: 244px;
+      display: block;
+    }
+    .s10-tag {
+      padding: 16px 38px;
+      border-radius: 999px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow);
+      font-family: var(--font-display);
+      font-size: 36px;
+      font-weight: 800;
+      color: var(--ink);
+      min-width: 240px;
+      text-align: center;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s10-avatars" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div id="s10-blob" class="blob s10-blob-a"></div>
+    </div>
+
+    <div class="s10-wrap">
+      <h2 id="s10-title" class="s10-title">Make her <span class="accent-word">yours.</span></h2>
+      <div id="s10-pill" class="s10-pill">
+        <canvas id="s10-face" class="s10-face" width="1160" height="488"></canvas>
+      </div>
+      <div id="s10-tag" class="s10-tag">Classic</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 2.3;
+      const canvas = document.getElementById("s10-face");
+      const blob = document.getElementById("s10-blob");
+      const tag = document.getElementById("s10-tag");
+
+      const presets = [
+        { end: 0.18, avatar: "classic", color: "white", mood: "happy", phase: "awake", look: { x: 0.2, y: -0.1 }, bg: "#bd9eff", label: "Classic · Happy" },
+        { end: 0.36, avatar: "glow", color: "mint", mood: "playful", phase: "listening", look: { x: -0.35, y: 0 }, bg: "#73f2c7", label: "Glow · Playful" },
+        { end: 0.54, avatar: "sparkle", color: "sky", mood: "happy", phase: "awake", look: { x: 0.4, y: -0.2 }, bg: "#73bfff", label: "Sparkle · Sky" },
+        { end: 0.72, avatar: "pixel", color: "amber", mood: "sassy", phase: "acting", look: { x: -0.4, y: 0.1 }, bg: "#ffc252", label: "Pixel · Sassy" },
+        { end: 0.90, avatar: "beads", color: "lavender", mood: "calm", phase: "awake", look: { x: 0.3, y: 0.15 }, bg: "#bd9eff", label: "Beads · Calm" },
+        { end: 1.08, avatar: "sparkle", color: "pink", mood: "playful", phase: "wink", look: { x: 0, y: 0 }, bg: "#ff8cb8", label: "Sparkle · Pink" },
+        { end: 1.26, avatar: "glow", color: "amber", mood: "happy", phase: "speaking", look: { x: 0, y: -0.1 }, bg: "#ffc252", label: "Glow · Amber" },
+        { end: 2.3, avatar: "classic", color: "pink", mood: "happy", phase: "love", look: { x: 0, y: 0 }, bg: "#ff8cb8", label: "All yours" },
+      ];
+
+      function renderAt(t) {
+        let p = presets[presets.length - 1];
+        for (let i = 0; i < presets.length; i++) {
+          if (t < presets[i].end) {
+            p = presets[i];
+            break;
+          }
+        }
+        blob.style.background = p.bg;
+        tag.textContent = p.label;
+        if (window.FridayFace) {
+          window.FridayFace.render(canvas, t, {
+            phase: p.phase,
+            look: p.look,
+            avatar: p.avatar,
+            color: p.color,
+            mood: p.mood,
+          });
+        }
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s10-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" }, 0.02);
+      tl.fromTo("#s10-pill", { scale: 0.88 }, { scale: 1, duration: 0.2, ease: "back.out(1.6)" }, 0);
+      tl.to("#s10-pill", { scale: 1.12, duration: 0.24, ease: "back.out(1.8)" }, 1.26);
+      tl.to("#s10-pill", { scale: 1.06, duration: 0.22, ease: "power2.out" }, 1.52);
+
+      renderAt(0);
+      window.__timelines["s10-avatars"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

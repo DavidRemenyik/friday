@@ -1,0 +1,430 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s02-blob-a {
+      width: 1020px;
+      height: 1020px;
+      left: -140px;
+      top: -180px;
+      background: var(--eye-sky);
+      opacity: 0.52;
+    }
+    .s02-blob-b {
+      width: 900px;
+      height: 900px;
+      right: -140px;
+      bottom: -220px;
+      background: var(--eye-lavender);
+      opacity: 0.46;
+    }
+    .s02-layout {
+      position: absolute;
+      inset: 0;
+      padding: 88px 104px;
+      display: flex;
+      align-items: stretch;
+      gap: 58px;
+    }
+    .s02-left {
+      width: 580px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 0;
+    }
+    .s02-head-group {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .s02-title-1 {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 86px;
+      line-height: 1.02;
+      letter-spacing: -0.034em;
+      color: var(--ink);
+    }
+    .s02-title-2 {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 62px;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--accent);
+    }
+    .s02-key-row {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .s02-key-bed {
+      padding: 8px 8px 15px 8px;
+      border-radius: 28px;
+      background: rgba(21, 19, 31, 0.1);
+      box-shadow: inset 0 2px 5px rgba(21, 19, 31, 0.12);
+    }
+    .s02-keycap {
+      width: 300px;
+      height: 94px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, #ffffff 0%, #f1eff9 100%);
+      border: 2px solid rgba(255, 255, 255, 0.96);
+      box-shadow: 0 10px 0 #d5d0e6, 0 18px 34px rgba(21, 19, 31, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+    }
+    .s02-key-sym {
+      font-family: var(--font-display);
+      font-size: 40px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s02-key-lbl {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    .s02-tap-hint {
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    .s02-context {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s02-ctx-label {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink-3);
+    }
+    .s02-chip {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 24px;
+      border-radius: 24px;
+      background: var(--glass-bg-strong);
+      border: 1.5px solid var(--glass-rim);
+      box-shadow: 0 14px 32px rgba(21, 19, 31, 0.07);
+    }
+    .s02-chip-tag {
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+      flex: none;
+    }
+    .s02-chip-tag.scr {
+      background: rgba(115, 191, 255, 0.28);
+      color: #13579d;
+    }
+    .s02-chip-tag.mem {
+      background: rgba(189, 158, 255, 0.28);
+      color: #4f2fd9;
+    }
+    .s02-chip-txt {
+      font-family: var(--font-ui);
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .s02-card {
+      flex: 1;
+      border-radius: 40px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .s02-card-head {
+      height: 100px;
+      padding: 0 36px;
+      border-bottom: 1.5px solid rgba(21, 19, 31, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s02-head-l {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .s02-avatar {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .s02-name {
+      font-family: var(--font-display);
+      font-size: 34px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .s02-ready {
+      padding: 10px 24px;
+      border-radius: 999px;
+      background: rgba(23, 185, 128, 0.16);
+      color: #0b7a53;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+    }
+    .s02-thread {
+      padding: 40px 44px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .s02-in-bubble {
+      align-self: flex-start;
+      padding: 24px 34px;
+      border-radius: 30px 30px 30px 10px;
+      background: #ecebf5;
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 40px;
+      font-weight: 700;
+    }
+    .s02-composer-area {
+      flex: 1;
+      padding: 24px 44px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .s02-composer {
+      min-height: 290px;
+      border-radius: 34px;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 18px 46px rgba(107, 78, 255, 0.14);
+      padding: 36px 40px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s02-draft-line {
+      font-family: var(--font-ui);
+      font-size: 42px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+    .s02-caret-group {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+    }
+    .s02-caret {
+      display: inline-block;
+      width: 5px;
+      height: 48px;
+      border-radius: 3px;
+      background: var(--accent);
+      margin-left: 4px;
+    }
+    .s02-mini-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 120px;
+      height: 54px;
+      border-radius: 27px;
+      background: var(--obsidian);
+      border: 1.5px solid var(--obsidian-rim);
+      box-shadow: 0 12px 28px rgba(11, 10, 20, 0.28);
+      margin-left: 14px;
+    }
+    .s02-mini-face {
+      width: 98px;
+      height: 44px;
+      display: block;
+    }
+    .s02-composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 24px;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink-3);
+    }
+  </style>
+
+  <div id="root" data-composition-id="s02-zero-input" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s02-blob-a"></div>
+      <div class="blob s02-blob-b"></div>
+    </div>
+
+    <div class="s02-layout">
+      <div class="s02-left">
+        <div class="s02-head-group">
+          <h1 id="s02-t1" class="s02-title-1">Say nothing.</h1>
+          <h2 id="s02-t2" class="s02-title-2">She already knows.</h2>
+        </div>
+
+        <div class="s02-key-row">
+          <div class="s02-key-bed">
+            <div id="s02-keycap" class="s02-keycap">
+              <span class="s02-key-sym">⌥</span>
+              <span class="s02-key-lbl">right option</span>
+            </div>
+          </div>
+          <span class="s02-tap-hint">One tap</span>
+        </div>
+
+        <div class="s02-context">
+          <span id="s02-ctx-label" class="s02-ctx-label">Friday pulled from</span>
+          <div id="s02-c1" class="s02-chip">
+            <span class="s02-chip-tag scr">Screen</span>
+            <span class="s02-chip-txt">Maya: Still on for 2pm?</span>
+          </div>
+          <div id="s02-c2" class="s02-chip">
+            <span class="s02-chip-tag mem">Memory</span>
+            <span class="s02-chip-txt">Design review ends 14:10</span>
+          </div>
+          <div id="s02-c3" class="s02-chip">
+            <span class="s02-chip-tag mem">Memory</span>
+            <span class="s02-chip-txt">You &amp; Maya: usual cafe</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="s02-card" class="s02-card">
+        <div class="s02-card-head">
+          <div class="s02-head-l">
+            <img class="s02-avatar" src="assets/img/maya.jpg" alt="" />
+            <span class="s02-name">Maya</span>
+          </div>
+          <div id="s02-ready" class="s02-ready">Drafted</div>
+        </div>
+
+        <div class="s02-thread">
+          <div class="s02-in-bubble">Still on for 2pm?</div>
+        </div>
+
+        <div class="s02-composer-area">
+          <div class="s02-composer">
+            <p class="s02-draft-line">
+              <span id="s02-gen"></span><span class="s02-caret-group"><span id="s02-caret" class="s02-caret"></span><span id="s02-mini-pill" class="s02-mini-pill"><canvas id="s02-face" class="s02-mini-face" width="196" height="88"></canvas></span></span>
+            </p>
+            <div class="s02-composer-foot">
+              <span>Zero typing · zero voice</span>
+              <span style="color:var(--accent)">Press Enter to send</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 4.6;
+      const canvas = document.getElementById("s02-face");
+      const genEl = document.getElementById("s02-gen");
+      const caretEl = document.getElementById("s02-caret");
+      const draft = "Running ten minutes late. See you at 2:10, usual cafe?";
+
+      function renderAt(t) {
+        let phase = "acting";
+        let look = { x: -0.5, y: 0.1 };
+        if (t < 0.78) {
+          phase = "wake";
+          look = { x: 0, y: 0 };
+        } else if (t > 2.95) {
+          phase = "happy";
+          look = { x: 0, y: 0 };
+        } else {
+          look = { x: -0.45 + Math.sin(t * 7.5) * 0.24, y: 0.12 };
+        }
+        if (window.FridayFace) {
+          window.FridayFace.render(canvas, t, {
+            phase,
+            wakeAt: 0.56,
+            look,
+            blinks: [2.05],
+            avatar: "classic",
+            color: "sky",
+            mood: "happy",
+          });
+        }
+        if (t < 0.88) {
+          genEl.textContent = "";
+        } else if (t < 2.88) {
+          const p = (t - 0.88) / 2.0;
+          const n = Math.min(draft.length, Math.max(0, Math.floor(p * draft.length)));
+          genEl.textContent = draft.slice(0, n);
+        } else {
+          genEl.textContent = draft;
+        }
+        caretEl.style.opacity = Math.floor(t * 3.5) % 2 === 0 || (t >= 0.88 && t <= 2.88) ? "1" : "0.25";
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s02-t1", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.04);
+      tl.fromTo("#s02-card", { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.26, ease: "power4.out" }, 0.04);
+
+      tl.fromTo(
+        "#s02-keycap",
+        { y: 0, scale: 1, boxShadow: "0 10px 0 #d5d0e6, 0 18px 34px rgba(21, 19, 31, 0.14)", borderColor: "rgba(255,255,255,0.96)" },
+        { y: 9, scale: 0.96, boxShadow: "0 2px 0 #6b4eff, 0 8px 20px rgba(107, 78, 255, 0.28)", borderColor: "#6b4eff", duration: 0.1, ease: "power3.in" },
+        0.38,
+      );
+      tl.to(
+        "#s02-keycap",
+        { y: 0, scale: 1, boxShadow: "0 10px 0 #d5d0e6, 0 18px 34px rgba(21, 19, 31, 0.14)", borderColor: "rgba(255,255,255,0.96)", duration: 0.24, ease: "back.out(1.7)" },
+        0.5,
+      );
+
+      tl.fromTo("#s02-mini-pill", { scale: 0.45, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.24, ease: "back.out(1.8)" }, 0.54);
+
+      tl.fromTo("#s02-ctx-label", { opacity: 0 }, { opacity: 1, duration: 0.16, ease: "power2.out" }, 0.58);
+      tl.fromTo("#s02-c1", { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.22, ease: "power4.out" }, 0.68);
+      tl.fromTo("#s02-c2", { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.22, ease: "power4.out" }, 0.92);
+      tl.fromTo("#s02-c3", { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.22, ease: "power4.out" }, 1.16);
+
+      tl.fromTo("#s02-t2", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.22, ease: "power4.out" }, 1.55);
+      tl.fromTo("#s02-ready", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(1.6)" }, 2.92);
+
+      renderAt(0);
+      window.__timelines["s02-zero-input"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

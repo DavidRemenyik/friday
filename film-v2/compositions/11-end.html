@@ -1,0 +1,155 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s11-blob-a {
+      width: 960px;
+      height: 960px;
+      left: -140px;
+      top: -180px;
+      background: var(--eye-lavender);
+      opacity: 0.5;
+    }
+    .s11-blob-b {
+      width: 920px;
+      height: 920px;
+      right: -120px;
+      top: -120px;
+      background: var(--eye-sky);
+      opacity: 0.46;
+    }
+    .s11-blob-c {
+      width: 920px;
+      height: 920px;
+      left: 50%;
+      margin-left: -460px;
+      bottom: -360px;
+      background: var(--eye-mint);
+      opacity: 0.42;
+    }
+    .s11-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 108px 192px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 34px;
+      text-align: center;
+    }
+    .s11-pill {
+      width: 440px;
+      height: 186px;
+      border-radius: 93px;
+      background: var(--obsidian);
+      border: 2px solid var(--obsidian-rim);
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s11-face {
+      width: 370px;
+      height: 156px;
+      display: block;
+    }
+    .s11-brand {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 120px;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      color: var(--ink);
+    }
+    .s11-tagline {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 46px;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--ink-2);
+    }
+    .s11-cta {
+      margin-top: 14px;
+      padding: 22px 54px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 46px;
+      letter-spacing: -0.02em;
+      box-shadow: 0 22px 52px rgba(107, 78, 255, 0.34);
+    }
+  </style>
+
+  <div id="root" data-composition-id="s11-end" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s11-blob-a"></div>
+      <div class="blob s11-blob-b"></div>
+      <div class="blob s11-blob-c"></div>
+    </div>
+
+    <div class="s11-wrap">
+      <div id="s11-pill" class="s11-pill">
+        <canvas id="s11-face" class="s11-face" width="740" height="312"></canvas>
+      </div>
+      <h1 id="s11-brand" class="s11-brand" data-var-text="brandName">Friday</h1>
+      <p id="s11-tagline" class="s11-tagline" data-var-text="tagline">Open source. Free. Local first.</p>
+      <div id="s11-cta" class="s11-cta" data-var-text="wakePhrase">Hey Friday</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 3.5;
+      const canvas = document.getElementById("s11-face");
+
+      function renderAt(t) {
+        if (!window.FridayFace) return;
+        let phase = "awake";
+        if (t >= 1.36 && t < 2.05) phase = "listening";
+        else if (t >= 2.05) phase = "happy";
+        window.FridayFace.render(canvas, t, {
+          phase,
+          wakeAt: 1.36,
+          look: { x: Math.sin(t * 1.1) * 0.14, y: t >= 1.36 ? 0.18 : 0 },
+          blinks: [0.95],
+          avatar: "classic",
+          color: "white",
+          mood: "happy",
+        });
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s11-pill", { scale: 0.86, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, ease: "back.out(1.4)" }, 0.04);
+      tl.fromTo("#s11-brand", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.22, ease: "power4.out" }, 0.24);
+      tl.fromTo("#s11-tagline", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.26, ease: "power4.out" }, 0.48);
+      tl.fromTo("#s11-cta", { opacity: 0, scale: 0.86, y: 16 }, { opacity: 1, scale: 1, y: 0, duration: 0.28, ease: "back.out(1.6)" }, 1.36);
+
+      renderAt(0);
+      window.__timelines["s11-end"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

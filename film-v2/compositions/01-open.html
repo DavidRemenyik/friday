@@ -1,0 +1,261 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s01-blob-a {
+      width: 960px;
+      height: 960px;
+      left: -140px;
+      top: -180px;
+      background: var(--eye-lavender);
+      opacity: 0.52;
+    }
+    .s01-blob-b {
+      width: 880px;
+      height: 880px;
+      right: -120px;
+      bottom: -220px;
+      background: var(--eye-sky);
+      opacity: 0.44;
+    }
+    .s01-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 84px 160px 96px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 36px;
+    }
+    .s01-notch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s01-pill {
+      width: 340px;
+      height: 136px;
+      border-radius: 68px;
+      background: var(--obsidian);
+      border: 2px solid var(--obsidian-rim);
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s01-face {
+      width: 280px;
+      height: 116px;
+      display: block;
+    }
+    .s01-window {
+      width: 1320px;
+      flex: 1;
+      border-radius: 40px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .s01-win-head {
+      height: 104px;
+      padding: 0 40px;
+      border-bottom: 1.5px solid rgba(21, 19, 31, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s01-win-l {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .s01-dots {
+      display: flex;
+      gap: 11px;
+      margin-right: 12px;
+    }
+    .s01-dots span {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+    }
+    .s01-avatar {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .s01-name {
+      font-family: var(--font-display);
+      font-size: 36px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .s01-app-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+    }
+    .s01-thread {
+      flex: 1;
+      padding: 48px 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 20px;
+    }
+    .s01-time {
+      align-self: center;
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin-bottom: 16px;
+    }
+    .s01-bubble-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 18px;
+    }
+    .s01-bubble-in {
+      padding: 28px 38px;
+      border-radius: 32px 32px 32px 10px;
+      background: #ecebf5;
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 46px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      box-shadow: 0 10px 26px rgba(21, 19, 31, 0.06);
+    }
+    .s01-compose {
+      height: 132px;
+      padding: 22px 40px;
+      border-top: 1.5px solid rgba(21, 19, 31, 0.08);
+      background: rgba(255, 255, 255, 0.72);
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .s01-field {
+      flex: 1;
+      height: 84px;
+      border-radius: 42px;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 0 6px rgba(107, 78, 255, 0.14);
+      padding: 0 34px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .s01-caret {
+      width: 5px;
+      height: 44px;
+      border-radius: 3px;
+      background: var(--accent);
+    }
+    .s01-placeholder {
+      font-size: 32px;
+      font-weight: 500;
+      color: #8f8aa4;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s01-open" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s01-blob-a"></div>
+      <div class="blob s01-blob-b"></div>
+    </div>
+
+    <div class="s01-wrap">
+      <div class="s01-notch-bar">
+        <div id="s01-pill" class="s01-pill">
+          <canvas id="s01-face" class="s01-face" width="560" height="232"></canvas>
+        </div>
+      </div>
+
+      <div id="s01-window" class="s01-window">
+        <div class="s01-win-head">
+          <div class="s01-win-l">
+            <div class="s01-dots" data-layout-ignore>
+              <span style="background:#ff5f57"></span>
+              <span style="background:#febc2e"></span>
+              <span style="background:#28c840"></span>
+            </div>
+            <img class="s01-avatar" src="assets/img/maya.jpg" alt="" />
+            <span class="s01-name">Maya</span>
+          </div>
+          <img class="s01-app-icon" src="assets/icons/messages.png" alt="" />
+        </div>
+
+        <div class="s01-thread">
+          <div class="s01-time">Today 13:52</div>
+          <div id="s01-msg" class="s01-bubble-row">
+            <div class="s01-bubble-in">Still on for 2pm?</div>
+          </div>
+        </div>
+
+        <div class="s01-compose">
+          <div id="s01-field" class="s01-field">
+            <span id="s01-caret" class="s01-caret"></span>
+            <span class="s01-placeholder">Message Maya</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 2.6;
+      const canvas = document.getElementById("s01-face");
+      const caret = document.getElementById("s01-caret");
+
+      function renderAt(t) {
+        if (window.FridayFace) {
+          window.FridayFace.render(canvas, t, {
+            phase: "asleep",
+            snore: 0.9,
+            avatar: "classic",
+            color: "white",
+            mood: "happy",
+          });
+        }
+        caret.style.opacity = Math.floor(t * 2.4) % 2 === 0 ? "1" : "0.18";
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s01-window", { y: 24, opacity: 0.92 }, { y: 0, opacity: 1, duration: 0.36, ease: "power4.out" }, 0);
+      tl.fromTo("#s01-msg", { scale: 0.84, opacity: 0, y: 24 }, { scale: 1, opacity: 1, y: 0, duration: 0.34, ease: "back.out(1.6)" }, 0.56);
+      tl.fromTo("#s01-field", { borderColor: "#d6d2e8", boxShadow: "0 0 0 0px rgba(107,78,255,0)" }, { borderColor: "#6b4eff", boxShadow: "0 0 0 7px rgba(107,78,255,0.16)", duration: 0.28, ease: "power3.out" }, 1.24);
+
+      renderAt(0);
+      window.__timelines["s01-open"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

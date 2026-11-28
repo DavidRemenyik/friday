@@ -1,0 +1,321 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s06-blob-a {
+      width: 960px;
+      height: 960px;
+      left: -140px;
+      top: -160px;
+      background: var(--eye-pink);
+      opacity: 0.48;
+    }
+    .s06-blob-b {
+      width: 860px;
+      height: 860px;
+      right: -120px;
+      bottom: -200px;
+      background: var(--eye-lavender);
+      opacity: 0.44;
+    }
+    .s06-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 96px 128px;
+      display: flex;
+      flex-direction: column;
+      gap: 44px;
+    }
+    .s06-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s06-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 88px;
+      line-height: 1.02;
+      letter-spacing: -0.034em;
+      color: var(--ink);
+    }
+    .s06-lock {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 34px;
+      border-radius: 999px;
+      background: var(--glass-bg-strong);
+      border: 1.5px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow);
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s06-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.92fr 1.08fr;
+      gap: 40px;
+    }
+    .s06-panel {
+      border-radius: 40px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow-lg);
+      padding: 40px 44px;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+    }
+    .s06-panel-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s06-panel-title {
+      font-family: var(--font-display);
+      font-size: 40px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.025em;
+    }
+    .s06-pill {
+      width: 156px;
+      height: 68px;
+      border-radius: 34px;
+      background: var(--obsidian);
+      border: 1.5px solid var(--obsidian-rim);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s06-face {
+      width: 128px;
+      height: 54px;
+      display: block;
+    }
+    .s06-list {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      flex: 1;
+      justify-content: center;
+    }
+    .s06-tl-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 22px 26px;
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.62);
+      border: 1.5px solid rgba(21, 19, 31, 0.06);
+    }
+    .s06-tl-row img {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      flex: none;
+    }
+    .s06-tl-text {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .s06-tl-main {
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s06-tl-time {
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+    .s06-todo {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      padding: 26px 30px;
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1.5px solid rgba(107, 78, 255, 0.14);
+      box-shadow: 0 12px 28px rgba(21, 19, 31, 0.05);
+    }
+    .s06-check {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      font-size: 28px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .s06-check.done {
+      background: #17b980;
+      border-color: #17b980;
+    }
+    .s06-todo-body {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .s06-todo-title {
+      font-family: var(--font-display);
+      font-size: 34px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .s06-todo-src {
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+  </style>
+
+  <div id="root" data-composition-id="s06-remembers" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s06-blob-a"></div>
+      <div class="blob s06-blob-b"></div>
+    </div>
+
+    <div class="s06-wrap">
+      <div class="s06-head">
+        <h2 id="s06-title" class="s06-title">Remembers <span class="accent-word">your day.</span></h2>
+        <div id="s06-lock" class="s06-lock">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6b4eff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="3" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          <span>on your Mac</span>
+        </div>
+      </div>
+
+      <div class="s06-grid">
+        <div id="s06-left" class="s06-panel">
+          <div class="s06-panel-top">
+            <span class="s06-panel-title">Timeline</span>
+            <div class="s06-pill">
+              <canvas id="s06-face" class="s06-face" width="256" height="108"></canvas>
+            </div>
+          </div>
+          <div class="s06-list">
+            <div id="s06-tl1" class="s06-tl-row">
+              <img src="assets/icons/mail.png" alt="" />
+              <div class="s06-tl-text">
+                <span class="s06-tl-main">Slides feedback from Maya</span>
+                <span class="s06-tl-time">09:40 · Mail</span>
+              </div>
+            </div>
+            <div id="s06-tl2" class="s06-tl-row">
+              <img src="assets/icons/calendar.png" alt="" />
+              <div class="s06-tl-text">
+                <span class="s06-tl-main">Q4 budget review</span>
+                <span class="s06-tl-time">11:15 · Calendar</span>
+              </div>
+            </div>
+            <div id="s06-tl3" class="s06-tl-row">
+              <img src="assets/icons/messages.png" alt="" />
+              <div class="s06-tl-text">
+                <span class="s06-tl-main">Dinner tonight at 7?</span>
+                <span class="s06-tl-time">13:05 · Messages</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="s06-right" class="s06-panel">
+          <div class="s06-panel-top">
+            <span class="s06-panel-title">Today</span>
+            <span style="font-size:28px;font-weight:700;color:var(--accent)">3 items</span>
+          </div>
+          <div class="s06-list">
+            <div id="s06-t1" class="s06-todo">
+              <div class="s06-check done">✓</div>
+              <div class="s06-todo-body">
+                <span class="s06-todo-title">Send updated slides to Maya</span>
+                <span class="s06-todo-src">From Mail · 09:40</span>
+              </div>
+            </div>
+            <div id="s06-t2" class="s06-todo">
+              <div id="s06-c2" class="s06-check done">✓</div>
+              <div class="s06-todo-body">
+                <span class="s06-todo-title">Finish Q4 budget numbers</span>
+                <span class="s06-todo-src">From Calendar · 11:15</span>
+              </div>
+            </div>
+            <div id="s06-t3" class="s06-todo">
+              <div class="s06-check"></div>
+              <div class="s06-todo-body">
+                <span class="s06-todo-title">Book dinner for 7pm</span>
+                <span class="s06-todo-src">From Messages · 13:05</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 2.75;
+      const canvas = document.getElementById("s06-face");
+
+      function renderAt(t) {
+        if (!window.FridayFace) return;
+        window.FridayFace.render(canvas, t, {
+          phase: t > 1.7 ? "happy" : "awake",
+          look: { x: t < 1.1 ? -0.2 : 0.72, y: 0.25 },
+          blinks: [1.55],
+          avatar: "classic",
+          color: "pink",
+          mood: "happy",
+        });
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s06-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.04);
+      tl.fromTo("#s06-lock", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.24, ease: "back.out(1.5)" }, 0.16);
+      tl.fromTo("#s06-left", { y: 32, opacity: 0 }, { y: 0, opacity: 1, duration: 0.26, ease: "power4.out" }, 0.06);
+      tl.fromTo("#s06-right", { y: 32, opacity: 0 }, { y: 0, opacity: 1, duration: 0.26, ease: "power4.out" }, 0.14);
+
+      tl.fromTo("#s06-tl1", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 0.18);
+      tl.fromTo("#s06-tl2", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 0.30);
+      tl.fromTo("#s06-tl3", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 0.42);
+
+      tl.fromTo("#s06-t1", { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: "back.out(1.4)" }, 0.62);
+      tl.fromTo("#s06-t2", { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: "back.out(1.4)" }, 0.96);
+      tl.fromTo("#s06-t3", { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: "back.out(1.4)" }, 1.32);
+
+      renderAt(0);
+      window.__timelines["s06-remembers"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

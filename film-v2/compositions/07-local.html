@@ -1,0 +1,326 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "SF Pro Rounded";
+      src: url("assets/fonts/SFNSRounded.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    @font-face {
+      font-family: "SF Pro";
+      src: url("assets/fonts/SFNS.ttf") format("truetype");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      background: var(--ground);
+      overflow: hidden;
+      font-family: var(--font-ui);
+    }
+    .s07-blob-a {
+      width: 980px;
+      height: 980px;
+      left: -160px;
+      bottom: -220px;
+      background: var(--eye-mint);
+      opacity: 0.54;
+    }
+    .s07-blob-b {
+      width: 800px;
+      height: 800px;
+      right: -120px;
+      top: -160px;
+      background: var(--eye-sky);
+      opacity: 0.36;
+    }
+    .s07-wrap {
+      position: absolute;
+      inset: 0;
+      padding: 96px 128px;
+      display: flex;
+      flex-direction: column;
+      gap: 44px;
+    }
+    .s07-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 94px;
+      line-height: 1.02;
+      letter-spacing: -0.034em;
+      color: var(--ink);
+    }
+    .s07-stage {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.24fr 0.76fr;
+      gap: 44px;
+      align-items: stretch;
+    }
+    .s07-mac {
+      border-radius: 42px;
+      background: var(--obsidian);
+      padding: 20px;
+      box-shadow: var(--obsidian-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .s07-mac-screen {
+      flex: 1;
+      border-radius: 28px;
+      background: linear-gradient(160deg, #faf9fe 0%, #eef7f4 100%);
+      padding: 28px 40px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      position: relative;
+    }
+    .s07-mac-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s07-mac-lbl {
+      font-family: var(--font-display);
+      font-size: 36px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .s07-pill {
+      width: 176px;
+      height: 76px;
+      border-radius: 38px;
+      background: var(--obsidian);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s07-face {
+      width: 146px;
+      height: 62px;
+      display: block;
+    }
+    .s07-vaults {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      flex: 1;
+    }
+    .s07-vault {
+      border-radius: 26px;
+      background: #ffffff;
+      border: 1.5px solid rgba(21, 19, 31, 0.08);
+      box-shadow: 0 14px 32px rgba(21, 19, 31, 0.06);
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s07-v-icon {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      background: rgba(115, 242, 199, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s07-v-name {
+      font-family: var(--font-display);
+      font-size: 32px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .s07-v-sub {
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+    .s07-local-badge {
+      align-self: flex-start;
+      padding: 14px 28px;
+      border-radius: 999px;
+      background: rgba(23, 185, 128, 0.16);
+      color: #09724d;
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 800;
+    }
+    .s07-cloud {
+      border-radius: 42px;
+      background: var(--glass-bg-strong);
+      border: 2px solid var(--glass-rim);
+      box-shadow: var(--glass-shadow);
+      padding: 48px 44px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+    }
+    .s07-cloud-icon {
+      width: 112px;
+      height: 112px;
+      border-radius: 34px;
+      background: rgba(21, 19, 31, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s07-cloud-name {
+      font-family: var(--font-display);
+      font-size: 42px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.025em;
+    }
+    .s07-cloud-sub {
+      font-size: 30px;
+      font-weight: 500;
+      color: var(--ink-3);
+      margin-top: 8px;
+    }
+    .s07-switch-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .s07-switch {
+      width: 168px;
+      height: 92px;
+      border-radius: 999px;
+      background: #6b4eff;
+      padding: 10px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .s07-knob {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 8px 20px rgba(21, 19, 31, 0.22);
+    }
+    .s07-state-lbl {
+      font-family: var(--font-display);
+      font-size: 34px;
+      font-weight: 800;
+      color: var(--ink-2);
+    }
+  </style>
+
+  <div id="root" data-composition-id="s07-local" data-width="1920" data-height="1080">
+    <div class="blob-layer" data-layout-ignore>
+      <div class="blob s07-blob-a"></div>
+      <div class="blob s07-blob-b"></div>
+    </div>
+
+    <div class="s07-wrap">
+      <h2 id="s07-title" class="s07-title">Yours. <span class="accent-word">Local.</span></h2>
+
+      <div class="s07-stage">
+        <div id="s07-mac" class="s07-mac">
+          <div class="s07-mac-screen">
+            <div class="s07-mac-top">
+              <span class="s07-mac-lbl">Your Mac</span>
+              <div class="s07-pill">
+                <canvas id="s07-face" class="s07-face" width="292" height="124"></canvas>
+              </div>
+            </div>
+
+            <div class="s07-vaults">
+              <div id="s07-v1" class="s07-vault">
+                <div class="s07-v-icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#09724d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7 7 0 0 0-7 7v4l-2 2h18l-2-2v-4a7 7 0 0 0-7-7z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>
+                </div>
+                <div>
+                  <div class="s07-v-name">Memory</div>
+                  <div class="s07-v-sub">On device</div>
+                </div>
+              </div>
+              <div id="s07-v2" class="s07-vault">
+                <div class="s07-v-icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#09724d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                </div>
+                <div>
+                  <div class="s07-v-name">Timeline</div>
+                  <div class="s07-v-sub">Private DB</div>
+                </div>
+              </div>
+              <div id="s07-v3" class="s07-vault">
+                <div class="s07-v-icon">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#09724d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                </div>
+                <div>
+                  <div class="s07-v-name">Today</div>
+                  <div class="s07-v-sub">Stays home</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="s07-local-badge">Everything stored on this Mac</div>
+          </div>
+        </div>
+
+        <div id="s07-cloud" class="s07-cloud">
+          <div class="s07-cloud-icon">
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#49455e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.5 19H7a5 5 0 0 1-.4-9.98A6.5 6.5 0 0 1 19 10.5 4.5 4.5 0 0 1 17.5 19Z" />
+            </svg>
+          </div>
+          <div>
+            <div class="s07-cloud-name">Friday Cloud</div>
+            <div class="s07-cloud-sub">Optional</div>
+          </div>
+          <div class="s07-switch-wrap">
+            <div id="s07-switch" class="s07-switch">
+              <div id="s07-knob" class="s07-knob"></div>
+            </div>
+            <div id="s07-state" class="s07-state-lbl">Off</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 2.75;
+      const canvas = document.getElementById("s07-face");
+      const stateEl = document.getElementById("s07-state");
+
+      function renderAt(t) {
+        const isOff = t >= 1.12;
+        stateEl.textContent = isOff ? "Off" : "On";
+        if (!window.FridayFace) return;
+        window.FridayFace.render(canvas, t, {
+          phase: t > 1.45 ? "happy" : "awake",
+          look: isOff ? { x: 0, y: 0.25 } : { x: 0.78, y: 0.1 },
+          blinks: [0.95],
+          avatar: "classic",
+          color: "mint",
+          mood: "calm",
+        });
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const clock = { t: 0 };
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(clock.t) }, 0);
+
+      tl.fromTo("#s07-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.04);
+      tl.fromTo("#s07-mac", { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, ease: "power4.out" }, 0.06);
+      tl.fromTo("#s07-cloud", { x: 34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, ease: "power4.out" }, 0.12);
+
+      tl.fromTo("#s07-knob", { x: 76 }, { x: 0, duration: 0.24, ease: "back.out(1.5)" }, 1.05);
+      tl.fromTo("#s07-switch", { backgroundColor: "#6b4eff" }, { backgroundColor: "#c5c1d6", duration: 0.2, ease: "power2.out" }, 1.05);
+      tl.to("#s07-cloud", { opacity: 0.62, duration: 0.28, ease: "power2.out" }, 1.14);
+      tl.to("#s07-mac", { scale: 1.02, duration: 0.28, ease: "power2.out" }, 1.14);
+
+      renderAt(0);
+      window.__timelines["s07-local"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>
