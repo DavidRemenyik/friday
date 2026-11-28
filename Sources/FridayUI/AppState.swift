@@ -92,6 +92,8 @@ public final class AppState: ObservableObject {
     @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
+    /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
+    @Published public var fullScreenVideo = false
 
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []

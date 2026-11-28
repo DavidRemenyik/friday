@@ -173,6 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchVideo() }
+        }
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { Chat.shared.send($0) }
         state.newChat = { Chat.shared.newChat() }
@@ -194,6 +197,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await Permissions.shared.refresh()
             }
         }
+    }
+
+    private func watchVideo() {
+        let state = agent.state
+        let frame = IslandController.shared.currentFrame
+        let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+        let playing = FaceSettings.hidesDuringVideo && state.phase == .idle && screen.map(Screen.fullScreenVideo) == true
+        if state.fullScreenVideo != playing { state.fullScreenVideo = playing }
     }
 
     private static func eyes(awake: Bool) -> NSImage {
@@ -268,6 +279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
         menu.addItem(wakeWord)
+        let video = item("Hide Eyes During Full-Screen Video", symbol: "eye.slash", #selector(toggleHideDuringVideo))
+        video.state = FaceSettings.hidesDuringVideo ? .on : .off
+        menu.addItem(video)
         menu.addItem(item("Stop Everything", symbol: "stop.circle", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
 
         let missing = Permissions.shared.missing
@@ -293,6 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleConversation() { agent.toggle() }
     @objc private func toggleWakeWord() { Config.wakeWord.toggle() }
+    @objc private func toggleHideDuringVideo() {
+        FaceSettings.hidesDuringVideo.toggle()
+        watchVideo()
+    }
     @objc private func stopEverything() { agent.stopEverything() }
     @objc private func quit() {
         agent.stopEverything()

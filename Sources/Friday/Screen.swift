@@ -1,8 +1,31 @@
 import AppKit
+import IOKit.pwr_mgt
 import ScreenCaptureKit
 
 enum Screen {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
+
+    static var displayKeptAwake: Bool {
+        var status: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,
+              let assertions = status?.takeRetainedValue() as? [String: NSNumber] else { return false }
+        return (assertions[kIOPMAssertionTypePreventUserIdleDisplaySleep]?.intValue ?? 0) > 0
+    }
+
+    static func fullScreenVideo(on screen: NSScreen) -> Bool {
+        guard displayKeptAwake, let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON]
+        else { return false }
+        let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY
+        return windows.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == front.processIdentifier,
+                  window[kCGWindowLayer as String] as? Int == 0,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return rect.minX <= screen.frame.minX && rect.maxX >= screen.frame.maxX
+                && rect.minY <= top + screen.safeAreaInsets.top && rect.maxY >= top + screen.frame.height
+        }
+    }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6) async throws -> Data {
         guard hasPermission else { throw FridayError("Screen Recording is not granted") }

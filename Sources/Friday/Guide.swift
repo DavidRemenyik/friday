@@ -64,7 +64,8 @@ enum Guide {
             """,
         "drop": """
             Friday lives in a small black drop. Drag it to any screen edge or corner and it latches there; drag it into \
-            the notch to dock it. It stays visible when Friday is idle and moves to whichever screen your pointer is on. \
+            the notch to dock it. It stays visible when Friday is idle, except during a full-screen video, where it fades out until you point at it \
+            (Appearance, Hide during full-screen video). It moves to whichever screen your pointer is on. \
             Rest the pointer on it, or click her eyes, and four icons fade in: Talk, Chat, Dashboard and Today. Chat \
             opens the drop into a line to type on; your messages and her replies appear as glass bubbles beside it, \
             and Esc or a click elsewhere closes it. While Friday works, the drop only shows a small animation. \

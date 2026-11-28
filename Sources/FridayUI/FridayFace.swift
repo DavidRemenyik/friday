@@ -345,6 +345,12 @@ public enum FaceSettings {
     public static let avatarKey = "friday.face.avatar"
     public static let colorKey = "friday.face.color"
     public static let moodKey = "friday.face.mood"
+    public static let hideDuringVideoKey = "friday.face.hideDuringVideo"
+
+    public static var hidesDuringVideo: Bool {
+        get { UserDefaults.standard.object(forKey: hideDuringVideoKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: hideDuringVideoKey) }
+    }
 }
 
 enum FaceRenderer {

@@ -9,6 +9,7 @@ struct AppearancePage: View {
     @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
     @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
+    @AppStorage(FaceSettings.hideDuringVideoKey) private var hideDuringVideo = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var eyeColor: EyeColor {
@@ -79,6 +80,20 @@ struct AppearancePage: View {
                     .labelsHidden()
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 320)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide during full-screen video")
+                            .font(.body)
+                        Text("While Friday is idle. Point at the drop to bring the eyes back.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $hideDuringVideo).labelsHidden().toggleStyle(.switch)
                 }
             }
 

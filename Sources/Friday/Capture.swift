@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import CryptoKit
-import IOKit.pwr_mgt
 
 final class Capture: @unchecked Sendable {
     static let shared = Capture()
@@ -147,10 +146,7 @@ final class Capture: @unchecked Sendable {
         else { return nil }
         if testFixture == nil,
            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!) > 300 {
-            var preventSleep: Unmanaged<CFDictionary>?
-            guard meetingApps.contains(id), IOPMCopyAssertionsStatus(&preventSleep) == kIOReturnSuccess,
-                  let assertions = preventSleep?.takeRetainedValue() as? [String: NSNumber],
-                  (assertions[kIOPMAssertionTypePreventUserIdleDisplaySleep]?.intValue ?? 0) > 0 else { return nil }
+            guard meetingApps.contains(id), Screen.displayKeptAwake else { return nil }
         }
         let application = AXUIElementCreateApplication(front.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.25)

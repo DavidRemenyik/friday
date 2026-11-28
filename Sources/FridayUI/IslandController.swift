@@ -738,6 +738,7 @@ public final class IslandController {
             state.$phase.map { _ in () }.eraseToAnyPublisher(),
             state.$micClosed.map { _ in () }.eraseToAnyPublisher(),
             state.$nudge.map { _ in () }.eraseToAnyPublisher(),
+            state.$fullScreenVideo.map { _ in () }.eraseToAnyPublisher(),
             state.$onboarding.map { _ in () }.eraseToAnyPublisher(),
             state.$onboardingCheer.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
@@ -1069,6 +1070,7 @@ public final class IslandController {
 
         if model.isPointerOver != inside {
             model.isPointerOver = inside
+            updateVisibility()
         }
 
         if inside {
@@ -1300,6 +1302,16 @@ public final class IslandController {
             stopSpring()
             panel.setFrame(target, display: true)
         }
+        updateVisibility()
+    }
+
+    private func updateVisibility() {
+        guard let panel, let state, let model else { return }
+        let hidden = state.fullScreenVideo && state.phase == .idle && desiredRestCanvasMode() == .compact
+            && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isDragging
+        let alpha: CGFloat = hidden ? 0 : 1
+        guard panel.alphaValue != alpha else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = alpha }
     }
 
     private func computeFrame(
