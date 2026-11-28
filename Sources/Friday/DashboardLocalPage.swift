@@ -289,7 +289,11 @@ struct LocalPage: View {
     private func setLocalMode(_ on: Bool) {
         localMode = on
         Log.write("local: mode \(on ? "on" : "off") from the dashboard")
-        if on, autoStart { Task { await server.startIfNeeded() } }
+        if on {
+            Task { await server.activateForLocalMode() }
+        } else {
+            server.clearLoadingState()
+        }
     }
 
     private func statusRow(_ title: String, up: Bool, address: String) -> some View {

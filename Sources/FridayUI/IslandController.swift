@@ -70,7 +70,8 @@ struct IslandSurfaceLayout: Equatable {
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let showsExtra = hasErrorText || hasNudge || hasActionText
+        let isLocalLoading = state.isLocalLoading
+        let showsExtra = hasErrorText || hasNudge || hasActionText || isLocalLoading
         let hoverGrowsUp = isVerticalEdge && model.placement.fraction >= 0.22
 
         let stackUp: Bool
@@ -142,6 +143,8 @@ struct IslandSurfaceLayout: Equatable {
         let ear: CGFloat
         let outR: CGFloat
 
+        let extraHoverSpan: CGFloat = CGFloat(max(0, state.visibleDropActions.count - 4)) * IslandTheme.Size.hoverIconStep
+
         if model.isComposing {
             ear = 11
             outR = IslandTheme.Radius.composer
@@ -158,16 +161,16 @@ struct IslandSurfaceLayout: Equatable {
         } else if model.isHovered {
             ear = 10
             if isHardwareNotch {
-                let wingW: CGFloat = 112
+                let wingW: CGFloat = 112 + extraHoverSpan
                 dropW = screen.notchWidth + wingW * 2 + ear * 2
                 dropH = notchH + (showsExtra ? 22 : 0)
                 outR = 14
             } else if isVerticalEdge {
                 dropW = 36
-                dropH = 158 + ear * 2
+                dropH = 158 + extraHoverSpan + ear * 2
                 outR = 18
             } else {
-                dropW = 158 + ear * 2
+                dropW = 158 + extraHoverSpan + ear * 2
                 dropH = 36 + (showsExtra ? 20 : 0)
                 outR = 18
             }
@@ -179,7 +182,7 @@ struct IslandSurfaceLayout: Equatable {
                     dropH = notchH + 26
                     outR = 16
                 } else {
-                    let extraW: CGFloat = state.phase == .acting ? 72 : 68
+                    let extraW: CGFloat = isLocalLoading ? 92 : (state.phase == .acting ? 72 : 68)
                     dropW = screen.notchWidth + extraW + ear * 2
                     dropH = notchH
                     outR = 14
@@ -189,6 +192,9 @@ struct IslandSurfaceLayout: Equatable {
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 220
                     dropH = 40 + ear * 2
+                } else if isLocalLoading && state.phase == .idle {
+                    dropW = 36
+                    dropH = 66 + ear * 2
                 } else {
                     dropW = 36
                     dropH = 46 + ear * 2
@@ -198,6 +204,8 @@ struct IslandSurfaceLayout: Equatable {
                 outR = 18
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 224 + ear * 2
+                } else if isLocalLoading && state.phase == .idle {
+                    dropW = 86 + ear * 2
                 } else {
                     dropW = 46 + ear * 2
                 }
@@ -231,20 +239,21 @@ struct IslandSurfaceLayout: Equatable {
 
         case .hover:
             if isHardwareNotch {
-                let hoverW = screen.notchWidth + 224 + 20
+                let wingW: CGFloat = 112 + extraHoverSpan
+                let hoverW = screen.notchWidth + wingW * 2 + 20
                 let hoverH = notchH + (showsExtra ? 22 : 0)
                 panelW = hoverW + 32
                 panelH = hoverH + 38
                 originX = (panelW - dropW) * 0.5
                 originY = 0
             } else if isVerticalEdge {
-                let hoverH: CGFloat = 178
+                let hoverH: CGFloat = 178 + extraHoverSpan
                 panelW = 36 + 118
                 panelH = hoverH + 24
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = hoverGrowsUp ? (panelH - dropH - 12) : 12
             } else {
-                panelW = 178 + 32
+                panelW = 178 + extraHoverSpan + 32
                 panelH = (showsExtra ? 56 : 36) + 38
                 originX = (panelW - dropW) * 0.5
                 originY = edge == .bottom ? panelH - dropH : 0
@@ -749,6 +758,9 @@ public final class IslandController {
             state.$chat.map { _ in () }.eraseToAnyPublisher(),
             state.$chatReplying.map { _ in () }.eraseToAnyPublisher(),
             state.$chatAction.map { _ in () }.eraseToAnyPublisher(),
+            state.$localModelsAvailable.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            state.$localMode.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            state.$localLoadingSince.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredOnboardingHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredComposerHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
         ]

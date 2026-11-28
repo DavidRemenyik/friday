@@ -5,6 +5,7 @@ enum DropIconKind: Equatable {
     case chat
     case dashboard
     case today
+    case local
     case newChat
     case sendArrow
     case close
@@ -15,6 +16,7 @@ enum DropIconKind: Equatable {
         case .chat: self = .chat
         case .dashboard: self = .dashboard
         case .today: self = .today
+        case .local: self = .local
         }
     }
 }
@@ -71,6 +73,20 @@ struct DropIconShape: Shape {
             path.move(to: p(5.5, 8.2))
             path.addLine(to: p(7.3, 10.0))
             path.addLine(to: p(10.6, 6.2))
+
+        case .local:
+            // Incognito hat brim and crown
+            path.move(to: p(2.0, 7.6))
+            path.addLine(to: p(14.0, 7.6))
+            path.move(to: p(4.0, 7.6))
+            path.addLine(to: p(5.3, 3.0))
+            path.addLine(to: p(10.7, 3.0))
+            path.addLine(to: p(12.0, 7.6))
+            // Glasses lenses and bridge
+            path.addEllipse(in: CGRect(x: rect.minX + 3.5 * sx, y: rect.minY + 9.5 * sy, width: 3.8 * sx, height: 3.8 * sy))
+            path.addEllipse(in: CGRect(x: rect.minX + 8.7 * sx, y: rect.minY + 9.5 * sy, width: 3.8 * sx, height: 3.8 * sy))
+            path.move(to: p(7.3, 11.4))
+            path.addLine(to: p(8.7, 11.4))
 
         case .newChat:
             path.move(to: p(8, 3.0))

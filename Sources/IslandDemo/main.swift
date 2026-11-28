@@ -19,6 +19,9 @@ private struct DemoOptions {
     var splash = false
     var today = false
     var nudge = false
+    var localModels = false
+    var localMode = false
+    var localLoading = false
     var micClosed = false
     var cursor = false
     var glassStyle: GlassStyle?
@@ -111,6 +114,15 @@ private struct DemoOptions {
                 opts.today = true
             case "--nudge":
                 opts.nudge = true
+            case "--local":
+                opts.localModels = true
+            case "--local-on":
+                opts.localModels = true
+                opts.localMode = true
+            case "--local-loading":
+                opts.localModels = true
+                opts.localMode = true
+                opts.localLoading = true
             case "--mic-closed":
                 opts.micClosed = true
             case "--cursor":
@@ -244,6 +256,8 @@ MainActor.assumeIsolated {
             TodayPanel.shared.toggle(state: state)
         } else if action == .chat && !state.nudge.isEmpty {
             state.nudge = ""
+        } else if action == .local {
+            state.localMode.toggle()
         }
     }
 
@@ -303,6 +317,15 @@ MainActor.assumeIsolated {
 
     if options.nudge {
         state.nudge = "Gate changed to B14 for your 3:20 PM flight."
+    }
+
+    if options.localModels || options.hoverAction == .local {
+        state.localModelsAvailable = true
+        state.localMode = options.localMode
+        if options.localLoading {
+            state.localLoadingSince = Date().addingTimeInterval(-14)
+            state.localLoadingStatus = "Loading local models…"
+        }
     }
 
     if options.compose || options.animateComposeDelay != nil {

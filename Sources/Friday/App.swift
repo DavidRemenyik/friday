@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
+    private var localWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
 
@@ -144,7 +145,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IslandController.shared.install(state: agent.state)
-        if Config.mode == .local, LocalServer.autoStart { Task { await LocalServer.shared.startIfNeeded() } }
+        syncLocalState()
+        LocalServer.shared.$textUp.combineLatest(LocalServer.shared.$visionUp, LocalServer.shared.$loadingSince, LocalServer.shared.$loadingStatus)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, _, _, _ in self?.syncLocalState() }
+            .store(in: &localWatch)
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncLocalState() }
+            .store(in: &localWatch)
+        if Config.mode == .local, LocalServer.autoStart {
+            Task { await LocalServer.shared.activateForLocalMode() }
+        } else {
+            Task { await LocalServer.shared.refresh() }
+        }
 
         let menu = NSMenu()
         menu.delegate = self
@@ -298,6 +312,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openChat() { perform(.chat) }
     @objc private func openDashboard() { perform(.dashboard) }
 
+    private func syncLocalState() {
+        let state = agent.state
+        let localOn = Config.localEnabled
+        let available = Config.hasLocalModelsConfigured
+        let loadingSince = localOn ? LocalServer.shared.loadingSince : nil
+        let loadingStatus = localOn ? LocalServer.shared.loadingStatus : ""
+        if state.localMode != localOn { state.localMode = localOn }
+        if state.localModelsAvailable != available { state.localModelsAvailable = available }
+        if state.localLoadingSince != loadingSince { state.localLoadingSince = loadingSince }
+        if state.localLoadingStatus != loadingStatus { state.localLoadingStatus = loadingStatus }
+    }
+
     private func perform(_ action: DropAction) {
         let state = agent.state
         switch action {
@@ -309,6 +335,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .today:
             Today.shared.clearNudge()
             TodayPanelController.shared.toggle(state: state)
+        case .local:
+            let on = !Config.localEnabled
+            UserDefaults.standard.set(on, forKey: "localMode")
+            state.localMode = on
+            state.localModelsAvailable = Config.hasLocalModelsConfigured
+            Log.write("local: mode \(on ? "on" : "off") from the hover menu")
+            if on {
+                Task { await LocalServer.shared.activateForLocalMode() }
+            } else {
+                LocalServer.shared.clearLoadingState()
+                syncLocalState()
+            }
         }
     }
 

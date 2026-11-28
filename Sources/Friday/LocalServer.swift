@@ -7,6 +7,10 @@ final class LocalServer: ObservableObject {
     @Published private(set) var textUp = false
     @Published private(set) var visionUp = false
     @Published private(set) var starting = false
+    @Published private(set) var warming = false
+    @Published private(set) var ready = false
+    @Published private(set) var loadingSince: Date?
+    @Published private(set) var loadingStatus: String = ""
     @Published private(set) var lastError: String?
     private var process: Process?
 
@@ -44,9 +48,44 @@ final class LocalServer: ObservableObject {
         (textUp, visionUp) = await (text, vision)
     }
 
+    func activateForLocalMode() async {
+        if ready && textUp && visionUp {
+            await refresh()
+            if textUp && visionUp { return }
+        }
+        ready = false
+        if loadingSince == nil { loadingSince = Date() }
+        loadingStatus = "Starting local models…"
+        if Self.autoStart {
+            await startIfNeeded()
+        } else {
+            await refresh()
+            if textUp && visionUp {
+                await warm()
+            } else {
+                loadingSince = nil
+                loadingStatus = ""
+            }
+        }
+    }
+
+    func clearLoadingState() {
+        loadingSince = nil
+        loadingStatus = ""
+        warming = false
+    }
+
     func startIfNeeded() async {
+        if loadingSince == nil, Config.mode == .local {
+            loadingSince = Date()
+            loadingStatus = "Starting local models…"
+        }
         await refresh()
-        if !(textUp && visionUp) { start() } else { await warm() }
+        if !(textUp && visionUp) {
+            start()
+        } else {
+            await warm()
+        }
     }
 
     func start() {
@@ -84,6 +123,10 @@ final class LocalServer: ObservableObject {
                 guard let self, self.process === ended else { return }
                 self.process = nil
                 self.starting = false
+                self.warming = false
+                self.ready = false
+                self.loadingSince = nil
+                self.loadingStatus = ""
                 if reason == .exit, status != 0 {
                     self.lastError = "The model server stopped (exit \(status)). Details are in \(Self.log.path)."
                 }
@@ -99,12 +142,19 @@ final class LocalServer: ObservableObject {
         }
         process = task
         starting = true
+        ready = false
+        if loadingSince == nil { loadingSince = Date() }
+        loadingStatus = "Starting local models…"
         lastError = nil
         Log.write("local server: starting text=\(Config.localModel) vision=\(Config.localVisionModel)")
         Task { await waitUntilUp(task) }
     }
 
     func stop() {
+        ready = false
+        warming = false
+        loadingSince = nil
+        loadingStatus = ""
         process?.terminate()
     }
 
@@ -130,20 +180,43 @@ final class LocalServer: ObservableObject {
                 Log.write("local server: ready")
                 await warm()
                 return
+            } else if textUp && !visionUp {
+                loadingStatus = "Loading vision model…"
+            } else if !textUp && visionUp {
+                loadingStatus = "Loading text model…"
             }
             try? await Task.sleep(for: .seconds(2))
         }
-        if process === task { starting = false }
+        if process === task {
+            starting = false
+            loadingSince = nil
+            loadingStatus = ""
+        }
     }
 
     private func warm() async {
-        guard Config.mode == .local else { return }
+        guard Config.mode == .local else {
+            clearLoadingState()
+            return
+        }
+        warming = true
+        if loadingSince == nil { loadingSince = Date() }
+        loadingStatus = "Priming local model…"
         await LocalSession.prime()
+        guard Config.mode == .local else {
+            clearLoadingState()
+            return
+        }
+        loadingStatus = "Loading speech models…"
         do {
             _ = try await Parakeet.shared.prepare()
             try await LocalTTS.shared.prepare()
         } catch {
             Log.write("local server: speech models did not load: \(error.localizedDescription)")
         }
+        warming = false
+        ready = Config.mode == .local && textUp && visionUp
+        loadingSince = nil
+        loadingStatus = ""
     }
 }

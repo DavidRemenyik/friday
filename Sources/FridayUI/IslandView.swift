@@ -15,12 +15,32 @@ private struct ComposerHeightKey: PreferenceKey {
 }
 
 private extension DropAction {
-    var tooltipTitle: String {
+    func tooltipTitle(localMode: Bool, localLoading: Bool) -> String {
         switch self {
         case .talk: return "Talk"
         case .chat: return "Chat"
         case .dashboard: return "Dashboard"
         case .today: return "Today"
+        case .local:
+            if localMode { return localLoading ? "Local: Loading" : "Local: Ready" }
+            return "Local: Off"
+        }
+    }
+}
+
+private struct LocalElapsedTimer: View {
+    let since: Date
+    var compact: Bool = true
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1.0)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(since)))
+            let text = String(format: "%d:%02d", elapsed / 60, elapsed % 60)
+            Text(text)
+                .font(compact ? .system(size: 10, weight: .semibold, design: .rounded).monospacedDigit() : IslandTheme.Typography.rowDetail.monospacedDigit())
+                .foregroundStyle(IslandTheme.Colors.accentNudge)
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 }
@@ -479,7 +499,7 @@ struct IslandRootView: View {
                 Color.clear.frame(width: notchW)
 
                 HStack(spacing: 2) {
-                    ForEach(DropAction.allCases, id: \.self) { action in
+                    ForEach(state.visibleDropActions, id: \.self) { action in
                         hoverIconButton(for: action)
                     }
                 }
@@ -511,7 +531,7 @@ struct IslandRootView: View {
                 Spacer(minLength: 0)
             }
 
-            ForEach(DropAction.allCases, id: \.self) { action in
+            ForEach(state.visibleDropActions, id: \.self) { action in
                 hoverIconButton(for: action)
             }
 
@@ -540,7 +560,7 @@ struct IslandRootView: View {
                     .onTapGesture { onFaceClick() }
                     .padding(.trailing, 4)
 
-                ForEach(DropAction.allCases, id: \.self) { action in
+                ForEach(state.visibleDropActions, id: \.self) { action in
                     hoverIconButton(for: action)
                 }
             }
@@ -558,8 +578,15 @@ struct IslandRootView: View {
 
     private func hoverIconButton(for action: DropAction) -> some View {
         let isFocused = model.hoveredAction == action
+        let isLocalActive = action == .local && state.localMode
         let showNudgeBadge = action == .chat && hasNudge
         let iconVisible = model.hoverIconsShown
+        let fillColor: Color = isLocalActive
+            ? IslandTheme.Colors.accentNudge.opacity(isFocused ? 0.34 : 0.22)
+            : (isFocused ? IslandTheme.Colors.hoverIconFill : .clear)
+        let glyphColor: Color = isLocalActive
+            ? IslandTheme.Colors.accentNudge
+            : (isFocused ? Color.white : IslandTheme.Colors.hoverIcon)
 
         return Button {
             onHoverActionChanged(nil)
@@ -567,7 +594,7 @@ struct IslandRootView: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: IslandTheme.Radius.button, style: .continuous)
-                    .fill(isFocused ? IslandTheme.Colors.hoverIconFill : .clear)
+                    .fill(fillColor)
                     .frame(width: IslandTheme.Size.hoverButton, height: IslandTheme.Size.hoverButton)
                     .overlay(
                         DropIcon(
@@ -575,7 +602,7 @@ struct IslandRootView: View {
                             size: IslandTheme.Size.hoverIconGlyph,
                             lineWidth: 1.5
                         )
-                        .foregroundStyle(isFocused ? Color.white : IslandTheme.Colors.hoverIcon)
+                        .foregroundStyle(glyphColor)
                         .shadow(color: Color.black.opacity(0.55), radius: 1.5, x: 0, y: 0.5)
                     )
 
@@ -598,6 +625,7 @@ struct IslandRootView: View {
             value: iconVisible
         )
         .animation(.easeOut(duration: 0.12), value: isFocused)
+        .animation(.easeOut(duration: 0.14), value: isLocalActive)
         .onHover { inside in
             if inside {
                 onHoverActionChanged(action)
@@ -609,8 +637,10 @@ struct IslandRootView: View {
 
     @ViewBuilder
     private func tooltipOverlay(for action: DropAction) -> some View {
-        let idx = CGFloat(DropAction.allCases.firstIndex(of: action) ?? 0)
-        let tip = DropTooltipBadge(text: action.tooltipTitle)
+        let actions = state.visibleDropActions
+        let idx = CGFloat(actions.firstIndex(of: action) ?? 0)
+        let count = CGFloat(actions.count)
+        let tip = DropTooltipBadge(text: action.tooltipTitle(localMode: state.localMode, localLoading: state.isLocalLoading))
 
         if layout.isVerticalEdge {
             let iconBlockTop = layout.dropOriginInPanel.y + layout.earRadius + 6 + (layout.hoverGrowsUp ? 0 : 34)
@@ -631,7 +661,7 @@ struct IslandRootView: View {
         } else if layout.isHardwareNotch {
             let bodyW = layout.dropWidth - layout.earRadius * 2
             let wingW = max(0, (bodyW - model.screen.notchWidth) * 0.5)
-            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
+            let iconsTotalW: CGFloat = count * IslandTheme.Size.hoverButton + max(0, count - 1) * 2
             let rightWingStart = layout.dropOriginInPanel.x + layout.earRadius + wingW + model.screen.notchWidth
             let iconsStart = rightWingStart + (wingW - iconsTotalW) * 0.5
             let buttonCenterX = iconsStart + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
@@ -642,7 +672,7 @@ struct IslandRootView: View {
                 )
                 .allowsHitTesting(false)
         } else {
-            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
+            let iconsTotalW: CGFloat = count * IslandTheme.Size.hoverButton + max(0, count - 1) * 2
             let rowTotalW: CGFloat = 32 + 4 + 2 + iconsTotalW
             let rowStart = layout.dropOriginInPanel.x + (layout.dropWidth - rowTotalW) * 0.5
             let buttonCenterX = rowStart + 38 + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
@@ -697,6 +727,17 @@ struct IslandRootView: View {
                     .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .center)
+        } else if state.isLocalLoading, let since = state.localLoadingSince {
+            HStack(spacing: 5) {
+                NudgeDotView(reduceMotion: reduceMotion, size: 5.5, palette: palette)
+                Text(state.localLoadingStatus.isEmpty ? "Loading local models…" : state.localLoadingStatus)
+                    .font(IslandTheme.Typography.rowDetail)
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                LocalElapsedTimer(since: since, compact: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
@@ -748,24 +789,41 @@ struct IslandRootView: View {
         let padH: CGFloat = isVertical ? 0 : layout.earRadius
         let padV: CGFloat = isVertical ? layout.earRadius : 0
 
-        return HStack(spacing: 6) {
-            face()
-                .frame(width: 32, height: 28)
-                .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
-                .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
-                .overlay(alignment: .bottom) {
-                    if showsMeter {
-                        meter(size: 4.5)
-                            .offset(y: 4)
+        return Group {
+            if isVertical && state.phase == .idle && state.isLocalLoading, let since = state.localLoadingSince {
+                VStack(spacing: 3) {
+                    face()
+                        .frame(width: 28, height: 24)
+                        .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
+                        .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
+                    LocalElapsedTimer(since: since, compact: true)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    face()
+                        .frame(width: 32, height: 28)
+                        .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
+                        .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
+                        .overlay(alignment: .bottom) {
+                            if showsMeter {
+                                meter(size: 4.5)
+                                    .offset(y: 4)
+                            }
+                        }
+
+                    if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
+                        Text(trimmedError)
+                            .font(IslandTheme.Typography.rowDetail)
+                            .foregroundStyle(palette.accentErrorLight)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else if state.phase == .idle && state.isLocalLoading, let since = state.localLoadingSince {
+                        HStack(spacing: 3) {
+                            NudgeDotView(reduceMotion: reduceMotion, size: 4.5, palette: palette)
+                            LocalElapsedTimer(since: since, compact: true)
+                        }
                     }
                 }
-
-            if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
-                Text(trimmedError)
-                    .font(IslandTheme.Typography.rowDetail)
-                    .foregroundStyle(palette.accentErrorLight)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
             }
         }
         .padding(.horizontal, padH + (state.phase != .idle ? 6 : 0))
@@ -779,6 +837,11 @@ struct IslandRootView: View {
         case .idle:
             if hasNudge {
                 NudgeDotView(reduceMotion: reduceMotion, palette: palette)
+            } else if state.isLocalLoading, let since = state.localLoadingSince {
+                HStack(spacing: 3) {
+                    NudgeDotView(reduceMotion: reduceMotion, size: 4.5, palette: palette)
+                    LocalElapsedTimer(since: since, compact: true)
+                }
             }
         case .connecting, .listening, .thinking, .speaking:
             meter()
