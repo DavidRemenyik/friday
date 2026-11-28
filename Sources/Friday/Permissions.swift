@@ -58,17 +58,20 @@ final class Permissions: ObservableObject {
     }
 
     func request(_ kind: Kind) {
+        if register(kind) { NSWorkspace.shared.open(kind.settings) }
+    }
+
+    @discardableResult func register(_ kind: Kind) -> Bool {
         switch kind {
         case .microphone:
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-                AVCaptureDevice.requestAccess(for: .audio) { _ in }
-                return
-            }
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else { return true }
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return false
         case .screen: CGRequestScreenCaptureAccess()
         case .accessibility:
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         }
-        NSWorkspace.shared.open(kind.settings)
+        return true
     }
 
     private func set(_ kind: Kind, _ state: State) {

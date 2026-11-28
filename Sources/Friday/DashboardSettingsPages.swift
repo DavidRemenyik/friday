@@ -952,7 +952,7 @@ struct PrivacyPage: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             } else {
-                Button("Open Settings") { NSWorkspace.shared.open(kind.settings) }
+                Button("Open Settings") { permissions.request(kind) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }

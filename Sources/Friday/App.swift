@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
+    private var registered: Set<Permissions.Kind> = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -229,7 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .restart:
             if agent.isActive { agent.state.nudge = Self.restartNote } else { restart() }
         case .missing:
-            if !Onboarding.shared.isNeeded { agent.state.nudge = Self.warning(kind) }
+            guard !Onboarding.shared.isNeeded else { return }
+            if registered.insert(kind).inserted { Permissions.shared.register(kind) }
+            agent.state.nudge = Self.warning(kind)
         }
     }
 
