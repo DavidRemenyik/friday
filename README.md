@@ -9,6 +9,8 @@
 A native macOS menu bar assistant that listens, looks at your screen, speaks back,<br>
 drives your apps, writes in any text field, and remembers - all from one key.
 
+### [🌐 friday.vastveit.dev](https://friday.vastveit.dev)
+
 <br>
 
 ![macOS](https://img.shields.io/badge/macOS-14%2B%20%C2%B7%2026%20for%20Liquid%20Glass-000000?style=for-the-badge&logo=apple&logoColor=white)
@@ -223,8 +225,12 @@ swift run IslandDemo --phase listening --edge notch --hover
 
 <div align="center">
 
-**[Contributing](CONTRIBUTING.md)** · **[Gateway](server/README.md)** · **[Code map](Sources/Friday/AGENTS.md)**
+**[Website](https://friday.vastveit.dev)** · **[Contributing](CONTRIBUTING.md)** · **[Gateway](server/README.md)** · **[Code map](Sources/Friday/AGENTS.md)**
 
-<sub>Made in Bergen 🇳🇴</sub>
+<br>
+
+🌱 **Made at [Green Room](https://joingreenroom.com), an institute for ambition in Dublin, Ireland 🇮🇪**
+
+<sub>by [Kristian Vastveit](https://github.com/kristianvast) from Bergen 🇳🇴</sub>
 
 </div>
