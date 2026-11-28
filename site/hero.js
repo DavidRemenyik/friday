@@ -7,7 +7,7 @@ const pad = n => String(Math.floor(n)).padStart(2, "0");
 const clock = s => `${pad(s / 60)}:${pad(s % 60)}`;
 
 function sync() {
-  const t = video.currentTime, end = video.duration || 54;
+  const t = video.currentTime, end = video.duration || 34;
   const i = starts.reduce((acc, s, n) => (t >= s ? n : acc), 0);
   const next = starts[i + 1] ?? end;
   tabs.forEach((tab, n) => {

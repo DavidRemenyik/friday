@@ -8,7 +8,7 @@
     title: $(".game-title", section), start: $(".game-start", section), mute: $(".g-mute", section),
   };
   let SCALE = 3;
-  const COLORS = { k: "#111111", w: "#f6f6f4", g: "#8a8a8a", d: "#3d3d3d", o: "#ff3001", l: "#c9c9c5" };
+  const COLORS = { k: "#111111", w: "#f6f6f4", g: "#8a8a8a", d: "#3d3d3d", o: "#0a8f65", l: "#c9c9c5" };
   const BOT = [
     "..kkkkkkk..",
     ".kkkkkkkkk.",
@@ -228,7 +228,7 @@
         burst(b.x, b.y, 3, "#111111");
         if (e.hp <= 0) {
           e.dead = true; killed++;
-          burst(e.x, e.y, 16, "#111111"); burst(e.x, e.y, 6, "#ff3001");
+          burst(e.x, e.y, 16, "#111111"); burst(e.x, e.y, 6, COLORS.o);
           decals.push({ x: e.x, y: e.y });
           if (decals.length > 60) decals.shift();
           beep(160, "sine", 0.22, 0.25, 40);
@@ -237,7 +237,7 @@
       }
       if (!e.dead && d < 9 && player.inv <= 0) {
         e.dead = true; hp--; player.inv = 1100; shake = 9;
-        burst(player.x, player.y, 14, "#ff3001");
+        burst(player.x, player.y, 14, COLORS.o);
         beep(90, "square", 0.3, 0.2, 40);
         if (hp <= 0) endGame();
       }
@@ -305,7 +305,7 @@
     for (const p of parts) { ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.life > 250 ? 2 : 1, p.life > 250 ? 2 : 1); }
     if (state === "play") {
       const x = Math.round(aim.x), y = Math.round(aim.y);
-      ctx.fillStyle = locked ? "#ff3001" : "#111111";
+      ctx.fillStyle = locked ? COLORS.o : "#111111";
       ctx.fillRect(x - 4, y, 3, 1); ctx.fillRect(x + 2, y, 3, 1); ctx.fillRect(x, y - 4, 1, 3); ctx.fillRect(x, y + 2, 1, 3); ctx.fillRect(x, y, 1, 1);
     }
   }

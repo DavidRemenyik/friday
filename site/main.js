@@ -66,6 +66,10 @@ const PIX = {
   cloud: ["...###...", "..#...##.", ".#......#", "#.......#", "#########"],
   mic: ["..###..", "..#.#..", "..#.#..", "..###..", "#.....#", ".#####.", "...#..."],
   screen: ["#######", "#.....#", "#.....#", "#######", "...#...", ".#####."],
+  phone: [".#####.", ".#...#.", ".#...#.", ".#...#.", ".#...#.", ".#...#.", ".#.#.#.", ".#####."],
+  sync: ["..####...", ".#....#.#", "#......##", "......###", "###......", "##......#", "#.#....#.", "...####.."],
+  moon: ["...####..", "..##.....", ".##......", ".##......", ".##......", ".###....#", "..######.", "...####.."],
+  agent: ["..#.....#..", ".#...#...#.", "#....#....#", ".#...#...#.", "..#.....#.."],
 };
 function pix(name) {
   const rows = PIX[name];
@@ -320,9 +324,84 @@ function applyTheme(choice) {
   localStorage.setItem("friday-theme", choice);
   sizeDots();
 }
-const saved = localStorage.getItem("friday-theme") || "dark";
+const saved = localStorage.getItem("friday-theme") || "system";
 const savedInput = document.getElementById(`t-${saved}`);
 if (savedInput) savedInput.checked = true;
 applyTheme(saved);
 $$('input[name="theme"]').forEach(r => r.addEventListener("change", () => applyTheme(r.value)));
 systemDark.addEventListener("change", () => { if ($('input[name="theme"]:checked').value === "system") applyTheme("system"); });
+
+const look = { avatar: "classic", color: "white", mood: "happy", ...JSON.parse(localStorage.getItem("friday-face") || "{}") };
+function applyLook() {
+  $$("canvas[data-face]").forEach(c => { if (c.dataset.fixed === undefined) Object.assign(c.dataset, look); });
+  $$("[data-pick]").forEach(b => b.setAttribute("aria-pressed", look[b.dataset.pick] === b.dataset.value));
+  FridayFace.refresh();
+}
+const cap = s => s[0].toUpperCase() + s.slice(1);
+function pickOption(kind, value) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pick";
+  b.dataset.pick = kind;
+  b.dataset.value = value;
+  b.setAttribute("aria-label", cap(value));
+  if (kind === "avatar") {
+    b.classList.add("face");
+    b.innerHTML = `<canvas data-face data-fixed data-avatar="${value}" data-phase="awake"></canvas>`;
+  } else if (kind === "color") {
+    b.classList.add("dot");
+    b.style.setProperty("--c", FridayFace.COLORS[value]);
+  } else b.textContent = value;
+  b.addEventListener("click", () => {
+    look[kind] = value;
+    localStorage.setItem("friday-face", JSON.stringify(look));
+    applyLook();
+  });
+  $(`#set-${kind}`).append(b);
+}
+FridayFace.AVATARS.forEach(v => pickOption("avatar", v));
+Object.keys(FridayFace.COLORS).forEach(v => pickOption("color", v));
+FridayFace.MOODS.forEach(v => pickOption("mood", v));
+FridayFace.init();
+applyLook();
+$$("[data-poke]").forEach(b => b.addEventListener("click", () => {
+  const c = $("canvas", b), was = c.dataset.phase;
+  if (was === "love") return;
+  c.dataset.phase = "love";
+  FridayFace.refresh();
+  setTimeout(() => { c.dataset.phase = was; FridayFace.refresh(); }, 1300);
+}));
+
+const syncSwitch = $("#sync");
+syncSwitch.addEventListener("click", () => {
+  const on = syncSwitch.getAttribute("aria-pressed") !== "true";
+  syncSwitch.setAttribute("aria-pressed", on);
+  $("#sync-say").textContent = on ? "On, because you said so." : "Off. Nothing leaves your Mac.";
+});
+
+const GATEWAY = "https://friday-gateway-620690384067.us-central1.run.app";
+const inviteForm = $("#invite-form"), inviteStatus = $("#invite-status");
+const inviteSay = (kind, text) => { inviteStatus.dataset.kind = kind; inviteStatus.textContent = text; };
+inviteForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const email = inviteForm.email.value.trim(), github = inviteForm.github.value.trim().replace(/^@/, "");
+  if (!email || !inviteForm.email.validity.valid) { inviteSay("error", "Enter a valid email address."); inviteForm.email.focus(); return; }
+  if (github && !/^[A-Za-z0-9-]{1,39}$/.test(github)) { inviteSay("error", "That GitHub username doesn't look right."); inviteForm.github.focus(); return; }
+  const button = $("button", inviteForm);
+  button.disabled = true;
+  inviteSay("busy", "Sending...");
+  try {
+    const reply = await fetch(`${GATEWAY}/v1/invite`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(github ? { email, github } : { email }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (reply.status === 429) inviteSay("error", "Too many requests from here today. Try again tomorrow.");
+    else if (!reply.ok) inviteSay("error", "That didn't go through. Try again in a moment.");
+    else { inviteSay("done", "You're on the list. We'll email your invite."); inviteForm.reset(); }
+  } catch {
+    inviteSay("error", "Couldn't reach Friday. Check your connection and try again.");
+  }
+  button.disabled = false;
+});
