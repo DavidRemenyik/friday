@@ -5,6 +5,7 @@ final class AudioIO {
     var onOutputLevel: (Float) -> Void = { _ in }
     var onPlaybackFinished: () -> Void = {}
     private(set) var cancelsEcho = false
+    var echoCancelling = true
     let listenOnly: Bool
 
     init(listenOnly: Bool = false) {
@@ -43,8 +44,9 @@ final class AudioIO {
 
     func prepare() throws {
         guard !configured else { return }
-        if listenOnly {
+        if listenOnly || !echoCancelling {
             try configure(voiceProcessing: false)
+            cancelsEcho = false
         } else {
             do {
                 try configure(voiceProcessing: true)

@@ -32,6 +32,7 @@ final class Agent {
     private var endRequested = false
     private var pushToTalk = false
     private var keyHeld = false
+    private var cutOff = false
     private var keyPressedAt: Date?
     private var activeAtPress = false
     private var pendingAudio = Data()
@@ -70,7 +71,10 @@ final class Agent {
                 self.state.micLevel = heard ? level : 0
             }
         }
-        audio.onMicrophone = microphone
+        audio.onMicrophone = { [weak self] pcm, level in
+            DispatchQueue.main.async { if self?.session != nil { self?.listener.stop() } }
+            microphone(pcm, level)
+        }
         listener.onMicrophone = microphone
         audio.onOutputLevel = { [weak self] level in
             DispatchQueue.main.async { self?.state.outLevel = level }
@@ -140,6 +144,11 @@ final class Agent {
             start()
             pendingAudio = preroll
         } else if pushToTalk {
+            if replying {
+                audio.flush()
+                cutOff = true
+                state.phase = .listening
+            }
             stream(preroll, level: 0)
         }
     }
@@ -195,6 +204,8 @@ final class Agent {
         state.phase = keyHeld ? .listening : .connecting
         endRequested = false
         pushToTalk = false
+        cutOff = false
+        audio.echoCancelling = !keyHeld
         pendingAudio = Data()
         wake.stop()
         recentAudio = Data()
@@ -325,6 +336,7 @@ final class Agent {
                 replying = true
                 logReplyTiming()
             }
+            guard !cutOff else { return }
             if !headless { audio.play(pcm) }
             if toolWork == nil { state.phase = .speaking }
         case .inputText(let text):
@@ -339,10 +351,12 @@ final class Agent {
             if state.phase == .listening { state.phase = .thinking }
         case .interrupted:
             replying = false
+            cutOff = false
             audio.flush()
             if toolWork == nil { state.phase = .listening }
         case .turnComplete:
             replying = false
+            cutOff = false
             turnComplete()
         case .toolCalls(let calls):
             lastActivityAt = Date()
@@ -371,7 +385,6 @@ final class Agent {
                 guard let self, self.session != nil else { return }
                 do {
                     try self.audio.start()
-                    self.listener.stop()
                     Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
                 } catch {
                     Log.write("agent: audio start failed: \(error)")
