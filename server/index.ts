@@ -131,7 +131,8 @@ export function gateway(config: Gateway) {
       }
       if (state) page.searchParams.set("state", state);
       await config.mail.send(email, signInMail(email, page.href));
-    } catch {
+    } catch (error) {
+      console.error(`email-link: ${error instanceof Error ? error.message : String(error)}`);
       return fail("Couldn't send the sign-in email. Try again in a moment.", 502);
     }
     return json({ ok: true });

@@ -88,5 +88,5 @@ export async function sendMail(apiKey: string, to: string, message: Mail) {
     signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({ from: sender, to: [to], subject: message.subject, html: message.html, text: message.text }),
   });
-  if (!reply.ok) throw new Error(`Resend failed (${reply.status})`);
+  if (!reply.ok) throw new Error(`Resend failed (${reply.status}): ${(await reply.text()).slice(0, 200)}`);
 }
