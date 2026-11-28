@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Get Friday | Download or request a cloud invite</title>
-<meta name="description" content="Download Friday for Mac, or request an invite to Friday Cloud.">
+<title>Get Friday | Download for Mac and sign in to Friday Cloud</title>
+<meta name="description" content="Download Friday for Mac and sign in with Google for Friday Cloud.">
 <link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23000'/%3E%3Cellipse cx='11.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Cellipse cx='20.5' cy='16' rx='3.6' ry='5' fill='%23fff'/%3E%3Ccircle cx='12.5' cy='16' r='1.6'/%3E%3Ccircle cx='21.5' cy='16' r='1.6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="../styles.css">
@@ -15,20 +15,15 @@
 <div class="page-scroll">
 <main id="content" tabindex="-1">
 <div class="col">
-  <h1>Request a cloud invite</h1>
-  <form id="invite-form" novalidate>
-    <fieldset class="form">
-      <legend>Request an invite</legend>
-      <div class="form-grid">
-        <label>Email<input type="email" name="email" autocomplete="email" inputmode="email" required placeholder="you@example.com"></label>
-        <label>GitHub name, optional<input type="text" name="github" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="yourname"></label>
-      </div>
-      <p class="form-note" id="invite-status" role="status">Contributors: add your GitHub name.</p>
-      <button type="submit">Submit</button>
-    </fieldset>
-  </form>
+  <h1>Get Friday</h1>
+  <section class="form get" aria-label="Get Friday in three steps">
+    <ol>
+      <li><a href="https://friday-gateway-620690384067.us-central1.run.app/signin">Sign in with Google</a><span>Invited accounts get Friday Cloud. Everyone else joins the list.</span></li>
+      <li><a href="../download/Friday.dmg" download>Download for Mac</a><span>macOS 14 or later. Drag Friday to Applications.</span></li>
+      <li><b>Open Friday</b><span>Setup asks for the microphone, screen and accessibility, then Sign in connects your account.</span></li>
+    </ol>
+  </section>
   <ul class="links">
-    <li><a class="arrow" href="https://github.com/kristianvast/friday/releases/latest">Download</a></li>
     <li><a class="arrow" href="https://github.com/kristianvast/friday">Source</a></li>
     <li><a class="arrow" href="https://github.com/kristianvast/friday/issues">Issues</a></li>
   </ul>

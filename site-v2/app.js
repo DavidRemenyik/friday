@@ -156,7 +156,7 @@ function buildHome() {
         <i></i><i></i><i></i><i></i>
         <svg viewBox="0 0 29 29" fill="none" stroke="currentColor"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>
         <strong>${$("#contact p").textContent}</strong>
-        <span>Download her, or request a cloud invite</span>
+        <span>Sign in with Google and download her</span>
       </a>
       <ul class="links" aria-hidden="true">${LINKS.map(([label, url]) => `<li><a class="arrow" href="${url}" tabindex="-1">${label}</a></li>`).join("")}</ul>
     </div>`);
@@ -299,38 +299,4 @@ function buildHome() {
     start: paint,
     close,
   };
-}
-
-const form = $("#invite-form");
-if (form) {
-  const GATEWAY = "https://friday-gateway-620690384067.us-central1.run.app";
-  const note = $("#invite-status");
-  const say = (kind, text) => { note.dataset.kind = kind; note.textContent = text; };
-  const invalid = (field, text) => { field.setAttribute("aria-invalid", "true"); say("error", text); field.focus(); };
-  form.addEventListener("input", (event) => event.target.removeAttribute("aria-invalid"));
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const email = form.email.value.trim(), github = form.github.value.trim().replace(/^@/, "");
-    if (!email || !form.email.validity.valid) return invalid(form.email, "Enter a valid email address.");
-    if (github && !/^[A-Za-z0-9-]{1,39}$/.test(github)) return invalid(form.github, "That GitHub username doesn't look right.");
-    const button = $("button", form);
-    button.disabled = true;
-    button.textContent = "Sending";
-    say("busy", "Sending...");
-    try {
-      const reply = await fetch(`${GATEWAY}/v1/invite`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(github ? { email, github } : { email }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (reply.status === 429) say("error", "Too many requests from here today. Try again tomorrow.");
-      else if (!reply.ok) say("error", "That didn't go through. Try again in a moment.");
-      else { say("done", "You're on the list. We'll email your invite."); form.reset(); }
-    } catch {
-      say("error", "Couldn't reach Friday. Check your connection and try again.");
-    }
-    button.disabled = false;
-    button.textContent = "Submit";
-  });
 }
