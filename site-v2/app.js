@@ -216,17 +216,27 @@ function buildHome() {
     if (!running) { running = true; requestAnimationFrame(frame); }
   };
   const blocked = () => open !== null || html.hasAttribute("data-menu-open");
-  let settle = null, anchor = null;
+  let settle = null, gesture = null;
+  const lastIdx = items.length - 1;
   const inWork = (v) => v >= 0.2 && v <= 0.45;
+  const slotAt = (v) => (v - 0.2) / 0.25 * items.length - 0.5;
+  const move = (delta) => {
+    if (!gesture) {
+      const s = slotAt(target), up = Math.max(Math.floor(s + 0.01) + 1, 0), down = Math.min(Math.ceil(s - 0.01) - 1, lastIdx);
+      gesture = { anchor: inWork(target) ? Math.round(carouselAt(target)) : null, lo: down >= 0 ? centre(down) : 0, hi: up <= lastIdx ? centre(up) : 1 };
+    }
+    go(Math.max(gesture.lo, Math.min(gesture.hi, target + delta)));
+  };
   const settleSoon = () => {
-    if (settle === null) anchor = inWork(target) ? Math.round(carouselAt(target)) : null;
     clearTimeout(settle);
     settle = setTimeout(() => {
+      const { anchor } = gesture ?? { anchor: null };
       settle = null;
+      gesture = null;
       if (blocked() || !inWork(target)) return;
-      const slot = (target - 0.2) / 0.25 * items.length - 0.5, moved = anchor === null ? 0 : slot - anchor;
+      const slot = slotAt(target), moved = anchor === null ? 0 : slot - anchor;
       const next = Math.abs(moved) < 0.15 ? (anchor ?? Math.round(slot)) : moved > 0 ? Math.ceil(slot) : Math.floor(slot);
-      go(centre(Math.max(0, Math.min(items.length - 1, next))));
+      go(centre(Math.max(0, Math.min(lastIdx, next))));
     }, 160);
   };
 
@@ -269,16 +279,21 @@ function buildHome() {
   addEventListener("wheel", (event) => {
     event.preventDefault();
     if (blocked()) return;
-    go(target + event.deltaY / (innerHeight * 11));
+    move(event.deltaY / (innerHeight * 17));
     settleSoon();
   }, { passive: false });
 
   let touchY = null;
-  addEventListener("touchstart", (event) => { touchY = event.touches[0].clientY; }, { passive: true });
+  addEventListener("touchstart", (event) => {
+    touchY = event.touches[0].clientY;
+    clearTimeout(settle);
+    settle = null;
+    gesture = null;
+  }, { passive: true });
   addEventListener("touchmove", (event) => {
     if (touchY === null || blocked()) return;
     const y = event.touches[0].clientY;
-    go(target + (touchY - y) / (innerHeight * 3.2));
+    move((touchY - y) / (innerHeight * 4.9));
     touchY = y;
   }, { passive: true });
   addEventListener("touchend", settleSoon, { passive: true });
