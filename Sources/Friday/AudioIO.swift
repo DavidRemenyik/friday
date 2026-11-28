@@ -19,6 +19,7 @@ final class AudioIO {
     private var generation = 0
     private var running = false
     private var configured = false
+    private var echoCancellationFailed = false
     private var configuredFormats = ""
     private var configurationWatch: NSObjectProtocol?
     private(set) var deviceChanges = 0
@@ -43,8 +44,9 @@ final class AudioIO {
 
     func prepare() throws {
         guard !configured else { return }
-        if listenOnly {
+        if listenOnly || echoCancellationFailed {
             try configure(voiceProcessing: false)
+            cancelsEcho = false
         } else {
             do {
                 try configure(voiceProcessing: true)
@@ -68,8 +70,9 @@ final class AudioIO {
         do {
             try engine.start()
         } catch {
-            Log.write("audio: start failed (\(error.localizedDescription)); setting up again")
+            Log.write("audio: start failed (\(error.localizedDescription)); setting up again without echo cancellation")
             rebuild()
+            echoCancellationFailed = true
             try prepare()
             try engine.start()
         }
@@ -92,7 +95,10 @@ final class AudioIO {
         Log.write("audio: audio device changed; \(formatsChanged ? "setting up again" : "same formats, restarting")")
         let wasRunning = running
         running = false
-        if formatsChanged { rebuild() }
+        if formatsChanged {
+            rebuild()
+            echoCancellationFailed = false
+        }
         guard wasRunning else { return }
         do { try start() } catch { Log.write("audio: restart after device change failed: \(error.localizedDescription)") }
     }
@@ -120,17 +126,18 @@ final class AudioIO {
             try input.setVoiceProcessingEnabled(true)
             input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
         }
+        let hardwareFormat = input.inputFormat(forBus: 0)
         let captureFormat = input.outputFormat(forBus: 0)
         let outputFormat = engine.outputNode.inputFormat(forBus: 0)
-        Log.write("audio: voice processing \(voiceProcessing), microphone \(captureFormat.sampleRate) Hz x\(captureFormat.channelCount), output \(outputFormat.sampleRate) Hz x\(outputFormat.channelCount)")
-        guard captureFormat.sampleRate > 0, captureFormat.channelCount > 0 else {
-            throw FridayError("No usable microphone found")
+        let microphone = AVCaptureDevice.default(for: .audio)?.localizedName ?? "unknown"
+        Log.write("audio: voice processing \(voiceProcessing), microphone \(microphone) \(hardwareFormat.sampleRate) Hz x\(hardwareFormat.channelCount) (tap \(captureFormat.sampleRate) Hz x\(captureFormat.channelCount)), output \(outputFormat.sampleRate) Hz x\(outputFormat.channelCount)")
+        guard hardwareFormat.sampleRate > 0, hardwareFormat.channelCount > 0,
+              captureFormat.sampleRate > 0, captureFormat.channelCount > 0 else {
+            throw FridayError("Friday can't use the microphone \(microphone): it reports no usable audio format. Pick another input in System Settings > Sound.")
         }
-        guard let converter = AVAudioConverter(from: captureFormat, to: sendFormat) else {
-            throw FridayError("Could not set up microphone conversion")
+        guard AVAudioConverter(from: captureFormat, to: sendFormat) != nil else {
+            throw FridayError("Friday can't use the microphone \(microphone) at \(Int(captureFormat.sampleRate)) Hz x\(captureFormat.channelCount). Pick another input in System Settings > Sound.")
         }
-        if captureFormat.channelCount > 1 { converter.channelMap = [0] }
-        let ratio = sendFormat.sampleRate / captureFormat.sampleRate
 
         if !listenOnly {
             engine.attach(player)
@@ -141,8 +148,17 @@ final class AudioIO {
             engine.connect(engine.mainMixerNode, to: engine.outputNode, format: plainOutput)
         }
 
-        input.installTap(onBus: 0, bufferSize: 2048, format: captureFormat) { [weak self] buffer, _ in
+        // format nil: tap whatever the microphone delivers. A fixed format that disagrees with the
+        // device (a 44.1 kHz USB mic next to 48 kHz speakers) raises an Objective-C exception Swift cannot catch.
+        var converter: AVAudioConverter?
+        input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
+            if converter?.inputFormat != buffer.format {
+                converter = AVAudioConverter(from: buffer.format, to: self.sendFormat)
+                if buffer.format.channelCount > 1 { converter?.channelMap = [0] }
+            }
+            guard let converter, buffer.format.sampleRate > 0 else { return }
+            let ratio = self.sendFormat.sampleRate / buffer.format.sampleRate
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
             guard let converted = AVAudioPCMBuffer(pcmFormat: self.sendFormat, frameCapacity: capacity) else { return }
             var supplied = false
