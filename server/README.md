@@ -16,10 +16,10 @@ Invite requests are stored in the Firestore collection `fridayInvites` (one docu
 
 ## Owner-approved setup only
 
-Confirm billing is enabled on `agrointel-dd8f6`. Run these from the repository root only after approval:
+Confirm billing is enabled on `friday-voice-tvomt`. Run these from the repository root only after approval:
 
 ```bash
-PROJECT=agrointel-dd8f6
+PROJECT=friday-voice-tvomt
 REGION=us-central1
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   firestore.googleapis.com secretmanager.googleapis.com generativelanguage.googleapis.com \
@@ -37,9 +37,9 @@ BUILD_SA="$(gcloud builds get-default-service-account --project="$PROJECT")"
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$BUILD_SA" --role=roles/run.builder
 ```
 
-In Firebase Console, add Firebase to `agrointel-dd8f6` if needed and register a web app. Under Authentication → Sign-in method, enable Google (select a support email) and Email/Password → Email link (passwordless sign-in). Use the web app's `apiKey`, `authDomain`, and `projectId`. Do not use an HTTP-referrer-only browser key for the macOS refresh request; restrict the Firebase API key to the required Firebase APIs. Deny Firebase clients direct access to `fridayQuota` and `fridayInvites` in Firestore Security Rules; the Cloud Run service account uses IAM.
+In Firebase Console, add Firebase to `friday-voice-tvomt` if needed and register a web app. Under Authentication → Sign-in method, enable Google (select a support email) and Email/Password → Email link (passwordless sign-in). Use the web app's `apiKey`, `authDomain`, and `projectId`. Do not use an HTTP-referrer-only browser key for the macOS refresh request; restrict the Firebase API key to the required Firebase APIs. Deny Firebase clients direct access to `fridayQuota` and `fridayInvites` in Firestore Security Rules; the Cloud Run service account uses IAM.
 
-In Google AI Studio → API keys, import/select `agrointel-dd8f6` and create a dedicated Gemini API key. Store it and the Firebase web key via hidden input (Bash; no key files):
+In Google AI Studio → API keys, import/select `friday-voice-tvomt` and create a dedicated Gemini API key. Store it and the Firebase web key via hidden input (Bash; no key files):
 
 ```bash
 (

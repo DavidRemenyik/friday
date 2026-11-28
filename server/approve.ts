@@ -1,6 +1,6 @@
 import { $ } from "bun";
 
-const project = process.env.FIRESTORE_PROJECT_ID ?? "agrointel-dd8f6";
+const project = process.env.FIRESTORE_PROJECT_ID ?? "friday-voice-tvomt";
 const emails = process.argv.slice(2).map((email) => email.trim().toLowerCase());
 if (emails.length === 0 || emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
   console.error("Usage: bun approve.ts <email> [email...]");

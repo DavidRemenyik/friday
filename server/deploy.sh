@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PROJECT="${PROJECT:-agrointel-dd8f6}"
+PROJECT="${PROJECT:-friday-voice-tvomt}"
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-friday-gateway}"
 FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-$PROJECT}"
