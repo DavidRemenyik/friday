@@ -188,9 +188,7 @@ final class Computer: @unchecked Sendable {
             line += windows.isEmpty ? ": no windows on this desktop" : ": " + windows.joined(separator: "; ")
             apps.append(line)
         }
-        var result: JSON = ["screens": displays.map(\.summary), "screen_in_view": Screen.shownNumber, "apps": apps]
-        if runningApp(named: "Google Chrome") != nil { result["chrome_tabs"] = chromeTabs() }
-        return result
+        return ["screens": displays.map(\.summary), "screen_in_view": Screen.shownNumber, "apps": apps]
     }
 
     private func windowList(_ app: NSRunningApplication, screens: Bool) -> [String] {
@@ -206,7 +204,8 @@ final class Computer: @unchecked Sendable {
         }
     }
 
-    private func chromeTabs() -> [String] {
+    func chromeTabs() -> [String] {
+        guard runningApp(named: "Google Chrome") != nil else { return ["(Google Chrome is not running)"] }
         let script = """
             set sep to character id 9
             set out to ""

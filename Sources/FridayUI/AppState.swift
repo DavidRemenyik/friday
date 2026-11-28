@@ -77,9 +77,11 @@ public final class AppState: ObservableObject {
     /// First-run checklist; the island shows it while non-empty.
     @Published public var onboarding: [OnboardingItem] = []
     /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
-    public var showsOnboarding: Bool { (!onboarding.isEmpty || !onboardingLesson.isEmpty || onboardingCheer) && phase == .idle }
-    /// Right Option gestures still to try ("tap", "twice", "hold") once setup is done.
-    @Published public var onboardingLesson: [String] = []
+    public var showsOnboarding: Bool { (!onboarding.isEmpty || onboardingLesson != nil || onboardingCheer) && phase == .idle }
+    /// The right Option gesture to try next ("tap", "twice", then "hold") once setup is done.
+    @Published public var onboardingLesson: String?
+    /// Tap and double tap are practised in the lesson's own text field.
+    public var lessonNeedsField: Bool { onboardingLesson == "tap" || onboardingLesson == "twice" }
     /// Brief happy eyes after the last gesture.
     @Published public var onboardingCheer = false
     @Published public var today: [TodoItem] = []

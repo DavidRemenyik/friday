@@ -4,10 +4,13 @@ import SwiftUI
 public let practiceMessage = "Lunch tomorrow?"
 
 struct OptionKeyLesson: View {
-    let steps: [String]
+    let step: String
     let palette: IslandPalette
     let reduceMotion: Bool
     let dismiss: (String) -> Void
+    @FocusState private var fieldFocused: Bool
+
+    private var needsField: Bool { step == "tap" || step == "twice" }
 
     private static let presses: [String: [ClosedRange<Double>]] = [
         "tap": [0.5...0.62],
@@ -19,31 +22,34 @@ struct OptionKeyLesson: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            animated
-            if steps.contains("tap") {
-                PracticeField(palette: palette)
+            if needsField && !fieldFocused {
+                Text("Click the field")
+                    .font(IslandTheme.Typography.rowTitle)
+                    .foregroundStyle(palette.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .transition(.opacity)
+            } else {
+                animated
+                    .transition(.opacity)
+            }
+            if needsField {
+                PracticeField(palette: palette, focused: $fieldFocused)
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(.spring(duration: 0.35, bounce: 0.15), value: steps)
+        .animation(.spring(duration: 0.35, bounce: 0.15), value: step)
+        .animation(.easeOut(duration: 0.2), value: fieldFocused)
     }
 
     private var animated: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.stepLength * Double(steps.count))
-            let active = reduceMotion ? nil : steps[min(Int(t / Self.stepLength), steps.count - 1)]
-            let local = t.truncatingRemainder(dividingBy: Self.stepLength)
-            let down = active.map { Self.presses[$0, default: []].contains { $0.contains(local) } } ?? false
+            let local = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.stepLength)
+            let down = !reduceMotion && Self.presses[step, default: []].contains { $0.contains(local) }
             VStack(spacing: 12) {
                 keycap(down: down)
-                VStack(spacing: 4) {
-                    ForEach(steps, id: \.self) { id in
-                        row(id, active: id == active)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    }
-                }
-                .animation(.spring(duration: 0.35, bounce: 0.15), value: steps)
+                row(step)
             }
         }
     }
@@ -75,26 +81,25 @@ struct OptionKeyLesson: View {
         .animation(.spring(duration: 0.12, bounce: 0.2), value: down)
     }
 
-    private func row(_ id: String, active: Bool) -> some View {
+    private func row(_ id: String) -> some View {
         Button { dismiss(id) } label: {
             HStack(spacing: 12) {
                 glyph(id)
                     .frame(width: 22)
                 Text(Self.labels[id] ?? id)
                     .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(active ? palette.textPrimary : palette.textSecondary)
+                    .foregroundStyle(palette.textPrimary)
                 Spacer()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                    .fill(active ? palette.surfaceRow : Color.clear)
+                    .fill(palette.surfaceRow)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.2), value: active)
     }
 
     @ViewBuilder private func glyph(_ id: String) -> some View {
@@ -109,8 +114,8 @@ struct OptionKeyLesson: View {
 
 private struct PracticeField: View {
     let palette: IslandPalette
+    var focused: FocusState<Bool>.Binding
     @State private var text = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -124,23 +129,23 @@ private struct PracticeField: View {
                 .textFieldStyle(.plain)
                 .font(IslandTheme.Typography.rowTitle)
                 .foregroundStyle(palette.textPrimary)
-                .focused($focused)
+                .focused(focused)
                 .padding(.leading, 10)
                 .padding(.trailing, 28)
                 .padding(.vertical, 7)
                 .overlay(alignment: .trailing) {
                     Text("⌥")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(focused ? palette.accentSystemLight : palette.textMuted)
+                        .foregroundStyle(focused.wrappedValue ? palette.accentSystemLight : palette.textMuted)
                         .padding(.trailing, 10)
                 }
                 .background(
                     RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                        .strokeBorder(focused ? palette.accentSystemLight.opacity(0.8) : palette.rimSubtle, lineWidth: 1)
+                        .strokeBorder(focused.wrappedValue ? palette.accentSystemLight.opacity(0.8) : palette.textSecondary, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
-                .onTapGesture { focused = true }
-                .onChange(of: focused) { _, isFocused in
+                .onTapGesture { focused.wrappedValue = true }
+                .onChange(of: focused.wrappedValue) { _, isFocused in
                     if isFocused { NSApp.activate(ignoringOtherApps: true) }
                 }
         }

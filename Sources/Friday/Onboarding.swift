@@ -32,7 +32,8 @@ final class Onboarding {
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
-    var practicing: Bool { isNeeded && state?.onboardingLesson.contains("tap") == true }
+    var practicing: Bool { isNeeded && state?.lessonNeedsField == true }
+    private var nextGesture: String? { Self.gestures.first { !(progress.learned ?? []).contains($0) } }
 
     func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool) {
         self.state = state
@@ -59,10 +60,10 @@ final class Onboarding {
     }
 
     func noteGesture(_ id: String) {
-        guard isNeeded, let state, state.onboardingLesson.contains(id) else { return }
+        guard isNeeded, let state, state.onboardingLesson == id else { return }
         progress.learned = (progress.learned ?? []) + [id]
-        state.onboardingLesson.removeAll { $0 == id }
-        if state.onboardingLesson.isEmpty {
+        state.onboardingLesson = nextGesture
+        if state.onboardingLesson == nil {
             progress.activated = true
             progress.completedAt = Date()
             dismiss()
@@ -106,7 +107,7 @@ final class Onboarding {
         polling?.cancel()
         polling = nil
         state?.onboarding = []
-        state?.onboardingLesson = []
+        state?.onboardingLesson = nil
     }
 
     private func refresh() {
@@ -134,7 +135,7 @@ final class Onboarding {
             save()
         }
         let shown = ready ? [] : rows.filter { !$0.done }
-        let lesson = ready ? Self.gestures.filter { !(progress.learned ?? []).contains($0) } : []
+        let lesson = ready ? nextGesture : nil
         if state.onboarding != shown { state.onboarding = shown }
         if state.onboardingLesson != lesson { state.onboardingLesson = lesson }
     }
@@ -219,25 +220,28 @@ final class Onboarding {
             ? ["microphone", "screen", "accessibility"]
             : ["microphone", "screen", "accessibility", "account"]
         guard onboarding.isNeeded, state.onboarding.map(\.id) == expected,
-              state.onboardingLesson.isEmpty, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
+              state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, project: "test-project")
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
-              state.onboardingLesson.isEmpty else { return false }
+              state.onboardingLesson == nil else { return false }
         onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
-        guard state.onboarding.isEmpty, state.onboardingLesson == gestures, onboarding.practicing else { return false }
+        guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing else { return false }
+        onboarding.noteGesture("hold")
+        guard state.onboardingLesson == "tap" else { return false }
         onboarding.noteGesture("tap")
+        guard state.onboardingLesson == "twice", onboarding.practicing else { return false }
         onboarding.act("lesson-twice")
         onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
-        guard state.onboardingLesson == ["hold"], onboarding.isNeeded, !onboarding.practicing else { return false }
+        guard state.onboardingLesson == "hold", onboarding.isNeeded, !onboarding.practicing else { return false }
         onboarding.noteGesture("hold")
         let reloaded = Onboarding(file: file)
         guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty,
-              state.onboardingLesson.isEmpty, state.onboardingCheer, state.showsOnboarding else { return false }
+              state.onboardingLesson == nil, state.onboardingCheer, state.showsOnboarding else { return false }
         reloaded.reset()
         let replayed = AppState()
         reloaded.state = replayed
         reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
         return reloaded.isNeeded && !reloaded.progress.activated
-            && replayed.onboarding.isEmpty && replayed.onboardingLesson == gestures
+            && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap"
     }
 }

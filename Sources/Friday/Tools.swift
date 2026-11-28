@@ -4,12 +4,12 @@ enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
             + Extensive.toolDeclarations + Proactive.toolDeclarations + Connections.shared.declarations()
-        guard live else { return list }
+        guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": "BLOCKING"]) { $1 } }
     }
 
     static let showsScreen: Set<String> = [
-        "look_at_screen", "open_app", "open_url", "click", "type_text", "press_keys", "scroll", "switch_tab", "show_screen",
+        "look_at_screen", "click", "type_text", "press_keys", "scroll", "show_screen",
     ]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
@@ -22,6 +22,7 @@ enum Tools {
         case "press_keys": return "Pressing \(text("keys"))"
         case "scroll": return "Scrolling"
         case "list_open": return "Checking what is open"
+        case "list_tabs": return "Checking your tabs"
         case "switch_tab": return "Switching tab"
         case "show_screen": return "Looking at another screen"
         case "look_at_screen": return "Looking at the screen"
@@ -82,6 +83,7 @@ enum Tools {
         case "scroll":
             return await input { computer.scroll(x: number("x"), y: number("y"), pages: number("pages"), to: text("to"), horizontal: flag("horizontal")) }
         case "list_open": return await offMain { computer.listOpen() }
+        case "list_tabs": return await offMain { ["chrome_tabs": computer.chromeTabs()] }
         case "switch_tab": return await input { computer.switchTab(text("id")) }
         case "show_screen": return Screen.show(Int(number("screen")))
         case "run_shell": return await offMain { computer.shell(text("command")) }
@@ -125,19 +127,23 @@ enum Tools {
     private static func boolean(_ description: String) -> JSON { ["type": "BOOLEAN", "description": description] }
 
     private static let shared: [JSON] = [
-        declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
-        declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
         declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
                     ["text": string("Text to type")], required: ["text"]),
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it.",
                     ["keys": string("Key combination")], required: ["keys"]),
-        declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on, and every Google Chrome tab with its id, title and address."),
-        declaration("switch_tab", "Bring a Google Chrome tab to the front by its id from list_open.", ["id": string("Tab id from list_open")], required: ["id"]),
-        declaration("run_shell", "Run a zsh command on the Mac and return its output. Use for files, system info and scripting.",
-                    ["command": string("Command line")], required: ["command"]),
+        declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
         declaration("recall", "Search long-term memory for facts, preferences and saved procedures.", ["query": string("What to look for")], required: ["query"]),
         declaration("remember", "Save something lasting to long-term memory.",
                     ["text": string("One self-contained sentence"), "kind": string("fact, preference or procedure")], required: ["text"]),
+    ]
+
+    private static let chatOnly: [JSON] = [
+        declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
+        declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
+        declaration("list_tabs", "List every Google Chrome tab with its id, title and address."),
+        declaration("switch_tab", "Bring a Google Chrome tab to the front by its id from list_tabs.", ["id": string("Tab id from list_tabs")], required: ["id"]),
+        declaration("run_shell", "Run a zsh command on the Mac and return its output. Use for files, system info and scripting.",
+                    ["command": string("Command line")], required: ["command"]),
     ]
 
     private static let liveOnly: [JSON] = [
