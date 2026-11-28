@@ -184,6 +184,7 @@ function buildHome() {
   };
   const sceneName = (v) => v < 0.16 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
   const activeAt = (v) => Math.max(0, Math.min(items.length - 1, Math.floor((v - 0.2) / 0.25 * items.length)));
+  const centre = (i) => 0.2 + (i + 0.5) * 0.25 / items.length;
   const carouselAt = (v) => Math.max(0, Math.min(items.length - 1, (v - 0.2) / 0.25 * items.length - 0.5));
 
   let target = 0, current = 0, active = -1, open = null, running = false;
@@ -215,6 +216,19 @@ function buildHome() {
     if (!running) { running = true; requestAnimationFrame(frame); }
   };
   const blocked = () => open !== null || html.hasAttribute("data-menu-open");
+  let settle = null, anchor = null;
+  const inWork = (v) => v >= 0.2 && v <= 0.45;
+  const settleSoon = () => {
+    if (settle === null) anchor = inWork(target) ? Math.round(carouselAt(target)) : null;
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      settle = null;
+      if (blocked() || !inWork(target)) return;
+      const slot = (target - 0.2) / 0.25 * items.length - 0.5, moved = anchor === null ? 0 : slot - anchor;
+      const next = Math.abs(moved) < 0.15 ? (anchor ?? Math.round(slot)) : moved > 0 ? Math.ceil(slot) : Math.floor(slot);
+      go(centre(Math.max(0, Math.min(items.length - 1, next))));
+    }, 160);
+  };
 
   const show = (i) => {
     const item = items[i];
@@ -226,7 +240,7 @@ function buildHome() {
     html.dataset.open = "";
     scenes.forEach((overlay) => { overlay.inert = true; });
     project.inert = false;
-    go(0.2 + (i + 0.5) * 0.25 / items.length);
+    go(centre(i));
     scene?.setOpenScreen(i);
     $(".project-close", project).focus();
   };
@@ -254,7 +268,9 @@ function buildHome() {
 
   addEventListener("wheel", (event) => {
     event.preventDefault();
-    if (!blocked()) go(target + event.deltaY / (innerHeight * 11));
+    if (blocked()) return;
+    go(target + event.deltaY / (innerHeight * 11));
+    settleSoon();
   }, { passive: false });
 
   let touchY = null;
@@ -265,6 +281,7 @@ function buildHome() {
     go(target + (touchY - y) / (innerHeight * 3.2));
     touchY = y;
   }, { passive: true });
+  addEventListener("touchend", settleSoon, { passive: true });
 
   addEventListener("keydown", (event) => {
     if (blocked() || event.target.closest("a, button, input")) return;
