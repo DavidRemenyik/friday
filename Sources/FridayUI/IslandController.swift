@@ -858,44 +858,56 @@ public final class IslandController {
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
         let from = dropScreenRect(panelFrame: panel.frame, layout: IslandSurfaceLayout.resolve(state: state, model: model))
+        let fromScreen = model.screen
         model.screen = ScreenMetrics.from(screen: target)
         model.placement.screenID = model.screen.screenID
         panel.orderFrontRegardless()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             relayout(animated: false)
         } else {
-            fly(panel, from: CGPoint(x: from.midX, y: from.midY))
+            fly(panel, from: CGPoint(x: from.midX, y: from.midY), fromScreen: fromScreen)
         }
     }
 
-    private func fly(_ panel: DropPanel, from start: CGPoint) {
+    private func fly(_ panel: DropPanel, from start: CGPoint, fromScreen: ScreenMetrics) {
         guard let state, let model else { return }
+        let d: CGFloat = 44
         let restLayout = IslandSurfaceLayout.resolve(state: state, model: model)
         let rest = dropScreenRect(panelFrame: computeFrame(layout: restLayout, placement: model.placement, screen: model.screen), layout: restLayout)
-        let end = CGPoint(x: rest.midX, y: rest.midY)
-        let dx = end.x - start.x
-        let dy = end.y - start.y
-        let distance = max(1, hypot(dx, dy))
-        let lift = min(distance * 0.22, 160)
-        let side: CGFloat = dx * (model.screen.screenFrame.midY - (start.y + end.y) * 0.5) >= 0 ? 1 : -1
-        let control = CGPoint(x: (start.x + end.x) * 0.5 - dy / distance * lift * side,
-                              y: (start.y + end.y) * 0.5 + dx / distance * lift * side)
+        let path = Self.edgePath(from: start, to: CGPoint(x: rest.midX, y: rest.midY), edge: model.placement.edge,
+                                 frames: NSScreen.screens.map(\.frame), fromFrame: fromScreen.screenFrame,
+                                 toFrame: model.screen.screenFrame, inset: d * 0.5)
+        let lengths = zip(path, path.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        let total = max(1, lengths.reduce(0, +))
+        let heading = { (i: Int) -> CGPoint in
+            let a = path[i], b = path[i + 1]
+            return CGPoint(x: (b.x - a.x) / max(1, lengths[i]), y: (a.y - b.y) / max(1, lengths[i]))
+        }
 
-        model.travel = CGPoint(x: dx / distance, y: -dy / distance)
+        var segment = lengths.firstIndex(where: { $0 > 0.5 }) ?? 0
+        model.travel = heading(segment)
         model.isDragging = true
         model.canvasMode = .dragging
 
-        let d: CGFloat = 44
-        let duration = 0.8
+        let duration = min(1.2, max(0.6, Double(total) / 2200))
         let began = ProcessInfo.processInfo.systemUptime
         springTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, model.travel != nil else { return }
                 let p = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
-                let e = (1 - cos(.pi * p)) / 2
-                let u = 1 - e
-                let x = u * u * start.x + 2 * u * e * control.x + e * e * end.x
-                let y = u * u * start.y + 2 * u * e * control.y + e * e * end.y
+                var left = (1 - cos(.pi * p)) / 2 * total
+                var i = 0
+                while i < lengths.count - 1 && left > lengths[i] {
+                    left -= lengths[i]
+                    i += 1
+                }
+                if i != segment && lengths[i] > 0.5 {
+                    segment = i
+                    model.travel = heading(i)
+                }
+                let t = lengths[i] > 0 ? min(1, left / lengths[i]) : 1
+                let x = path[i].x + (path[i + 1].x - path[i].x) * t
+                let y = path[i].y + (path[i + 1].y - path[i].y) * t
                 panel.setFrame(CGRect(x: round(x - d * 0.5), y: round(y - d * 0.5), width: d, height: d), display: true)
                 guard p >= 1 else { return }
                 self.settleTravel()
@@ -903,6 +915,97 @@ public final class IslandController {
                 self.animatePanel(panel, to: self.computeFrame(layout: layout, placement: model.placement, screen: model.screen))
             }
         }
+    }
+
+    private static func edgePath(from start: CGPoint, to end: CGPoint, edge: DropEdge,
+                                 frames: [CGRect], fromFrame: CGRect, toFrame: CGRect, inset r: CGFloat) -> [CGPoint] {
+        guard let first = frames.firstIndex(of: fromFrame), let last = frames.firstIndex(of: toFrame) else { return [start, end] }
+        var previous = [first: first]
+        var queue = [first]
+        while !queue.isEmpty && previous[last] == nil {
+            let i = queue.removeFirst()
+            for j in frames.indices where previous[j] == nil && crossing(frames[i], frames[j], edge: edge, near: start, inset: r) != nil {
+                previous[j] = i
+                queue.append(j)
+            }
+        }
+        guard previous[last] != nil else { return [start, end] }
+        var chain = [last]
+        while chain[0] != first, let i = previous[chain[0]] { chain.insert(i, at: 0) }
+
+        var here = onPerimeter(frames[first].insetBy(dx: r, dy: r), start)
+        var points = [start, here]
+        for (i, j) in zip(chain, chain.dropFirst()) {
+            guard let (exit, entry) = crossing(frames[i], frames[j], edge: edge, near: here, inset: r) else { return [start, end] }
+            points += perimeterWalk(frames[i].insetBy(dx: r, dy: r), from: here, to: exit)
+            points.append(entry)
+            here = entry
+        }
+        let rest = frames[last].insetBy(dx: r, dy: r)
+        points += perimeterWalk(rest, from: here, to: onPerimeter(rest, end))
+        points.append(end)
+        return points
+    }
+
+    private static func crossing(_ a: CGRect, _ b: CGRect, edge: DropEdge, near: CGPoint, inset r: CGFloat) -> (exit: CGPoint, entry: CGPoint)? {
+        let ra = a.insetBy(dx: r, dy: r)
+        let rb = b.insetBy(dx: r, dy: r)
+        let right = abs(a.maxX - b.minX) < 1, left = abs(b.maxX - a.minX) < 1
+        let up = abs(a.maxY - b.minY) < 1, down = abs(b.maxY - a.minY) < 1
+        let span = { (lo: CGFloat, hi: CGFloat) -> (CGFloat, CGFloat)? in
+            guard hi > lo else { return nil }
+            return hi - lo >= 2 * r ? (lo + r, hi - r) : ((lo + hi) / 2, (lo + hi) / 2)
+        }
+        let clamp = { (v: CGFloat, lo: CGFloat, hi: CGFloat) in min(max(v, lo), hi) }
+        if right || left, let (lo, hi) = span(max(a.minY, b.minY), min(a.maxY, b.maxY)) {
+            let y = edge == .bottom ? lo : hi
+            return (CGPoint(x: right ? ra.maxX : ra.minX, y: clamp(y, ra.minY, ra.maxY)),
+                    CGPoint(x: right ? rb.minX : rb.maxX, y: clamp(y, rb.minY, rb.maxY)))
+        }
+        if up || down, let (lo, hi) = span(max(a.minX, b.minX), min(a.maxX, b.maxX)) {
+            let x = edge == .right || (edge != .left && near.x > (lo + hi) / 2) ? hi : lo
+            return (CGPoint(x: clamp(x, ra.minX, ra.maxX), y: up ? ra.maxY : ra.minY),
+                    CGPoint(x: clamp(x, rb.minX, rb.maxX), y: up ? rb.minY : rb.maxY))
+        }
+        if (right || left) && (up || down) {
+            return (CGPoint(x: right ? ra.maxX : ra.minX, y: up ? ra.maxY : ra.minY),
+                    CGPoint(x: right ? rb.minX : rb.maxX, y: up ? rb.minY : rb.maxY))
+        }
+        return nil
+    }
+
+    private static func onPerimeter(_ rect: CGRect, _ p: CGPoint) -> CGPoint {
+        let x = min(max(p.x, rect.minX), rect.maxX)
+        let y = min(max(p.y, rect.minY), rect.maxY)
+        let gaps = [x - rect.minX, rect.maxX - x, y - rect.minY, rect.maxY - y]
+        switch gaps.firstIndex(of: gaps.min() ?? 0) {
+        case 0: return CGPoint(x: rect.minX, y: y)
+        case 1: return CGPoint(x: rect.maxX, y: y)
+        case 2: return CGPoint(x: x, y: rect.minY)
+        default: return CGPoint(x: x, y: rect.maxY)
+        }
+    }
+
+    private static func perimeterWalk(_ rect: CGRect, from a: CGPoint, to b: CGPoint) -> [CGPoint] {
+        let w = rect.width, h = rect.height, total = 2 * (w + h)
+        let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                       CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
+        let marks = [0, w, w + h, 2 * w + h]
+        func position(_ p: CGPoint) -> CGFloat {
+            if abs(p.y - rect.minY) < 0.5 { return p.x - rect.minX }
+            if abs(p.x - rect.maxX) < 0.5 { return w + p.y - rect.minY }
+            if abs(p.y - rect.maxY) < 0.5 { return w + h + rect.maxX - p.x }
+            return 2 * w + h + rect.maxY - p.y
+        }
+        let from = position(a)
+        let forward = (position(b) - from + total).truncatingRemainder(dividingBy: total)
+        let step: CGFloat = forward <= total / 2 ? 1 : -1
+        let distance = step > 0 ? forward : total - forward
+        let passed = marks.indices.compactMap { k -> (CGFloat, CGPoint)? in
+            let along = ((marks[k] - from) * step + total).truncatingRemainder(dividingBy: total)
+            return along > 0 && along < distance ? (along, corners[k]) : nil
+        }
+        return passed.sorted { $0.0 < $1.0 }.map(\.1) + [b]
     }
 
     private func settleTravel() {
