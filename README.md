@@ -231,6 +231,6 @@ swift run IslandDemo --phase listening --edge notch --hover
 
 🌱 **Made at [Green Room](https://joingreenroom.com), an institute for ambition in Dublin, Ireland 🇮🇪**
 
-<sub>by [Kristian Vastveit](https://github.com/kristianvast) from Bergen 🇳🇴</sub>
+<sub>by [Kristian Vastveit](https://github.com/kristianvast) from Finnøy 🇳🇴</sub>
 
 </div>
