@@ -1,7 +1,7 @@
 import { googleHeaders } from "./quota";
 
 export const site = "https://friday.vastveit.dev";
-export const sender = process.env.EMAIL_FROM ?? "Friday <friday@agrointel.no>";
+export const sender = process.env.EMAIL_FROM ?? "Friday <friday@vastveit.dev>";
 
 export type Mail = { readonly subject: string; readonly html: string; readonly text: string };
 
