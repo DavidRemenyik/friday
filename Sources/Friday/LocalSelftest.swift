@@ -15,12 +15,17 @@ extension LocalSession {
     }
 
     static func selftest() async -> Bool {
-        guard Config.mode == .local else {
+        guard Config.localEnabled else {
             print("Local mode is off: set FRIDAY_LOCAL=1")
             return false
         }
         guard await LocalLLM.isUp() else {
             print("The local model server is not running at \(Config.localURL.absoluteString). Run scripts/local-server.sh")
+            return false
+        }
+        await LocalServer.shared.activateForLocalMode()
+        guard Config.mode == .local else {
+            print("The local servers did not become ready; see friday.log")
             return false
         }
         let vision = await LocalLLM.isUp(vision: true)

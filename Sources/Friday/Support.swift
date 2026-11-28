@@ -99,7 +99,7 @@ enum Config {
     }
 
     @MainActor static var mode: Mode? {
-        if localEnabled { return .local }
+        if localEnabled, LocalServer.shared.ready { return .local }
         if gatewayURL != nil, Account.shared.isSignedIn { return .account }
         return project.isEmpty ? nil : .developer
     }

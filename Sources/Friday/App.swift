@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.syncLocalState() }
             .store(in: &localWatch)
         Task {
-            if Config.mode == .local { await LocalServer.shared.activateForLocalMode() } else { await LocalServer.shared.refresh() }
+            if Config.localEnabled { await LocalServer.shared.activateForLocalMode() } else { await LocalServer.shared.refresh() }
         }
 
         let menu = NSMenu()

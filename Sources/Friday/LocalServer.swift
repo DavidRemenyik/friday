@@ -177,7 +177,7 @@ final class LocalServer: ObservableObject {
     }
 
     static func selftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_LOCAL_RUNTIME"] != nil, Self.script != nil, Config.mode != .local else {
+        guard ProcessInfo.processInfo.environment["FRIDAY_LOCAL_RUNTIME"] != nil, Self.script != nil, !Config.localEnabled else {
             print("Needs FRIDAY_LOCAL_RUNTIME (a stand-in runtime), FRIDAY_LOCAL_SCRIPT, and local mode off")
             return false
         }
@@ -242,7 +242,7 @@ final class LocalServer: ObservableObject {
     }
 
     private func warm() async {
-        guard Config.mode == .local else {
+        guard Config.localEnabled else {
             clearLoadingState()
             return
         }
@@ -252,7 +252,7 @@ final class LocalServer: ObservableObject {
         let deadline = Date().addingTimeInterval(10 * 60)
         var primed = false
         var attempts = 0
-        while !primed, Config.mode == .local {
+        while !primed, Config.localEnabled {
             do {
                 try await LocalSession.prime()
                 primed = true
@@ -266,7 +266,7 @@ final class LocalServer: ObservableObject {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        guard Config.mode == .local else {
+        guard Config.localEnabled else {
             clearLoadingState()
             return
         }
@@ -278,7 +278,7 @@ final class LocalServer: ObservableObject {
             Log.write("local server: speech models did not load: \(error.localizedDescription)")
         }
         warming = false
-        ready = Config.mode == .local && primed && textUp && visionUp
+        ready = Config.localEnabled && primed && textUp && visionUp
         Log.write("local server: \(ready ? "ready" : "not ready")")
         loadingSince = nil
         loadingStatus = ""
