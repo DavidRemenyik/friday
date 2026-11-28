@@ -886,20 +886,17 @@ public final class IslandController {
         model.canvasMode = .dragging
 
         let d: CGFloat = 44
-        let duration = 0.42
+        let duration = 0.8
         let began = ProcessInfo.processInfo.systemUptime
-        let place = { (p: CGPoint) in
-            panel.setFrame(CGRect(x: round(p.x - d * 0.5), y: round(p.y - d * 0.5), width: d, height: d), display: true)
-        }
-        place(start)
-        springTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        springTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
                 guard let self, model.travel != nil else { return }
                 let p = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
-                let e = CGFloat(p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2)
+                let e = (1 - cos(.pi * p)) / 2
                 let u = 1 - e
-                place(CGPoint(x: u * u * start.x + 2 * u * e * control.x + e * e * end.x,
-                              y: u * u * start.y + 2 * u * e * control.y + e * e * end.y))
+                let x = u * u * start.x + 2 * u * e * control.x + e * e * end.x
+                let y = u * u * start.y + 2 * u * e * control.y + e * e * end.y
+                panel.setFrame(CGRect(x: round(x - d * 0.5), y: round(y - d * 0.5), width: d, height: d), display: true)
                 guard p >= 1 else { return }
                 self.settleTravel()
                 let layout = IslandSurfaceLayout.resolve(state: state, model: model)
