@@ -532,8 +532,11 @@ function buildIntroRoom(disposables) {
   const roomGeo = new THREE.CylinderGeometry(18, 18, 42, 64, 1, true, Math.PI * 0.65, Math.PI * 1.7);
   const roomMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
     uniforms: {
       uWipe: { value: 0 },
+      uOpen: { value: 0 },
       uTime: { value: 0 },
     },
     vertexShader: `
@@ -545,6 +548,7 @@ function buildIntroRoom(disposables) {
     `,
     fragmentShader: `
       uniform float uWipe;
+      uniform float uOpen;
       uniform float uTime;
       varying vec2 vUv;
 
@@ -573,7 +577,7 @@ function buildIntroRoom(disposables) {
 
         float wipeLine = smoothstep(uWipe - 0.06, uWipe + 0.06, 1.0 - vUv.y);
         vec3 col = mix(lightCol, darkCol, wipeLine);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, 1.0 - uOpen);
       }
     `,
   });
@@ -2176,6 +2180,7 @@ export function mountScene(canvas, options = {}) {
 
     const wipe = smoothstep(0.04, 0.19, p);
     intro.roomMat.uniforms.uWipe.value = wipe;
+    intro.roomMat.uniforms.uOpen.value = smoothstep(0.1, 0.15, p);
     intro.roomMat.uniforms.uTime.value = elapsed;
     intro.floorMat.uniforms.uWipe.value = wipe;
     intro.portraitMat.uniforms.uTime.value = elapsed;
