@@ -24,6 +24,16 @@ drives your apps, writes in any text field, and remembers - all from one key.
 
 <kbd>right ⌥</kbd> hold to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free
 
+<br><br>
+
+<a href="Assets/friday-promo-15s.mp4">
+  <img src="Assets/friday-promo-15s.gif" width="800" alt="Friday 15-second demo: Cloud vs Local incognito toggle, drag anywhere, and hands-free Hey Friday messaging">
+</a>
+
+<br>
+
+<sub>Cloud vs Local incognito toggle · Drag anywhere · Hands-free "Hey Friday" &nbsp;·&nbsp; <a href="Assets/friday-promo-15s.mp4">Watch full 1080p MP4 with audio</a></sub>
+
 </div>
 
 ---
