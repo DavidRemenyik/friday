@@ -303,6 +303,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     let model = DashboardModel()
     private(set) var window: NSWindow?
     private var defaultsObserver: NSObjectProtocol?
+    private var deactivateObserver: NSObjectProtocol?
 
     func show(page: DashboardPage = .home, activate: Bool = true) {
         Today.shared.attach(state: AppState.shared)
@@ -353,6 +354,17 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.window?.invalidateShadow()
+                }
+            }
+        }
+        if deactivateObserver == nil {
+            deactivateObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.close()
                 }
             }
         }
