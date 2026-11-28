@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+public let practiceMessage = "Lunch tomorrow?"
+
 struct OptionKeyLesson: View {
     let steps: [String]
     let palette: IslandPalette
@@ -16,6 +18,18 @@ struct OptionKeyLesson: View {
     private static let stepLength = 2.4
 
     var body: some View {
+        VStack(spacing: 12) {
+            animated
+            if steps.contains("tap") {
+                PracticeField(palette: palette)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.spring(duration: 0.35, bounce: 0.15), value: steps)
+    }
+
+    private var animated: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.stepLength * Double(steps.count))
             let active = reduceMotion ? nil : steps[min(Int(t / Self.stepLength), steps.count - 1)]
@@ -31,7 +45,6 @@ struct OptionKeyLesson: View {
                 }
                 .animation(.spring(duration: 0.35, bounce: 0.15), value: steps)
             }
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -94,13 +107,53 @@ struct OptionKeyLesson: View {
     }
 }
 
+private struct PracticeField: View {
+    let palette: IslandPalette
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(practiceMessage)
+                .font(IslandTheme.Typography.rowTitle)
+                .foregroundStyle(palette.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule(style: .continuous).fill(palette.surfaceRow))
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(IslandTheme.Typography.rowTitle)
+                .foregroundStyle(palette.textPrimary)
+                .focused($focused)
+                .padding(.leading, 10)
+                .padding(.trailing, 28)
+                .padding(.vertical, 7)
+                .overlay(alignment: .trailing) {
+                    Text("⌥")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(focused ? palette.accentSystemLight : palette.textMuted)
+                        .padding(.trailing, 10)
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
+                        .strokeBorder(focused ? palette.accentSystemLight.opacity(0.8) : palette.rimSubtle, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
+                .onChange(of: focused) { _, isFocused in
+                    if isFocused { NSApp.activate(ignoringOtherApps: true) }
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 @MainActor
 public enum Splash {
     private static var windows: [NSWindow] = []
 
     public static func show(completion: @escaping () -> Void = {}) {
         guard windows.isEmpty else { return }
-        let main = NSScreen.main
         for screen in NSScreen.screens {
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isOpaque = false
@@ -110,7 +163,7 @@ public enum Splash {
             window.ignoresMouseEvents = true
             window.isReleasedWhenClosed = false
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            window.contentView = NSHostingView(rootView: SplashView(wordmark: screen == main))
+            window.contentView = NSHostingView(rootView: SplashView())
             window.setFrame(screen.frame, display: false)
             window.orderFrontRegardless()
             windows.append(window)
@@ -131,23 +184,20 @@ public enum Splash {
 }
 
 private struct SplashView: View {
-    let wordmark: Bool
     @State private var dark = false
     @State private var shown = false
 
     var body: some View {
         ZStack {
             Color.black.opacity(dark ? 0.86 : 0)
-            if wordmark {
-                Text("FRIDAY")
-                    .font(.system(size: 104, weight: .bold).width(.expanded))
-                    .tracking(shown ? 18 : 42)
-                    .foregroundStyle(.white)
-                    .shadow(color: IslandTheme.Colors.accentSystemLight.opacity(shown ? 0.55 : 0), radius: 28)
-                    .opacity(shown ? 1 : 0)
-                    .blur(radius: shown ? 0 : 14)
-                    .scaleEffect(shown ? 1 : 0.94)
-            }
+            Text("FRIDAY")
+                .font(.system(size: 104, weight: .bold).width(.expanded))
+                .tracking(shown ? 18 : 42)
+                .foregroundStyle(.white)
+                .shadow(color: IslandTheme.Colors.accentSystemLight.opacity(shown ? 0.55 : 0), radius: 28)
+                .opacity(shown ? 1 : 0)
+                .blur(radius: shown ? 0 : 14)
+                .scaleEffect(shown ? 1 : 0.94)
         }
         .ignoresSafeArea()
         .onAppear {

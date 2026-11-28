@@ -72,9 +72,7 @@ import ServiceManagement
                     released(held)
                     if held { Onboarding.shared.noteGesture("hold") }
                 case .cancel: cancelled()
-                case .write(let field):
-                    writer.tap(field)
-                    Onboarding.shared.noteGesture("tap")
+                case .write(let field): writer.tap(field)
                 case .edit(let field):
                     writer.edit(field)
                     Onboarding.shared.noteGesture("twice")
@@ -206,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenTimer?.invalidate()
             screenTimer = nil
             Log.write("app: Screen Recording was granted; Friday needs a restart to use it")
-            state.nudge = Self.screenRestart
+            if !Onboarding.shared.isNeeded { state.nudge = Self.screenRestart }
             return
         }
         guard !screenNoteDismissed, !screenNoteShown, !Onboarding.shared.isNeeded, state.nudge.isEmpty else { return }

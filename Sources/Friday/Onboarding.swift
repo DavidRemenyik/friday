@@ -11,7 +11,6 @@ final class Onboarding {
     private struct Progress: Codable, Equatable {
         var steps: [String: Bool] = [:]
         var requested: Set<String> = []
-        var memoryAllowed = false
         var memorySeeded = false
         var activated = false
         var completedAt: Date?
@@ -29,13 +28,16 @@ final class Onboarding {
     private var isSignedIn: () -> Bool = { false }
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
+    private var screenAtLaunch: Bool
 
     private init(file: URL) {
         self.file = file
         progress = (try? JSONDecoder().decode(Progress.self, from: Data(contentsOf: file))) ?? Progress()
+        screenAtLaunch = Self.screenGranted
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
+    var practicing: Bool { isNeeded && state?.onboardingLesson.contains("tap") == true }
 
     func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool) {
         self.state = state
@@ -50,7 +52,7 @@ final class Onboarding {
             progress.autostartSeeded = true
             save()
         }
-        if progress.memoryAllowed && !progress.memorySeeded { seedAfterConsent() }
+        if !progress.memorySeeded { seedIdentity() }
         if isNeeded { Account.shared.checkAccess() }
         if isNeeded && progress.splashShown != true {
             progress.splashShown = true
@@ -69,6 +71,11 @@ final class Onboarding {
             progress.activated = true
             progress.completedAt = Date()
             dismiss()
+            state.onboardingCheer = true
+            Task { [weak state] in
+                try? await Task.sleep(for: .seconds(1.6))
+                state?.onboardingCheer = false
+            }
         }
         save()
     }
@@ -83,8 +90,6 @@ final class Onboarding {
         progress.activated = false
         progress.completedAt = nil
         progress.learned = []
-        progress.memoryAllowed = false
-        progress.steps["memory"] = false
         save()
     }
 
@@ -123,17 +128,16 @@ final class Onboarding {
         let signedIn = isSignedIn()
         let waiting = signedIn && project.isEmpty && Account.shared.waitlisted
         let account = (signedIn && !waiting) || !project.isEmpty
-        let memory = progress.steps["memory"] == true
-        let ready = mic == .authorized && screen && accessibility && account && memory
+        let restart = screen && !screenAtLaunch
+        let ready = mic == .authorized && screen && !restart && accessibility && account
         let rows = [
             OnboardingItem(id: "microphone", title: "Microphone", detail: "", done: mic == .authorized,
                            actionTitle: mic == .authorized ? nil : mic == .notDetermined ? "Allow" : "Open Settings"),
-            permission("screen", "Screen Recording", screen),
+            restart ? OnboardingItem(id: "screen", title: "Screen Recording", detail: "", actionTitle: "Restart")
+                : permission("screen", "Screen Recording", screen),
             permission("accessibility", "Accessibility", accessibility),
             OnboardingItem(id: "account", title: waiting ? "On the Friday Cloud list" : "Account", detail: "",
-                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in"),
-            OnboardingItem(id: "memory", title: progress.memoryAllowed ? "Getting to know you…" : "Remember your name?", detail: "", done: memory,
-                           actionTitle: memory || progress.memoryAllowed ? nil : "Yes")
+                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in")
         ]
         let steps = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.done) })
         let requested = progress.requested.union(["screen", "accessibility"].filter { steps[$0] == true })
@@ -175,7 +179,10 @@ final class Onboarding {
             default: openSettings("Privacy_Microphone")
             }
         case "screen":
-            guard !Self.screenGranted else { return }
+            guard !Self.screenGranted else {
+                if !screenAtLaunch, let url = URL(string: "friday://restart") { NSWorkspace.shared.open(url) }
+                return
+            }
             if markRequested(id) { CGRequestScreenCaptureAccess() }
             else { openSettings("Privacy_ScreenCapture") }
         case "accessibility":
@@ -185,8 +192,6 @@ final class Onboarding {
             } else { openSettings("Privacy_Accessibility") }
         case "account":
             if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
-        case "memory", "memory-skip":
-            chooseMemory(allow: id == "memory")
         case _ where id.hasPrefix("lesson-"):
             noteGesture(String(id.dropFirst("lesson-".count)))
             return
@@ -195,24 +200,14 @@ final class Onboarding {
         refresh()
     }
 
-    private func chooseMemory(allow: Bool) {
-        guard progress.steps["memory"] != true, !progress.memoryAllowed else { return }
-        progress.memoryAllowed = allow
-        if !allow { progress.steps["memory"] = true }
-        save()
-        if allow { seedAfterConsent() }
-    }
-
-    private func seedAfterConsent() {
+    private func seedIdentity() {
         guard seeding == nil else { return }
         seeding = Task { [weak self] in
             await Task.detached(priority: .utility) { Self.seedMemory() }.value
             guard let self else { return }
             self.seeding = nil
             self.progress.memorySeeded = true
-            self.progress.steps["memory"] = true
             self.save()
-            self.refresh()
         }
     }
 
@@ -264,30 +259,31 @@ final class Onboarding {
         let state = AppState()
         let onboarding = Onboarding(file: file)
         onboarding.state = state
+        onboarding.screenAtLaunch = false
         onboarding.refresh(mic: .denied, screen: false, accessibility: false, project: "")
         onboarding.noteGesture("tap")
-        guard onboarding.isNeeded, state.onboarding.count == 5, state.onboardingLesson.isEmpty,
-              onboarding.progress.learned == nil else { return false }
-        onboarding.isSignedIn = { true }
-        onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "")
-        guard state.onboarding.map(\.id) == ["memory"], state.onboardingLesson.isEmpty else { return false }
-        onboarding.isSignedIn = { false }
-        onboarding.chooseMemory(allow: false)
+        guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
+              state.onboardingLesson.isEmpty, onboarding.progress.learned == nil, !onboarding.practicing else { return false }
         onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
-        guard state.onboarding.isEmpty, state.onboardingLesson == gestures else { return false }
+        guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
+              state.onboardingLesson.isEmpty else { return false }
+        onboarding.screenAtLaunch = true
+        onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
+        guard state.onboarding.isEmpty, state.onboardingLesson == gestures, onboarding.practicing else { return false }
         onboarding.noteGesture("tap")
         onboarding.act("lesson-twice")
         onboarding.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
-        guard state.onboardingLesson == ["hold"], onboarding.isNeeded else { return false }
+        guard state.onboardingLesson == ["hold"], onboarding.isNeeded, !onboarding.practicing else { return false }
         onboarding.noteGesture("hold")
         let reloaded = Onboarding(file: file)
         guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty,
-              state.onboardingLesson.isEmpty else { return false }
+              state.onboardingLesson.isEmpty, state.onboardingCheer, state.showsOnboarding else { return false }
         reloaded.reset()
         let replayed = AppState()
         reloaded.state = replayed
+        reloaded.screenAtLaunch = true
         reloaded.refresh(mic: .authorized, screen: true, accessibility: true, project: "test-project")
         return reloaded.isNeeded && !reloaded.progress.activated
-            && replayed.onboarding.map(\.id) == ["memory"] && replayed.onboardingLesson.isEmpty
+            && replayed.onboarding.isEmpty && replayed.onboardingLesson == gestures
     }
 }

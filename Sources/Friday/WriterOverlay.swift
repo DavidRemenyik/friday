@@ -25,7 +25,8 @@ import SwiftUI
         let panel = type.init(contentRect: CGRect(origin: CGPoint(x: x, y: y), size: size),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.isOpaque = false; panel.backgroundColor = .clear
-        panel.hidesOnDeactivate = false; panel.hasShadow = true; panel.level = .floating
+        panel.hidesOnDeactivate = false; panel.hasShadow = true
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 4)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         return panel
     }

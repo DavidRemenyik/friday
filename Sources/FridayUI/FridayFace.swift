@@ -8,6 +8,7 @@ struct FaceInputs {
     var outLevel: Float = 0
     var dragging = false
     var awake = false
+    var cheer = false
 }
 
 enum EyeShape {
@@ -122,7 +123,7 @@ final class FaceBrain {
             cursor = CGPoint(x: dx / distance * reach, y: dy / distance * reach)
         }
 
-        let asleep = inputs.phase == .idle && !inputs.dragging && !inputs.awake
+        let asleep = inputs.phase == .idle && !inputs.dragging && !inputs.awake && !inputs.cheer
         if inputs.phase != phase || asleep != wasAsleep {
             if wasAsleep && !asleep { wakeStart = t }
             wasAsleep = asleep
@@ -174,6 +175,11 @@ final class FaceBrain {
             rate = 14
         case .error:
             shape = .cross
+        }
+        if inputs.cheer {
+            shape = .happy
+            target = .zero
+            pose.offset.y = -abs(sin(t * 7)) * 1.6
         }
         if !asleep && shape == .open {
             targetOpen += mood.openBoost

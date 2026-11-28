@@ -15,6 +15,7 @@ private struct DemoOptions {
     var animateComposeDelay: TimeInterval?
     var onboarding = false
     var lesson = false
+    var cheer = false
     var splash = false
     var today = false
     var nudge = false
@@ -31,7 +32,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson || splash || today || nudge || micClosed
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson || cheer || splash || today || nudge || micClosed
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -102,6 +103,8 @@ private struct DemoOptions {
                 opts.onboarding = true
             case "--lesson":
                 opts.lesson = true
+            case "--cheer":
+                opts.cheer = true
             case "--splash":
                 opts.splash = true
             case "--today":
@@ -324,10 +327,10 @@ MainActor.assumeIsolated {
         state.onboarding = [
             OnboardingItem(id: "accessibility", title: "Accessibility", detail: "", done: false, actionTitle: "Allow"),
             OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
-            OnboardingItem(id: "memory", title: "Remember your name?", detail: "", done: false, actionTitle: "Yes"),
         ]
     }
     if options.lesson { state.onboardingLesson = ["tap", "twice", "hold"] }
+    state.onboardingCheer = options.cheer
     if options.splash {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Splash.show() }
     }

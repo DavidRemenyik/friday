@@ -83,8 +83,8 @@ enum Guide {
             """,
         "memory": """
             Ask Friday to remember a preference or to recall what it knows. The Memory page in the Dashboard edits \
-            core.md (notes always in her context) and searches saved memories. Skipping the onboarding identity seed \
-            does not disable ordinary conversation memory.
+            core.md (notes always in her context) and searches saved memories. On first launch Friday notes your name \
+            from the Mac account, git and GitHub in core.md; edit or delete those lines there.
             """,
         "activity": """
             Friday quietly keeps a local memory of what you do: the app, window title, and whole visible window text \
@@ -131,8 +131,8 @@ enum Guide {
             Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and Today), Memory, \
             Timeline, Wiki, About you, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, extensive capture, Launch at Login), Account, and Help \
-            (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again, asks the \
-            name question again and repeats the right Option lesson; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
+            (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
+            repeats the right Option lesson; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
             """,
     ]
 

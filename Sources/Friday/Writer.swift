@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import FridayUI
 
 private extension AXUIElement {
     func read<T>(_ name: String, as: T.Type = T.self) -> T? {
@@ -86,8 +87,9 @@ private struct Clipboard {
     private init(fixture: Bool = false) { self.fixture = fixture }
 
     func focused() -> AXUIElement? {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              fixture == (pid == getpid()) else { return nil }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        let own = pid == getpid()
+        guard fixture ? own : !own || Onboarding.shared.practicing else { return nil }
         guard let el: AXUIElement = AXUIElementCreateApplication(pid).read(kAXFocusedUIElementAttribute) else { return nil }
         var owner: pid_t = 0
         guard AXUIElementGetPid(el, &owner) == .success, owner == pid else { return nil }
@@ -144,15 +146,16 @@ private struct Clipboard {
         let after = s.substring(from: NSMaxRange(t.selection))
         let parts = [before, selected, after].map(Capture.maskSecrets)
         let splitSafe = parts.joined() == Capture.maskSecrets(t.text)
-        let reading = fixture ? nil : await Task.detached { Capture.front() }.value
+        let practice = !fixture && t.pid == getpid()
+        let reading = fixture || practice ? nil : await Task.detached { Capture.front() }.value
         try Task.checkCancellation()
-        let local = reading.map { "\($0.app) · \($0.title)\n\($0.content)" } ?? ""
+        let local = practice ? "Message from a friend: \(practiceMessage)" : reading.map { "\($0.app) · \($0.title)\n\($0.content)" } ?? ""
         var image: Data?
         if t.paste, !fixture {
             do { image = try await Screen.capture() } catch { Log.write("writer: screen capture failed: \(error.localizedDescription)") }
             try Task.checkCancellation()
         }
-        if r.scope == .reply, !fixture, image == nil, (reading?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
+        if r.scope == .reply, !fixture, !practice, image == nil, (reading?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count < 40 {
             throw Declined(reason: "nothing here to reply to")
         }
         let rows = ActivityStore.shared.rows("SELECT app,window_title,substr(content,1,600) AS excerpt FROM snapshots ORDER BY last_seen_at DESC LIMIT 4")
@@ -249,6 +252,10 @@ private struct Clipboard {
                 if try await deliver(replacement.text, to: t, range: range, erase: replacement.erase) {
                     log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.2))
+                        Onboarding.shared.noteGesture("tap")
+                    }
                     overlay.dismissEditor()
                 } else {
                     log("left result on clipboard, edit unconfirmed")

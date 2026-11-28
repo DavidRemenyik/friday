@@ -78,7 +78,8 @@ struct IslandRootView: View {
             micLevel: state.micLevel,
             outLevel: state.outLevel,
             dragging: model.isDragging,
-            awake: model.isPointerOver || model.isHovered || model.isComposing
+            awake: model.isPointerOver || model.isHovered || model.isComposing,
+            cheer: state.onboardingCheer
         )
     }
 
@@ -824,7 +825,12 @@ struct IslandRootView: View {
                 Color.clear.frame(height: topPad)
             }
 
-            if !state.onboardingLesson.isEmpty {
+            if state.onboardingCheer {
+                face()
+                    .frame(width: 96, height: 72)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
+            } else if !state.onboardingLesson.isEmpty {
                 OptionKeyLesson(steps: state.onboardingLesson, palette: palette, reduceMotion: reduceMotion) {
                     state.onboardingAction("lesson-\($0)")
                 }
@@ -849,7 +855,7 @@ struct IslandRootView: View {
                 ForEach(state.onboarding) { item in
                     onboardingRow(item)
                         .contentShape(Rectangle())
-                        .onTapGesture { if item.id != "memory" { state.onboardingAction(item.id) } }
+                        .onTapGesture { state.onboardingAction(item.id) }
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -904,40 +910,7 @@ struct IslandRootView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if item.id == "memory" && !item.done {
-                let actionTitle = item.actionTitle ?? ""
-                HStack(spacing: 5) {
-                    Button {
-                        state.onboardingAction("memory-skip")
-                    } label: {
-                        Text("Skip")
-                            .font(IslandTheme.Typography.actionButton)
-                            .foregroundStyle(palette.textSecondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(palette.surfaceButton)
-                            )
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        state.onboardingAction("memory")
-                    } label: {
-                        Text(actionTitle.isEmpty ? "Yes" : actionTitle)
-                            .font(IslandTheme.Typography.actionButton)
-                            .foregroundStyle(palette.primaryButtonText)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(palette.textPrimary)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else if let actionTitle = item.actionTitle, !actionTitle.isEmpty {
+            if let actionTitle = item.actionTitle, !actionTitle.isEmpty {
                 Button {
                     state.onboardingAction(item.id)
                 } label: {
