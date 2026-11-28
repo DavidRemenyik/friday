@@ -49,14 +49,16 @@ gcloud auth application-default login
 gcloud config set project <project-id>
 ```
 
-To run the bundled app on your own machine without a Developer ID:
+To build, sign and install the app in `/Applications`:
 
 ```bash
-FRIDAY_SIGN_IDENTITY="-" scripts/bundle.sh
+scripts/bundle.sh
 ```
 
+It signs with the first Developer ID or Apple Development certificate on your Mac (sign in to Xcode with any Apple ID to get a free one). With neither, it creates a self-signed "Friday Local" certificate in your login keychain once and uses that. `FRIDAY_SIGN_IDENTITY` picks one by name.
+
 > [!IMPORTANT]
-> macOS ties Accessibility and Screen Recording grants to the signature. After switching identities, remove Friday from **System Settings → Privacy & Security** and add her again.
+> macOS ties Accessibility and Screen Recording grants to the certificate, so they survive your rebuilds. They reset when the certificate changes, for example between the downloaded app and your own build: remove Friday from **System Settings → Privacy & Security** and let her ask again. Ad hoc signing (`FRIDAY_SIGN_IDENTITY="-"`) resets them on every build.
 
 ---
 

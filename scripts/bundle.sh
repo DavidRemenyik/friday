@@ -2,7 +2,34 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IDENTITY="${FRIDAY_SIGN_IDENTITY:-Developer ID Application: Kristian Vastveit (CVJWS3US42)}"
+identity() {
+    if [ -n "${FRIDAY_SIGN_IDENTITY:-}" ]; then echo "$FRIDAY_SIGN_IDENTITY"; return; fi
+    local valid kind dir
+    valid=$(security find-identity -v -p codesigning)
+    for kind in "Developer ID Application" "Apple Development"; do
+        if grep -q "\"$kind: " <<<"$valid"; then
+            grep -o "\"$kind: [^\"]*\"" <<<"$valid" | head -1 | tr -d '"'
+            return
+        fi
+    done
+    if ! security find-identity -p codesigning | grep -q '"Friday Local"'; then
+        dir=$(mktemp -d)
+        /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Friday Local" \
+            -keyout "$dir/key.pem" -out "$dir/cert.pem" -addext "keyUsage=critical,digitalSignature" \
+            -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" 2>/dev/null
+        /usr/bin/openssl pkcs12 -export -inkey "$dir/key.pem" -in "$dir/cert.pem" -name "Friday Local" \
+            -passout pass:friday -out "$dir/id.p12"
+        security import "$dir/id.p12" -P friday -T /usr/bin/codesign >/dev/null
+        rm -rf "$dir"
+        echo "Created the signing certificate \"Friday Local\" in your login keychain" >&2
+    fi
+    echo "Friday Local"
+}
+
+IDENTITY="$(identity)"
+TIMESTAMP="--timestamp=none"
+[[ "$IDENTITY" == "Developer ID Application:"* ]] && TIMESTAMP="--timestamp"
+echo "Signing with $IDENTITY"
 APP=".build/Friday.app"
 INSTALL="/Applications/Friday.app"
 
@@ -51,7 +78,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --options runtime --timestamp --entitlements scripts/Friday.entitlements \
+codesign --force --options runtime "$TIMESTAMP" --entitlements scripts/Friday.entitlements \
     --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
 codesign --verify --deep --strict "$APP"
 rm -rf "$INSTALL"

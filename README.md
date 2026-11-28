@@ -127,7 +127,7 @@ open /Applications/Friday.app
 ```
 
 > [!NOTE]
-> `scripts/bundle.sh` signs with a Developer ID by default. Set `FRIDAY_SIGN_IDENTITY="-"` to sign ad hoc on your own machine.
+> `scripts/bundle.sh` signs with your Developer ID or Apple Development certificate, or creates a local "Friday Local" one, so macOS keeps Friday's permissions across rebuilds. See [CONTRIBUTING.md](CONTRIBUTING.md#-setup).
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 
