@@ -112,8 +112,7 @@ struct IslandSurfaceLayout: Equatable {
         if hasOnboarding {
             let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
             let w = IslandTheme.Size.onboardingWidth
-            let estimatedRows = state.onboardingCheer ? 60 : state.onboardingLesson.isEmpty ? CGFloat(state.onboarding.count) * 40
-                : 40 + CGFloat(state.onboardingLesson.count) * 33 + (state.onboardingLesson.contains("tap") ? 76 : 0)
+            let estimatedRows = state.onboardingCheer ? 60 : state.onboardingLesson == nil ? CGFloat(state.onboarding.count) * 40 : 73
             let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
             let fallbackH = headerH + estimatedRows + 22
             let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)
@@ -433,7 +432,7 @@ public final class IslandController {
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        panel.lessonFocus = { [weak state] in state?.onboardingLesson.contains("tap") == true }
+        panel.lessonFocus = { [weak state] in state?.lessonNeedsField == true }
         panel.canStartDrag = { [weak self] in
             guard let self, let state = self.state, let model = self.model else { return true }
             return !state.showsOnboarding && !model.isComposing
