@@ -373,23 +373,9 @@ final class Computer: @unchecked Sendable {
     }
 
     private func glide(to target: CGPoint, source: CGEventSource?) {
-        let from = CGEvent(source: nil)?.location ?? target
-        let distance = hypot(target.x - from.x, target.y - from.y)
-        CursorHalo.show(at: from)
-        if distance > 2 {
-            let duration = min(0.55, 0.18 + Double(distance) / 3000)
-            let steps = max(2, Int(duration * 120))
-            for step in 1...steps {
-                let t = Double(step) / Double(steps)
-                let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-                let point = CGPoint(x: from.x + (target.x - from.x) * eased, y: from.y + (target.y - from.y) * eased)
-                CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-                CursorHalo.show(at: point)
-                usleep(useconds_t(duration / Double(steps) * 1_000_000))
-            }
+        CursorHalo.glide(from: CGEvent(source: nil)?.location ?? target, to: target) { point in
+            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
         }
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
-        CursorHalo.show(at: target)
     }
 
     private func click(at point: CGPoint, right: Bool, double: Bool) {

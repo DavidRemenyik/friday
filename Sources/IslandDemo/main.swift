@@ -20,6 +20,7 @@ private struct DemoOptions {
     var today = false
     var nudge = false
     var micClosed = false
+    var cursor = false
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -31,7 +32,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson || cheer || splash || today || nudge || micClosed
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson || cheer || splash || today || nudge || micClosed || cursor
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -112,6 +113,8 @@ private struct DemoOptions {
                 opts.nudge = true
             case "--mic-closed":
                 opts.micClosed = true
+            case "--cursor":
+                opts.cursor = true
             case "--glass":
                 if let name = next, let style = GlassStyle(rawValue: name.lowercased()) {
                     opts.glassStyle = style
@@ -385,8 +388,22 @@ MainActor.assumeIsolated {
     var simTime: Double = 0
 
     if options.holdsStaticState {
-        let phase = options.fixedPhase ?? .idle
+        let phase = options.fixedPhase ?? (options.cursor ? .acting : .idle)
         applyFixedPhase(phase)
+        if options.cursor {
+            let bounds = NSScreen.screens.first?.frame ?? .zero
+            Thread.detachNewThread {
+                var point = CGPoint(x: bounds.midX, y: bounds.midY)
+                while true {
+                    let target = CGPoint(x: .random(in: bounds.width * 0.15...bounds.width * 0.85), y: .random(in: bounds.height * 0.2...bounds.height * 0.85))
+                    CursorHalo.glide(from: point, to: target) { _ in }
+                    point = target
+                    usleep(70_000)
+                    CursorHalo.press(at: target)
+                    usleep(useconds_t.random(in: 450_000...1_400_000))
+                }
+            }
+        }
         if let delay = options.animateHoverDelay {
             IslandController.shared.triggerAnimatedHover(after: delay, action: options.hoverAction)
             print("DEMO_ARMED")

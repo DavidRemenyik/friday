@@ -45,7 +45,7 @@ enum Guide {
         "desktop": """
             Ask Friday what is on your screen, to open or switch apps and tabs, or to click and type for you. She works from what she sees on the screen. \
             Friday sees the screen with the pointer by default; ask to see another display by number. \
-            When she clicks, the pointer glides there with an orange ring and pulses on the click; she works one step at a time \
+            When she clicks, the pointer glides there with a ring and her face riding along, in her eye colour, and pulses on the click; she works one step at a time \
             and looks at the screen after each step before the next. \
             Friday asks before sending messages, spending money, deleting things, changing account/security settings, \
             or doing something irreversible.
