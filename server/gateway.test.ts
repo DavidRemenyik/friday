@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import type { Mail } from "./email";
 import { gateway } from "./index";
 import { MemoryInvites, MemoryQuota } from "./quota";
 
@@ -35,7 +36,7 @@ const upstream = Bun.serve({
 const config = {
   firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
   jwksURL: new URL("/jwks", upstream.url),
-  limits: { live: 1, generate: 1, invite: 2 },
+  limits: { live: 1, generate: 1, invite: 2, email: 2, emailCaller: 10 },
   upstream: Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
     { preconnect: fetch.preconnect },
@@ -43,10 +44,17 @@ const config = {
 };
 const invites = new MemoryInvites();
 for (const name of ["alice", "bob", "generate-user"]) invites.approvals.add(`${name}@example.com`);
+const sent: ({ to: string } & Mail)[] = [];
+const mail = {
+  link: async (email: string, continueUrl: string) =>
+    `https://friday-local.firebaseapp.com/__/auth/action?apiKey=web-key&mode=signIn&oobCode=code-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(continueUrl)}&lang=en`,
+  send: async (to: string, message: Mail) => { sent.push({ to, ...message }); },
+};
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), apiKey }),
+  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), apiKey,
+    mail: apiKey ? mail : undefined }),
 });
 const keyed = server("test-value");
 const unkeyed = server();
@@ -119,6 +127,32 @@ test("invite requests need no sign-in, answer the browser preflight, validate in
   expect((await from("2.2.2.2", { email: "third@example.com" })).status).toBe(429);
   expect((await from("3.3.3.3", { email: "jonas@example.com" })).status).toBe(200);
   expect([...invites.entries.values()]).toEqual([{ email: "maya@example.com" }, { email: "jonas@example.com" }]);
+});
+
+test("email sign-in links go out through the mailer to /signin with the app state, escaped and capped per address", async () => {
+  const send = (base: URL, body: unknown) => fetch(new URL("/v1/email-link", base), {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  expect((await send(unkeyed.url, { email: "a@b.co" })).status).toBe(503);
+  for (const bad of [{}, { email: "nope" }, { email: "a@b.co", state: "short" }]) {
+    expect((await send(keyed.url, bad)).status).toBe(400);
+  }
+  const state = "ab".repeat(32);
+  const accepted = await send(keyed.url, { email: " Mail<x>@Example.com ", state });
+  expect(accepted.status).toBe(200);
+  const [message] = sent;
+  expect(message?.to).toBe("mail<x>@example.com");
+  expect(message?.html).toContain("mail&#60;x&#62;@example.com");
+  expect(message?.html).not.toContain("<x>");
+  const link = new URL(/Sign in: (\S+)/.exec(message?.text ?? "")?.[1] ?? "");
+  expect(link.origin).toBe(new URL(keyed.url).origin);
+  expect(link.pathname).toBe("/signin");
+  expect(Object.fromEntries(link.searchParams)).toEqual({
+    apiKey: "web-key", mode: "signIn", oobCode: "code-mail<x>@example.com", lang: "en", state,
+  });
+  expect((await send(keyed.url, { email: "mail<x>@example.com" })).status).toBe(200);
+  expect((await send(keyed.url, { email: "mail<x>@example.com" })).status).toBe(429);
+  expect(sent.length).toBe(2);
 });
 
 test.each(["missing", "garbage", "expired", "wrong audience", "wrong signature"])("rejects %s JWT before looking for a Gemini key", async (kind) => {

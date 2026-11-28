@@ -5,8 +5,9 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, `POST /v1/access`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
-| Approve invites | `approve.ts` | `bun approve.ts <email>...` sets `approved` on `fridayInvites` with the owner's gcloud login |
+| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, public `POST /v1/email-link`, `POST /v1/access`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
+| Emails | `email.ts` | `signInMail`, `inviteMail` (one table layout in the site's style, icon at `site-v2/media/mail-icon.png`), `signInLink` (Identity Toolkit `sendOobCode` with `returnOobLink`), `sendMail` (Resend API). Sender `EMAIL_FROM`, default `Friday <friday@agrointel.no>`, the only verified Resend domain |
+| Send invites | `invite.ts` | `bun invite.ts <email>...` approves in `fridayInvites` and emails the invite through the logged-in `resend` CLI (reply-to `INVITE_REPLY_TO`); `--list` shows who is waiting; `--no-email` only approves |
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run |
 | Invite requests | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` (collection `fridayInvites`, one document per email) on Cloud Run |
 | Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it (the website's Get Friday) it shows Friday Cloud access and the DMG download (`download`) |
@@ -25,6 +26,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 - Health is `/health`: Cloud Run reserves paths ending in `z`.
 - Service is public (`--no-invoker-iam-check`, required by the org policy); access control is the Firebase token plus the invite allowlist: `live-token` and `generate` need a verified email that is in `OWNER_EMAILS` or has `approved: true` in `fridayInvites` (approvals cached 5 min), else 403. `POST /v1/access` answers `{email, access: approved|waitlist}` and records a waitlist request.
 - Invite writes use an `updateMask`, so a repeat request never clears `approved`.
+- Email sign-in never uses Firebase's own mailer: `/v1/email-link` asks Identity Toolkit for the link (runtime SA has the custom role `fridayEmailLinks`, only `firebaseauth.users.sendEmail`), rewrites it to this service's `/signin` with the app's `state`, and sends it through Resend (`RESEND_API_KEY` from secret `friday-resend-api-key`, a send-only key for agrointel.no). Capped by `EMAILS_PER_ADDRESS_PER_DAY` (5) and `EMAILS_PER_CALLER_PER_DAY` (20). The page completes the link by itself when the same browser asked for it.
 - The sign-in page keeps the Firebase session in the browser; when it already has one, the app handoff still needs a click, so no other site can push a refresh token into a `friday://` launch.
 
 ## ANTI-PATTERNS
@@ -40,5 +42,6 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 cd server && bun test
 cd server && bun index.ts           # local, HOST 127.0.0.1, PORT 8080
 server/deploy.sh                    # owner only
-bun server/approve.ts a@b.com       # owner only: give Friday Cloud access
+bun server/invite.ts a@b.com        # owner only: approve and email an invite
+bun server/invite.ts --list         # who is waiting
 ```

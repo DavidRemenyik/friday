@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./quota";
 import type { Invites, Meter, Quota } from "./quota";
+import { sendMail, signInLink, signInMail } from "./email";
+import type { Mail } from "./email";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 
@@ -54,6 +56,16 @@ const open = (response: Response) => {
   return response;
 };
 const emailShape = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
+const stateShape = /^[a-f0-9]{64}$/;
+const readJSON = async (request: Request): Promise<unknown> => {
+  const text = await request.text();
+  try {
+    return text.length <= 2000 ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+};
+const callerOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 const githubShape = /^[A-Za-z0-9-]{1,39}$/;
 
 type Gateway = {
@@ -65,6 +77,10 @@ type Gateway = {
   readonly limits: Readonly<Record<Meter, number>>;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
+  readonly mail?: {
+    link(email: string, continueUrl: string): Promise<string>;
+    send(to: string, message: Mail): Promise<void>;
+  };
 };
 
 export function gateway(config: Gateway) {
@@ -87,23 +103,50 @@ export function gateway(config: Gateway) {
     signal: AbortSignal.timeout(100_000),
   });
 
-  const invite = async (request: Request) => {
-    const text = await request.text();
-    let input: unknown = null;
-    try {
-      if (text.length <= 2000) input = JSON.parse(text);
-    } catch {
-      input = null;
+  const emailLink = async (request: Request) => {
+    const input = await readJSON(request);
+    const email = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const state = isObject(input) && input.state !== undefined ? input.state : "";
+    if (email.length > 254 || !emailShape.test(email) || typeof state !== "string" || (state !== "" && !stateShape.test(state))) {
+      return fail("Expected an email address", 400);
     }
+    if (!config.mail) return fail("Email sign-in is not configured", 503);
+    try {
+      if (!await config.quota.take(callerOf(request), "emailCaller", config.limits.emailCaller) ||
+          !await config.quota.take(email, "email", config.limits.email)) {
+        return fail("Too many sign-in emails today. Try again tomorrow.", 429);
+      }
+    } catch {
+      return fail("Quota store unavailable", 503);
+    }
+    const page = new URL(request.url);
+    page.protocol = page.hostname === "localhost" || page.hostname === "127.0.0.1" ? page.protocol : "https:";
+    page.pathname = "/signin";
+    page.search = "";
+    try {
+      const oob = new URL(await config.mail.link(email, page.href)).searchParams;
+      for (const name of ["apiKey", "mode", "oobCode", "lang"]) {
+        const value = oob.get(name);
+        if (value) page.searchParams.set(name, value);
+      }
+      if (state) page.searchParams.set("state", state);
+      await config.mail.send(email, signInMail(email, page.href));
+    } catch {
+      return fail("Couldn't send the sign-in email. Try again in a moment.", 502);
+    }
+    return json({ ok: true });
+  };
+
+  const invite = async (request: Request) => {
+    const input = await readJSON(request);
     const email = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
     const github = isObject(input) && input.github !== undefined ? input.github : "";
     if (email.length > 254 || !emailShape.test(email) ||
         typeof github !== "string" || (github !== "" && !githubShape.test(github))) {
       return fail("Expected an email and an optional GitHub username", 400);
     }
-    const caller = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
     try {
-      if (!await config.quota.take(caller, "invite", config.limits.invite)) {
+      if (!await config.quota.take(callerOf(request), "invite", config.limits.invite)) {
         return fail("Too many invite requests today", 429);
       }
       await config.invites.add(github ? { email, github } : { email });
@@ -117,6 +160,7 @@ export function gateway(config: Gateway) {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase);
+    if (request.method === "POST" && path === "/v1/email-link") return emailLink(request);
     if (path === "/v1/invite") {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
       if (request.method === "POST") return open(await invite(request));
@@ -220,8 +264,14 @@ if (import.meta.main) {
         live: limit("LIVE_SESSIONS_PER_DAY", 10),
         generate: limit("GENERATE_CALLS_PER_DAY", 100),
         invite: limit("INVITES_PER_DAY", 5),
+        email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
+        emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
       },
       apiKey: env.GEMINI_API_KEY?.trim(),
+      mail: env.RESEND_API_KEY ? {
+        link: (email, continueUrl) => signInLink(projectId, email, continueUrl),
+        send: (to, message) => sendMail(env.RESEND_API_KEY!.trim(), to, message),
+      } : undefined,
     }),
   });
   console.log(`Friday gateway listening on ${server.port}`);

@@ -1,4 +1,4 @@
-export type Meter = "live" | "generate" | "invite";
+export type Meter = "live" | "generate" | "invite" | "email" | "emailCaller";
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;
@@ -29,7 +29,7 @@ class QuotaUnavailable extends Error {}
 const firestore = "https://firestore.googleapis.com/v1";
 let token: { readonly value: string; readonly expiresAt: number } | undefined;
 
-async function firestoreHeaders() {
+export async function googleHeaders() {
   if (!token || token.expiresAt < Date.now() + 60_000) {
     const response = await fetch(
       "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
@@ -76,7 +76,7 @@ export class FirestoreInvites implements Invites {
 
   async approved(email: string) {
     const read = await fetch(`${firestore}/${this.database}/documents/fridayInvites/${sha256(email)}`, {
-      headers: await firestoreHeaders(),
+      headers: await googleHeaders(),
       signal: AbortSignal.timeout(5000),
     });
     if (read.status === 404) return false;
@@ -88,7 +88,7 @@ export class FirestoreInvites implements Invites {
   async add(invite: Invite) {
     const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
       method: "POST",
-      headers: await firestoreHeaders(),
+      headers: await googleHeaders(),
       signal: AbortSignal.timeout(5000),
       body: JSON.stringify({
         writes: [{
@@ -117,7 +117,7 @@ export class FirestoreQuota implements Quota {
     const day = utcDay();
     const name = `${this.database}/documents/fridayQuota/${sha256(uid)}-${day}-${meter}`;
     const base = firestore;
-    const headers = await firestoreHeaders();
+    const headers = await googleHeaders();
     for (let attempt = 0; attempt < 6; attempt++) {
       const read = await fetch(`${base}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
       if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Counter read failed");

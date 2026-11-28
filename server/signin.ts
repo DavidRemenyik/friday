@@ -175,29 +175,44 @@ const begin = async () => {
       status.textContent = "Google sign-in didn’t finish. Try again.";
     } finally { busy(false); }
   };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
+  const completeLink = async () => {
     busy(true);
     try {
-      if (complete) {
-        const credential = await sdk.signInWithEmailLink(auth, email.value, location.href);
-        try { localStorage.removeItem(emailSlot); } catch {}
-        history.replaceState(null, "", here);
-        await finish(credential.user);
-      } else {
-        await sdk.sendSignInLinkToEmail(auth, email.value, { url: new URL(here, location.origin).href, handleCodeInApp: true });
-        try { localStorage.setItem(emailSlot, email.value); } catch {}
-        status.textContent = "Check your email for the sign-in link.";
-      }
+      const credential = await sdk.signInWithEmailLink(auth, email.value, location.href);
+      try { localStorage.removeItem(emailSlot); } catch {}
+      history.replaceState(null, "", here);
+      await finish(credential.user);
     } catch {
-      status.textContent = complete ? "Couldn’t use that link. Check the address or request a new link." :
-        "Couldn’t send the sign-in link. Try again.";
+      status.textContent = "Couldn’t use that link. It may be used or expired; ask for a new one.";
+    } finally { busy(false); }
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (complete) return completeLink();
+    busy(true);
+    try {
+      const reply = await fetch("/v1/email-link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(fromApp ? { email: email.value, state } : { email: email.value }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await reply.json().catch(() => ({}));
+      if (!reply.ok) throw new Error(body.error?.message ?? "");
+      try { localStorage.setItem(emailSlot, email.value.trim().toLowerCase()); } catch {}
+      status.textContent = "Check your inbox for the sign-in link.";
+    } catch (error) {
+      status.textContent = error.message || "Couldn’t send the sign-in link. Try again.";
     } finally { busy(false); }
   };
   if (complete) {
-    try { email.value = localStorage.getItem(emailSlot) ?? ""; } catch {}
+    let saved = "";
+    try { saved = localStorage.getItem(emailSlot) ?? ""; } catch {}
+    email.value = saved;
+    form.querySelector(".or").hidden = true;
     submit.textContent = "Finish signing in";
-    status.textContent = "Confirm the email address you used to request the link.";
+    status.textContent = saved ? "Signing you in…" : "Confirm the email address you asked for the link with.";
+    if (saved) return completeLink();
   } else {
     status.textContent = fromApp ? "Sign in to connect Friday on this Mac." : "Sign in to get Friday and Friday Cloud.";
   }
