@@ -22,13 +22,13 @@ Friday is deliberately **slim**. Before you open a PR, check it against these:
 
 ## ✍️ License and CLA
 
-Friday is licensed under the [Apache License 2.0](LICENSE). Before your first pull request can be merged, you sign the [Contributor License Agreement](CLA.md) once:
+Friday is licensed under the [GNU AGPL v3.0](LICENSE). If you run a modified Friday gateway as a service, AGPL requires you to offer its users your source: point `GET /source` in `server/index.ts` at your fork. Before your first pull request can be merged, you sign the [Contributor License Agreement](CLA.md) once:
 
 1. Open your pull request. The CLA Assistant bot comments on it.
 2. Reply on the pull request with exactly: `I have read the CLA Document and I hereby sign the CLA`
 3. The check turns green and covers all your later pull requests. If it doesn't update, comment `recheck`.
 
-The CLA lets the project keep shipping your work under its license, including Friday Cloud, while you keep the copyright. If your employer owns what you write, email kristian@agrointel.no before signing.
+The CLA lets the project ship your work under AGPL and under other terms (dual licensing, Friday Cloud), while you keep the copyright. If your employer owns what you write, email kristian@agrointel.no before signing.
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 

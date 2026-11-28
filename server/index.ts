@@ -199,6 +199,7 @@ export function gateway(config: Gateway) {
   const handle = async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
+    if (request.method === "GET" && path === "/source") return Response.redirect("https://github.com/kristianvast/friday", 302);
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase, origin(request));
     if (request.method === "POST" && path === "/v1/email-link") return emailLink(request);
     if (path === "/v1/invite") {

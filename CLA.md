@@ -4,7 +4,7 @@ Version 1.0
 
 Thank you for your interest in contributing to Friday ("the Project"), maintained by Kristian Vastveit ("the Maintainer"). This agreement clarifies the intellectual property license granted with Contributions from any person. It protects you as a Contributor as well as the Project and its users. It does not change your rights to use your own Contributions for any other purpose.
 
-This agreement is based on the Apache Software Foundation Individual Contributor License Agreement v2.2.
+This agreement is based on the Apache Software Foundation Individual Contributor License Agreement v2.2. The Project is licensed under the GNU Affero General Public License v3.0. This agreement additionally lets the Maintainer offer the Project under other terms, so that it can be dual-licensed.
 
 You accept and agree to the following terms and conditions for Your present and future Contributions submitted to the Project. Except for the license granted herein to the Maintainer and recipients of software distributed by the Maintainer, You reserve all right, title, and interest in and to Your Contributions.
 
@@ -16,7 +16,7 @@ You accept and agree to the following terms and conditions for Your present and 
 
 ## 2. Grant of Copyright License
 
-Subject to the terms and conditions of this Agreement, You hereby grant to the Maintainer and to recipients of software distributed by the Maintainer a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contributions and such derivative works, under any license terms, including but not limited to the Apache License, Version 2.0.
+Subject to the terms and conditions of this Agreement, You hereby grant to the Maintainer and to recipients of software distributed by the Maintainer a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contributions and such derivative works, under any license terms, including but not limited to the GNU Affero General Public License, Version 3.0, and proprietary or commercial licenses.
 
 ## 3. Grant of Patent License
 

@@ -5,7 +5,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, public `POST /v1/email-link`, `POST /v1/access`, `POST /v1/invites`, `POST /v1/invites/send`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
+| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/source` (302 to the repo, AGPL section 13), `/signin`, public `POST /v1/email-link`, `POST /v1/access`, `POST /v1/invites`, `POST /v1/invites/send`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
 | Emails | `email.ts` | `signInMail`, `inviteMail` (one table layout in the site's style, icon at `site-v2/media/mail-icon.png`), `signInLink` (Identity Toolkit `sendOobCode` with `returnOobLink`), `sendMail` (Resend API). Sender `EMAIL_FROM`, default `Friday <friday@vastveit.dev>` (Resend domain id `9ea70b07-86fe-4078-aed4-323306ae9bc0`, eu-west-1; its DKIM, `send` MX/SPF and `rsend` CNAME records are on Cloudflare) |
 | Send invites | `invite.ts` | `bun invite.ts <email>...` approves in `fridayInvites` and emails the invite through the logged-in `resend` CLI (reply-to `INVITE_REPLY_TO`); `--list` shows who is waiting; `--no-email` only approves |
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run |

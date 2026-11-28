@@ -96,9 +96,12 @@ afterAll(async () => {
   await Promise.all([keyed.stop(true), unkeyed.stop(true), upstream.stop(true)]);
 });
 
-test("health and sign-in are served without credentials", async () => {
+test("health, source and sign-in are served without credentials", async () => {
   const health = await fetch(new URL("/health", unkeyed.url));
   const signin = await fetch(new URL("/signin", unkeyed.url));
+  const source = await fetch(new URL("/source", unkeyed.url), { redirect: "manual" });
+  expect(source.status).toBe(302);
+  expect(source.headers.get("location")).toBe("https://github.com/kristianvast/friday");
   expect(health.status).toBe(200);
   expect(await health.json()).toEqual({ ok: true });
   expect(signin.status).toBe(200);
