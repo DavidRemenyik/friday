@@ -59,13 +59,16 @@ export const signInMail = (email: string, link: string) => mail({
   after: ["The link works once. Open it on the Mac where you asked for it.", "Didn't ask for this? Ignore this email."],
 });
 
-export const inviteMail = (email: string) => mail({
-  subject: "You're in: Friday Cloud is ready",
-  preview: "Friday Cloud is on for your account.",
+export const inviteMail = (email: string, inviter?: string) => mail({
+  subject: inviter ? `${inviter} invited you to Friday` : "You're in: Friday Cloud is ready",
+  preview: inviter ? `${inviter} invited you to Friday Cloud.` : "Friday Cloud is on for your account.",
   title: "You're in",
-  lines: [`Friday Cloud is on for ${email}.`, "Download Friday, open it and choose Sign in with this address. Setup takes a minute."],
+  lines: [
+    inviter ? `${inviter} invited you to Friday. Friday Cloud is on for ${email}.` : `Friday Cloud is on for ${email}.`,
+    "Download Friday, open it and choose Sign in with this address. Setup takes a minute.",
+  ],
   button: { label: "Get Friday", href: `${site}/contact/` },
-  after: ["Questions? Reply to this email."],
+  after: [inviter ? `Reply to this email to reach ${inviter}.` : "Questions? Reply to this email."],
 });
 
 export async function signInLink(project: string, email: string, continueUrl: string) {
@@ -81,12 +84,13 @@ export async function signInLink(project: string, email: string, continueUrl: st
   return link;
 }
 
-export async function sendMail(apiKey: string, to: string, message: Mail) {
+export async function sendMail(apiKey: string, to: string, message: Mail, replyTo?: string) {
   const reply = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     signal: AbortSignal.timeout(10_000),
-    body: JSON.stringify({ from: sender, to: [to], subject: message.subject, html: message.html, text: message.text }),
+    body: JSON.stringify({ from: sender, to: [to], subject: message.subject, html: message.html, text: message.text,
+      ...replyTo ? { reply_to: replyTo } : {} }),
   });
   if (!reply.ok) throw new Error(`Resend failed (${reply.status}): ${(await reply.text()).slice(0, 200)}`);
 }

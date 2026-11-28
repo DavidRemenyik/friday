@@ -8,6 +8,8 @@ Run locally with `bun install`, `bun test`, and `bun run start`. The default lis
 | `GET /signin?state=<app nonce>` | Firebase Google and email-link sign-in page |
 | `GET /signin` | Website sign-in: Friday Cloud access status and the DMG download |
 | `POST /v1/email-link` with `{email,state?}` | `{ok:true}`; emails a Friday-styled sign-in link through Resend (no Firebase mailer), 429 past the daily caps |
+| `POST /v1/invites` | `{left,sent:[{email,joined}]}` for a Cloud user; `left` is null for `OWNER_EMAILS` |
+| `POST /v1/invites/send` with `{email}` | Approves and emails the invitee, answers the updated list; 403 when none are left (`INVITES_PER_USER`, default 3), 409 when they already have Cloud |
 | `POST /v1/access` | `{email,access:"approved"|"waitlist"}`; a waitlisted caller is recorded in `fridayInvites` |
 | `POST /v1/live-token` | `{token,model,expiresAt}`; 403 unless the verified email is approved (`bun invite.ts <email>`) or in `OWNER_EMAILS` |
 | `POST /v1/generate` with `{model,body}` | Gemini `generateContent` JSON and status |

@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./quota";
 import type { Invites, Meter, Quota } from "./quota";
-import { sendMail, signInLink, signInMail } from "./email";
+import { inviteMail, sendMail, signInLink, signInMail } from "./email";
 import type { Mail } from "./email";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
@@ -74,12 +74,13 @@ type Gateway = {
   readonly quota: Quota;
   readonly invites: Invites;
   readonly owners: ReadonlySet<string>;
+  readonly allowance: number;
   readonly limits: Readonly<Record<Meter, number>>;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
-    send(to: string, message: Mail): Promise<void>;
+    send(to: string, message: Mail, replyTo?: string): Promise<void>;
   };
 };
 
@@ -90,11 +91,38 @@ export function gateway(config: Gateway) {
   const allowed = async (email: string | null) => {
     if (!email) return false;
     if (config.owners.has(email) || (approvedUntil.get(email) ?? 0) > Date.now()) return true;
-    if (!await config.invites.approved(email)) return false;
+    if (!(await config.invites.lookup(email))?.approved) return false;
     approvedUntil.set(email, Date.now() + 5 * 60_000);
     return true;
   };
   const waitlisted = "Friday Cloud is invite-only and you're on the list. We'll email you when you're in.";
+  const allowance = (email: string) => config.owners.has(email) ? null : config.allowance;
+  const inviteList = async (email: string) => {
+    const sent = await config.invites.sent(email);
+    const statuses = await Promise.all(sent.map((invitee) => config.invites.lookup(invitee)));
+    const limit = allowance(email);
+    return json({
+      left: limit === null ? null : Math.max(0, limit - sent.length),
+      sent: sent.map((invitee, index) => ({ email: invitee, joined: statuses[index]?.joined ?? false })),
+    });
+  };
+  const sendInvite = async (request: Request, inviter: string) => {
+    const input = await readJSON(request);
+    const invitee = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (invitee.length > 254 || !emailShape.test(invitee)) return fail("Expected an email address", 400);
+    if (invitee === inviter || config.owners.has(invitee) || (await config.invites.lookup(invitee))?.approved) {
+      return fail(`${invitee} already has Friday Cloud`, 409);
+    }
+    if (!config.mail) return fail("Email is not configured", 503);
+    if (!await config.invites.grant(inviter, invitee, allowance(inviter))) return fail("You have no invites left", 403);
+    try {
+      await config.mail.send(invitee, inviteMail(invitee, inviter), inviter);
+    } catch (error) {
+      console.error(`invite: ${error instanceof Error ? error.message : String(error)}`);
+      return fail("The invite is saved, but the email didn't go out. Ask them to sign in at friday.vastveit.dev.", 502);
+    }
+    return inviteList(inviter);
+  };
   const send = (path: string, body: unknown) => upstream(`${gemini}/${path}`, {
     method: "POST",
     headers: { "x-goog-api-key": config.apiKey ?? "", "content-type": "application/json" },
@@ -167,28 +195,47 @@ export function gateway(config: Gateway) {
       if (request.method === "POST") return open(await invite(request));
     }
     const meter = path === "/v1/live-token" ? "live" : path === "/v1/generate" ? "generate" : null;
-    if ((!meter && path !== "/v1/access") || request.method !== "POST") return fail("Not found", 404);
+    const signedIn = meter !== null || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    if (!signedIn || request.method !== "POST") return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
-    if (!caller.email) return fail("Sign in with a verified email address", 403);
+    const email = caller.email;
+    if (!email) return fail("Sign in with a verified email address", 403);
     let access: boolean;
     try {
-      access = await allowed(caller.email);
+      access = await allowed(email);
     } catch {
       return fail("Invite store unavailable", 503);
     }
-    if (!meter) {
-      if (access) return json({ email: caller.email, access: "approved" });
+    if (path === "/v1/access") {
+      if (access) {
+        if (!config.owners.has(email)) {
+          try {
+            const status = await config.invites.lookup(email);
+            if (status && !status.joined) await config.invites.joined(email);
+          } catch (error) {
+            console.error(`access: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        return json({ email, access: "approved" });
+      }
       try {
         if (await config.quota.take(caller.uid, "invite", config.limits.invite)) {
-          await config.invites.add({ email: caller.email });
+          await config.invites.add({ email });
         }
       } catch {
         return fail("Invite store unavailable", 503);
       }
-      return json({ email: caller.email, access: "waitlist" });
+      return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
+    if (!meter) {
+      try {
+        return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
+      } catch {
+        return fail("Invite store unavailable", 503);
+      }
+    }
     const uid = caller.uid;
     if (!config.apiKey) return fail("Gemini API key is not configured", 503);
 
@@ -260,7 +307,8 @@ if (import.meta.main) {
       jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
       quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
-      owners: new Set((env.OWNER_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean)),
+      allowance: limit("INVITES_PER_USER", 3),
+      owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
       limits: {
         live: limit("LIVE_SESSIONS_PER_DAY", 10),
         generate: limit("GENERATE_CALLS_PER_DAY", 100),
@@ -271,7 +319,7 @@ if (import.meta.main) {
       apiKey: env.GEMINI_API_KEY?.trim(),
       mail: env.RESEND_API_KEY ? {
         link: (email, continueUrl) => signInLink(projectId, email, continueUrl),
-        send: (to, message) => sendMail(env.RESEND_API_KEY!.trim(), to, message),
+        send: (to, message, replyTo) => sendMail(env.RESEND_API_KEY!.trim(), to, message, replyTo),
       } : undefined,
     }),
   });

@@ -44,16 +44,16 @@ const config = {
 };
 const invites = new MemoryInvites();
 for (const name of ["alice", "bob", "generate-user"]) invites.approvals.add(`${name}@example.com`);
-const sent: ({ to: string } & Mail)[] = [];
+const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
     `https://friday-local.firebaseapp.com/__/auth/action?apiKey=web-key&mode=signIn&oobCode=code-${encodeURIComponent(email)}&continueUrl=${encodeURIComponent(continueUrl)}&lang=en`,
-  send: async (to: string, message: Mail) => { sent.push({ to, ...message }); },
+  send: async (to: string, message: Mail, replyTo?: string) => { sent.push({ to, replyTo, ...message }); },
 };
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), apiKey,
+  fetch: gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey,
     mail: apiKey ? mail : undefined }),
 });
 const keyed = server("test-value");
@@ -212,4 +212,34 @@ test("generation allowlists models, forwards the body and meters independently o
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ candidates: [{ content: { parts: [{ text: "answer" }] } }] });
   expect((await post(keyed.url, generate, token, allowed)).status).toBe(429);
+});
+
+test("Cloud users invite up to their allowance; invitees get Friday Cloud, show as joined, and owners are unlimited", async () => {
+  const list = async (token: string) => post(keyed.url, "/v1/invites", token);
+  const invite = (token: string, email: string) => post(keyed.url, "/v1/invites/send", token, { email });
+  expect((await list(await sign("waiting-user"))).status).toBe(403);
+  invites.approvals.add("inviter@example.com");
+  const inviter = await sign("inviter");
+  expect(await (await list(inviter)).json()).toEqual({ left: 2, sent: [] });
+  expect((await invite(inviter, "nope")).status).toBe(400);
+  expect((await invite(inviter, "inviter@example.com")).status).toBe(409);
+  expect((await invite(inviter, "alice@example.com")).status).toBe(409);
+  const first = await invite(inviter, " Friend1@Example.com ");
+  expect(first.status).toBe(200);
+  expect(await first.json()).toEqual({ left: 1, sent: [{ email: "friend1@example.com", joined: false }] });
+  const mail = sent.at(-1);
+  expect(mail?.to).toBe("friend1@example.com");
+  expect(mail?.replyTo).toBe("inviter@example.com");
+  expect(mail?.subject).toBe("inviter@example.com invited you to Friday");
+  expect(await (await post(keyed.url, "/v1/access", await sign("friend1"))).json()).toEqual({ email: "friend1@example.com", access: "approved" });
+  expect((await (await list(inviter)).json()).sent).toEqual([{ email: "friend1@example.com", joined: true }]);
+  expect((await invite(inviter, "friend2@example.com")).status).toBe(200);
+  const over = await invite(inviter, "friend3@example.com");
+  expect(over.status).toBe(403);
+  expect((await over.json()).error.message).toBe("You have no invites left");
+  expect(await invites.lookup("friend3@example.com")).toBeNull();
+  expect((await list(await sign("friend1"))).status).toBe(200);
+  const owner = await sign("owner");
+  for (const name of ["o1", "o2", "o3"]) expect((await invite(owner, `${name}@example.com`)).status).toBe(200);
+  expect((await (await list(owner)).json()).left).toBeNull();
 });

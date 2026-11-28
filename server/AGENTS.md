@@ -5,11 +5,11 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, public `POST /v1/email-link`, `POST /v1/access`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
+| Routes, auth, env parsing | `index.ts` `gateway()` | `/health`, `/signin`, public `POST /v1/email-link`, `POST /v1/access`, `POST /v1/invites`, `POST /v1/invites/send`, `POST /v1/live-token`, `POST /v1/generate`, public `POST /v1/invite` (the old site's invite form) |
 | Emails | `email.ts` | `signInMail`, `inviteMail` (one table layout in the site's style, icon at `site-v2/media/mail-icon.png`), `signInLink` (Identity Toolkit `sendOobCode` with `returnOobLink`), `sendMail` (Resend API). Sender `EMAIL_FROM`, default `Friday <friday@vastveit.dev>` (Resend domain id `9ea70b07-86fe-4078-aed4-323306ae9bc0`, eu-west-1; its DKIM, `send` MX/SPF and `rsend` CNAME records are on Cloudflare) |
 | Send invites | `invite.ts` | `bun invite.ts <email>...` approves in `fridayInvites` and emails the invite through the logged-in `resend` CLI (reply-to `INVITE_REPLY_TO`); `--list` shows who is waiting; `--no-email` only approves |
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run |
-| Invite requests | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` (collection `fridayInvites`, one document per email) on Cloud Run |
+| Invite requests and user invites | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` on Cloud Run: `fridayInvites` (one document per email: `approved`, `invitedBy`, `joinedAt`) and `fridayInviters` (one per inviter: `sent` list); `grant` appends to `sent` and approves the invitee in one commit guarded by `updateTime` |
 | Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it (the website's Get Friday) it shows Friday Cloud access and the DMG download (`download`) |
 | Tests | `gateway.test.ts` | local JWKS + fake Gemini upstream |
 | Deploy | `deploy.sh` | `gcloud run deploy --source`, service `friday-gateway`, us-central1 |
@@ -26,6 +26,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 - Health is `/health`: Cloud Run reserves paths ending in `z`.
 - Service is public (`--no-invoker-iam-check`, required by the org policy); access control is the Firebase token plus the invite allowlist: `live-token` and `generate` need a verified email that is in `OWNER_EMAILS` or has `approved: true` in `fridayInvites` (approvals cached 5 min), else 403. `POST /v1/access` answers `{email, access: approved|waitlist}` and records a waitlist request.
 - Invite writes use an `updateMask`, so a repeat request never clears `approved`.
+- User invites (the dashboard's Account page): every Cloud user gets `INVITES_PER_USER` (3); `OWNER_EMAILS` (set in `deploy.sh`, `;`-separated) are unlimited. `/v1/invites` answers `{left (null = unlimited), sent: [{email, joined}]}`; `/v1/invites/send {email}` approves the invitee, emails `inviteMail(invitee, inviter)` with reply-to the inviter, and answers the new list. 409 when the invitee already has Cloud, 403 when no invites are left. `/v1/access` sets `joinedAt` the first time an approved user checks in, which the inviter sees as Joined.
 - Email sign-in never uses Firebase's own mailer: `/v1/email-link` asks Identity Toolkit for the link (runtime SA has the custom role `fridayEmailLinks`, only `firebaseauth.users.sendEmail`), rewrites it to this service's `/signin` with the app's `state`, and sends it through Resend (`RESEND_API_KEY` from secret `friday-resend-api-key`, a send-only key restricted to vastveit.dev). Capped by `EMAILS_PER_ADDRESS_PER_DAY` (5) and `EMAILS_PER_CALLER_PER_DAY` (20). The page completes the link by itself when the same browser asked for it.
 - The sign-in page keeps the Firebase session in the browser; when it already has one, the app handoff still needs a click, so no other site can push a refresh token into a `friday://` launch.
 
