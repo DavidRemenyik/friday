@@ -3,10 +3,11 @@ set -euo pipefail
 
 RUNTIME="${FRIDAY_LOCAL_RUNTIME:-$HOME/.friday-local}"
 MODEL="${FRIDAY_LOCAL_MODEL:-mlx-community/Qwen3.5-9B-4bit}"
-VISION_MODEL="${FRIDAY_LOCAL_VISION_MODEL:-$MODEL}"
+VISION_MODEL="${FRIDAY_LOCAL_VISION_MODEL:-mlx-community/Qwen3.5-2B-4bit}"
 PORT="${FRIDAY_LOCAL_PORT:-8080}"
 VISION_PORT="${FRIDAY_LOCAL_VISION_PORT:-8081}"
 PYTHON="$RUNTIME/.venv/bin/python"
+PARENT=$PPID
 
 if [ ! -x "$PYTHON" ]; then
     command -v uv >/dev/null || { echo "uv is required: brew install uv" >&2; exit 1; }
@@ -15,7 +16,8 @@ if [ ! -x "$PYTHON" ]; then
     uv pip install --python "$PYTHON" mlx-lm mlx-vlm
 fi
 
-trap 'kill $(jobs -p) 2>/dev/null || true' EXIT INT TERM
+trap 'kill $(jobs -p) 2>/dev/null || true; wait' EXIT
+trap 'exit 0' INT TERM
 
 "$PYTHON" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" \
     --prompt-cache-size 32 --prefill-step-size 2048 &
@@ -25,4 +27,4 @@ if [ "${FRIDAY_LOCAL_VISION:-1}" != "0" ]; then
         --prefill-step-size 2048 &
 fi
 
-wait
+while kill -0 "$PARENT" 2>/dev/null && [ -n "$(jobs -rp)" ]; do sleep 2; done

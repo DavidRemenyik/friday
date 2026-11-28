@@ -155,7 +155,7 @@ Sign in from the app. The gateway in [`server/`](server/) verifies a Firebase ID
 <details>
 <summary><b>💻 Local, on this Mac</b> (no cloud account)</summary>
 
-Friday uses an MLX model server on `127.0.0.1`, Parakeet for speech to text, and Kokoro for speech out. Local mode is the default when no account or gcloud project is configured.
+Friday uses an MLX model server on `127.0.0.1`, Parakeet for speech to text, and Kokoro for speech out. Turn it on under Settings > Local Models; Friday asks before it downloads the runtime and the models, and stops the servers when local mode is turned off or Friday quits.
 
 ```bash
 bash scripts/local-server.sh                    # downloads Qwen3.5-9B (4-bit, about 6 GB) on first run

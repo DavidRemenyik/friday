@@ -154,10 +154,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncLocalState() }
             .store(in: &localWatch)
-        if Config.mode == .local, LocalServer.autoStart {
-            Task { await LocalServer.shared.activateForLocalMode() }
-        } else {
-            Task { await LocalServer.shared.refresh() }
+        Task {
+            if Config.mode == .local { await LocalServer.shared.activateForLocalMode() } else { await LocalServer.shared.refresh() }
         }
 
         let menu = NSMenu()
@@ -298,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.keyEquivalentModifierMask = modifiers
         item.target = self
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
         return item
     }
 
@@ -342,9 +341,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state.localModelsAvailable = Config.hasLocalModelsConfigured
             Log.write("local: mode \(on ? "on" : "off") from the hover menu")
             if on {
-                Task { await LocalServer.shared.activateForLocalMode() }
+                Task {
+                    await LocalServer.shared.activateForLocalMode()
+                    if !(LocalServer.shared.textUp && LocalServer.shared.visionUp) { DashboardWindow.shared.show(page: .local) }
+                }
             } else {
-                LocalServer.shared.clearLoadingState()
+                LocalServer.shared.stop()
                 syncLocalState()
             }
         }

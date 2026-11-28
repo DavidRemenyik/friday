@@ -82,7 +82,6 @@ final class Agent {
         audio.onPlaybackFinished = { [weak self] in self?.playbackFinished() }
         if !headless {
             DispatchQueue.main.async { [weak self] in self?.listenForWakeWord() }
-            if Config.mode == .local { Task { await LocalSession.prime() } }
         }
     }
 
@@ -446,16 +445,7 @@ final class Agent {
         let toolMs = Int(toolTime * 1000)
         Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(toolMs) ms of that in tools)")
         if Config.mode != .local {
-            var phases: [LatencyTracker.Phase] = []
-            if toolMs > 0 {
-                let netBefore = max(0, (total - toolMs) / 2)
-                phases.append(.init(kind: .cloud, startMs: 0, durationMs: max(1, netBefore)))
-                phases.append(.init(kind: .tools, startMs: netBefore, durationMs: toolMs))
-                phases.append(.init(kind: .cloud, startMs: netBefore + toolMs, durationMs: max(1, total - netBefore - toolMs)))
-            } else {
-                phases.append(.init(kind: .cloud, startMs: 0, durationMs: max(1, total)))
-            }
-            LatencyTracker.shared.record(.init(mode: "cloud", model: Config.liveModel, prompt: heard, totalMs: total, phases: phases))
+            LatencyTracker.shared.record(.init(mode: "cloud", model: Config.liveModel, totalMs: total, phases: [.init(kind: .cloud, startMs: 0, durationMs: total)]))
         }
         toolTime = 0
         observer(.firstSound(milliseconds: total))

@@ -30,13 +30,7 @@ enum Config {
         let env = ProcessInfo.processInfo.environment
         if env["FRIDAY_LOCAL"] != nil || env["FRIDAY_LOCAL_URL"] != nil || env["FRIDAY_LOCAL_MODEL"] != nil { return true }
         let defaults = UserDefaults.standard
-        if defaults.string(forKey: "localModel") != nil
-            || defaults.string(forKey: "localURL") != nil
-            || defaults.string(forKey: "localVisionModel") != nil
-            || defaults.string(forKey: "localVisionURL") != nil {
-            return true
-        }
-        return !LocalServer.downloadedModels().isEmpty
+        return ["localMode", "localModel", "localURL", "localVisionModel", "localVisionURL"].contains { defaults.object(forKey: $0) != nil }
     }
 
     static var localURL: URL {
@@ -107,10 +101,7 @@ enum Config {
     @MainActor static var mode: Mode? {
         if localEnabled { return .local }
         if gatewayURL != nil, Account.shared.isSignedIn { return .account }
-        if !project.isEmpty { return .developer }
-        if ProcessInfo.processInfo.environment["FRIDAY_LOCAL"] == "0"
-            || UserDefaults.standard.object(forKey: "localMode") as? Bool == false { return nil }
-        return .local
+        return project.isEmpty ? nil : .developer
     }
 
     static let home: URL = {

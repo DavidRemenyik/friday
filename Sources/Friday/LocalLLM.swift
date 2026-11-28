@@ -425,6 +425,7 @@ enum LocalLLM {
     static func isUp(vision: Bool = false) async -> Bool {
         var request = URLRequest(url: (vision ? Config.localVisionURL : Config.localURL).appendingPathComponent("models"))
         request.timeoutInterval = 3
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (_, response) = try? await session.data(for: request) else { return false }
         return (response as? HTTPURLResponse).map { $0.statusCode < 400 } ?? false
     }

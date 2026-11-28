@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @MainActor
@@ -14,17 +15,27 @@ final class LocalServer: ObservableObject {
     @Published private(set) var lastError: String?
     private var process: Process?
 
-    static var autoStart: Bool {
-        get { UserDefaults.standard.object(forKey: "localAutoStart") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "localAutoStart") }
-    }
-
     static var script: URL? {
         if let path = ProcessInfo.processInfo.environment["FRIDAY_LOCAL_SCRIPT"] { return URL(fileURLWithPath: path) }
         return Bundle.main.url(forResource: "local-server", withExtension: "sh")
     }
 
     static let log = Config.home.appendingPathComponent("local-server.log")
+
+    static var runtime: URL {
+        if let path = ProcessInfo.processInfo.environment["FRIDAY_LOCAL_RUNTIME"] { return URL(fileURLWithPath: path) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".friday-local")
+    }
+
+    static func missingDownloads() -> [String] {
+        let python = runtime.appendingPathComponent(".venv/bin/python")
+        var missing = FileManager.default.isExecutableFile(atPath: python.path) ? [] : ["the MLX runtime in \(runtime.path)"]
+        let downloaded = downloadedModels()
+        for model in Set([Config.localModel, Config.localVisionModel]).sorted() where !downloaded.contains(model) {
+            missing.append(model)
+        }
+        return missing
+    }
 
     var owned: Bool { process?.isRunning == true }
 
@@ -49,24 +60,8 @@ final class LocalServer: ObservableObject {
     }
 
     func activateForLocalMode() async {
-        if ready && textUp && visionUp {
-            await refresh()
-            if textUp && visionUp { return }
-        }
-        ready = false
-        if loadingSince == nil { loadingSince = Date() }
-        loadingStatus = "Starting local models…"
-        if Self.autoStart {
-            await startIfNeeded()
-        } else {
-            await refresh()
-            if textUp && visionUp {
-                await warm()
-            } else {
-                loadingSince = nil
-                loadingStatus = ""
-            }
-        }
+        await refresh()
+        if textUp && visionUp, !ready, !warming { await warm() }
     }
 
     func clearLoadingState() {
@@ -75,21 +70,12 @@ final class LocalServer: ObservableObject {
         warming = false
     }
 
-    func startIfNeeded() async {
-        if loadingSince == nil, Config.mode == .local {
-            loadingSince = Date()
-            loadingStatus = "Starting local models…"
-        }
-        await refresh()
-        if !(textUp && visionUp) {
-            start()
-        } else {
-            await warm()
-        }
-    }
-
-    func start() {
+    func start(confirmed: Bool = false) {
         guard !owned else { return }
+        guard confirmed || Self.missingDownloads().isEmpty else {
+            lastError = "Confirm the download on the Local Models page first."
+            return
+        }
         guard let script = Self.script, FileManager.default.fileExists(atPath: script.path) else {
             lastError = "local-server.sh is missing from this build of Friday."
             return
@@ -158,15 +144,49 @@ final class LocalServer: ObservableObject {
         process?.terminate()
     }
 
-    func restart() {
-        guard let running = process else { return start() }
+    func restart(confirmed: Bool = false) {
+        guard let running = process else { return start(confirmed: confirmed) }
         running.terminationHandler = nil
         running.terminate()
         Task {
             while running.isRunning { try? await Task.sleep(for: .milliseconds(200)) }
             process = nil
             starting = false
-            start()
+            start(confirmed: confirmed)
+        }
+    }
+
+    static func selftest() async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_LOCAL_RUNTIME"] != nil, Self.script != nil, Config.mode != .local else {
+            print("Needs FRIDAY_LOCAL_RUNTIME (a stand-in runtime), FRIDAY_LOCAL_SCRIPT, and local mode off")
+            return false
+        }
+        let server = LocalServer.shared
+        let missing = missingDownloads()
+        server.start()
+        let refused = !missing.isEmpty && !server.owned && server.lastError != nil
+        print("unconfirmed start with \(missing): \(refused ? "refused" : "NOT refused")")
+        guard refused else { return false }
+        server.start(confirmed: true)
+        let up = await server.until(up: true, seconds: 30)
+        server.stop()
+        let down = await server.until(up: false, seconds: 15)
+        print("confirmed start: servers \(up ? "up" : "NOT up"), after stop \(down && !server.owned ? "down" : "NOT down"), error \(server.lastError ?? "none")")
+        return up && down && !server.owned && server.lastError == nil
+    }
+
+    private func until(up wanted: Bool, seconds: Double) async -> Bool {
+        await withCheckedContinuation { continuation in
+            var watch: AnyCancellable?
+            watch = $textUp.combineLatest($visionUp)
+                .first { $0 == wanted && $1 == wanted }
+                .map { _ in true }
+                .timeout(.seconds(seconds), scheduler: DispatchQueue.main)
+                .replaceEmpty(with: false)
+                .sink { reached in
+                    continuation.resume(returning: reached)
+                    watch?.cancel()
+                }
         }
     }
 

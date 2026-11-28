@@ -67,7 +67,6 @@ final class LocalSession: VoiceSession {
     private var spoken = ""
     private var firstAudioLogged = false
     private var turnPhases: [LatencyTracker.Phase] = []
-    private var turnPrompt = ""
     private var turnRecorded = false
     private var firstSentenceAt: Date?
 
@@ -229,7 +228,6 @@ final class LocalSession: VoiceSession {
         spoken = ""
         firstAudioLogged = false
         turnPhases = []
-        turnPrompt = ""
         turnRecorded = false
         firstSentenceAt = nil
         if case .text = input { speechEndedAt = Date() }
@@ -264,7 +262,6 @@ final class LocalSession: VoiceSession {
             guard text.count > 1 else { return finish(gen) }
             onEvent(.inputText(text))
         }
-        turnPrompt = text
         stripScreenshots()
         history.append(["role": "user", "content": text])
         trimHistory()
@@ -417,7 +414,7 @@ final class LocalSession: VoiceSession {
                 turnPhases.append(.init(kind: .tts, startMs: min(ttsStartMs, totalMs), durationMs: LocalSession.ms(since: ttsStart)))
                 if !turnRecorded {
                     turnRecorded = true
-                    LatencyTracker.shared.record(.init(mode: "local", model: Config.localModel, prompt: turnPrompt, totalMs: totalMs, phases: turnPhases))
+                    LatencyTracker.shared.record(.init(mode: "local", model: Config.localModel, totalMs: totalMs, phases: turnPhases))
                 }
             }
             outputStarted = true

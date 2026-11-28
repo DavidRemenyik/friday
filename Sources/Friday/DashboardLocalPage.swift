@@ -11,7 +11,8 @@ struct LocalPage: View {
     @AppStorage("localURL") private var textURL = "http://127.0.0.1:8080/v1"
     @AppStorage("localVisionURL") private var visionURL = "http://127.0.0.1:8081/v1"
     @AppStorage("localVoice") private var voice = "af_heart"
-    @State private var autoStart = LocalServer.autoStart
+    @State private var download: [String] = []
+    @State private var confirmingDownload = false
     @State private var speechEngine = Config.speechEngine
     @State private var downloaded: [String] = []
     @State private var servedModel: String?
@@ -73,7 +74,7 @@ struct LocalPage: View {
                 statusRow("Text", up: server.textUp, address: textURL)
                 statusRow("Vision", up: server.visionUp, address: visionURL)
                 if server.starting {
-                    Label("Starting. The first start downloads the runtime and the model, which can take a few minutes.", systemImage: "hourglass")
+                    Label("Starting. A first start downloads the runtime and the models, which can take several minutes.", systemImage: "hourglass")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -85,22 +86,14 @@ struct LocalPage: View {
                 DashboardDivider()
                 HStack(spacing: FridayStyle.Space.sm) {
                     if server.owned {
-                        Button(needsRestart ? "Restart with new model" : "Restart") {
-                            servedModel = model
-                            servedVisionModel = visionModel
-                            server.restart()
-                        }
+                        Button(needsRestart ? "Restart with new model" : "Restart") { requestStart() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         Button("Stop") { server.stop() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else {
-                        Button("Start") {
-                            servedModel = model
-                            servedVisionModel = visionModel
-                            server.start()
-                        }
+                        Button("Start") { requestStart() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .disabled(server.textUp && server.visionUp)
@@ -109,9 +102,6 @@ struct LocalPage: View {
                         .buttonStyle(.borderless)
                         .controlSize(.small)
                     Spacer()
-                    Toggle("Start with Friday", isOn: Binding(get: { autoStart }, set: { autoStart = $0; LocalServer.autoStart = $0 }))
-                        .toggleStyle(.checkbox)
-                        .font(.caption)
                 }
                 if server.textUp && server.visionUp && !server.owned {
                     Text("Another process is serving the models, so Friday leaves it running.")
@@ -183,6 +173,12 @@ struct LocalPage: View {
                 latencySection
             }
         }
+        .alert("Download local models?", isPresented: $confirmingDownload) {
+            Button("Download") { launch(confirmed: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Friday downloads \(download.joined(separator: ", ")). This is several gigabytes from Hugging Face and PyPI, stored in ~/.friday-local and ~/.cache/huggingface.")
+        }
         .onAppear {
             downloaded = LocalServer.downloadedModels()
             speechEngine = Config.speechEngine
@@ -250,12 +246,6 @@ struct LocalPage: View {
                 Text(turn.shortModel)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                if !turn.prompt.isEmpty {
-                    Text("“\(turn.prompt)”")
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
                 Spacer()
                 Text("\(turn.totalMs) ms")
                     .font(.caption.monospacedDigit().weight(.semibold))
@@ -290,10 +280,24 @@ struct LocalPage: View {
         localMode = on
         Log.write("local: mode \(on ? "on" : "off") from the dashboard")
         if on {
-            Task { await server.activateForLocalMode() }
+            Task {
+                await server.activateForLocalMode()
+                if !(server.textUp && server.visionUp) { requestStart() }
+            }
         } else {
-            server.clearLoadingState()
+            server.stop()
         }
+    }
+
+    private func requestStart() {
+        download = LocalServer.missingDownloads()
+        if download.isEmpty { launch(confirmed: false) } else { confirmingDownload = true }
+    }
+
+    private func launch(confirmed: Bool) {
+        servedModel = model
+        servedVisionModel = visionModel
+        server.owned ? server.restart(confirmed: confirmed) : server.start(confirmed: confirmed)
     }
 
     private func statusRow(_ title: String, up: Bool, address: String) -> some View {

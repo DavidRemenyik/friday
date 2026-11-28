@@ -58,16 +58,14 @@ final class LatencyTracker: ObservableObject {
         let timestamp: Date
         let mode: String
         let model: String
-        let prompt: String
         let totalMs: Int
         let phases: [Phase]
 
-        init(mode: String, model: String, prompt: String, totalMs: Int, phases: [Phase]) {
+        init(mode: String, model: String, totalMs: Int, phases: [Phase]) {
             self.id = UUID()
             self.timestamp = Date()
             self.mode = mode
             self.model = model
-            self.prompt = String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
             self.totalMs = max(1, totalMs)
             self.phases = phases
         }
