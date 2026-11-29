@@ -178,12 +178,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.watchVideo() }
         }
         state.perform = { [weak self] action in self?.perform(action) }
-        state.sendChat = { Chat.shared.send($0) }
+        state.sendChat = { Chat.shared.send($0, fromIsland: true) }
         state.newChat = { Chat.shared.newChat() }
-        Chat.shared.$messages.sink { state.chat = $0.map { ChatLine(id: $0.id, fromUser: $0.fromUser, text: $0.text) } }.store(in: &chatWatch)
-        Chat.shared.$replying.sink { state.chatReplying = $0 }.store(in: &chatWatch)
-        Chat.shared.$streaming.sink { state.chatStreaming = $0 }.store(in: &chatWatch)
-        Chat.shared.$actionText.sink { state.chatAction = $0 }.store(in: &chatWatch)
+        state.openChatWindow = { ChatWindow.shared.show(fullScreen: true) }
+        Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
+            .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
+        let engine = Chat.shared.engine
+        engine.objectWillChange.receive(on: RunLoop.main).sink {
+            let lines = engine.chat.messages.filter { !$0.text.isEmpty }.compactMap { message in
+                UUID(uuidString: message.id).map { ChatLine(id: $0, fromUser: message.role == .user, text: message.text) }
+            }
+            if state.chat != lines { state.chat = lines }
+            let writing = engine.chat.messages.last { $0.id == engine.replyID }?.text.isEmpty == false
+            state.chatReplying = engine.replying
+            state.chatStreaming = engine.replying && writing && engine.action.isEmpty
+            state.chatAction = engine.action
+        }.store(in: &chatWatch)
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
@@ -282,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(agent.isActive ? "End Conversation" : "Talk to Friday", symbol: "waveform", #selector(toggleConversation)))
         menu.addItem(item("Chat", symbol: "bubble.left", #selector(openChat)))
+        menu.addItem(item("Chat Window", symbol: "macwindow", #selector(openChatWindow), key: "o", modifiers: [.command]))
         menu.addItem(item("Dashboard", symbol: "square.grid.2x2", #selector(openDashboard), key: ",", modifiers: [.command]))
         menu.addItem(.separator())
         let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
@@ -326,6 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openChat() { perform(.chat) }
+    @objc private func openChatWindow() { ChatWindow.shared.show(fullScreen: false) }
     @objc private func openDashboard() { perform(.dashboard) }
 
     private func perform(_ action: DropAction) {

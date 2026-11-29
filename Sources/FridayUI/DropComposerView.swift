@@ -16,6 +16,7 @@ struct DropComposerBar: View {
     let onSend: (String) -> Void
     let onClose: () -> Void
     let onOpenDashboard: () -> Void
+    let onOpenChatWindow: () -> Void
     let onNewChat: () -> Void
 
     @FocusState private var inputFocused: Bool
@@ -71,6 +72,7 @@ struct DropComposerBar: View {
                     if !state.chat.isEmpty {
                         composerIconButton(kind: .newChat, label: "New chat", action: onNewChat)
                     }
+                    composerIconButton(kind: .expand, label: "Full screen", action: onOpenChatWindow)
                     composerIconButton(kind: .dashboard, label: "Dashboard", action: onOpenDashboard)
                 }
                 .padding(.bottom, 4)

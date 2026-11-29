@@ -53,30 +53,28 @@ enum Vertex {
         return reply
     }
 
-    static func stream(model: String, body: JSON, timeout: Double = 120, onText: @MainActor (String) -> Void) async throws -> JSON {
-        let bytes: URLSession.AsyncBytes
-        if await Config.mode == .account {
-            bytes = try await Account.shared.stream("generate", body: encodeJSON(["model": model, "body": body, "stream": true]), timeout: timeout)
-        } else {
-            let (reply, response) = try await URLSession.shared.bytes(for: request(model, "streamGenerateContent?alt=sse", body, timeout))
-            if (response as? HTTPURLResponse)?.statusCode != 200 {
-                var data = Data()
-                for try await byte in reply { data.append(byte) }
-                try check(decodeJSON(data) ?? [:], model)
-                throw FridayError("Vertex \(model) stream failed")
+    static func events(model: String, body: Data) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let (reply, response) = try await URLSession.shared.bytes(
+                        for: request(model, "streamGenerateContent?alt=sse", decodeJSON(body) ?? [:], 120))
+                    if (response as? HTTPURLResponse)?.statusCode != 200 {
+                        var data = Data()
+                        for try await byte in reply { data.append(byte) }
+                        try check(decodeJSON(data) ?? [:], model)
+                        throw FridayError("Vertex \(model) stream failed")
+                    }
+                    for try await line in reply.lines where line.hasPrefix("data:") {
+                        continuation.yield(Data(line.dropFirst(5).utf8))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
-            bytes = reply
+            continuation.onTermination = { _ in task.cancel() }
         }
-        var parts: [JSON] = []
-        for try await line in bytes.lines {
-            guard line.hasPrefix("data:"), let chunk = decodeJSON(Data(line.dropFirst(5).utf8)) else { continue }
-            try check(chunk, model)
-            let new = content(of: chunk)?["parts"] as? [JSON] ?? []
-            parts += new
-            let piece = text(of: ["parts": new])
-            if !piece.isEmpty { await onText(piece) }
-        }
-        return ["role": "model", "parts": parts]
     }
 
     private static func request(_ model: String, _ method: String, _ body: JSON, _ timeout: Double) async throws -> URLRequest {

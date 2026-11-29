@@ -105,6 +105,7 @@ public final class AppState: ObservableObject {
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}
+    public var openChatWindow: () -> Void = {}
     /// Called with an OnboardingItem id when its button is pressed.
     public var onboardingAction: (String) -> Void = { _ in }
     /// Called with a TodoItem id when it is ticked or unticked.

@@ -6,13 +6,14 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4", traits: []),
+        .package(path: "FridayChat"),
     ],
     targets: [
         .target(name: "FridayUI", path: "Sources/FridayUI"),
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(
             name: "Friday",
-            dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio")],
+            dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "FridayChat", package: "FridayChat")],
             path: "Sources/Friday",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),

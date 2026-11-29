@@ -360,6 +360,10 @@ struct IslandRootView: View {
                     onCloseCompose()
                     state.perform(.dashboard)
                 },
+                onOpenChatWindow: {
+                    onCloseCompose()
+                    state.openChatWindow()
+                },
                 onNewChat: {
                     state.newChat()
                 }

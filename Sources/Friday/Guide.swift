@@ -73,10 +73,13 @@ enum Guide {
             """,
         "chat": """
             There are two places to chat, sharing one conversation. Click Friday's eyes to type right in the drop, \
-            or use Chat window on the drop, the arrows button in the drop's line, or the menu to open a window that \
-            stays above other apps. Type and press Enter; Friday can use the same tools and memory as by voice. \
-            Messages sent while she replies wait their turn. The plus button starts a new chat, and after 30 idle \
-            minutes a new chat starts on its own.
+            or open the chat window: the arrows button in the drop's line opens it full screen, and Chat Window in \
+            the menu (⌘O) or the dashboard's Chat page opens it as a normal window. The window keeps every earlier \
+            chat in a list on the left, with search. Type and press Enter; Friday can use the same tools and memory \
+            as by voice. Messages sent while she replies wait their turn. The plus button starts a new chat, and in \
+            the drop a new chat starts on its own after 30 idle minutes. With cloud context on, chats also appear \
+            in Friday on your iPhone, and a task sent from the iPhone shows up in the chat window with Run and \
+            Dismiss; Account, Cloud context has a switch to run those without asking.
             """,
         "memory": """
             Ask Friday to remember a preference or to recall what it knows. The Memory page in the Dashboard edits \

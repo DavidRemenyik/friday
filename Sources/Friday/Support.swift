@@ -112,6 +112,11 @@ enum Config {
         }
     }
 
+    static var relayAutomatic: Bool {
+        get { UserDefaults.standard.bool(forKey: "relayAutomatic") }
+        set { UserDefaults.standard.set(newValue, forKey: "relayAutomatic") }
+    }
+
     static var wakePhrase: String {
         get { UserDefaults.standard.string(forKey: "wakePhrase") ?? defaultWakePhrase }
         set {

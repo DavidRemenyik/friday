@@ -38,6 +38,7 @@ final class Selftest {
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()
         case "dashboard-shots": passed = await DashboardSelftest.run(Array(arguments.dropFirst()))
+        case "chat-shots": passed = await ChatWindow.shots(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
         case "live": passed = await test.live()

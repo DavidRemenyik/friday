@@ -747,6 +747,7 @@ struct CloudContextSection: View {
     @State private var created: String?
     @State private var creating = false
     @State private var problem: String?
+    @AppStorage("relayAutomatic") private var relayAutomatic = false
 
     var body: some View {
         DashboardSection("Cloud context") {
@@ -764,6 +765,17 @@ struct CloudContextSection: View {
                     .toggleStyle(.switch)
             }
             if cloud.enabled {
+                DashboardDivider()
+                HStack(spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Run tasks from your iPhone without asking")
+                        Text("Off: Friday shows each task here and waits for you to press Run.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $relayAutomatic).labelsHidden().toggleStyle(.switch)
+                }
                 DashboardDivider()
                 HStack(spacing: FridayStyle.Space.sm) {
                     TextField("Agent name", text: $name)

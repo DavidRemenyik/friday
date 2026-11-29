@@ -57,6 +57,7 @@ final class CloudContext: ObservableObject {
     private lazy var session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
     private var state: State?
     private var timer: Timer?
+    private var inboxTimer: Timer?
     private var running: Task<Void, Never>?
 
     private init() {
@@ -153,11 +154,26 @@ final class CloudContext: ObservableObject {
     private func schedule() {
         timer?.invalidate()
         timer = nil
+        inboxTimer?.invalidate()
+        inboxTimer = nil
         guard enabled, Account.shared.isSignedIn else { return }
+        inboxTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            Task { @MainActor in CloudContext.shared.pullSoon() }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in CloudContext.shared.syncSoon() }
         }
         syncSoon()
+    }
+
+    private func pullSoon() {
+        guard running == nil, enabled, Account.shared.isSignedIn, state?.digest != nil else { return }
+        running = Task {
+            do { try await pullInbox(vaultKey(), uid()) } catch is CancellationError {} catch {
+                Log.write("cloud context: inbox: \(error.localizedDescription)")
+            }
+            running = nil
+        }
     }
 
     private func syncSoon() {
@@ -254,7 +270,12 @@ final class CloudContext: ObservableObject {
                 Log.write("cloud context: could not open inbox item \(id)")
                 continue
             }
-            guard entry["tool"] as? String == "friday_remember", let text = entry["text"] as? String else { continue }
+            guard let text = entry["text"] as? String else { continue }
+            if entry["tool"] as? String == "friday_task" {
+                Relay.shared.receive(text)
+                continue
+            }
+            guard entry["tool"] as? String == "friday_remember" else { continue }
             let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text) {
                 Log.write("cloud context: remembered a note from \(entry["client"] as? String ?? "an agent")")
@@ -565,6 +586,14 @@ final class CloudContext: ObservableObject {
                 return fail("a sync from a fresh state deleted a chat written by another device")
             }
             print("Cloud context selftest: a chat from another device survived a fresh sync")
+            let errand = "Open the \(marker) report"
+            Config.relayAutomatic = false
+            _ = try await Account.shared.contextRequest("context/task", method: "POST", body: encodeJSON(["text": errand]),
+                                                        session: cloud.session)
+            try await cloud.sync()
+            guard Relay.shared.pending == [errand] else { return fail("a task from another device did not wait for approval") }
+            Relay.shared.dismiss(errand)
+            print("Cloud context selftest: a task from another device waits for approval")
             try await cloud.erase()
             return !FileManager.default.fileExists(atPath: cloud.keyFile.path)
                 && !FileManager.default.fileExists(atPath: cloud.stateFile.path)
