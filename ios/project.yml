@@ -111,6 +111,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Friday
 schemes:
+  Friday:
+    build:
+      targets:
+        Friday: all
   Walk:
     build:
       targets:
