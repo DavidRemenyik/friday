@@ -41,6 +41,7 @@ xcrun stapler staple "$APP"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 spctl --assess --type execute --verbose=2 "$APP"
 
+mkdir -p site-v2/download
 cp "$DMG" site-v2/download/Friday.dmg
 (cd site-v2 && env -u SSL_CERT_FILE -u SSL_CERT_DIR wrangler deploy)
 LOCAL=$(shasum "$DMG" | cut -d' ' -f1)
