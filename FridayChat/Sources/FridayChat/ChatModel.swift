@@ -1,5 +1,54 @@
 import Foundation
 
+public enum ChatMode: String, Codable, CaseIterable, Sendable {
+    case fast, thinking
+
+    public var title: String { self == .fast ? "Fast" : "Thinking" }
+    public var detail: String { self == .fast ? "Answers right away" : "Thinks longer for better answers" }
+}
+
+public struct ChatSource: Codable, Equatable, Hashable, Sendable {
+    public var url: String
+    public var title: String
+    public var site: String
+    public var image: String?
+    public var snippet: String?
+
+    public init(url: String, title: String, site: String, image: String? = nil, snippet: String? = nil) {
+        self.url = url
+        self.title = title
+        self.site = site
+        self.image = image
+        self.snippet = snippet
+    }
+}
+
+public struct ChatCitation: Codable, Equatable, Sendable {
+    public var text: String
+    public var sources: [Int]
+
+    public init(text: String, sources: [Int]) {
+        self.text = text
+        self.sources = sources
+    }
+}
+
+public struct ChatFile: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var mime: String
+    public var size: Int
+    public var data: String
+
+    public init(name: String, mime: String, data: Data) {
+        id = UUID().uuidString.lowercased()
+        self.name = name
+        self.mime = mime
+        size = data.count
+        self.data = data.base64EncodedString()
+    }
+}
+
 public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable { case user, friday }
 
@@ -9,14 +58,52 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     public var actions: [String]
     public var images: [String]
     public var at: Double
+    public var thought: String
+    public var thoughtSeconds: Double?
+    public var queries: [String]
+    public var sources: [ChatSource]
+    public var citations: [ChatCitation]
+    public var files: [ChatFile]
+    public var feedback: Int
+    public var mode: ChatMode?
+    public var versions: [ChatMessage]
+    public var version: Int
 
-    public init(role: Role, text: String, images: [String] = []) {
+    public init(role: Role, text: String, images: [String] = [], files: [ChatFile] = []) {
         id = UUID().uuidString.lowercased()
         self.role = role
         self.text = text
         actions = []
         self.images = images
         at = Date().timeIntervalSince1970
+        thought = ""
+        queries = []
+        sources = []
+        citations = []
+        self.files = files
+        feedback = 0
+        versions = []
+        version = 0
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        role = try c.decode(Role.self, forKey: .role)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        actions = try c.decodeIfPresent([String].self, forKey: .actions) ?? []
+        images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+        at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
+        thought = try c.decodeIfPresent(String.self, forKey: .thought) ?? ""
+        thoughtSeconds = try c.decodeIfPresent(Double.self, forKey: .thoughtSeconds)
+        queries = try c.decodeIfPresent([String].self, forKey: .queries) ?? []
+        sources = try c.decodeIfPresent([ChatSource].self, forKey: .sources) ?? []
+        citations = try c.decodeIfPresent([ChatCitation].self, forKey: .citations) ?? []
+        files = try c.decodeIfPresent([ChatFile].self, forKey: .files) ?? []
+        feedback = try c.decodeIfPresent(Int.self, forKey: .feedback) ?? 0
+        mode = try c.decodeIfPresent(ChatMode.self, forKey: .mode)
+        versions = try c.decodeIfPresent([ChatMessage].self, forKey: .versions) ?? []
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 0
     }
 }
 
@@ -25,15 +112,29 @@ public struct Chat: Identifiable, Codable, Equatable, Sendable {
     public var title: String
     public var updated: Double
     public var messages: [ChatMessage]
+    public var pinned: Bool
+    public var archived: Bool
 
     public init() {
         id = UUID().uuidString.lowercased()
         title = ""
         updated = 0
         messages = []
+        pinned = false
+        archived = false
     }
 
-    var summary: ChatSummary { ChatSummary(id: id, title: title, updated: updated) }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        updated = try c.decodeIfPresent(Double.self, forKey: .updated) ?? 0
+        messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+    }
+
+    var summary: ChatSummary { ChatSummary(id: id, title: title, updated: updated, pinned: pinned, archived: archived) }
 
     func merged(with other: Chat) -> Chat {
         var result = self
@@ -44,9 +145,13 @@ public struct Chat: Identifiable, Codable, Equatable, Sendable {
 
     func keepingImages(of local: Chat?) -> Chat {
         guard let local else { return self }
-        let images = Dictionary(local.messages.map { ($0.id, $0.images) }, uniquingKeysWith: { first, _ in first })
+        let kept = Dictionary(local.messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result = self
-        for index in result.messages.indices { result.messages[index].images = images[result.messages[index].id] ?? [] }
+        for index in result.messages.indices {
+            let old = kept[result.messages[index].id]
+            result.messages[index].images = old?.images ?? []
+            result.messages[index].files = old?.files ?? result.messages[index].files
+        }
         return result
     }
 }
@@ -54,6 +159,34 @@ public struct Chat: Identifiable, Codable, Equatable, Sendable {
 public struct ChatSummary: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var title: String
+    public var updated: Double
+    public var pinned: Bool
+    public var archived: Bool
+
+    public init(id: String, title: String, updated: Double, pinned: Bool = false, archived: Bool = false) {
+        self.id = id
+        self.title = title
+        self.updated = updated
+        self.pinned = pinned
+        self.archived = archived
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        updated = try c.decodeIfPresent(Double.self, forKey: .updated) ?? 0
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+    }
+}
+
+public struct ChatSearchHit: Identifiable, Equatable, Sendable {
+    public var id: String { chat + ":" + message }
+    public var chat: String
+    public var message: String
+    public var title: String
+    public var excerpt: String
     public var updated: Double
 }
 

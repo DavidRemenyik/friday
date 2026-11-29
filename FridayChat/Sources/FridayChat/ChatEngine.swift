@@ -80,6 +80,9 @@ public final class ChatEngine: ObservableObject {
     @Published public private(set) var replying = false
     @Published public private(set) var action = ""
     @Published public var failure: String?
+    @Published public var mode: ChatMode = ChatMode(rawValue: UserDefaults.standard.string(forKey: "chatMode") ?? "") ?? .thinking {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "chatMode") }
+    }
 
     private let turns: TurnTransport
     private let remote: () -> ContextClient?
@@ -112,10 +115,28 @@ public final class ChatEngine: ObservableObject {
                   persona: persona)
     }
 
-    public func send(_ text: String, images: [Data] = []) {
+    public var archived: [ChatSummary] { [] }
+
+    public func regenerate(_ id: String) {}
+
+    public func edit(_ id: String, to text: String) {}
+
+    public func showVersion(_ id: String, _ index: Int) {}
+
+    public func rate(_ id: String, _ value: Int) {}
+
+    public func rename(_ id: String, _ title: String) async {}
+
+    public func pin(_ id: String, _ on: Bool) async {}
+
+    public func archive(_ id: String, _ on: Bool) async {}
+
+    public func search(_ query: String) -> [ChatSearchHit] { [] }
+
+    public func send(_ text: String, images: [Data] = [], files: [ChatFile] = []) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !images.isEmpty else { return }
-        chat.messages.append(ChatMessage(role: .user, text: text, images: images.map { $0.base64EncodedString() }))
+        guard !text.isEmpty || !images.isEmpty || !files.isEmpty else { return }
+        chat.messages.append(ChatMessage(role: .user, text: text, images: images.map { $0.base64EncodedString() }, files: files))
         if chat.title.isEmpty { chat.title = String((text.isEmpty ? "Photo" : text).prefix(60)) }
         if replying {
             queued = true
