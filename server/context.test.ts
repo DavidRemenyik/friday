@@ -229,6 +229,17 @@ test("a signed-in device runs tools and keeps chats sealed, with a conflict when
   expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([]);
 });
 
+test("a device hands the Mac a task through the sealed inbox", async () => {
+  expect((await call("POST", "/v1/context/task", users.alice.id, { text: " " })).status).toBe(400);
+  expect((await call("POST", "/v1/context/task", users.alice.id, { text: "Open the walrus report" })).status).toBe(200);
+  const { items } = await (await call("GET", "/v1/context/inbox", users.alice.id)).json();
+  expect(items).toHaveLength(1);
+  expect(await alice.unseal(items[0].id, items[0].data)).toEqual({ tool: "friday_task", text: "Open the walrus report", at: seconds() });
+  expect(vault.dump()).not.toContain("walrus");
+  expect((await (await call("GET", "/v1/context/inbox", users.bob.id)).json()).items).toEqual([]);
+  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [items[0].id] })).status).toBe(200);
+});
+
 test("the fake store holds only ciphertext", () => {
   const stored = vault.dump();
   for (const plain of ["Zed", "Finnøy", "Kristian", "zebra", "Revenue", "dark mode", "Sara", "Europe/Oslo", "Ship cloud context"]) {

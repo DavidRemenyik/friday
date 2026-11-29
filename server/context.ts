@@ -693,6 +693,15 @@ export function contextService(config: ContextConfig) {
         throw error;
       }
     }
+    if (method === "POST" && path === "/v1/context/task") {
+      const input = parse(await readText(request, 16384));
+      const text = isObject(input) && typeof input.text === "string" ? input.text.trim() : "";
+      if (!text || text.length > 4000) return fail("Expected {text: what the Mac should do}", 400);
+      const id = `inbox:${crypto.randomUUID()}`;
+      const at = seconds();
+      await config.vault.deliver(current.user, { id, data: await seal(current.key, current.uid, id, { tool: "friday_task", text, at }) }, at);
+      return json({ ok: true });
+    }
     if (method === "GET" && path === "/v1/context/chats") {
       return json({ chats: rows(db, `SELECT substr(id,6) AS id,json_extract(json,'$.title') AS title,json_extract(json,'$.updated') AS updated
         FROM records WHERE id LIKE 'chat:%' ORDER BY updated DESC,id`) });
@@ -733,7 +742,7 @@ export function contextService(config: ContextConfig) {
     const user = hex(caller.uid);
     const route = `${request.method} ${path}`;
     if (path.startsWith("/v1/context/tokens")) return tokenRoutes(request, path, { ...caller, email });
-    if (path === "/v1/context/tool" || path.startsWith("/v1/context/chats")) return device(request, path, caller);
+    if (["/v1/context/tool", "/v1/context/task"].includes(path) || path.startsWith("/v1/context/chats")) return device(request, path, caller);
     if (["POST /v1/context/sync", "GET /v1/context/ids", "GET /v1/context/inbox", "POST /v1/context/inbox/ack"].includes(route) &&
         !await config.vault.key(user)) {
       return fail("Upload the vault key first", 409);
