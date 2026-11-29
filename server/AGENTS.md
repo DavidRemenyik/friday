@@ -11,7 +11,7 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 | Quota | `quota.ts` | `MemoryQuota` locally, `FirestoreQuota` (collection `fridayQuota`, TTL `deleteAfter`) on Cloud Run: abuse counters (`take`) and the per-user `<uid hash>-<day>-usage` document (`spent` microdollars, `spent`/`charge` with a Firestore increment) |
 | Invite requests and user invites | `quota.ts` `Invites` | `MemoryInvites` locally, `FirestoreInvites` on Cloud Run: `fridayInvites` (one document per email: `approved`, `invitedBy`, `joinedAt`) and `fridayInviters` (one per inviter: `sent` list); `grant` appends to `sent` and approves the invitee in one commit guarded by `updateTime` |
 | Browser sign-in page | `signin.ts` | Firebase Google + email link, CSP, no-store. With `?state=` it hands off to the app; without it it is the account page (also served as friday.vastveit.dev/account by the site Worker): Friday Cloud access, the DMG download (`download`), invites. It calls the gateway at the absolute `api` origin |
-| Tests | `gateway.test.ts` | local JWKS + fake Gemini upstream |
+| Tests | `gateway.test.ts`, `context.test.ts` | local JWKS + fake Gemini upstream; context service with memory stores, fake KMS and attestation, injected clock |
 | Deploy | `deploy.sh` | `gcloud run deploy --source`, service `friday-gateway`, europe-west1 (next to where Gemini serves Live for European users; Firestore stays in us-central1) |
 | Owner-only setup | `README.md` | GCP/Firestore/IAM/secret commands |
 | Swift client | `../Sources/Friday/Account.swift` | `request(_:body:)` builds `<gatewayURL>/v1/<path>`; `LiveSession.swift` opens `Account.liveRequest()` (`wss://<gateway>/v1/live`) |
@@ -41,11 +41,24 @@ Bun + TypeScript proxy on Cloud Run that lets signed-in users run Friday without
 - `gcloud run deploy --source` prompts to create the Artifact Registry repo unless `CLOUDSDK_CORE_DISABLE_PROMPTS=1` is set.
 - Resend refuses a domain-scoped key until that domain's status is exactly `verified` (`partially_verified` is not enough); deploying with such a key breaks every sign-in email. Check `resend domains get <id>` first.
 
+## CONTEXT SERVICE (`context.ts`)
+A second entry in this package: `contextService(config)` serves the Mac's encrypted cloud context (plan and wire contract: `../.omo/plans/cloud-context.md`). It runs as one container on a Confidential Space VM, not on Cloud Run; TLS terminates inside it.
+- Routes: `GET /v1/context/attest?nonce=` (no auth; `{token, publicKey, imageDigest}`, `eat_nonce` = [nonce, sha256 of the KMS key DER, sha256 of the TLS leaf SPKI]), and with a Firebase ID token plus the gateway's invite allowlist: `PUT /v1/context/key`, `DELETE /v1/context`, `POST /v1/context/sync`, `GET /v1/context/ids`, `GET /v1/context/inbox`, `POST /v1/context/inbox/ack`, `GET|POST /v1/context/tokens`, `DELETE /v1/context/tokens/<id>`, `GET /v1/context/audit`. Sync, ids and inbox answer 409 until a vault key is stored. `POST /mcp` (agent token, JSON-RPC as `MCPServer.swift`, the same 11 tools), OAuth 2.1 at `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize` (consent page, Google sign-in, read-only or read+write), `/oauth/token`.
+- Stores: `Vault` (`fridayVault/<sha256 uid>` wrapped key; `records`, `inbox`, `audit` subcollections, doc ids are base64url record ids, data is ciphertext, TTL `deleteAfter`), `Grants` (`fridayAgentTokens/<sha256 token>`: agent tokens, OAuth codes, access and refresh tokens; TTL `deleteAfter`), `Clients` (`fridayOAuthClients`). Memory fakes for tests and local runs.
+- The vault key is unwrapped by KMS on first use; records are opened into a per-user `:memory:` SQLite FTS5 index, dropped after 30 min idle. Sync updates a loaded index but never loads one. Records past `deleteAfter` are dropped from the index and the store before any tool reads.
+- Tool semantics copy the Swift side: recall = OR-prefix over memories, top 8; search_activity = AND over snapshots and chronicle; chronicle periods use `meta.timeZone`/`meta.weekStart` (Foundation numbering, default UTC and 2 = Monday); time_report reads `time:<range>` only while `computed` falls in the same period; friday_remember seals an `inbox:<uuid>` item and needs a write token.
+- Env (VM metadata `tee-env-*`): `CONTEXT_HOST`, `FIREBASE_PROJECT_ID`, `FIRESTORE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `OWNER_EMAILS`, `KMS_KEY_VERSION`, `WIP_PROVIDER`, optional `ACME_EMAIL`, `ACME_DIRECTORY`. Production listens on 80 (ACME http-01, redirect) and 443 (Let's Encrypt cert issued in memory at boot, renewed at two thirds of its lifetime, account and cert keys never leave memory).
+- Local: `CONTEXT_LOCAL=1 PORT=8787 bun context.ts`: plain HTTP, `Authorization: Bearer test:<uid>:<email>` (every email approved), fake attestation signer with `GET /test/jwks`, fake KMS (RSA-OAEP-3072), memory stores; the third nonce is sha256 of nothing. `CONTEXT_DIGEST` sets the fake image digest.
+- Deploy: `deploy-context.sh` (owner only) builds `Dockerfile.context` for linux/amd64, pushes to `europe-west1-docker.pkg.dev/friday-voice-tvomt/friday/context`, appends the digest to `../scripts/context-digests.txt`, rewrites the pool provider's condition to the digests in that file, then creates or updates and resets VM `friday-context`. Commit the digests file and rebuild the app afterwards.
+- Anti-patterns: never log record data, tokens or arguments (`tee.launch_policy.log_redirect=always` sends stdout to Cloud Logging); never proxy `context.friday.vastveit.dev` through Cloudflare (TLS must end in the TEE); record ids are stored in plain, so keep anything sensitive inside the sealed data.
+
 ## COMMANDS
 ```bash
 cd server && bun test
 cd server && bun index.ts           # local, HOST 127.0.0.1, PORT 8080
+cd server && CONTEXT_LOCAL=1 bun context.ts   # local context service, PORT 8787
 server/deploy.sh                    # owner only
+server/deploy-context.sh            # owner only: context service on Confidential Space
 bun server/invite.ts a@b.com        # owner only: approve and email an invite
 bun server/invite.ts --list         # who is waiting
 ```

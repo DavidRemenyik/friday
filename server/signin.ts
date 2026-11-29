@@ -5,8 +5,8 @@ export type FirebaseConfig = {
 };
 
 export const download = "https://friday.vastveit.dev/download/Friday.dmg";
-const font = `data:font/woff2;base64,${Buffer.from(await Bun.file(new URL("./Doto-latin.woff2", import.meta.url)).arrayBuffer()).toString("base64")}`;
-const eyes = `<svg viewBox="0 0 29 29" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>`;
+export const font = `data:font/woff2;base64,${Buffer.from(await Bun.file(new URL("./Doto-latin.woff2", import.meta.url)).arrayBuffer()).toString("base64")}`;
+export const eyes = `<svg viewBox="0 0 29 29" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>`;
 
 export function signInPage(config: FirebaseConfig, api: string) {
   const nonce = crypto.randomUUID();

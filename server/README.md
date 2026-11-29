@@ -64,6 +64,54 @@ gcloud run services describe friday-gateway --region="$REGION" --project="$PROJE
 
 The deploying principal needs permission to deploy Cloud Run source and act as the runtime service account. After deploying, add the gateway **hostname** in Firebase Authentication → Settings → Authorized domains for email links and Google sign-in. Set the app's `gatewayURL` to the HTTPS origin and `firebaseAPIKey` to the public Firebase web key (or provide `FirebaseAPIKey` in Info.plist). Never give the Gemini key to the app. Start and finish the browser sign-in on the same Mac with Friday running; the in-memory callback nonce expires after 30 minutes.
 
+## Context service (owner-approved setup only)
+
+The encrypted cloud context (`context.ts`) runs on a Confidential Space VM. Its vault-wrapping key can only be used by a workload whose attestation shows the production Confidential Space image, debugging disabled since boot, and an image digest listed in `scripts/context-digests.txt`. Run once, after approval:
+
+```bash
+PROJECT=friday-voice-tvomt
+REGION=europe-west1
+NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
+gcloud services enable compute.googleapis.com confidentialcomputing.googleapis.com cloudkms.googleapis.com \
+  iamcredentials.googleapis.com sts.googleapis.com artifactregistry.googleapis.com --project="$PROJECT"
+gcloud artifacts repositories create friday --repository-format=docker --location="$REGION" --project="$PROJECT"
+
+gcloud kms keyrings create friday --location="$REGION" --project="$PROJECT"
+gcloud kms keys create friday-vault-wrap --keyring=friday --location="$REGION" --project="$PROJECT" \
+  --purpose=asymmetric-encryption --default-algorithm=rsa-decrypt-oaep-3072-sha256 --protection-level=software
+
+gcloud iam workload-identity-pools create friday-context --location=global --project="$PROJECT"
+gcloud iam workload-identity-pools providers create-oidc attestation-verifier --location=global \
+  --workload-identity-pool=friday-context --project="$PROJECT" \
+  --issuer-uri=https://confidentialcomputing.googleapis.com/ --allowed-audiences=https://sts.googleapis.com \
+  --attribute-mapping="google.subject=assertion.sub" \
+  --attribute-condition="assertion.swname == 'CONFIDENTIAL_SPACE' && assertion.dbgstat == 'disabled-since-boot' && assertion.submods.container.image_digest in ['sha256:none']"
+POOL="principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/friday-context/*"
+for ROLE in roles/cloudkms.cryptoKeyDecrypter roles/cloudkms.publicKeyViewer; do
+  gcloud kms keys add-iam-policy-binding friday-vault-wrap --keyring=friday --location="$REGION" --project="$PROJECT" \
+    --member="$POOL" --role="$ROLE"
+done
+
+gcloud iam service-accounts create friday-context --project="$PROJECT"
+VM_SA="friday-context@$PROJECT.iam.gserviceaccount.com"
+for ROLE in roles/datastore.user roles/logging.logWriter roles/confidentialcomputing.workloadUser; do
+  gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$VM_SA" --role="$ROLE"
+done
+gcloud artifacts repositories add-iam-policy-binding friday --location="$REGION" --project="$PROJECT" \
+  --member="serviceAccount:$VM_SA" --role=roles/artifactregistry.reader
+
+for GROUP in records inbox audit fridayAgentTokens; do
+  gcloud firestore fields ttls update deleteAfter --collection-group="$GROUP" --database='(default)' --enable-ttl --project="$PROJECT"
+done
+
+gcloud compute addresses create friday-context --region="$REGION" --project="$PROJECT"
+gcloud compute firewall-rules create friday-context-web --project="$PROJECT" --network=default \
+  --direction=INGRESS --allow=tcp:80,tcp:443 --target-tags=friday-context --source-ranges=0.0.0.0/0
+gcloud compute addresses describe friday-context --region="$REGION" --project="$PROJECT" --format='value(address)'
+```
+
+The service account gets no KMS role: only the attested workload (the pool principal) can decrypt or read the key. Point `context.friday.vastveit.dev` at the static address with a DNS-only (grey cloud) A record on Cloudflare, since a proxied record would end TLS outside the TEE. Add `context.friday.vastveit.dev` to Firebase Authentication's authorized domains so the OAuth consent page can sign in. Deny Firebase clients access to `fridayVault`, `fridayAgentTokens` and `fridayOAuthClients` in the Firestore rules. Then deploy with `server/deploy-context.sh`; it rewrites the provider's attribute condition to the digests in `scripts/context-digests.txt` on every run, so remove a digest there (and deploy) to stop that image from unwrapping keys. The VM's first boot issues the certificate; check `gcloud compute instances get-serial-port-output friday-context` or Cloud Logging, then `curl "https://context.friday.vastveit.dev/v1/context/attest?nonce=$(head -c32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"`.
+
 ## Protocol sources
 
 - Live `gemini-3.8-live`: [ephemeral token guide](https://aistudio.google.com/docs/live-api/ephemeral-tokens), [Live wire reference](https://aistudio.google.com/api-reference/live), [v1beta REST discovery](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta). The REST `AuthToken` schema uses `bidiGenerateContentSetup` and a `fieldMask` for the SDK's `liveConnectConstraints`; it locks model and audio modality while leaving voice, tools, and resumption handles client-settable. WebSocket: `v1beta` `BidiGenerateContentConstrained`, `access_token` query parameter. The current guide specifies `v1beta` for ephemeral tokens, not the older `v1alpha` endpoint.

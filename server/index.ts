@@ -7,7 +7,7 @@ import type { Mail } from "./email";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 
-const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
+export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
