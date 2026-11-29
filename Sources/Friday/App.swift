@@ -210,7 +210,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static func eyes(awake: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { rect in
             let eyes = NSBezierPath()
-            for x in [5.4, 11.2] { eyes.appendOval(in: NSRect(x: x, y: 4.5, width: 3.4, height: 7)) }
+            let eye = [".###.", "##..#", "##..#", "#####", "#####", "#####", ".###."]
+            for (left, top) in [(4.3, 11.9), (10.5, 12.8)] {
+                for (row, line) in eye.enumerated() {
+                    for (col, dot) in line.enumerated() where dot == "#" {
+                        eyes.appendOval(in: NSRect(x: left + Double(col) * 1.1, y: top - Double(row) * 1.1, width: 0.95, height: 0.95))
+                    }
+                }
+            }
             let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1.5), xRadius: 6.5, yRadius: 6.5)
             if awake {
                 pill.append(eyes)
