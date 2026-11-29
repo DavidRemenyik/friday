@@ -204,6 +204,29 @@ test("friday_remember needs write scope and lands sealed in the inbox", async ()
   expect(events.map((event: any) => event.at)).toEqual(events.map((event: any) => event.at).toSorted((a: number, b: number) => b - a));
 });
 
+test("a signed-in device runs tools and keeps chats sealed, with a conflict when another device wrote first", async () => {
+  const today = await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_today", arguments: {} });
+  expect((await today.json()).today[0].text).toBe("Ship cloud context");
+  expect((await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_recall", arguments: {} })).status).toBe(400);
+  expect((await call("GET", "/v1/context/chats", "test:dave-uid:alice@example.com")).status).toBe(409);
+  const id = "3f1c0c52-6a51-4c0e-9a57-0c7d2f4b8a11";
+  const first = { title: "Pelican trip", updated: 100, messages: [{ id: "m1", role: "user", text: "Plan the pelican trip" }] };
+  expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, first)).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([{ id, title: "Pelican trip", updated: 100 }]);
+  expect(await (await call("GET", `/v1/context/chats/${id}`, users.alice.id)).json()).toEqual(first);
+  const stale = await call("PUT", `/v1/context/chats/${id}`, users.alice.id, { ...first, updated: 200, base: 50 });
+  expect(stale.status).toBe(409);
+  expect((await stale.json()).chat).toEqual(first);
+  expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, { ...first, updated: 200, base: 100 })).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/ids", users.alice.id)).json()).ids).toContain(`chat:${id}`);
+  expect(vault.dump()).not.toContain("Pelican");
+  expect((await (await call("GET", "/v1/context/chats", users.bob.id)).json()).chats).toEqual([]);
+  expect((await call("GET", `/v1/context/chats/${id}`, users.bob.id)).status).toBe(404);
+  expect((await call("PUT", "/v1/context/chats/not-an-id", users.alice.id, first)).status).toBe(404);
+  expect((await call("DELETE", `/v1/context/chats/${id}`, users.alice.id)).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([]);
+});
+
 test("the fake store holds only ciphertext", () => {
   const stored = vault.dump();
   for (const plain of ["Zed", "Finnøy", "Kristian", "zebra", "Revenue", "dark mode", "Sara", "Europe/Oslo", "Ship cloud context"]) {

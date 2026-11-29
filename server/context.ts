@@ -171,6 +171,9 @@ const toolSchema = (tool: Tool) => ({
     additionalProperties: false,
   },
 });
+const validArguments = (tool: Tool, args: unknown): args is Record<string, string> =>
+  isObject(args) && Object.entries(args).every(([key, value]) => tool.fields?.[key] !== undefined && typeof value === "string") &&
+  (tool.required ?? []).every((key) => typeof args[key] === "string" && (args[key] as string).trim() !== "");
 
 type Cell = string | number | null;
 type Row = Record<string, unknown>;
@@ -308,7 +311,8 @@ async function unseal(key: CryptoKey, uid: string, id: string, data: string): Pr
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
-const recordShape = /^(meta|core|profile|today|(memory|wiki|snapshot|time|chronicle):[^\x00-\x1f]{1,200})$/;
+const recordShape = /^(meta|core|profile|today|(memory|wiki|snapshot|time|chronicle|chat):[^\x00-\x1f]{1,200})$/;
+const chatPath = /^\/v1\/context\/chats\/([0-9a-f-]{36})$/;
 
 export function contextService(config: ContextConfig) {
   const now = config.now ?? Date.now;
@@ -410,7 +414,7 @@ export function contextService(config: ContextConfig) {
     return within.filter((row) => row.level === "day" || !days.has(startOfDay(Number(row.period_key))));
   };
 
-  const run = async (grant: Grant, name: string, args: Readonly<Record<string, string>>): Promise<Row> => {
+  const run = async (grant: Pick<Grant, "uid" | "name">, name: string, args: Readonly<Record<string, string>>): Promise<Row> => {
     const current = await session(grant.uid);
     const db = current.db;
     const calendar = () => calendarOf(recordOf(db, "meta"));
@@ -549,13 +553,10 @@ export function contextService(config: ContextConfig) {
     if (!tool) return failure(id, -32602, "Missing or unknown tool name");
     if (!permitted(grant, tool.name)) return failure(id, -32602, `This token cannot use ${tool.name}`);
     const args = params.arguments ?? {};
-    if (!isObject(args) || !Object.entries(args).every(([key, value]) => tool.fields?.[key] !== undefined && typeof value === "string") ||
-        !(tool.required ?? []).every((key) => typeof args[key] === "string" && (args[key] as string).trim() !== "")) {
-      return failure(id, -32602, `Invalid arguments for ${tool.name}`);
-    }
+    if (!validArguments(tool, args)) return failure(id, -32602, `Invalid arguments for ${tool.name}`);
     let payload: Row;
     try {
-      const result = await run(grant, tool.name, args as Record<string, string>);
+      const result = await run(grant, tool.name, args);
       payload = { content: [{ type: "text", text: JSON.stringify(result) }], ...(modern ? { structuredContent: result } : {}) };
     } catch (error) {
       if (!(error instanceof ContextError)) console.error(`context: ${tool.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -669,6 +670,59 @@ export function contextService(config: ContextConfig) {
     return json({ ok: true });
   };
 
+  const device = async (request: Request, path: string, caller: Caller) => {
+    let current: Session;
+    try {
+      current = await session(caller.uid);
+    } catch (error) {
+      if (error instanceof ContextError) return fail(error.message, 409);
+      throw error;
+    }
+    const { db } = current;
+    const method = request.method;
+    if (method === "POST" && path === "/v1/context/tool") {
+      const input = parse(await readText(request, 65536));
+      const tool = isObject(input) ? tools.find((candidate) => candidate.name === input.name) : undefined;
+      const args = isObject(input) ? input.arguments ?? {} : null;
+      if (!tool || !validArguments(tool, args)) return fail("Expected {name: tool name, arguments: {string fields}}", 400);
+      try {
+        return json(await run({ uid: caller.uid, name: "Friday on iPhone" }, tool.name, args));
+      } catch (error) {
+        if (error instanceof ContextError) return fail(error.message, 400);
+        throw error;
+      }
+    }
+    if (method === "GET" && path === "/v1/context/chats") {
+      return json({ chats: rows(db, `SELECT substr(id,6) AS id,json_extract(json,'$.title') AS title,json_extract(json,'$.updated') AS updated
+        FROM records WHERE id LIKE 'chat:%' ORDER BY updated DESC,id`) });
+    }
+    const id = chatPath.exec(path)?.[1];
+    if (!id) return fail("Not found", 404);
+    const record = `chat:${id}`;
+    const stored = recordOf(db, record);
+    if (method === "GET") return isObject(stored) ? json(stored) : fail("No such chat", 404);
+    if (method === "DELETE") {
+      await config.vault.apply(current.user, [], [record]);
+      unindex(db, record);
+      return json({ ok: true });
+    }
+    if (method !== "PUT") return fail("Not found", 404);
+    const text = await readText(request, 700_000);
+    if (text === null) return fail("Chats are limited to 700 KB", 413);
+    const input = parse(text);
+    if (!isObject(input) || typeof input.title !== "string" || input.title.length > 200 || typeof input.updated !== "number" ||
+        !Number.isFinite(input.updated) || !Array.isArray(input.messages) || input.messages.length > 2000 || !input.messages.every(isObject)) {
+      return fail("Expected {title, updated, messages: [objects], base}", 400);
+    }
+    if (isObject(stored) && stored.updated !== input.base) {
+      return json({ error: { message: "This chat changed on another device" }, chat: stored }, 409);
+    }
+    const chat = { title: input.title, updated: input.updated, messages: input.messages };
+    await config.vault.apply(current.user, [{ id: record, data: await seal(current.key, current.uid, record, chat) }], []);
+    index(db, record, chat);
+    return json({ ok: true });
+  };
+
   const signedIn = async (request: Request, path: string) => {
     const caller = await config.verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
@@ -678,6 +732,7 @@ export function contextService(config: ContextConfig) {
     const user = hex(caller.uid);
     const route = `${request.method} ${path}`;
     if (path.startsWith("/v1/context/tokens")) return tokenRoutes(request, path, { ...caller, email });
+    if (path === "/v1/context/tool" || path.startsWith("/v1/context/chats")) return device(request, path, caller);
     if (["POST /v1/context/sync", "GET /v1/context/ids", "GET /v1/context/inbox", "POST /v1/context/inbox/ack"].includes(route) &&
         !await config.vault.key(user)) {
       return fail("Upload the vault key first", 409);
