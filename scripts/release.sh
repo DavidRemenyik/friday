@@ -16,8 +16,13 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
-if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
-    echo "No notary profile '$PROFILE'. Create it once with:"
+if [ -n "${FRIDAY_NOTARY_KEY:-}" ]; then
+    NOTARY=(--key "$FRIDAY_NOTARY_KEY" --key-id "$FRIDAY_NOTARY_KEY_ID" --issuer "$FRIDAY_NOTARY_ISSUER")
+else
+    NOTARY=(--keychain-profile "$PROFILE")
+fi
+if ! xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1; then
+    echo "Notary credentials don't work. Set FRIDAY_NOTARY_KEY, FRIDAY_NOTARY_KEY_ID and FRIDAY_NOTARY_ISSUER, or create the profile '$PROFILE' once with:"
     echo "  xcrun notarytool store-credentials $PROFILE --key <AuthKey_ID.p8> --key-id <KEY_ID> --issuer <ISSUER_ID>"
     exit 1
 fi
@@ -35,7 +40,7 @@ hdiutil create -volname Friday -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev
 rm -rf "$STAGE"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
-xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait
 xcrun stapler staple "$DMG"
 xcrun stapler staple "$APP"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
