@@ -1,0 +1,95 @@
+import { exportJWK, generateKeyPair, SignJWT } from "../../server/node_modules/jose";
+import { gateway, firebaseVerifier } from "../../server/index";
+import { contextService, localAttestor, localKMS, MemoryClients, MemoryGrants, MemoryVault } from "../../server/context";
+import { MemoryInvites, MemoryQuota } from "../../server/quota";
+
+const projectId = "friday-local";
+const keys = await generateKeyPair("RS256");
+const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
+const now = Math.floor(Date.now() / 1000);
+const token = await new SignJWT({ auth_time: now, email: "qa@example.com", email_verified: true })
+  .setProtectedHeader({ alg: "RS256", kid: "local" }).setIssuedAt(now).setIssuer(`https://securetoken.google.com/${projectId}`)
+  .setAudience(projectId).setSubject("qa-uid").setExpirationTime(now + 6 * 3600).sign(keys.privateKey);
+
+const answer = `## Your day\n\nYou have **two things** on Today, and one is done.\n\n- Ship the iPhone app\n- ~~Book the ferry~~\n\n| Item | State |\n|---|---|\n| iPhone app | open |\n| Ferry | done |\n\n\`\`\`swift\nlet friday = "on your phone"\nprint(friday)\n\`\`\`\n\n> Saved on your Mac, read from here.`;
+const long = answer + "\n\n" +
+  Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1}: Friday keeps one memory for the Mac and the phone, so a long answer like this one should scroll smoothly while it streams.`).join("\n\n");
+const encoder = new TextEncoder();
+const sse = (value: unknown) => encoder.encode(`data: ${JSON.stringify(value)}\r\n\r\n`);
+const upstream = Bun.serve({
+  hostname: "127.0.0.1", port: 8800, idleTimeout: 120,
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/jwks") return Response.json({ keys: [jwk] });
+    const body = await request.json() as any;
+    const last = body.contents.at(-1);
+    const asked = (last.parts ?? []).map((part: any) => part.text ?? "").join(" ").toLowerCase();
+    const called = (last.parts ?? []).some((part: any) => part.functionResponse);
+    return new Response(new ReadableStream({
+      async start(controller) {
+        if (!called && asked.includes("today")) {
+          controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "friday_today", args: {} } }] } }] }));
+        } else {
+          const text = asked.includes("short") ? "Short answer: **yes**." : asked.includes("long") ? long : answer;
+          for (let at = 0; at < text.length; at += 24) {
+            controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ text: text.slice(at, at + 24) }] } }] }));
+            await Bun.sleep(Number(process.env.CHUNK_MS ?? 25));
+          }
+        }
+        controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
+        controller.close();
+      },
+    }), { headers: { "content-type": "text/event-stream" } });
+  },
+});
+const jwksURL = new URL("/jwks", upstream.url);
+const invites = new MemoryInvites();
+invites.approvals.add("qa@example.com");
+const firebase = { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId };
+Bun.serve({
+  hostname: "127.0.0.1", port: 8801, idleTimeout: 120,
+  ...gateway({
+    firebase, jwksURL, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 3, budget: 3_000_000,
+    limits: { invite: 5, email: 5, emailCaller: 20 }, apiKey: "test-value",
+    upstream: Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
+      { preconnect: fetch.preconnect }),
+  }),
+});
+const base = "http://127.0.0.1:8802";
+const kms = await localKMS();
+const attestor = await localAttestor(`sha256:${"a".repeat(64)}`);
+const service = contextService({
+  base, firebase, verify: firebaseVerifier(projectId, jwksURL), invites, owners: new Set(), vault: new MemoryVault(),
+  grants: new MemoryGrants(), clients: new MemoryClients(), kms, attest: attestor.attest, tls: () => "",
+});
+Bun.serve({ hostname: "127.0.0.1", port: 8802, idleTimeout: 120, fetch: service.fetch });
+
+const call = (method: string, path: string, body?: unknown) => fetch(base + path, {
+  method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const key = await crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)), "AES-GCM", true, ["encrypt"]);
+const { publicKey } = await (await fetch(`${base}/v1/context/attest?nonce=${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`)).json() as any;
+const rsa = await crypto.subtle.importKey("spki", Buffer.from(publicKey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64"),
+  { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+const wrapped = Buffer.from(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsa, await crypto.subtle.exportKey("raw", key))).toString("base64");
+console.log("key", (await call("PUT", "/v1/context/key", { wrapped })).status);
+const seal = async (id: string, value: unknown) => {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: encoder.encode(`qa-uid|${id}`) }, key, encoder.encode(JSON.stringify(value)));
+  return { id, data: Buffer.concat([iv, new Uint8Array(sealed)]).toString("base64") };
+};
+const records: Record<string, unknown> = {
+  meta: { timeZone: "Europe/Oslo", weekStart: 2, synced: now },
+  core: { text: "Kristian builds Friday, a voice assistant for the Mac, from Finnøy." },
+  profile: { text: "Kristian is a developer on Finnøy. He likes short answers and the Zed editor." },
+  today: { items: [{ id: "t1", text: "Ship the iPhone app", done: false }, { id: "t2", text: "Book the ferry", done: true }] },
+  "memory:1": { id: 1, kind: "preference", text: "Kristian prefers the Zed editor", created: now - 3600 },
+  "memory:2": { id: 2, kind: "fact", text: "Kristian lives on Finnøy", created: now - 7200 },
+  "wiki:friday": { slug: "friday", name: "Friday", type: "project", summary: "The Mac voice assistant Kristian builds.",
+    facts: [{ date: "2026-11-29", text: "Getting an iPhone app" }], snapshot_ids: [], updated: now },
+  [`chronicle:day:${now}`]: { level: "day", period_key: now - (now % 86400) - 3600, summary_text: "Worked on Friday's iPhone app and the shared chat." },
+};
+console.log("sync", (await call("POST", "/v1/context/sync", { upserts: await Promise.all(Object.entries(records).map(([id, value]) => seal(id, value))), deletes: [] })).status);
+await Bun.write(process.env.TOKEN_FILE ?? `${import.meta.dir}/token.txt`, token);
+console.log("READY");

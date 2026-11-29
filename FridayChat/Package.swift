@@ -1,0 +1,10 @@
+// swift-tools-version:6.1
+import PackageDescription
+
+let package = Package(
+    name: "FridayChat",
+    platforms: [.macOS(.v14), .iOS(.v17)],
+    products: [.library(name: "FridayChat", targets: ["FridayChat"])],
+    targets: [.target(name: "FridayChat")],
+    swiftLanguageModes: [.v5]
+)
