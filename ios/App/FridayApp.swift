@@ -287,6 +287,12 @@ struct ChatScreen: View {
                 onStop: engine.stop
             )
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { value in
+                guard value.translation.height > 40, value.translation.height > abs(value.translation.width) else { return }
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

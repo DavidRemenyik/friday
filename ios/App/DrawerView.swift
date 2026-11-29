@@ -46,12 +46,12 @@ struct DrawerContainer<Main: View, Drawer: View>: View {
                     .shadow(color: .black.opacity(0.14 * progress), radius: 16, x: 4, y: 0)
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                DragGesture(minimumDistance: 16, coordinateSpace: .global)
                     .onChanged { value in
                         let horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.2
                         if !dragging {
                             guard horizontal else { return }
-                            if !isOpen && value.startLocation.x <= 36 && value.translation.width > 0 {
+                            if !isOpen && value.translation.width > 0 && !startsOnSideScroller(value.startLocation) {
                                 dragging = true
                             } else if isOpen && value.translation.width < 0 {
                                 dragging = true
@@ -73,6 +73,16 @@ struct DrawerContainer<Main: View, Drawer: View>: View {
             )
             .animation(dragging ? nil : .spring(response: 0.28, dampingFraction: 0.88), value: isOpen)
         }
+    }
+
+    private func startsOnSideScroller(_ point: CGPoint) -> Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        var view = window?.hitTest(point, with: nil)
+        while let current = view {
+            if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 { return true }
+            view = current.superview
+        }
+        return false
     }
 }
 
