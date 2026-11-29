@@ -680,6 +680,7 @@ export function contextService(config: ContextConfig) {
     }
     const { db } = current;
     const method = request.method;
+    if (method === "GET" && path === "/v1/context/tool") return json({ tools: tools.map(toolSchema) });
     if (method === "POST" && path === "/v1/context/tool") {
       const input = parse(await readText(request, 65536));
       const tool = isObject(input) ? tools.find((candidate) => candidate.name === input.name) : undefined;

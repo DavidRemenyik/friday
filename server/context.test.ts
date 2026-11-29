@@ -208,6 +208,8 @@ test("a signed-in device runs tools and keeps chats sealed, with a conflict when
   const today = await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_today", arguments: {} });
   expect((await today.json()).today[0].text).toBe("Ship cloud context");
   expect((await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_recall", arguments: {} })).status).toBe(400);
+  const listed = (await (await call("GET", "/v1/context/tool", users.alice.id)).json()).tools;
+  expect(listed.find((entry: any) => entry.name === "friday_recall").inputSchema.required).toEqual(["query"]);
   expect((await call("GET", "/v1/context/chats", "test:dave-uid:alice@example.com")).status).toBe(409);
   const id = "3f1c0c52-6a51-4c0e-9a57-0c7d2f4b8a11";
   const first = { title: "Pelican trip", updated: 100, messages: [{ id: "m1", role: "user", text: "Plan the pelican trip" }] };
