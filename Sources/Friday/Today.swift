@@ -37,6 +37,12 @@ final class Today {
     private var tracking = false
     private let queue = SerialQueue()
 
+    nonisolated static func storedEntries() -> [Any] {
+        guard let data = try? Data(contentsOf: Config.home.appendingPathComponent("today.json")),
+              let value = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        return (value as? JSON)?["entries"] as? [Any] ?? []
+    }
+
     private init(file: URL) {
         self.file = file
         store = (try? JSONDecoder().decode(Store.self, from: Data(contentsOf: file))) ?? Store()

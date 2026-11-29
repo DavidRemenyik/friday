@@ -156,14 +156,7 @@ final class MCPServer {
         case "friday_core_memory":
             return ["core": Memory.shared.core]
         case "friday_today":
-            let url = Config.home.appendingPathComponent("today.json")
-            let data: Data
-            do { data = try Data(contentsOf: url) }
-            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return ["today": [JSON]()] }
-            guard let list = try JSONSerialization.jsonObject(with: data) as? [JSON] else {
-                throw FridayError("today.json must contain an array of objects")
-            }
-            return ["today": list]
+            return ["today": Today.storedEntries()]
         case "friday_wiki":
             let page = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).isEmpty ? "wiki_search" : "wiki_page"
             guard let result = await Personal.runTool(page, args) else { throw FridayError("Unknown tool \(name)") }
