@@ -1,6 +1,10 @@
 import Foundation
 
-public struct TurnStream: Sendable {
+public protocol TurnTransport: Sendable {
+    func events(model: String, body: Data) -> AsyncThrowingStream<Data, Error>
+}
+
+public struct TurnStream: TurnTransport {
     let account: ChatAccount
     let session: URLSession
 

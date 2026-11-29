@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 public protocol ChatTools {
     func declarations() async -> [[String: Any]]
-    func label(_ name: String) -> String
+    func label(_ name: String, _ arguments: [String: Any]) -> String
     func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any]
 }
 
@@ -34,7 +34,7 @@ public final class ContextTools: ChatTools {
         return cached
     }
 
-    public func label(_ name: String) -> String {
+    public func label(_ name: String, _ arguments: [String: Any]) -> String {
         switch name {
         case "friday_recall", "friday_core_memory": "Checking memory"
         case "friday_remember": "Saving to memory"
@@ -65,36 +65,51 @@ public final class ChatEngine: ObservableObject {
     @Published public private(set) var action = ""
     @Published public var failure: String?
 
-    private let turns: TurnStream
-    private let context: ContextClient
+    private let turns: TurnTransport
+    private let remote: () -> ContextClient?
     private let tools: ChatTools
     private let persona: () -> String
     private let model: String
     private var store: ChatStore
     private var work: Task<Void, Never>?
-    private var replyID: String?
+    public private(set) var replyID: String?
     private var pending = ""
     private var flushing: Task<Void, Never>?
+    private var queued = false
+    private var context: ContextClient? { remote() }
 
-    public init(account: ChatAccount, folder: URL, tools: ChatTools? = nil, model: String = "gemini-4-hydrogen",
-                persona: @escaping () -> String) {
-        let context = ContextClient(account: account)
-        turns = TurnStream(account: account)
-        self.context = context
-        self.tools = tools ?? ContextTools(context: context)
+    public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String = "gemini-4-hydrogen",
+                context: @escaping () -> ContextClient?, persona: @escaping () -> String) {
+        self.turns = turns
+        remote = context
+        self.tools = tools
         self.persona = persona
         self.model = model
         store = ChatStore(folder: folder)
         summaries = store.summaries
     }
 
+    public convenience init(account: ChatAccount, folder: URL, persona: @escaping () -> String) {
+        let context = ContextClient(account: account)
+        self.init(folder: folder, turns: TurnStream(account: account), tools: ContextTools(context: context), context: { context },
+                  persona: persona)
+    }
+
     public func send(_ text: String, images: [Data] = []) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !replying, !text.isEmpty || !images.isEmpty else { return }
-        failure = nil
+        guard !text.isEmpty || !images.isEmpty else { return }
         chat.messages.append(ChatMessage(role: .user, text: text, images: images.map { $0.base64EncodedString() }))
-        let contents = contents()
         if chat.title.isEmpty { chat.title = String((text.isEmpty ? "Photo" : text).prefix(60)) }
+        if replying {
+            queued = true
+            return
+        }
+        answer()
+    }
+
+    private func answer() {
+        failure = nil
+        let contents = contents()
         let reply = ChatMessage(role: .friday, text: "")
         chat.messages.append(reply)
         replyID = reply.id
@@ -103,6 +118,7 @@ public final class ChatEngine: ObservableObject {
     }
 
     public func stop() {
+        queued = false
         work?.cancel()
     }
 
@@ -123,7 +139,7 @@ public final class ChatEngine: ObservableObject {
             opened.updated = summary.updated
         }
         chat = opened
-        guard let remote = try? await context.chat(id), chat.id == id, !replying else { return }
+        guard let remote = try? await context?.chat(id), chat.id == id, !replying else { return }
         let entry = store.entries[id]
         if entry?.dirty == true, let local {
             let merged = local.merged(with: remote)
@@ -142,11 +158,11 @@ public final class ChatEngine: ObservableObject {
         store.delete(id)
         summaries = store.summaries
         if chat.id == id { newChat() }
-        try? await context.delete(id)
+        try? await context?.delete(id)
     }
 
     public func refresh() async {
-        guard let remote = try? await context.chats() else { return }
+        guard let remote = try? await context?.chats() else { return }
         let listed = Set(remote.map(\.id))
         for summary in remote {
             let entry = store.entries[summary.id]
@@ -226,7 +242,7 @@ public final class ChatEngine: ObservableObject {
                 for call in calls {
                     try Task.checkCancellation()
                     let name = call["name"] as? String ?? ""
-                    action = tools.label(name)
+                    action = tools.label(name, call["args"] as? [String: Any] ?? [:])
                     if let index = chat.messages.lastIndex(where: { $0.id == replyID }), chat.messages[index].actions.last != action {
                         chat.messages[index].actions.append(action)
                     }
@@ -236,7 +252,7 @@ public final class ChatEngine: ObservableObject {
                 }
                 contents.append(["role": "user", "parts": responses])
                 action = ""
-                if chat.messages.last?.text.isEmpty == false { write("\n\n") }
+                if chat.messages.last(where: { $0.id == replyID })?.text.isEmpty == false { write("\n\n") }
             }
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
@@ -253,10 +269,16 @@ public final class ChatEngine: ObservableObject {
         chat.updated = Date().timeIntervalSince1970
         store.put(chat, base: store.entries[chat.id]?.base, dirty: true)
         summaries = store.summaries
-        await push(chat)
+        if queued {
+            queued = false
+            answer()
+        } else {
+            await push(chat)
+        }
     }
 
     private func push(_ unsent: Chat) async {
+        guard let context else { return }
         var unsent = unsent
         for _ in 0..<2 {
             do {

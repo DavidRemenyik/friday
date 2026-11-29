@@ -14,7 +14,7 @@ public struct ThreadView: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(engine.chat.messages) { message in
                         MessageRow(message: message,
-                                   working: engine.replying && message.id == engine.chat.messages.last?.id ? engine.action : nil)
+                                   working: message.id == engine.replyID ? engine.action : nil)
                             .equatable()
                     }
                     if let failure = engine.failure {
