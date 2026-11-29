@@ -17,6 +17,8 @@ public struct ComposerView: View {
     let onStop: () -> Void
     @FocusState private var focused: Bool
 
+    public static let focus = Notification.Name("FridayComposerFocus")
+
     public init(text: Binding<String>, replying: Bool, attachments: Int = 0, onAttach: (() -> Void)? = nil,
                 onSend: @escaping () -> Void, onStop: @escaping () -> Void) {
         _text = text
@@ -103,6 +105,7 @@ public struct ComposerView: View {
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     .focused($focused)
+                    .onReceive(NotificationCenter.default.publisher(for: Self.focus)) { focused = $0.object as? Bool ?? true }
                     .padding(.vertical, 8)
                     .padding(.leading, hasPlusMenu || onAttach != nil ? 4 : 10)
                     .onSubmit {

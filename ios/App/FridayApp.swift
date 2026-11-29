@@ -288,9 +288,14 @@ struct ChatScreen: View {
             )
         }
         .simultaneousGesture(
-            DragGesture(minimumDistance: 24).onEnded { value in
-                guard value.translation.height > 40, value.translation.height > abs(value.translation.width) else { return }
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
+                let vertical = abs(value.translation.height) > abs(value.translation.width) * 1.5
+                let bottom = (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.height ?? 0) - 200
+                if vertical && value.translation.height > 40 {
+                    NotificationCenter.default.post(name: ComposerView.focus, object: false)
+                } else if vertical && value.translation.height < -40 && value.startLocation.y > bottom {
+                    NotificationCenter.default.post(name: ComposerView.focus, object: true)
+                }
             }
         )
         .navigationBarTitleDisplayMode(.inline)

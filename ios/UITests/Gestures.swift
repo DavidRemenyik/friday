@@ -49,4 +49,12 @@ final class Gestures: XCTestCase {
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
         wait(for: [gone], timeout: 5)
     }
+
+    func testSwipeUpAtTheBottomOpensTheKeyboard() {
+        let app = launch("empty")
+        XCTAssertTrue(app.staticTexts["What can I help with?"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        drag(app, from: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86)), dx: 0, dy: -220)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    }
 }
