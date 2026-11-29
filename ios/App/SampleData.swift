@@ -5,11 +5,14 @@ import UIKit
 
 enum SampleScreen: String {
     case empty
+    case typing
     case emptyDrawer = "empty-drawer"
     case drawer
     case search
     case composerAttachments = "composer-attachments"
     case thinking
+    case searching
+    case streaming
     case thoughtExpanded = "thought-expanded"
     case sources
     case sourcesSheet = "sources-sheet"
@@ -110,7 +113,7 @@ enum SampleData {
         }
 
         switch screen {
-        case .empty, .emptyDrawer, .drawer, .search, .composerAttachments, .settings, .archived:
+        case .empty, .typing, .emptyDrawer, .drawer, .search, .composerAttachments, .settings, .archived:
             return nil
         default:
             return "today-sources"
@@ -149,7 +152,19 @@ enum SampleData {
             var a = ChatMessage(role: .friday, text: "")
             a.thought = "Analyzing the caller's ChatEngine actor boundaries. First, examine MainActor isolation for @Published state updates and 40ms token coalescing. Second, compare AsyncThrowingStream cancellation semantics when switching chats mid-reply..."
             a.thoughtSeconds = nil
-            a.queries = ["Swift 6 MainActor AsyncThrowingStream best practices"]
+            chat.messages = [q, a]
+
+        case .searching:
+            let q = ChatMessage(role: .user, text: "What changed in Swift 6.1 concurrency and iOS 26 Liquid Glass?")
+            var a = ChatMessage(role: .friday, text: "")
+            a.queries = ["Swift 6.1 concurrency release notes", "iOS 26 SwiftUI glassEffect API"]
+            chat.messages = [q, a]
+
+        case .streaming:
+            let q = ChatMessage(role: .user, text: "How does Friday's night glass UI keep long threads fast at 120Hz?")
+            var a = ChatMessage(role: .friday, text: "Friday separates **live motion** from settled history:\n\n- Only the active reply animates its eyes and writing-edge shimmer.\n- Parsed Markdown blocks stay cached in `NSCache`, so incoming tokens only re-layout the trailing paragraph.\n- Once a turn settles, its avatar freezes into a static canvas while the living backdrop pauses off-screen")
+            a.thought = "Explaining the rendering architecture: static settled avatars, cached Markdown blocks, and off-screen paused backdrop."
+            a.thoughtSeconds = 3.0
             chat.messages = [q, a]
 
         case .thoughtExpanded:

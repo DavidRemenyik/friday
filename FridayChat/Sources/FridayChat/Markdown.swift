@@ -255,7 +255,7 @@ public struct MarkdownView: View {
         VStack(alignment: .leading, spacing: 11) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 let matchedSources = citedSources(for: block)
-                StreamingFade(active: streaming && index == blocks.count - 1) {
+                StreamingEdge(active: streaming && index == blocks.count - 1) {
                     VStack(alignment: .leading, spacing: 6) {
                         BlockView(block: block)
                         if !matchedSources.isEmpty {
@@ -265,6 +265,8 @@ public struct MarkdownView: View {
                 }
             }
         }
+        .foregroundStyle(ChatTheme.inkPrimary)
+        .tint(ChatTheme.mint)
         .textSelection(.enabled)
     }
 
@@ -290,16 +292,45 @@ public struct MarkdownView: View {
     }
 }
 
-private struct StreamingFade<Content: View>: View {
+private struct StreamingEdge<Content: View>: View {
     let active: Bool
     @ViewBuilder let content: () -> Content
     @State private var shown = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content()
-            .opacity(active ? (shown ? 1 : 0.35) : 1)
-            .animation(.easeOut(duration: 0.22), value: shown)
+            .opacity(active ? (shown ? 1 : 0.42) : 1)
+            .animation(.easeOut(duration: 0.24), value: shown)
+            .overlay {
+                if active && !reduceMotion {
+                    StreamingShimmerOverlay(color: ChatTheme.mint(colorScheme))
+                        .mask { content() }
+                }
+            }
             .onAppear { shown = true }
+    }
+}
+
+private struct StreamingShimmerOverlay: View {
+    let color: Color
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let progress = (t * 0.65).truncatingRemainder(dividingBy: 1.0)
+            GeometryReader { geo in
+                LinearGradient(
+                    colors: [.clear, color.opacity(0.85), .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: max(geo.size.width * 0.45, 72))
+                .offset(x: (progress * 1.55 - 0.35) * geo.size.width)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -321,15 +352,15 @@ private struct InlineCitationPills: View {
                     HStack(spacing: 4) {
                         Image(systemName: "globe")
                             .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(ChatTheme.mint)
                         Text(sourceDomain(source))
                             .font(.caption2.weight(.medium))
+                            .foregroundStyle(ChatTheme.inkSecondary)
                             .lineLimit(1)
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(ChatTheme.surfaceSubtle, in: Capsule())
-                    .overlay(Capsule().stroke(ChatTheme.hairline, lineWidth: 0.75))
+                    .fridayGlass(in: Capsule(), interactive: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -339,10 +370,10 @@ private struct InlineCitationPills: View {
                 } label: {
                     Text("+\(sources.count - 4)")
                         .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatTheme.mint)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(ChatTheme.surfaceSubtle, in: Capsule())
+                        .fridayGlass(in: Capsule(), interactive: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -389,16 +420,16 @@ private struct BlockView: View {
                         if let checked = item.checked {
                             Image(systemName: checked ? "checkmark.square.fill" : "square")
                                 .font(.callout)
-                                .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(checked ? ChatTheme.mint : ChatTheme.inkMuted)
                         } else {
-                            Text(item.marker).foregroundStyle(.secondary).monospacedDigit()
+                            Text(item.marker).foregroundStyle(ChatTheme.mint.opacity(0.85)).monospacedDigit()
                         }
                         if Markdown.hasInlineMath(item.text) {
                             MathBlockView(kind: "inline-math", source: item.text)
                         } else {
                             Text(Markdown.inline(item.text))
                                 .strikethrough(item.checked == true)
-                                .foregroundStyle(item.checked == true ? .secondary : .primary)
+                                .foregroundStyle(item.checked == true ? ChatTheme.inkSecondary : ChatTheme.inkPrimary)
                                 .lineSpacing(2)
                         }
                     }
@@ -407,12 +438,12 @@ private struct BlockView: View {
             }
         case .quote(let text):
             Text(Markdown.inline(text))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ChatTheme.inkSecondary)
                 .lineSpacing(3)
                 .padding(.vertical, 2)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(ChatTheme.hairline.opacity(2.2)).frame(width: 3)
+                    RoundedRectangle(cornerRadius: 1.5).fill(ChatTheme.hairlineStrong).frame(width: 2.5)
                 }
         case .table(let rows):
             ScrollView(.horizontal, showsIndicators: true) {
@@ -422,23 +453,23 @@ private struct BlockView: View {
                             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
                                 Text(Markdown.inline(cell))
                                     .font(row == 0 ? .subheadline.weight(.semibold) : .subheadline)
-                                    .foregroundStyle(row == 0 ? Color.primary : Color.primary.opacity(0.9))
+                                    .foregroundStyle(row == 0 ? ChatTheme.inkPrimary : ChatTheme.inkSecondary)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                         if row == 0 {
-                            Divider()
+                            Rectangle().fill(ChatTheme.hairlineStrong).frame(height: 1)
                         } else if row < rows.count - 1 {
-                            Divider().opacity(0.45)
+                            Rectangle().fill(ChatTheme.hairline).frame(height: 0.75)
                         }
                     }
                 }
                 .padding(ChatTheme.Space.md)
             }
-            .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+            .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.9))
         case .rule:
-            Divider().padding(.vertical, 2)
+            Rectangle().fill(ChatTheme.hairline).frame(height: 1).padding(.vertical, 2)
         }
     }
 }
@@ -452,8 +483,8 @@ private struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(ChatTheme.doto(size: 11.5, weight: 700))
+                    .foregroundStyle(ChatTheme.mint)
                 Spacer()
                 Button {
                     copyToClipboard(text)
@@ -468,19 +499,20 @@ private struct CodeBlock: View {
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(copied ? ChatTheme.mint : ChatTheme.inkSecondary)
             }
             .padding(.horizontal, ChatTheme.Space.md)
             .padding(.vertical, ChatTheme.Space.sm)
-            Divider()
+            Rectangle().fill(ChatTheme.hairline).frame(height: 0.75)
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(text)
                     .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(ChatTheme.inkPrimary)
                     .padding(ChatTheme.Space.md)
             }
         }
-        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.9))
     }
 }
 

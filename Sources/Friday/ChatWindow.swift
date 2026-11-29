@@ -6,35 +6,59 @@ struct ChatPane: View {
     @ObservedObject var engine: ChatEngine
     @ObservedObject private var relay = Relay.shared
     @State private var draft = ""
+    @State private var composerFocused = false
+    @State private var sendPulse = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(relay.pending, id: \.self) { task in
-                HStack(spacing: FridayStyle.Space.md) {
-                    Image(systemName: "iphone")
-                    Text(task).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Dismiss") { relay.dismiss(task) }
-                    Button("Run") { relay.approve(task) }.buttonStyle(.borderedProminent)
-                }
-                .padding(FridayStyle.Space.md)
-                .background(FridayStyle.accentSoft, in: RoundedRectangle(cornerRadius: 12))
-                .padding([.horizontal, .top], FridayStyle.Space.md)
-                .frame(maxWidth: 760)
-            }
+        ZStack {
             if engine.chat.messages.isEmpty {
-                Spacer()
-                Text("What's on your mind?").font(.title2).foregroundStyle(.secondary)
-                Spacer()
+                FridayLivingBackdrop(active: true, pulse: sendPulse)
             } else {
-                ThreadView(engine: engine)
+                ChatTheme.background.ignoresSafeArea()
             }
-            ComposerView(text: $draft, replying: engine.replying, onSend: send, onStop: engine.stop)
+
+            VStack(spacing: 0) {
+                ForEach(relay.pending, id: \.self) { task in
+                    HStack(spacing: FridayStyle.Space.md) {
+                        Image(systemName: "iphone")
+                            .foregroundStyle(ChatTheme.mint)
+                        Text(task)
+                            .foregroundStyle(ChatTheme.inkPrimary)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Dismiss") { relay.dismiss(task) }
+                        Button("Run") { relay.approve(task) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(ChatTheme.mint)
+                    }
+                    .padding(FridayStyle.Space.md)
+                    .fridayGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding([.horizontal, .top], FridayStyle.Space.md)
+                    .frame(maxWidth: 760)
+                }
+                if engine.chat.messages.isEmpty {
+                    EmptySuggestionsView(draft: draft, composerFocused: composerFocused) { prompt in
+                        sendPulse += 1
+                        Chat.shared.send(prompt)
+                    }
+                } else {
+                    ThreadView(engine: engine)
+                }
+                ComposerView(
+                    text: $draft,
+                    replying: engine.replying,
+                    onFocusChange: { composerFocused = $0 },
+                    onSend: send,
+                    onStop: engine.stop
+                )
                 .frame(maxWidth: 760)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func send() {
+        sendPulse += 1
         Chat.shared.send(draft)
         draft = ""
     }
@@ -45,11 +69,29 @@ private struct ChatWindowView: View {
 
     var body: some View {
         NavigationSplitView {
-            ChatListView(engine: engine) {}
-                .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 360)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    FridayEyeBadge(
+                        inputs: FaceInputs(phase: engine.replying ? .speaking : .idle, awake: true, startAwake: true, speechBounce: engine.replying),
+                        width: 30,
+                        height: 18,
+                        animated: engine.replying,
+                        glow: engine.replying
+                    )
+                    Text("Friday")
+                        .font(ChatTheme.doto(size: 16, weight: 800))
+                        .foregroundStyle(ChatTheme.inkPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                ChatListView(engine: engine) {}
+            }
+            .background(ChatTheme.canvasElevated)
+            .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 360)
         } detail: {
             ChatPane(engine: engine)
-                .navigationTitle(engine.chat.title.isEmpty ? "New chat" : engine.chat.title)
+                .navigationTitle(engine.chat.title.isEmpty ? "Friday" : engine.chat.title)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         Picker("Model", selection: $engine.mode) {
@@ -64,7 +106,7 @@ private struct ChatWindowView: View {
                     }
                 }
         }
-        .tint(FridayStyle.accent)
+        .tint(ChatTheme.mint)
         .task { await engine.refresh() }
     }
 }

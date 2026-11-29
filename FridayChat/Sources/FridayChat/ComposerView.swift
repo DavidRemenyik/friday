@@ -13,13 +13,17 @@ public struct ComposerView: View {
     let onFiles: (() -> Void)?
     let onDictate: (() -> Void)?
     let onVoice: (() -> Void)?
+    let onFocusChange: ((Bool) -> Void)?
     let onSend: () -> Void
     let onStop: () -> Void
     @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public static let focus = Notification.Name("FridayComposerFocus")
 
     public init(text: Binding<String>, replying: Bool, attachments: Int = 0, onAttach: (() -> Void)? = nil,
+                onFocusChange: ((Bool) -> Void)? = nil,
                 onSend: @escaping () -> Void, onStop: @escaping () -> Void) {
         _text = text
         self.replying = replying
@@ -33,6 +37,7 @@ public struct ComposerView: View {
         onFiles = nil
         onDictate = nil
         onVoice = nil
+        self.onFocusChange = onFocusChange
         self.onSend = onSend
         self.onStop = onStop
     }
@@ -40,6 +45,7 @@ public struct ComposerView: View {
     public init(text: Binding<String>, replying: Bool, images: Binding<[Data]>, files: Binding<[ChatFile]>,
                 dictating: Bool = false, onCamera: (() -> Void)? = nil, onPhotos: (() -> Void)? = nil,
                 onFiles: (() -> Void)? = nil, onDictate: (() -> Void)? = nil, onVoice: (() -> Void)? = nil,
+                onFocusChange: ((Bool) -> Void)? = nil,
                 onSend: @escaping () -> Void, onStop: @escaping () -> Void) {
         _text = text
         self.replying = replying
@@ -53,6 +59,7 @@ public struct ComposerView: View {
         self.onFiles = onFiles
         self.onDictate = onDictate
         self.onVoice = onVoice
+        self.onFocusChange = onFocusChange
         self.onSend = onSend
         self.onStop = onStop
     }
@@ -62,6 +69,10 @@ public struct ComposerView: View {
     private var hasPlusMenu: Bool { onCamera != nil || onPhotos != nil || onFiles != nil }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ChatTheme.Radius.composer, style: .continuous)
+        let mint = ChatTheme.mint(colorScheme)
+        let onMint = ChatTheme.onMint(colorScheme)
+
         VStack(spacing: 0) {
             if !images.isEmpty || !files.isEmpty {
                 AttachmentChipsRow(images: $images, files: $files)
@@ -84,10 +95,11 @@ public struct ComposerView: View {
                         }
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(.primary)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(ChatTheme.inkPrimary)
                             .frame(width: 36, height: 36)
                             .background(ChatTheme.surfaceSubtle, in: Circle())
+                            .overlay(Circle().strokeBorder(ChatTheme.hairline, lineWidth: 0.75))
                     }
                     .accessibilityLabel("Attach")
                     .accessibilityIdentifier("composer-plus")
@@ -95,6 +107,7 @@ public struct ComposerView: View {
                     Button(action: onAttach) {
                         Image(systemName: legacyAttachments > 0 ? "photo.fill" : "plus")
                             .font(.title3)
+                            .foregroundStyle(ChatTheme.inkPrimary)
                             .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
@@ -103,8 +116,13 @@ public struct ComposerView: View {
 
                 TextField("Ask Friday", text: $text, axis: .vertical)
                     .textFieldStyle(.plain)
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                    .tint(mint)
                     .lineLimit(1...8)
                     .focused($focused)
+                    .onChange(of: focused) { _, isFocused in
+                        onFocusChange?(isFocused)
+                    }
                     .onReceive(NotificationCenter.default.publisher(for: Self.focus)) { focused = $0.object as? Bool ?? true }
                     .padding(.vertical, 8)
                     .padding(.leading, hasPlusMenu || onAttach != nil ? 4 : 10)
@@ -121,8 +139,8 @@ public struct ComposerView: View {
                         onDictate()
                     } label: {
                         Image(systemName: dictating ? "stop.circle.fill" : "mic")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(dictating ? Color.red : Color.secondary)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(dictating ? ChatTheme.danger : ChatTheme.inkSecondary)
                             .frame(width: 34, height: 36)
                     }
                     .buttonStyle(.plain)
@@ -132,10 +150,11 @@ public struct ComposerView: View {
                 if replying {
                     Button(action: onStop) {
                         Image(systemName: "stop.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .foregroundStyle(ChatTheme.background)
-                            .background(Color.primary, in: Circle())
+                            .foregroundStyle(onMint)
+                            .background(mint, in: Circle())
+                            .shadow(color: mint.opacity(colorScheme == .dark ? 0.35 : 0.20), radius: 8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Stop")
@@ -147,8 +166,9 @@ public struct ComposerView: View {
                         Image(systemName: "waveform")
                             .font(.system(size: 15, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .foregroundStyle(ChatTheme.background)
-                            .background(Color.primary, in: Circle())
+                            .foregroundStyle(onMint)
+                            .background(mint, in: Circle())
+                            .shadow(color: mint.opacity(colorScheme == .dark ? 0.30 : 0.18), radius: 7)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Talk")
@@ -160,8 +180,9 @@ public struct ComposerView: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 15, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .foregroundStyle(.white)
-                            .background(!empty ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Circle())
+                            .foregroundStyle(!empty ? onMint : ChatTheme.inkMuted)
+                            .background(!empty ? AnyShapeStyle(mint) : AnyShapeStyle(ChatTheme.surfaceSubtle), in: Circle())
+                            .shadow(color: !empty ? mint.opacity(colorScheme == .dark ? 0.34 : 0.18) : .clear, radius: 8)
                     }
                     .buttonStyle(.plain)
                     .disabled(empty)
@@ -171,10 +192,63 @@ public struct ComposerView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.composer))
-        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.composer).stroke(ChatTheme.hairline, lineWidth: 1))
+        .fridayGlass(
+            in: shape,
+            interactive: true,
+            prominent: true,
+            borderColor: replying ? mint.opacity(0.60) : (focused ? ChatTheme.hairlineStrong : ChatTheme.hairline),
+            borderWidth: replying ? 1.25 : (focused ? 1.05 : 0.85)
+        )
+        .overlay {
+            if replying {
+                ComposerPulseRing(shape: shape, color: mint, reduceMotion: reduceMotion)
+            }
+        }
+        .shadow(
+            color: replying ? mint.opacity(colorScheme == .dark ? 0.24 : 0.14) : Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
+            radius: replying ? 14 : 10,
+            y: replying ? 0 : 4
+        )
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+    }
+}
+
+private struct ComposerPulseRing<S: InsettableShape>: View {
+    let shape: S
+    let color: Color
+    let reduceMotion: Bool
+
+    var body: some View {
+        if reduceMotion {
+            shape.strokeBorder(color.opacity(0.75), lineWidth: 1.5)
+                .allowsHitTesting(false)
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let pulse = 0.45 + 0.45 * sin(t * 3.4)
+                let angle = Angle.radians((t * 1.4).truncatingRemainder(dividingBy: .pi * 2))
+                ZStack {
+                    shape.strokeBorder(
+                        AngularGradient(
+                            gradient: Gradient(colors: [
+                                color.opacity(0.18),
+                                color.opacity(0.85),
+                                color.opacity(0.25),
+                                color.opacity(0.65),
+                                color.opacity(0.18),
+                            ]),
+                            center: .center,
+                            angle: angle
+                        ),
+                        lineWidth: 1.6
+                    )
+                    shape.strokeBorder(color.opacity(0.28 * pulse), lineWidth: 3.5)
+                        .blur(radius: 3)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 
@@ -191,6 +265,7 @@ private struct AttachmentChipsRow: View {
                             img.resizable().scaledToFill()
                                 .frame(width: 56, height: 56)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ChatTheme.hairline, lineWidth: 0.75))
                         }
                         Button {
                             images.remove(at: index)
@@ -198,7 +273,7 @@ private struct AttachmentChipsRow: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 18))
                                 .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, Color.black.opacity(0.75))
+                                .foregroundStyle(.white, Color.black.opacity(0.8))
                         }
                         .buttonStyle(.plain)
                         .offset(x: 4, y: -4)
@@ -212,14 +287,15 @@ private struct AttachmentChipsRow: View {
                     HStack(spacing: 8) {
                         Image(systemName: file.mime == "application/pdf" ? "doc.richtext" : "doc.text")
                             .font(.subheadline)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ChatTheme.mint)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(file.name)
                                 .font(.caption.weight(.medium))
+                                .foregroundStyle(ChatTheme.inkPrimary)
                                 .lineLimit(1)
                             Text(formatFileSize(file.size))
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatTheme.inkSecondary)
                         }
                         .frame(maxWidth: 140, alignment: .leading)
                         Button {
@@ -227,15 +303,14 @@ private struct AttachmentChipsRow: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatTheme.inkMuted)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(file.name)")
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(ChatTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ChatTheme.hairline, lineWidth: 0.75))
+                    .fridayGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
         }
@@ -276,28 +351,113 @@ public struct ChatSuggestion: Identifiable, Hashable {
 public struct EmptySuggestionsView: View {
     let waitlisted: Bool
     let suggestions: [ChatSuggestion]
+    let draft: String
+    let composerFocused: Bool
     let onSelect: (String) -> Void
 
-    public init(waitlisted: Bool = false, suggestions: [ChatSuggestion] = ChatSuggestion.defaults, onSelect: @escaping (String) -> Void) {
+    @State private var awake = false
+    @State private var cheering = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(
+        waitlisted: Bool = false,
+        suggestions: [ChatSuggestion] = ChatSuggestion.defaults,
+        draft: String = "",
+        composerFocused: Bool = false,
+        onSelect: @escaping (String) -> Void
+    ) {
         self.waitlisted = waitlisted
         self.suggestions = suggestions
+        self.draft = draft
+        self.composerFocused = composerFocused
         self.onSelect = onSelect
     }
 
+    private var isTyping: Bool {
+        !draft.isEmpty || composerFocused
+    }
+
+    private var gazeVector: CGPoint {
+        guard isTyping else { return .zero }
+        let progress = min(1.0, Double(draft.count % 42) / 42.0)
+        let x = draft.isEmpty ? 0.0 : (-0.42 + progress * 0.84)
+        return CGPoint(x: x, y: 0.88)
+    }
+
     public var body: some View {
+        let mint = ChatTheme.mint(colorScheme)
+        let inputs = FaceInputs(
+            phase: .idle,
+            awake: awake || isTyping,
+            cheer: cheering,
+            startAwake: isTyping
+        )
+
         ScrollView {
             VStack(spacing: 24) {
-                Spacer(minLength: 48)
-                VStack(spacing: 10) {
-                    Text(waitlisted ? "You're on the list" : "What can I help with?")
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                    if waitlisted {
-                        Text("We'll email you when Friday Cloud opens for your account.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                Spacer(minLength: 42)
+
+                VStack(spacing: 16) {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        mint.opacity(colorScheme == .dark ? 0.22 : 0.14),
+                                        mint.opacity(colorScheme == .dark ? 0.07 : 0.04),
+                                        .clear,
+                                    ],
+                                    center: .center,
+                                    startRadius: 12,
+                                    endRadius: 105
+                                )
+                            )
+                            .frame(width: 210, height: 210)
+
+                        FridayFace(
+                            inputs: inputs,
+                            isLight: false,
+                            reduceMotion: reduceMotion,
+                            animated: true,
+                            gaze: { _ in gazeVector },
+                            avatarOverride: .classic,
+                            tintOverride: ChatTheme.brandMint,
+                            inkOverride: Color(red: 0.03, green: 0.06, blue: 0.045)
+                        )
+                        .frame(width: 96, height: 60)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(ChatTheme.eyeHousing, in: Capsule())
+                        .overlay(
+                            Capsule().strokeBorder(
+                                LinearGradient(
+                                    colors: [ChatTheme.brandMint.opacity(0.48), ChatTheme.hairline],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 1.1
+                            )
+                        )
+                        .shadow(color: mint.opacity(colorScheme == .dark ? 0.26 : 0.14), radius: 16, y: 4)
+                    }
+                    .frame(height: 88)
+
+                    VStack(spacing: 8) {
+                        Text(waitlisted ? "You're on the list" : "What can I help with?")
+                            .font(ChatTheme.doto(size: 26, weight: 800))
+                            .foregroundStyle(ChatTheme.inkPrimary)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
+                            .shadow(color: colorScheme == .dark ? mint.opacity(0.22) : .clear, radius: 10)
+                            .padding(.horizontal, 20)
+
+                        if waitlisted {
+                            Text("We'll email you when Friday Cloud opens for your account.")
+                                .font(.subheadline)
+                                .foregroundStyle(ChatTheme.inkSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
                     }
                 }
 
@@ -306,26 +466,33 @@ public struct EmptySuggestionsView: View {
                         ForEach(suggestions) { item in
                             Button {
                                 ChatHaptics.tap()
-                                onSelect(item.prompt)
+                                cheering = true
+                                Task {
+                                    try? await Task.sleep(for: .milliseconds(180))
+                                    onSelect(item.prompt)
+                                    cheering = false
+                                }
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Image(systemName: item.symbol)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(mint)
                                     Text(item.title)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(ChatTheme.inkPrimary)
                                         .lineLimit(1)
                                     Text(item.subtitle)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(ChatTheme.inkSecondary)
                                         .lineLimit(2)
                                         .multilineTextAlignment(.leading)
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-                                .padding(12)
-                                .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-                                .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+                                .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+                                .padding(13)
+                                .fridayGlass(
+                                    in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous),
+                                    interactive: true
+                                )
                             }
                             .buttonStyle(.plain)
                         }
@@ -336,6 +503,14 @@ public struct EmptySuggestionsView: View {
                 Spacer(minLength: 24)
             }
             .frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            if !awake {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(90))
+                    awake = true
+                }
+            }
         }
     }
 }

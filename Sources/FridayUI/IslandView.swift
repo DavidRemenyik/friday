@@ -1,3 +1,4 @@
+import FridayChat
 import SwiftUI
 
 private struct HeightPreferenceKey: PreferenceKey {
@@ -74,7 +75,7 @@ struct IslandRootView: View {
 
     private var faceInputs: FaceInputs {
         FaceInputs(
-            phase: state.phase,
+            phase: state.phase.facePhase,
             micClosed: state.micClosed,
             micLevel: state.micLevel,
             outLevel: state.outLevel,
@@ -86,7 +87,7 @@ struct IslandRootView: View {
     }
 
     private func face() -> some View {
-        FridayFace(inputs: faceInputs, palette: .dark, reduceMotion: reduceMotion)
+        FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: IslandPointerGaze.vector)
     }
 
     private var showsMeter: Bool {

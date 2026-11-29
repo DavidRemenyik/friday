@@ -1,20 +1,5 @@
 import SwiftUI
 
-final class LevelSmoother {
-    private var current: Double = 0
-    private var lastTime: TimeInterval = 0
-
-    func step(target: Float, at time: TimeInterval) -> Double {
-        let clamped = Double(max(0, min(1, target)))
-        let dt = lastTime == 0 ? 1.0 / 60.0 : min(max(time - lastTime, 0.001), 0.1)
-        lastTime = time
-        let rate = clamped > current ? 22.0 : 9.5
-        let factor = 1.0 - exp(-rate * dt)
-        current += (clamped - current) * factor
-        return current
-    }
-}
-
 struct NudgeDotView: View {
     let reduceMotion: Bool
     var size: CGFloat = IslandTheme.Size.nudgeDot

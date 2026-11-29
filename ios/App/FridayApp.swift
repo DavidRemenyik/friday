@@ -59,6 +59,7 @@ struct FridayApp: App {
                 }
                 #endif
             }
+            .tint(ChatTheme.mint)
             .preferredColorScheme(colorScheme)
             .onOpenURL { session.handle($0) }
         }
@@ -67,23 +68,50 @@ struct FridayApp: App {
 
 struct SignInView: View {
     @ObservedObject var session: Session
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image("Mark").resizable().scaledToFit().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22))
-            Text("Friday").font(.largeTitle.bold())
-            Text("Your Mac's memory, on your phone.").foregroundStyle(.secondary)
-            Spacer()
-            if let failure = session.failure {
-                Text(failure).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+        ZStack {
+            FridayLivingBackdrop(active: true)
+            VStack(spacing: 20) {
+                Spacer()
+                FridayFace(
+                    inputs: FaceInputs(phase: .idle, awake: true),
+                    isLight: false,
+                    reduceMotion: reduceMotion,
+                    animated: true,
+                    avatarOverride: .classic,
+                    tintOverride: ChatTheme.brandMint,
+                    inkOverride: Color(red: 0.03, green: 0.06, blue: 0.045)
+                )
+                .frame(width: 96, height: 60)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(ChatTheme.eyeHousing, in: Capsule())
+                .overlay(Capsule().strokeBorder(ChatTheme.hairlineStrong, lineWidth: 1))
+
+                Text("Friday")
+                    .font(ChatTheme.doto(size: 36, weight: 800))
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                Text("Your Mac's memory, on your phone.")
+                    .foregroundStyle(ChatTheme.inkSecondary)
+                Spacer()
+                if let failure = session.failure {
+                    Text(failure).font(.footnote).foregroundStyle(ChatTheme.danger).multilineTextAlignment(.center)
+                }
+                Button(action: session.signIn) {
+                    Text("Sign in")
+                        .font(.headline)
+                        .foregroundStyle(ChatTheme.onMint(colorScheme))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(ChatTheme.mint(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
-            Button(action: session.signIn) {
-                Text("Sign in").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
+            .padding(24)
         }
-        .padding(24)
     }
 }
 
@@ -145,7 +173,7 @@ struct HomeView: View {
     var body: some View {
         DrawerContainer(isOpen: $drawerOpen) {
             NavigationStack {
-                ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session) {
+                ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session, drawerOpen: drawerOpen) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                         drawerOpen.toggle()
                     }
@@ -217,10 +245,13 @@ struct ChatScreen: View {
     @ObservedObject var engine: ChatEngine
     let waitlisted: Bool
     let session: Session
+    let drawerOpen: Bool
     let onToggleDrawer: () -> Void
 
     @State private var talking = Settings.debug("voice") == "YES"
     @State private var draft = ""
+    @State private var composerFocused = false
+    @State private var sendPulse = 0
     @State private var picked: [PhotosPickerItem] = []
     @State private var images: [Data] = []
     @State private var files: [ChatFile] = []
@@ -246,46 +277,86 @@ struct ChatScreen: View {
         #endif
     }
 
+    private var isStreamingSample: Bool {
+        #if DEBUG
+        SampleScreen.current == .streaming
+        #else
+        false
+        #endif
+    }
+
+    private var activeReplying: Bool {
+        engine.replying || isStreamingSample
+    }
+
+    private var titleEyeInputs: FaceInputs {
+        if activeReplying {
+            if engine.action.localizedCaseInsensitiveContains("search") {
+                return FaceInputs(phase: .searching, startAwake: true)
+            }
+            return FaceInputs(phase: .speaking, startAwake: true, speechBounce: true)
+        }
+        if engine.failure != nil {
+            return FaceInputs(phase: .error, startAwake: true)
+        }
+        return FaceInputs(phase: .idle, awake: true, startAwake: true)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
             if engine.chat.messages.isEmpty {
-                EmptySuggestionsView(waitlisted: waitlisted) { prompt in
-                    engine.send(prompt)
-                }
+                FridayLivingBackdrop(active: !drawerOpen, pulse: sendPulse)
             } else {
-                ThreadView(
-                    engine: engine,
-                    defaultThoughtExpanded: defaultThoughtExpanded,
-                    defaultSourcesOpen: defaultSourcesOpen
+                ChatTheme.background.ignoresSafeArea()
+            }
+
+            VStack(spacing: 0) {
+                if engine.chat.messages.isEmpty {
+                    EmptySuggestionsView(
+                        waitlisted: waitlisted,
+                        draft: draft,
+                        composerFocused: composerFocused
+                    ) { prompt in
+                        sendPulse += 1
+                        engine.send(prompt)
+                    }
+                } else {
+                    ThreadView(
+                        engine: engine,
+                        defaultThoughtExpanded: defaultThoughtExpanded,
+                        defaultSourcesOpen: defaultSourcesOpen,
+                        streamingPreview: isStreamingSample
+                    )
+                }
+
+                if let dictationError = dictation.failure {
+                    Text(dictationError)
+                        .font(.caption)
+                        .foregroundStyle(ChatTheme.danger)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                }
+
+                ComposerView(
+                    text: $draft,
+                    replying: activeReplying,
+                    images: $images,
+                    files: $files,
+                    dictating: dictation.recording,
+                    onCamera: { pickingCamera = true },
+                    onPhotos: { pickingPhotos = true },
+                    onFiles: { pickingFiles = true },
+                    onDictate: {
+                        dictation.toggle(currentText: draft) { updated in
+                            draft = updated
+                        }
+                    },
+                    onVoice: { talking = true },
+                    onFocusChange: { composerFocused = $0 },
+                    onSend: send,
+                    onStop: engine.stop
                 )
             }
-
-            if let dictationError = dictation.failure {
-                Text(dictationError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
-            }
-
-            ComposerView(
-                text: $draft,
-                replying: engine.replying,
-                images: $images,
-                files: $files,
-                dictating: dictation.recording,
-                onCamera: { pickingCamera = true },
-                onPhotos: { pickingPhotos = true },
-                onFiles: { pickingFiles = true },
-                onDictate: {
-                    dictation.toggle(currentText: draft) { updated in
-                        draft = updated
-                    }
-                },
-                onVoice: { talking = true },
-                onSend: send,
-                onStop: engine.stop
-            )
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
@@ -299,11 +370,13 @@ struct ChatScreen: View {
             }
         )
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: onToggleDrawer) {
                     Image(systemName: "line.3.horizontal")
                         .font(.body.weight(.medium))
+                        .foregroundStyle(ChatTheme.inkPrimary)
                 }
                 .accessibilityLabel("History")
                 .accessibilityIdentifier("drawer-button")
@@ -324,20 +397,28 @@ struct ChatScreen: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        FridayEyeBadge(
+                            inputs: titleEyeInputs,
+                            width: 28,
+                            height: 17,
+                            animated: activeReplying,
+                            glow: activeReplying
+                        )
                         Text("Friday")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+                            .font(ChatTheme.doto(size: 16, weight: 800))
+                            .foregroundStyle(ChatTheme.inkPrimary)
                         Text(engine.mode.title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .font(ChatTheme.doto(size: 12.5, weight: 800))
+                            .foregroundStyle(ChatTheme.mint)
                         Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(ChatTheme.inkSecondary)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .fridayGlass(in: Capsule(), interactive: true)
+                    .contentShape(Capsule())
                 }
                 .accessibilityIdentifier("model-picker")
             }
@@ -349,6 +430,7 @@ struct ChatScreen: View {
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.body.weight(.medium))
+                        .foregroundStyle(ChatTheme.inkPrimary)
                 }
                 .disabled(engine.replying)
                 .accessibilityLabel("New chat")
@@ -397,6 +479,10 @@ struct ChatScreen: View {
         }
         .onAppear {
             #if DEBUG
+            if SampleScreen.current == .typing && draft.isEmpty {
+                draft = "Summarize today's Mac work and draft my status note"
+                composerFocused = true
+            }
             if SampleScreen.current == .composerAttachments && images.isEmpty && files.isEmpty {
                 let sample = SampleData.sampleAttachments()
                 images = sample.images
@@ -414,6 +500,7 @@ struct ChatScreen: View {
 
     private func send() {
         dictation.stop()
+        sendPulse += 1
         engine.send(draft, images: images, files: files)
         draft = ""
         images = []

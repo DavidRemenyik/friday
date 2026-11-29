@@ -4,31 +4,39 @@ public struct ThreadView: View {
     @ObservedObject var engine: ChatEngine
     let defaultThoughtExpanded: Bool
     let defaultSourcesOpen: Bool
+    let streamingPreview: Bool
     @State private var scroll = ScrollState()
     @State private var editingMessage: ChatMessage?
 
-    public init(engine: ChatEngine, defaultThoughtExpanded: Bool = false, defaultSourcesOpen: Bool = false) {
+    public init(
+        engine: ChatEngine,
+        defaultThoughtExpanded: Bool = false,
+        defaultSourcesOpen: Bool = false,
+        streamingPreview: Bool = false
+    ) {
         self.engine = engine
         self.defaultThoughtExpanded = defaultThoughtExpanded
         self.defaultSourcesOpen = defaultSourcesOpen
+        self.streamingPreview = streamingPreview
     }
 
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    LazyVStack(alignment: .leading, spacing: 20) {
-                        ForEach(engine.chat.messages) { message in
+                    LazyVStack(alignment: .leading, spacing: 22) {
+                        ForEach(Array(engine.chat.messages.enumerated()), id: \.element.id) { index, message in
                             if message.role == .user {
                                 UserMessageRow(message: message) {
                                     editingMessage = message
                                 }
                             } else {
                                 let isLive = message.id == engine.replyID
+                                let isPreviewLast = streamingPreview && index == engine.chat.messages.count - 1
                                 ReplyView(
                                     message: message,
                                     working: isLive ? engine.action : nil,
-                                    streaming: isLive && engine.replying,
+                                    streaming: (isLive && engine.replying) || isPreviewLast,
                                     engine: engine,
                                     defaultThoughtExpanded: defaultThoughtExpanded,
                                     defaultSourcesOpen: defaultSourcesOpen && !message.sources.isEmpty
@@ -36,18 +44,27 @@ public struct ThreadView: View {
                             }
                         }
                         if let failure = engine.failure {
-                            Label(failure, systemImage: "exclamationmark.triangle")
-                                .font(.callout)
-                                .foregroundStyle(.red)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
+                            HStack(alignment: .center, spacing: 10) {
+                                FridayEyeBadge(
+                                    inputs: FaceInputs(phase: .error, startAwake: true),
+                                    width: 32,
+                                    height: 20,
+                                    animated: false
+                                )
+                                Text(failure)
+                                    .font(.callout)
+                                    .foregroundStyle(ChatTheme.danger)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(ChatTheme.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.danger.opacity(0.35), lineWidth: 1))
                         }
                     }
                     Color.clear.frame(height: 1).id("end").modifier(BottomTracker(scroll: scroll))
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.vertical, 14)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
@@ -81,12 +98,12 @@ private struct JumpButton: View {
             Button(action: action) {
                 Image(systemName: "arrow.down")
                     .font(.body.weight(.semibold))
-                    .padding(10)
-                    .background(.regularMaterial, in: Circle())
-                    .overlay(Circle().stroke(ChatTheme.hairline, lineWidth: 1))
+                    .foregroundStyle(ChatTheme.mint)
+                    .padding(11)
+                    .fridayGlass(in: Circle(), interactive: true, prominent: true, borderColor: ChatTheme.hairlineStrong)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 8)
+            .padding(.bottom, 10)
             .transition(.opacity)
             .accessibilityLabel("Jump to latest")
         }
@@ -118,7 +135,8 @@ private struct UserMessageRow: View {
                     if let picture = decodeChatImage(image) {
                         picture.resizable().scaledToFit()
                             .frame(maxWidth: 220, maxHeight: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
+                            .clipShape(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.85))
                     }
                 }
             }
@@ -126,24 +144,25 @@ private struct UserMessageRow: View {
                 ForEach(message.files) { file in
                     HStack(spacing: 8) {
                         Image(systemName: file.mime == "application/pdf" ? "doc.richtext" : "doc.text")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ChatTheme.mint)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(file.name).font(.caption.weight(.medium)).lineLimit(1)
-                            Text(formatFileSize(file.size)).font(.caption2).foregroundStyle(.secondary)
+                            Text(file.name).font(.caption.weight(.medium)).foregroundStyle(ChatTheme.inkPrimary).lineLimit(1)
+                            Text(formatFileSize(file.size)).font(.caption2).foregroundStyle(ChatTheme.inkSecondary)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ChatTheme.hairline, lineWidth: 0.75))
+                    .fridayGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
             if !message.text.isEmpty {
                 Text(message.text)
+                    .foregroundStyle(ChatTheme.inkPrimary)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .background(ChatTheme.userBubble, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.bubble))
+                    .background(ChatTheme.userBubble, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.bubble, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.bubble, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.85))
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { copyToClipboard(message.text) }
                         Button("Edit", systemImage: "pencil", action: onEdit)
@@ -172,17 +191,19 @@ public struct EditMessageSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 TextEditor(text: $text)
                     .font(.body)
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                    .tint(ChatTheme.mint)
                     .padding(10)
                     .scrollContentBackground(.hidden)
-                    .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-                    .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+                    .fridayGlass(in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
                     .frame(height: 180)
                 Text("Sending edits this message and generates a new response from here.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ChatTheme.inkSecondary)
                 Spacer()
             }
             .padding(16)
+            .background(ChatTheme.background.ignoresSafeArea())
             .navigationTitle("Edit Message")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -197,10 +218,12 @@ public struct EditMessageSheet: View {
                         onSave(text.trimmingCharacters(in: .whitespacesAndNewlines))
                         dismiss()
                     }
+                    .foregroundStyle(canSave ? ChatTheme.mint : ChatTheme.inkMuted)
                     .disabled(!canSave)
                 }
             }
         }
+        .tint(ChatTheme.mint)
     }
 }
 
@@ -302,11 +325,12 @@ public struct ChatListView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(hit.title.isEmpty ? "New chat" : hit.title)
                                 .font(.subheadline.weight(.medium))
+                                .foregroundStyle(ChatTheme.inkPrimary)
                                 .lineLimit(1)
                             if !hit.excerpt.isEmpty {
                                 Text(hit.excerpt)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ChatTheme.inkSecondary)
                                     .lineLimit(2)
                             }
                         }
@@ -317,29 +341,36 @@ public struct ChatListView: View {
                 }
             } else {
                 ForEach(sections) { section in
-                    Section(section.title) {
+                    Section {
                         ForEach(section.items) { summary in
                             row(summary)
                         }
+                    } header: {
+                        Text(section.title)
+                            .font(ChatTheme.doto(size: 11.5, weight: 700))
+                            .foregroundStyle(ChatTheme.inkMuted)
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(ChatTheme.canvasElevated)
         .searchable(text: $search, prompt: "Search chats")
         .overlay {
             if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if sections.isEmpty {
                     VStack(spacing: 12) {
-                        Text("No chats yet").foregroundStyle(.secondary)
+                        Text("No chats yet").foregroundStyle(ChatTheme.inkSecondary)
                         Button("New chat", systemImage: "square.and.pencil") {
                             engine.newChat()
                             onOpen()
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(ChatTheme.mint)
                     }
                 }
             } else if searchHits.isEmpty {
-                Text("No matches").foregroundStyle(.secondary)
+                Text("No matches").foregroundStyle(ChatTheme.inkSecondary)
             }
         }
         .refreshable { await engine.refresh() }
@@ -365,20 +396,21 @@ public struct ChatListView: View {
                 if summary.pinned {
                     Image(systemName: "pin.fill")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatTheme.mint)
                 }
                 Text(summary.title.isEmpty ? "New chat" : summary.title)
+                    .foregroundStyle(ChatTheme.inkPrimary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(summary.id == engine.chat.id ? Color.accentColor.opacity(0.14) : nil)
+        .listRowBackground(summary.id == engine.chat.id ? ChatTheme.mintSoft : Color.clear)
         .swipeActions {
             Button("Delete", role: .destructive) { Task { await engine.delete(summary.id) } }
             Button(summary.pinned ? "Unpin" : "Pin") { Task { await engine.pin(summary.id, !summary.pinned) } }
-                .tint(.orange)
+                .tint(ChatTheme.mint)
         }
         .contextMenu {
             Button("Rename", systemImage: "pencil") {

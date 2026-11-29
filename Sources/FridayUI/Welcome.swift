@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FridayChat
 import SwiftUI
 
 public let practiceMessage = "Lunch tomorrow?"
@@ -116,7 +117,7 @@ struct LessonChat: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            FridayFace(inputs: FaceInputs(phase: state.phase), reduceMotion: reduceMotion, tracksPointer: false)
+            FridayFace(inputs: FaceInputs(phase: state.phase.facePhase), reduceMotion: reduceMotion)
                 .frame(width: 34, height: 26)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 8)
@@ -189,7 +190,7 @@ struct LessonChat: View {
 
     @ViewBuilder private func avatar(_ sender: Sender) -> some View {
         if sender == .friday {
-            FridayFace(inputs: FaceInputs(phase: .idle), reduceMotion: true, tracksPointer: false)
+            FridayFace(inputs: FaceInputs(phase: .idle), reduceMotion: true)
                 .frame(width: 20, height: 15)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.black))

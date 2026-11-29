@@ -20,8 +20,8 @@
     overflow-x: auto;
     overflow-y: hidden;
   }
-  body.light { color: #111111; }
-  body.dark { color: #f2f2f7; }
+  body.light { color: #0c1710; }
+  body.dark { color: #f2f7f3; }
   #root {
     width: 100%;
     min-height: 1px;
@@ -136,20 +136,32 @@
           fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
           themeVariables: dark ? {
             background: 'transparent',
-            primaryColor: '#1f3a32',
-            primaryTextColor: '#f2f2f7',
-            primaryBorderColor: '#2ea67d',
-            lineColor: '#8e8e93',
-            secondaryColor: '#2c2c2e',
-            tertiaryColor: '#1c1c1e'
+            primaryColor: '#13261d',
+            primaryTextColor: '#f2f7f3',
+            primaryBorderColor: '#adfaa7',
+            lineColor: '#7eb897',
+            secondaryColor: '#0e1914',
+            tertiaryColor: '#0a120e',
+            actorBkg: '#13261d',
+            actorBorder: '#adfaa7',
+            actorTextColor: '#f2f7f3',
+            noteBkgColor: '#11221a',
+            noteBorderColor: '#adfaa7',
+            noteTextColor: '#f2f7f3'
           } : {
             background: 'transparent',
-            primaryColor: '#e6f4ef',
-            primaryTextColor: '#111111',
-            primaryBorderColor: '#088059',
-            lineColor: '#636366',
-            secondaryColor: '#f2f2f7',
-            tertiaryColor: '#ffffff'
+            primaryColor: '#e2f2e7',
+            primaryTextColor: '#0c1710',
+            primaryBorderColor: '#0b6e3a',
+            lineColor: '#3b5244',
+            secondaryColor: '#edf6f0',
+            tertiaryColor: '#ffffff',
+            actorBkg: '#e2f2e7',
+            actorBorder: '#0b6e3a',
+            actorTextColor: '#0c1710',
+            noteBkgColor: '#edf6f0',
+            noteBorderColor: '#0b6e3a',
+            noteTextColor: '#0c1710'
           }
         });
         renderSeq += 1;

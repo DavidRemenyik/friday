@@ -9,7 +9,11 @@ let package = Package(
         .package(path: "FridayChat"),
     ],
     targets: [
-        .target(name: "FridayUI", path: "Sources/FridayUI"),
+        .target(
+            name: "FridayUI",
+            dependencies: [.product(name: "FridayChat", package: "FridayChat")],
+            path: "Sources/FridayUI"
+        ),
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(
             name: "Friday",

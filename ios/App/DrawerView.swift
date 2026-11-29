@@ -22,7 +22,7 @@ struct DrawerContainer<Main: View, Drawer: View>: View {
                     .offset(x: current)
                     .overlay {
                         if progress > 0.01 {
-                            Color.black.opacity(0.32 * progress)
+                            Color.black.opacity(0.42 * progress)
                                 .ignoresSafeArea()
                                 .offset(x: current)
                                 .onTapGesture {
@@ -35,15 +35,17 @@ struct DrawerContainer<Main: View, Drawer: View>: View {
 
                 drawer()
                     .frame(width: width, height: geo.size.height)
-                    .background(Color(.systemBackground))
+                    .background {
+                        FridayLivingBackdrop(active: isOpen, subtle: true)
+                    }
                     .overlay(alignment: .trailing) {
                         Rectangle()
                             .fill(ChatTheme.hairline)
-                            .frame(width: 0.5)
+                            .frame(width: 0.75)
                             .ignoresSafeArea()
                     }
                     .offset(x: current - width)
-                    .shadow(color: .black.opacity(0.14 * progress), radius: 16, x: 4, y: 0)
+                    .shadow(color: .black.opacity(0.24 * progress), radius: 20, x: 4, y: 0)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 16, coordinateSpace: .global)
@@ -96,6 +98,7 @@ struct HistoryDrawerView: View {
 
     @State private var renaming: ChatSummary?
     @State private var renameText = ""
+    @Environment(\.colorScheme) private var colorScheme
 
     init(engine: ChatEngine, session: Session, isOpen: Binding<Bool>, initialSearch: String = "",
          onOpenContext: @escaping () -> Void, onOpenSettings: @escaping () -> Void) {
@@ -113,31 +116,17 @@ struct HistoryDrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    TextField("Search", text: $search)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                        .autocorrectionDisabled()
-                    if !search.isEmpty {
-                        Button {
-                            search = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: 12))
-
+            HStack(spacing: 10) {
+                FridayEyeBadge(
+                    inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
+                    width: 36,
+                    height: 22,
+                    animated: isOpen
+                )
+                Text("Friday")
+                    .font(ChatTheme.doto(size: 19, weight: 800))
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                Spacer()
                 Button {
                     ChatHaptics.tap()
                     engine.newChat()
@@ -145,10 +134,10 @@ struct HistoryDrawerView: View {
                     isOpen = false
                 } label: {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
-                        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: 10))
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(ChatTheme.mint)
+                        .frame(width: 34, height: 34)
+                        .fridayGlass(in: RoundedRectangle(cornerRadius: 10, style: .continuous), interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("New chat")
@@ -157,13 +146,41 @@ struct HistoryDrawerView: View {
             .padding(.top, 12)
             .padding(.bottom, 10)
 
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundStyle(ChatTheme.mint.opacity(0.85))
+                TextField("Search", text: $search)
+                    .textFieldStyle(.plain)
+                    .font(.subheadline)
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                    .tint(ChatTheme.mint)
+                    .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(ChatTheme.inkMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .fridayGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if !trimmedSearch.isEmpty {
                         if searchHits.isEmpty {
                             Text("No matches for \"\(trimmedSearch)\"")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatTheme.inkSecondary)
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(.top, 48)
                         } else {
@@ -175,12 +192,12 @@ struct HistoryDrawerView: View {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(hit.title.isEmpty ? "New chat" : hit.title)
                                             .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(ChatTheme.inkPrimary)
                                             .lineLimit(1)
                                         if !hit.excerpt.isEmpty {
                                             Text(hit.excerpt)
                                                 .font(.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(ChatTheme.inkSecondary)
                                                 .lineLimit(2)
                                                 .multilineTextAlignment(.leading)
                                         }
@@ -188,7 +205,7 @@ struct HistoryDrawerView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 9)
-                                    .background(hit.chat == engine.chat.id ? ChatTheme.surfaceSubtle : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                                    .background(hit.chat == engine.chat.id ? ChatTheme.mintSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10))
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -203,16 +220,20 @@ struct HistoryDrawerView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: "square.and.pencil")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(ChatTheme.mint)
                                     .frame(width: 22)
                                 Text("New chat")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(ChatTheme.inkPrimary)
                                 Spacer()
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
-                            .background(engine.chat.messages.isEmpty ? ChatTheme.surfaceSubtle : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                            .background(engine.chat.messages.isEmpty ? ChatTheme.mintSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(engine.chat.messages.isEmpty ? ChatTheme.hairline : .clear, lineWidth: 0.75)
+                            )
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -221,13 +242,13 @@ struct HistoryDrawerView: View {
                             VStack(spacing: 12) {
                                 Image(systemName: "bubble.left.and.bubble.right")
                                     .font(.title2)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(ChatTheme.mint.opacity(0.65))
                                 Text("No chats yet")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.secondary)
+                                    .font(ChatTheme.doto(size: 14, weight: 700))
+                                    .foregroundStyle(ChatTheme.inkPrimary)
                                 Text("Start a new conversation with Friday.")
                                     .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(ChatTheme.inkSecondary)
                                     .multilineTextAlignment(.center)
                                 Button {
                                     ChatHaptics.tap()
@@ -236,10 +257,12 @@ struct HistoryDrawerView: View {
                                 } label: {
                                     Label("New chat", systemImage: "square.and.pencil")
                                         .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
+                                        .foregroundStyle(ChatTheme.onMint(colorScheme))
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 9)
+                                        .background(ChatTheme.mint(colorScheme), in: Capsule())
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.plain)
                                 .padding(.top, 4)
                             }
                             .frame(maxWidth: .infinity)
@@ -248,8 +271,8 @@ struct HistoryDrawerView: View {
                         } else {
                             ForEach(sections) { section in
                                 Text(section.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .font(ChatTheme.doto(size: 12.5, weight: 800))
+                                    .foregroundStyle(ChatTheme.inkSecondary)
                                     .padding(.horizontal, 12)
                                     .padding(.top, 14)
                                     .padding(.bottom, 4)
@@ -266,7 +289,7 @@ struct HistoryDrawerView: View {
             }
             .refreshable { await engine.refresh() }
 
-            Divider()
+            Rectangle().fill(ChatTheme.hairline).frame(height: 0.75)
 
             VStack(spacing: 2) {
                 Button {
@@ -277,16 +300,16 @@ struct HistoryDrawerView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "brain")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ChatTheme.mint)
                             .frame(width: 28, height: 28)
-                            .background(Color.accentColor.opacity(0.12), in: Circle())
+                            .background(ChatTheme.mintSoft, in: Circle())
                         Text("Context")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(ChatTheme.inkPrimary)
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(ChatTheme.inkMuted)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -301,25 +324,25 @@ struct HistoryDrawerView: View {
                 } label: {
                     HStack(spacing: 10) {
                         ZStack {
-                            Circle().fill(Color.accentColor.opacity(0.16))
+                            Circle().fill(ChatTheme.mintSoft)
                             Text(accountInitial)
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(ChatTheme.mint)
                         }
                         .frame(width: 28, height: 28)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(displayEmail)
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(ChatTheme.inkPrimary)
                                 .lineLimit(1)
                             Text("Settings")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatTheme.inkSecondary)
                         }
                         Spacer()
                         Image(systemName: "gearshape")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ChatTheme.inkSecondary)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -365,17 +388,21 @@ struct HistoryDrawerView: View {
                 if summary.pinned {
                     Image(systemName: "pin.fill")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ChatTheme.mint)
                 }
                 Text(summary.title.isEmpty ? "New chat" : summary.title)
                     .font(.subheadline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ChatTheme.inkPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(selected ? ChatTheme.surfaceSubtle : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(selected ? ChatTheme.mintSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? ChatTheme.hairline : .clear, lineWidth: 0.75)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

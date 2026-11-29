@@ -59,8 +59,8 @@ struct ChartBlockView: View, Equatable {
         VStack(alignment: .leading, spacing: ChatTheme.Space.md) {
             if let title = spec.title, !title.isEmpty {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(ChatTheme.doto(size: 13.5, weight: 700))
+                    .foregroundStyle(ChatTheme.inkPrimary)
             }
             switch spec.type.lowercased() {
             case "line":
@@ -91,7 +91,7 @@ struct ChartBlockView: View, Equatable {
                             .cornerRadius(4)
                     } else {
                         BarMark(x: .value("Category", point.label), y: .value("Value", point.value))
-                            .foregroundStyle(Color.accentColor.gradient)
+                            .foregroundStyle(ChatTheme.mint.gradient)
                             .cornerRadius(5)
                     }
                 }
@@ -100,8 +100,8 @@ struct ChartBlockView: View, Equatable {
             }
         }
         .padding(ChatTheme.Space.lg)
-        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.9))
     }
 }
 
@@ -114,9 +114,14 @@ struct MermaidBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: ChatTheme.Space.sm) {
-                Label("Diagram", systemImage: "point.3.connected.trianglepath.dotted")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ChatTheme.mint)
+                    Text("Diagram")
+                        .font(ChatTheme.doto(size: 11.5, weight: 700))
+                        .foregroundStyle(ChatTheme.inkSecondary)
+                }
                 Spacer()
                 #if os(iOS)
                 Button {
@@ -126,7 +131,7 @@ struct MermaidBlockView: View {
                         .font(.caption)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ChatTheme.inkSecondary)
                 .accessibilityLabel("Expand diagram")
                 #endif
                 Button {
@@ -141,17 +146,17 @@ struct MermaidBlockView: View {
                         .font(.caption)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(copied ? ChatTheme.mint : ChatTheme.inkSecondary)
             }
             .padding(.horizontal, ChatTheme.Space.md)
             .padding(.vertical, ChatTheme.Space.sm)
-            Divider()
+            Rectangle().fill(ChatTheme.hairline).frame(height: 0.75)
             WebRenderBlock(kind: "mermaid", source: source, height: $height)
                 .frame(height: max(height, 80))
                 .padding(.vertical, ChatTheme.Space.xs)
         }
-        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
+        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.9))
         #if os(iOS)
         .sheet(isPresented: $expanded) {
             MermaidExpandedSheet(source: source)

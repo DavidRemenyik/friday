@@ -1,4 +1,5 @@
 import AppKit
+import FridayChat
 import SwiftUI
 
 public enum CursorHalo {
@@ -130,7 +131,7 @@ private struct HaloView: View {
                     if !reduceMotion { drawTrail(in: &context, at: t, tint: tint) }
                     drawRing(in: &context, at: t, tint: tint)
                 }
-                FridayFace(inputs: FaceInputs(phase: .acting, travel: travel), palette: .dark, reduceMotion: reduceMotion, tracksPointer: false)
+                FridayFace(inputs: FaceInputs(phase: .acting, travel: travel), isLight: false, reduceMotion: reduceMotion)
                     .frame(width: 42, height: 26)
                     .background(Capsule().fill(Color.black.opacity(0.88)))
                     .overlay(Capsule().strokeBorder(tint.opacity(0.5), lineWidth: 1))

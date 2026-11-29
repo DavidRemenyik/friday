@@ -80,31 +80,34 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                Section("Account") {
+                Section {
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle().fill(Color.accentColor.opacity(0.16))
-                            Text(String(displayEmail.prefix(1)).uppercased())
-                                .font(.headline.bold())
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .frame(width: 40, height: 40)
+                        FridayEyeBadge(
+                            inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
+                            width: 42,
+                            height: 26,
+                            animated: false
+                        )
                         VStack(alignment: .leading, spacing: 2) {
                             Text(displayEmail)
                                 .font(.body.weight(.medium))
+                                .foregroundStyle(ChatTheme.inkPrimary)
                             Text("Friday Cloud")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(ChatTheme.doto(size: 11, weight: 700))
+                                .foregroundStyle(ChatTheme.mint)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 4)
 
                     Button("Sign out", role: .destructive) {
                         confirmingSignOut = true
                     }
+                } header: {
+                    sectionHeader("Account")
                 }
+                .listRowBackground(ChatTheme.surfaceSubtle)
 
-                Section("Appearance") {
+                Section {
                     Picker("Theme", selection: $appearance) {
                         ForEach(AppAppearance.allCases) { item in
                             Text(item.title).tag(item.rawValue)
@@ -112,10 +115,14 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                } header: {
+                    sectionHeader("Appearance")
                 }
+                .listRowBackground(ChatTheme.surfaceSubtle)
 
-                Section("Chat & Voice") {
+                Section {
                     Toggle("Haptic feedback", isOn: $hapticsEnabled)
+                        .tint(ChatTheme.mint)
 
                     Picker("Voice", selection: $voice) {
                         ForEach(FridayVoice.allCases) { item in
@@ -126,25 +133,30 @@ struct SettingsView: View {
                     NavigationLink(value: "instructions") {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Custom instructions")
+                                .foregroundStyle(ChatTheme.inkPrimary)
                             Text(customInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                  ? "Off"
                                  : customInstructions.trimmingCharacters(in: .whitespacesAndNewlines))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ChatTheme.inkSecondary)
                                 .lineLimit(1)
                         }
                     }
+                } header: {
+                    sectionHeader("Chat & Voice")
                 }
+                .listRowBackground(ChatTheme.surfaceSubtle)
 
-                Section("Memory & History") {
+                Section {
                     NavigationLink(value: "archived") {
                         HStack {
                             Label("Archived chats", systemImage: "archivebox")
+                                .foregroundStyle(ChatTheme.inkPrimary)
                             Spacer()
                             if archivedCount > 0 {
                                 Text("\(archivedCount)")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .font(ChatTheme.doto(size: 12, weight: 700))
+                                    .foregroundStyle(ChatTheme.mint)
                             }
                         }
                     }
@@ -157,19 +169,24 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Label {
-                                Text("Context").foregroundStyle(.primary)
+                                Text("Context").foregroundStyle(ChatTheme.inkPrimary)
                             } icon: {
-                                Image(systemName: "brain").foregroundStyle(Color.accentColor)
+                                Image(systemName: "brain").foregroundStyle(ChatTheme.mint)
                             }
                             Spacer()
                             Image(systemName: "arrow.up.right")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(ChatTheme.inkMuted)
                         }
                     }
+                } header: {
+                    sectionHeader("Memory & History")
                 }
+                .listRowBackground(ChatTheme.surfaceSubtle)
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(ChatTheme.background.ignoresSafeArea())
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { dest in
@@ -182,6 +199,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .foregroundStyle(ChatTheme.mint)
                 }
             }
             .alert("Sign out of Friday?", isPresented: $confirmingSignOut) {
@@ -199,6 +217,14 @@ struct SettingsView: View {
                 }
             }
         }
+        .tint(ChatTheme.mint)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(ChatTheme.doto(size: 13, weight: 800))
+            .foregroundStyle(ChatTheme.inkSecondary)
+            .textCase(nil)
     }
 }
 
@@ -210,18 +236,25 @@ struct CustomInstructionsView: View {
             Section {
                 TextEditor(text: $text)
                     .frame(minHeight: 160)
+                    .tint(ChatTheme.mint)
             } header: {
                 Text("How would you like Friday to respond?")
+                    .font(ChatTheme.doto(size: 11.5, weight: 700))
+                    .textCase(nil)
             } footer: {
                 Text("Added to Friday's instructions on every chat from this iPhone.")
             }
+            .listRowBackground(ChatTheme.surfaceSubtle)
 
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Section {
                     Button("Clear instructions", role: .destructive) { text = "" }
                 }
+                .listRowBackground(ChatTheme.surfaceSubtle)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(ChatTheme.background.ignoresSafeArea())
         .navigationTitle("Custom Instructions")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -249,10 +282,11 @@ struct ArchivedChatsView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(summary.title.isEmpty ? "New chat" : summary.title)
                                     .font(.body)
+                                    .foregroundStyle(ChatTheme.inkPrimary)
                                     .lineLimit(1)
                                 Text(Date(timeIntervalSince1970: summary.updated), format: .relative(presentation: .named))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(ChatTheme.inkSecondary)
                             }
                             Spacer()
                             Button("Unarchive") {
@@ -260,8 +294,10 @@ struct ArchivedChatsView: View {
                             }
                             .font(.caption.weight(.semibold))
                             .buttonStyle(.bordered)
+                            .tint(ChatTheme.mint)
                         }
                         .padding(.vertical, 2)
+                        .listRowBackground(ChatTheme.surfaceSubtle)
                         .swipeActions(edge: .trailing) {
                             Button("Delete", role: .destructive) {
                                 Task { await engine.delete(summary.id) }
@@ -269,7 +305,7 @@ struct ArchivedChatsView: View {
                             Button("Unarchive") {
                                 Task { await engine.archive(summary.id, false) }
                             }
-                            .tint(.accentColor)
+                            .tint(ChatTheme.mint)
                         }
                         .contextMenu {
                             Button("Unarchive", systemImage: "tray.and.arrow.up") {
@@ -282,8 +318,10 @@ struct ArchivedChatsView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
         }
+        .background(ChatTheme.background.ignoresSafeArea())
         .navigationTitle("Archived Chats")
         .navigationBarTitleDisplayMode(.inline)
     }

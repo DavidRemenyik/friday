@@ -1,4 +1,5 @@
 import AppKit
+import FridayChat
 import SwiftUI
 
 struct DropBubbleItem: Identifiable, Equatable {
@@ -32,7 +33,7 @@ struct DropComposerBar: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            FridayFace(inputs: faceInputs, palette: .dark, reduceMotion: reduceMotion)
+            FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: IslandPointerGaze.vector)
                 .frame(width: 28, height: 28)
                 .padding(.bottom, 4)
 
