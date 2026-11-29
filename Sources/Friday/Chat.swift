@@ -63,7 +63,7 @@ final class Chat {
     private static let freshAfter: TimeInterval = 30 * 60
 
     private init(folder: URL = Config.home.appendingPathComponent("chats")) {
-        engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), model: Config.workerModel,
+        engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
                             context: { CloudContext.shared.enabled ? MacAccount.current.map { ContextClient(account: $0) } : nil },
                             persona: { Persona.instruction(chat: true) })
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)

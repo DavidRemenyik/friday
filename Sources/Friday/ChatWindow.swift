@@ -51,6 +51,13 @@ private struct ChatWindowView: View {
             ChatPane(engine: engine)
                 .navigationTitle(engine.chat.title.isEmpty ? "New chat" : engine.chat.title)
                 .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Picker("Model", selection: $engine.mode) {
+                            ForEach(ChatMode.allCases, id: \.self) { Text($0.title).help($0.detail).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Chat", systemImage: "square.and.pencil") { Chat.shared.newChat() }
                             .keyboardShortcut("n", modifiers: .command)
