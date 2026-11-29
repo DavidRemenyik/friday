@@ -2508,6 +2508,8 @@ export function mountScene(canvas, options = {}) {
         if (life[i] >= 1) {
           life[i] = off[a] = off[a + 1] = off[a + 2] = vx = vy = vz = 0;
         }
+      } else if (after < 0.1 * unit && after < before) {
+        life[i] = off[a] = off[a + 1] = off[a + 2] = vx = vy = vz = 0;
       } else {
         life[i] = Math.max(travelled / unit, 0.0001);
       }
