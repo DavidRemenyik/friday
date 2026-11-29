@@ -196,7 +196,7 @@ final class CloudContext: ObservableObject {
         }
         if state == nil {
             let ids = decodeJSON(try await Account.shared.contextRequest("context/ids", session: session))?["ids"] as? [String] ?? []
-            current.hashes = Dictionary(ids.map { ($0, "") }, uniquingKeysWith: { first, _ in first })
+            current.hashes = Dictionary(ids.filter { !$0.hasPrefix("chat:") }.map { ($0, "") }, uniquingKeysWith: { first, _ in first })
         }
         state = current
         try save()
@@ -554,6 +554,17 @@ final class CloudContext: ObservableObject {
                 return fail("the friday_remember note was not merged into memory")
             }
             print("Cloud context selftest: friday_remember merged into memory")
+            let chat = UUID().uuidString.lowercased()
+            _ = try await Account.shared.contextRequest("context/chats/\(chat)", method: "PUT",
+                                                        body: encodeJSON(["title": marker, "updated": 1, "messages": [JSON]()]),
+                                                        session: cloud.session)
+            cloud.state = nil
+            try await cloud.sync()
+            let kept = decodeJSON(try await Account.shared.contextRequest("context/chats", session: cloud.session))?["chats"] as? [JSON] ?? []
+            guard kept.contains(where: { $0["id"] as? String == chat }) else {
+                return fail("a sync from a fresh state deleted a chat written by another device")
+            }
+            print("Cloud context selftest: a chat from another device survived a fresh sync")
             try await cloud.erase()
             return !FileManager.default.fileExists(atPath: cloud.keyFile.path)
                 && !FileManager.default.fileExists(atPath: cloud.stateFile.path)
