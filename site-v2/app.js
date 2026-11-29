@@ -63,20 +63,19 @@ const setMenu = (open) => {
 toggle.addEventListener("click", () => setMenu(!html.hasAttribute("data-menu-open")));
 
 const preloader = $(".preloader");
-const count = $("b", preloader);
-let shown = 0;
+const skipLoader = pageName !== "home" && sessionStorage.getItem("friday-seen");
+const loaderStart = performance.now();
+const loaded = new Promise((done) => setTimeout(done, skipLoader || reduced ? 0 : 1150));
 const tick = () => {
   if (preloader.dataset.done !== undefined) return;
-  shown = Math.min(99, shown + Math.max(1, Math.round((99 - shown) * 0.06)));
-  count.textContent = String(shown).padStart(3, "0");
+  preloader.style.setProperty("--load", Math.min(1, (performance.now() - loaderStart) / 1100).toFixed(3));
   requestAnimationFrame(tick);
 };
 const reveal = () => {
-  count.textContent = "100";
   preloader.dataset.done = "";
   html.dataset.ready = "";
 };
-if (sessionStorage.getItem("friday-seen")) preloader.dataset.done = "";
+if (skipLoader) preloader.dataset.done = "";
 else tick();
 sessionStorage.setItem("friday-seen", "1");
 
@@ -98,7 +97,9 @@ try {
   console.error("Friday's 3D scene could not start:", error);
   scene = undefined;
 }
+await loaded;
 reveal();
+scene?.enter();
 home?.start();
 window.FridayFace?.init();
 hello();

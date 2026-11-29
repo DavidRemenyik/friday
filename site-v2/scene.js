@@ -363,121 +363,118 @@ function makeCurvedScreenGeometry(w, h, segX = 28, segY = 18, bulge = 0.55) {
   return geo;
 }
 
-function createFaceCanvasDriver() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 240;
-  canvas.height = 240;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+function createHeadDriver() {
+  const S = 240;
+  const k = S * 0.74 / 66;
+  const bodyW = 46 * k;
+  const bodyH = 36 * k;
+  const ear = 10 * k;
+  const botR = 18 * k;
+  const cx = S / 2;
+  const top = 0;
+  const left = cx - bodyW / 2;
+  const right = cx + bodyW / 2;
+  const bot = top + bodyH;
 
+  const shapeCanvas = document.createElement("canvas");
+  shapeCanvas.width = shapeCanvas.height = S;
+  const sctx = shapeCanvas.getContext("2d", { willReadFrequently: true });
+  const fillMask = (draw) => {
+    sctx.clearRect(0, 0, S, S);
+    sctx.fillStyle = "#fff";
+    sctx.beginPath();
+    draw();
+    sctx.fill();
+    const d = sctx.getImageData(0, 0, S, S).data;
+    const out = new Float32Array(S * S);
+    for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] / 255;
+    return out;
+  };
+  const body = fillMask(() => {
+    sctx.moveTo(left - ear, top);
+    sctx.lineTo(right + ear, top);
+    sctx.quadraticCurveTo(right, top, right, top + ear);
+    sctx.arcTo(right, bot, right - botR, bot, botR);
+    sctx.arcTo(left, bot, left, bot - botR, botR);
+    sctx.lineTo(left, top + ear);
+    sctx.quadraticCurveTo(left, top, left - ear, top);
+    sctx.closePath();
+  });
+
+  const dist = new Float32Array(S * S);
+  for (let i = 0; i < dist.length; i++) dist[i] = body[i] > 0.5 ? 1e9 : 0;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    if (!dist[i]) continue;
+    if (x > 0) dist[i] = Math.min(dist[i], dist[i - 1] + 1);
+    if (y > 0) dist[i] = Math.min(dist[i], dist[i - S] + 1);
+    if (x > 0 && y > 0) dist[i] = Math.min(dist[i], dist[i - S - 1] + 1.414);
+    if (x < S - 1 && y > 0) dist[i] = Math.min(dist[i], dist[i - S + 1] + 1.414);
+  }
+  for (let y = S - 1; y >= 0; y--) for (let x = S - 1; x >= 0; x--) {
+    const i = y * S + x;
+    if (!dist[i]) continue;
+    if (x < S - 1) dist[i] = Math.min(dist[i], dist[i + 1] + 1);
+    if (y < S - 1) dist[i] = Math.min(dist[i], dist[i + S] + 1);
+    if (x < S - 1 && y < S - 1) dist[i] = Math.min(dist[i], dist[i + S + 1] + 1.414);
+    if (x > 0 && y < S - 1) dist[i] = Math.min(dist[i], dist[i + S - 1] + 1.414);
+  }
+
+  const shapeImg = sctx.createImageData(S, S);
+  const px = shapeImg.data;
+  const bevel = 7 * k;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    const edge = Math.min(1, dist[i] / bevel);
+    const relief = Math.sqrt(edge * (2 - edge)) * (0.92 + 0.08 * (1 - Math.abs(x - cx) / (S / 2)));
+    px[i * 4] = Math.round(255 * relief);
+    px[i * 4 + 1] = 0;
+    px[i * 4 + 2] = Math.round(255 * body[i]);
+    px[i * 4 + 3] = 255;
+  }
+  sctx.putImageData(shapeImg, 0, 0);
+  const shapeTexture = new THREE.CanvasTexture(shapeCanvas);
+  shapeTexture.minFilter = THREE.LinearFilter;
+  shapeTexture.generateMipmaps = false;
+
+  const eyeCanvas = document.createElement("canvas");
+  eyeCanvas.width = eyeCanvas.height = S;
+  const ectx = eyeCanvas.getContext("2d");
+  const eyeBox = 30 * k;
   const brain = new window.FridayFace.Brain();
-  const smoothLook = { x: 0, y: 0 };
 
-  function paint(t, dt, pointerX, pointerY, reducedMotion) {
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, W, H);
-
-    const cx = W * 0.5;
-    const cy = H * 0.48;
-
-    ctx.save();
-    const headRx = W * 0.40;
-    const headRy = H * 0.35;
-    const grad = ctx.createRadialGradient(cx + W * 0.1, cy - H * 0.0625, W * 0.04, cx, cy, headRx * 1.12);
-    grad.addColorStop(0, "rgb(218, 0, 255)");
-    grad.addColorStop(0.54, "rgb(156, 0, 255)");
-    grad.addColorStop(0.82, "rgb(74, 0, 210)");
-    grad.addColorStop(1, "rgb(0, 0, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(cx - headRx, cy - headRy, headRx * 2, headRy * 2, headRy * 0.78);
-    ctx.fill();
-
-    const neckGrad = ctx.createLinearGradient(cx, cy + headRy * 0.62, cx, H);
-    neckGrad.addColorStop(0, "rgb(112, 0, 210)");
-    neckGrad.addColorStop(0.6, "rgb(48, 0, 140)");
-    neckGrad.addColorStop(1, "rgb(0, 0, 0)");
-    ctx.fillStyle = neckGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx - headRx * 0.42, cy + headRy * 0.78);
-    ctx.quadraticCurveTo(cx - headRx * 0.88, H * 0.9, cx - headRx * 1.12, H);
-    ctx.lineTo(cx + headRx * 1.12, H);
-    ctx.quadraticCurveTo(cx + headRx * 0.88, H * 0.9, cx + headRx * 0.42, cy + headRy * 0.78);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    const eyeW = Math.round(W * 0.7);
-    const eyeH = Math.round(H * 0.4625);
-    if (!paint.eyeCanvas) {
-      paint.eyeCanvas = document.createElement("canvas");
-      paint.eyeCanvas.width = eyeW;
-      paint.eyeCanvas.height = eyeH;
-      paint.eyeCtx = paint.eyeCanvas.getContext("2d");
-    }
-    const ectx = paint.eyeCtx;
-    ectx.clearRect(0, 0, eyeW, eyeH);
-
-    const lookTarget = { x: clamp(pointerX, -1, 1), y: clamp(pointerY, -1, 1) };
-    if (reducedMotion) {
-      smoothLook.x = lookTarget.x;
-      smoothLook.y = lookTarget.y;
-    } else {
-      smoothLook.x = damp(smoothLook.x, lookTarget.x, 10, dt);
-      smoothLook.y = damp(smoothLook.y, lookTarget.y, 10, dt);
-    }
-
+  function paint(t, cursor, reducedMotion) {
+    ectx.fillStyle = "#000";
+    ectx.fillRect(0, 0, S, S);
     const sampleT = reducedMotion ? 1002.05 : t;
     if (reducedMotion) {
       brain.blinkStart = -10;
       brain.nextBlink = 1e9;
       brain.wakeStart = -10;
     }
-    const pose = brain.pose(sampleT, "awake", smoothLook, "calm", null);
-    if (reducedMotion) {
-      pose.left.open = 1;
-      pose.right.open = 1;
-    }
-    window.FridayFace.draw(ectx, pose, sampleT, eyeW, eyeH, {
-      avatar: "classic",
-      color: "white",
-      mood: "calm",
-      light: false,
-    });
-
-    const eyeImg = ectx.getImageData(0, 0, eyeW, eyeH);
-    const dstX = Math.round(cx - eyeW * 0.5);
-    const dstY = Math.round(cy - eyeH * 0.5);
-    const baseImg = ctx.getImageData(dstX, dstY, eyeW, eyeH);
-    const ed = eyeImg.data;
-    const bd = baseImg.data;
-    for (let i = 0; i < ed.length; i += 4) {
-      const a = ed[i + 3] / 255;
-      if (a === 0) continue;
-      const white = a * (ed[i] / 255);
-      bd[i] = Math.round(bd[i] + (240 - bd[i]) * white);
-      bd[i + 1] = Math.round(white * 255);
-      bd[i + 2] = 255;
-    }
-    ctx.putImageData(baseImg, dstX, dstY);
+    const pose = brain.pose(sampleT, "awake", cursor, "calm", null);
+    if (reducedMotion) pose.left.open = pose.right.open = 1;
+    ectx.save();
+    ectx.translate(cx - eyeBox / 2, top + bodyH / 2 - eyeBox / 2);
+    window.FridayFace.draw(ectx, pose, sampleT, eyeBox, eyeBox, { avatar: "classic", color: "white", mood: "calm", light: false });
+    ectx.restore();
   }
 
-  paint(1.0, 1 / 60, 0, 0, true);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
+  paint(1, { x: 0, y: 0 }, true);
+  const eyeTexture = new THREE.CanvasTexture(eyeCanvas);
+  eyeTexture.minFilter = THREE.LinearFilter;
+  eyeTexture.generateMipmaps = false;
 
   return {
-    texture,
-    update(t, dt, pointerX, pointerY, reducedMotion) {
-      paint(t, dt, pointerX, pointerY, reducedMotion);
-      texture.needsUpdate = true;
+    shapeTexture,
+    eyeTexture,
+    update(t, cursor, reducedMotion) {
+      paint(t, cursor, reducedMotion);
+      eyeTexture.needsUpdate = true;
     },
     dispose() {
-      texture.dispose();
+      shapeTexture.dispose();
+      eyeTexture.dispose();
     },
   };
 }
@@ -575,7 +572,7 @@ function buildIntroRoom(disposables) {
   group.add(floorMesh);
   disposables.push(floorGeo, floorMat);
 
-  const faceDriver = createFaceCanvasDriver();
+  const faceDriver = createHeadDriver();
   const cols = 120;
   const rows = 120;
   const count = cols * rows;
@@ -606,10 +603,10 @@ function buildIntroRoom(disposables) {
 
   const portraitMat = new THREE.ShaderMaterial({
     uniforms: {
-      uFaceTex: { value: faceDriver.texture },
+      uShapeTex: { value: faceDriver.shapeTexture },
+      uFaceTex: { value: faceDriver.eyeTexture },
       uTime: { value: 0 },
       uDissolve: { value: 0 },
-      uPointer: { value: new THREE.Vector2(0, 0) },
       uWave: { value: new THREE.Vector3(0, 0, 1) },
       uOutline: { value: 0 },
       uReveal: { value: 1 },
@@ -622,10 +619,10 @@ function buildIntroRoom(disposables) {
       attribute vec2 aPushState;
       uniform vec3 uWave;
       varying float vHeat;
+      uniform sampler2D uShapeTex;
       uniform sampler2D uFaceTex;
       uniform float uTime;
       uniform float uDissolve;
-      uniform vec2 uPointer;
       uniform float uOutline;
       uniform float uReveal;
       uniform float uGlow;
@@ -639,16 +636,14 @@ function buildIntroRoom(disposables) {
       varying float vGlow;
       varying float vLine;
 
-      float edgeOf(vec2 uv, float d, int ch, float cut) {
-        vec4 l = texture2D(uFaceTex, uv - vec2(d, 0.0));
-        vec4 r = texture2D(uFaceTex, uv + vec2(d, 0.0));
-        vec4 b = texture2D(uFaceTex, uv - vec2(0.0, d));
-        vec4 t = texture2D(uFaceTex, uv + vec2(0.0, d));
-        vec4 lo = min(min(l, r), min(b, t));
-        vec4 hi = max(max(l, r), max(b, t));
-        float a = ch == 1 ? lo.g : lo.b;
-        float z = ch == 1 ? hi.g : hi.b;
-        return step(a, cut) * step(cut, z);
+      float edgeOf(sampler2D tex, vec2 uv, float d, vec4 ch, float cut) {
+        float l = dot(texture2D(tex, uv - vec2(d, 0.0)), ch);
+        float r = dot(texture2D(tex, uv + vec2(d, 0.0)), ch);
+        float b = dot(texture2D(tex, uv - vec2(0.0, d)), ch);
+        float t = dot(texture2D(tex, uv + vec2(0.0, d)), ch);
+        float lo = min(min(l, r), min(b, t));
+        float hi = max(max(l, r), max(b, t));
+        return step(lo, cut) * step(cut, hi);
       }
 
       float bayer4(vec2 p) {
@@ -675,26 +670,26 @@ function buildIntroRoom(disposables) {
       }
 
       void main() {
-        vec4 s = texture2D(uFaceTex, aGridUv);
+        vec4 s = texture2D(uShapeTex, aGridUv);
         float relief = s.r;
-        float eye = s.g;
         float mask = s.b;
+        float eye = texture2D(uFaceTex, aGridUv).r * mask;
 
         float dither = bayer4(aGridUv * ${cols}.0);
         float keep = step(dither * 0.88 + 0.08 + uDissolve * 0.95, mask);
 
         float sx = 10.2;
         float sy = 10.2;
-        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief * 2.65 + eye * 0.38);
+        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief * 2.65 + eye * 0.12);
 
-        float front = uReveal * 8.0;
-        float dist = length(cellCenter.xy - vec2(0.35, 0.5));
+        float front = uReveal * 5.8;
+        float dist = length(cellCenter.xy - vec2(0.0, 3.0));
         float shown = smoothstep(front, front - 0.35, dist);
         float trail = 1.0 - clamp((front - dist) / 2.6, 0.0, 1.0);
         vGlow = shown * max(trail, 0.0) * uGlow;
 
         float lineD = 1.6 / ${cols}.0;
-        float line = max(edgeOf(aGridUv, lineD, 2, 0.5), edgeOf(aGridUv, lineD, 1, 0.45));
+        float line = max(edgeOf(uShapeTex, aGridUv, lineD, vec4(0.0, 0.0, 1.0, 0.0), 0.5), edgeOf(uFaceTex, aGridUv, lineD, vec4(1.0, 0.0, 0.0, 0.0), 0.45) * mask);
         vLine = line * uOutline * (1.0 - shown);
         float solid = keep * shown;
         cellCenter.z = mix(0.0, cellCenter.z, solid);
@@ -710,18 +705,14 @@ function buildIntroRoom(disposables) {
         vec3 worldPos = cellCenter + localPos + aPush + vec3(fromWave / max(waveDist, 0.0001) * ring * 0.3, ring * 0.35);
         vHeat = aPushState.y;
 
-        float yaw = uPointer.x * 0.14 + uTurn;
-        float pitch = uPointer.y * 0.09;
-        float cy = cos(yaw), syaw = sin(yaw);
-        float cp = cos(pitch), sp = sin(pitch);
-        vec3 p1 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
-        vec3 p2 = vec3(p1.x, p1.y * cp - p1.z * sp, p1.y * sp + p1.z * cp);
+        float cy = cos(uTurn), syaw = sin(uTurn);
+        vec3 p2 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
 
         float eps = 1.0 / ${cols}.0;
-        float rL = texture2D(uFaceTex, aGridUv - vec2(eps, 0.0)).r;
-        float rR = texture2D(uFaceTex, aGridUv + vec2(eps, 0.0)).r;
-        float rD = texture2D(uFaceTex, aGridUv - vec2(0.0, eps)).r;
-        float rU = texture2D(uFaceTex, aGridUv + vec2(0.0, eps)).r;
+        float rL = texture2D(uShapeTex, aGridUv - vec2(eps, 0.0)).r;
+        float rR = texture2D(uShapeTex, aGridUv + vec2(eps, 0.0)).r;
+        float rD = texture2D(uShapeTex, aGridUv - vec2(0.0, eps)).r;
+        float rU = texture2D(uShapeTex, aGridUv + vec2(0.0, eps)).r;
         vec3 macroN = normalize(vec3((rL - rR) * 4.2, (rD - rU) * 4.2, 0.52));
         vec3 n = normalize(mix(normal, macroN, 0.65));
 
@@ -760,17 +751,18 @@ function buildIntroRoom(disposables) {
         float keySide = smoothstep(0.36, 0.9, vCellUv.x);
         float rim = pow(max(dot(n, rimDir), 0.0), 4.0) * 0.5;
 
-        vec3 shadowCol = vec3(0.016, 0.03, 0.04);
-        vec3 midCol = vec3(0.13, 0.26, 0.32);
-        vec3 keyCol = vec3(0.82, 0.97, 1.0);
+        vec3 shadowCol = vec3(0.004, 0.005, 0.006);
+        vec3 midCol = vec3(0.03, 0.033, 0.037);
+        vec3 keyCol = vec3(0.3, 0.32, 0.35);
 
         float shade = clamp(key * 0.85 + keySide * 0.55 - (1.0 - keySide) * 0.2, 0.0, 1.0);
         vec3 base = mix(shadowCol, midCol, smoothstep(0.0, 0.5, shade));
-        base = mix(base, keyCol, pow(smoothstep(0.4, 1.0, shade), 1.5));
+        base = mix(base, keyCol, pow(smoothstep(0.55, 1.0, shade), 2.0));
+        base += vec3(0.85, 0.9, 0.95) * pow(key, 22.0) * 0.4;
+        base *= (0.5 + 0.7 * vRelief);
         base += cyan * 0.5 * rim * (1.0 - keySide);
-        base *= (0.4 + 0.8 * vRelief);
 
-        vec3 eyeGlow = vec3(0.90, 0.98, 1.0) * (0.86 + 0.28 * keySide);
+        vec3 eyeGlow = vec3(0.92, 0.98, 1.0);
         vec3 col = mix(base, eyeGlow, smoothstep(0.18, 0.72, vEye));
         vec3 sheen = 0.5 + 0.5 * cos(6.2831853 * (vHeat * 0.9 + vCellUv.y * 2.0 + vec3(0.0, 0.33, 0.67)));
         vec3 hot = mix(vec3(0.10, 0.62, 0.74), sheen, 0.28) * (0.55 + 0.6 * vRelief);
@@ -1971,6 +1963,7 @@ export function mountScene(canvas, options = {}) {
   let lastNow = performance.now();
   let elapsed = 0;
   let lastFacePaint = -1;
+  let entryStart = Infinity;
 
   let progress = 0;
   let activeScreen = 0;
@@ -2184,18 +2177,21 @@ export function mountScene(canvas, options = {}) {
     intro.floorMat.uniforms.uWipe.value = wipe;
     intro.portraitMat.uniforms.uTime.value = elapsed;
     intro.portraitMat.uniforms.uDissolve.value = smoothstep(0.05, 0.18, p);
-    intro.portraitMat.uniforms.uPointer.value.set(pointer.x, pointer.y);
-    intro.portraitMesh.position.y = 0.15 + smoothstep(0, 0.2, p) * 2.2;
-    const entry = reducedMotion ? 99 : elapsed;
-    const reveal = clamp((entry - 1.1) / 0.45, 0, 1);
-    const turn = clamp((entry - 1.15) / 0.8, 0, 1);
-    intro.portraitMat.uniforms.uOutline.value = smoothstep(0.1, 0.5, entry) * (1 - smoothstep(1.5, 1.9, entry));
-    intro.portraitMat.uniforms.uReveal.value = 1 - (1 - reveal) ** 2;
-    intro.portraitMat.uniforms.uGlow.value = 1 - smoothstep(1.35, 2.1, entry);
-    intro.portraitMat.uniforms.uTurn.value = 0.62 * (1 - turn * turn * (3 - 2 * turn));
+    intro.portraitMesh.position.y = y + tanHalfFov * (introZ - 2.9) - 5.1 + 0.1 + smoothstep(0, 0.2, p) * 2.2;
+    const entry = elapsed - entryStart;
+    const reveal = smoothstep(0.85, 1.25, entry);
+    const turn = clamp((entry - 0.95) / 0.95, 0, 1);
+    intro.portraitMat.uniforms.uOutline.value = smoothstep(0.1, 0.45, entry) * (1 - smoothstep(1.1, 1.35, entry));
+    intro.portraitMat.uniforms.uReveal.value = reveal;
+    intro.portraitMat.uniforms.uGlow.value = 1 - smoothstep(1.15, 1.9, entry);
+    intro.portraitMat.uniforms.uTurn.value = 0.8 * (1 - turn * turn * (3 - 2 * turn));
 
     if (p < 0.26 && (reducedMotion || elapsed - lastFacePaint >= 1 / 30 || lastFacePaint < 0)) {
-      intro.faceDriver.update(elapsed, Math.max(dt, 1 / 60), pointer.x, pointer.y, reducedMotion);
+      const dx = pointerTarget.x * width * 0.5;
+      const dy = pointerTarget.y * height * 0.5;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const reach = Math.min(1, d / 180);
+      intro.faceDriver.update(elapsed, { x: dx / d * reach, y: dy / d * reach }, reducedMotion);
       lastFacePaint = elapsed;
     }
 
@@ -2661,6 +2657,10 @@ export function mountScene(canvas, options = {}) {
 
   return {
     ready,
+    enter() {
+      entryStart = reducedMotion ? elapsed - 99 : elapsed;
+      requestRender();
+    },
     setProgress(p) {
       if (mode === "page") return;
       progress = clamp(Number(p) || 0, 0, 1);
