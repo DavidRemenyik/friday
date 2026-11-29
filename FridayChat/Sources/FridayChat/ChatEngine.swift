@@ -154,6 +154,18 @@ public final class ChatEngine: ObservableObject {
         }
     }
 
+    public func record(_ messages: [ChatMessage], title: String) async {
+        guard !messages.isEmpty else { return }
+        var recorded = Chat()
+        recorded.title = String(title.prefix(60))
+        recorded.messages = messages
+        recorded.updated = Date().timeIntervalSince1970
+        store.put(recorded, base: nil, dirty: true)
+        summaries = store.summaries
+        if !replying { chat = recorded }
+        await push(recorded)
+    }
+
     public func delete(_ id: String) async {
         store.delete(id)
         summaries = store.summaries

@@ -112,7 +112,7 @@ struct HomeView: View {
                     }
                 }
         } detail: {
-            ChatScreen(engine: engine, waitlisted: session.waitlisted)
+            ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session)
         }
         .sheet(isPresented: $contextPresented) {
             ContextView(account: session.tokens)
@@ -148,6 +148,8 @@ struct HomeView: View {
 struct ChatScreen: View {
     @ObservedObject var engine: ChatEngine
     let waitlisted: Bool
+    let session: Session
+    @State private var talking = Settings.debug("voice") == "YES"
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var images: [Data] = []
@@ -172,6 +174,15 @@ struct ChatScreen: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New chat", systemImage: "square.and.pencil", action: engine.newChat).disabled(engine.replying)
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Talk", systemImage: "waveform") { talking = true }.disabled(engine.replying)
+            }
+        }
+        .fullScreenCover(isPresented: $talking) { VoiceScreen(account: session.tokens, engine: engine) }
+        .onChange(of: session.wantsVoice, initial: true) {
+            guard session.wantsVoice else { return }
+            session.wantsVoice = false
+            talking = true
         }
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
         .onChange(of: picked) {

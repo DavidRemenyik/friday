@@ -17,11 +17,13 @@ const long = answer + "\n\n" +
   Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1}: Friday keeps one memory for the Mac and the phone, so a long answer like this one should scroll smoothly while it streams.`).join("\n\n");
 const encoder = new TextEncoder();
 const sse = (value: unknown) => encoder.encode(`data: ${JSON.stringify(value)}\r\n\r\n`);
-const upstream = Bun.serve({
+const tone = Buffer.from(Int16Array.from({ length: 24000 * 0.8 }, (_, i) => Math.round(Math.sin(2 * Math.PI * 440 * i / 24000) * 9000)).buffer);
+const upstream = Bun.serve<{ inputs: number }>({
   hostname: "127.0.0.1", port, idleTimeout: 120,
-  async fetch(request) {
+  async fetch(request, server) {
     const path = new URL(request.url).pathname;
     if (path === "/jwks") return Response.json({ keys: [jwk] });
+    if (path === "/live" && server.upgrade(request, { data: { inputs: 0 } })) return;
     const body = await request.json() as any;
     const last = body.contents.at(-1);
     const asked = (last.parts ?? []).map((part: any) => part.text ?? "").join(" ").toLowerCase();
@@ -42,6 +44,32 @@ const upstream = Bun.serve({
       },
     }), { headers: { "content-type": "text/event-stream" } });
   },
+  websocket: {
+    message(socket, raw) {
+      const message = JSON.parse(String(raw));
+      const send = (value: unknown) => socket.send(JSON.stringify(value));
+      if (message.setup) {
+        console.log("live setup", JSON.stringify({ model: message.setup.model, tools: message.setup.tools?.[0]?.functionDeclarations?.length ?? 0,
+          inputAudioTranscription: !!message.setup.inputAudioTranscription, outputAudioTranscription: !!message.setup.outputAudioTranscription }));
+        send({ setupComplete: {} });
+      }
+      if (message.toolResponse) console.log("live toolResponse", message.toolResponse.functionResponses?.length);
+      if (!message.realtimeInput?.audio) return;
+      socket.data.inputs += 1;
+      if (socket.data.inputs % 50 === 1) console.log("live realtimeInput audio", socket.data.inputs, message.realtimeInput.audio.mimeType, Buffer.from(message.realtimeInput.audio.data, "base64").length, "bytes");
+      if (socket.data.inputs !== 1) return;
+      send({ serverContent: { inputTranscription: { text: "What's on my list today?" } } });
+      for (let at = 0; at < tone.length; at += 9600) {
+        send({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: tone.subarray(at, at + 9600).toString("base64") } }] } } });
+      }
+      send({ serverContent: { outputTranscription: { text: "Hello from Friday" } } });
+      send({ serverContent: { turnComplete: true }, usageMetadata: { promptTokenCount: 100, promptTokensDetails: [{ modality: "AUDIO", tokenCount: 100 }],
+        responseTokenCount: 20, responseTokensDetails: [{ modality: "AUDIO", tokenCount: 20 }] } });
+    },
+    close(socket) {
+      console.log("live closed after", socket.data.inputs, "realtimeInput audio messages");
+    },
+  },
 });
 const jwksURL = new URL("/jwks", upstream.url);
 const invites = new MemoryInvites();
@@ -52,6 +80,7 @@ Bun.serve({
   ...gateway({
     firebase, jwksURL, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 3, budget: 3_000_000,
     limits: { invite: 5, email: 5, emailCaller: 20 }, apiKey: "test-value",
+    liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
     upstream: Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
       { preconnect: fetch.preconnect }),
   }),
