@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import math
-import bpy
-import bmesh
-from mathutils import Matrix, Vector
 
+import bmesh
+import bpy
 from kinematics import ArmGeometrySpec
 from macbook_pencil import join_into, new_mesh_obj, rounded_rect_prism
 from materials import assign_material, polish_mesh
+from mathutils import Matrix, Vector
 
 
 def lofted_capsule_beam(

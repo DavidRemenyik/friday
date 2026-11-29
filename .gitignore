@@ -9,5 +9,7 @@ site-v2/.wrangler/
 site-v2/download/
 .omo/
 .wrangler/
+__pycache__/
+*.pyc
 film-v2/renders/
 film-v2/.hyperframes/

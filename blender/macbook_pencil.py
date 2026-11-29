@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
-import bpy
-import bmesh
-from mathutils import Matrix, Vector
+from dataclasses import dataclass
 
+import bmesh
+import bpy
 from materials import assign_material, polish_mesh
+from mathutils import Matrix, Vector
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,8 +31,8 @@ class WorkstationSpec:
     return_key_x: float = 0.74
     return_key_y: float = 0.129
     key_top_z: float = 0.068
-    pen_length: float = 0.86
-    pen_grip_from_nib: float = 0.62
+    pen_length: float = 0.96
+    pen_grip_from_nib: float = 0.68
 
     def screen_point(self, u: float, v: float, lift: float = 0.0) -> Vector:
         tilt = math.radians(self.lid_tilt_deg)
@@ -195,20 +195,19 @@ def _cone_seg(name: str, r1: float, r2: float, h: float, zc: float, mat: bpy.typ
 
 
 def build_apple_pencil(spec: WorkstationSpec, mats: dict[str, bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
-    radius, tip_h, nib_h, cone_h, collar_h = 0.032, 0.016, 0.054, 0.105, 0.026
+    radius, tip_h, nib_h, cone_h, collar_h = 0.042, 0.018, 0.062, 0.118, 0.030
     barrel_h = spec.pen_length - tip_h - nib_h - cone_h - collar_h - radius
     z0 = -spec.pen_grip_from_nib
 
-    dot = _cone_seg("ApplePencil", 0.0035, 0.0075, tip_h, z0 + tip_h * 0.5, mats["DarkAnodized"], col, 24)
-    nib = _cone_seg("PencilNib", 0.0075, 0.016, nib_h, z0 + tip_h + nib_h * 0.5, mats["PencilNibMatte"], col, 32)
-    cone = _cone_seg("PencilCone", 0.016, radius, cone_h, z0 + tip_h + nib_h + cone_h * 0.5, mats["PencilBodyWhite"], col, 36)
+    dot = _cone_seg("ApplePencil", 0.0045, 0.0095, tip_h, z0 + tip_h * 0.5, mats["DarkAnodized"], col, 24)
+    nib = _cone_seg("PencilNib", 0.0095, 0.020, nib_h, z0 + tip_h + nib_h * 0.5, mats["PencilNibMatte"], col, 32)
+    cone = _cone_seg("PencilCone", 0.020, radius, cone_h, z0 + tip_h + nib_h + cone_h * 0.5, mats["PencilBodyWhite"], col, 36)
 
     z_bar = z0 + tip_h + nib_h + cone_h
     bm_bar = bmesh.new()
     bmesh.ops.create_cone(bm_bar, cap_ends=True, cap_tris=False, segments=40, radius1=radius, radius2=radius, depth=barrel_h)
     for v in bm_bar.verts:
-        if v.co.x > radius * 0.80:
-            v.co.x = radius * 0.80
+        v.co.x = min(v.co.x, radius * 0.80)
     bmesh.ops.translate(bm_bar, verts=bm_bar.verts, vec=(0.0, 0.0, z_bar + barrel_h * 0.5))
     barrel = new_mesh_obj("PencilBarrel", bm_bar, col)
     assign_material(barrel, mats["PencilBodyWhite"])
@@ -244,8 +243,8 @@ def build_station_desk(mats: dict[str, bpy.types.Material], col: bpy.types.Colle
     leg = _cone_seg("DeskColumn", 0.20, 0.15, 1.60, -0.87, mats["DarkAnodized"], col, 28)
     leg.location.y = 0.22
 
-    foot = rounded_rect_prism("DeskBasePlate", 1.12, 0.92, 0.052, 0.12, col, corner_segs=6)
+    foot = rounded_rect_prism("DeskBasePlate", 0.96, 0.82, 0.044, 0.12, col, corner_segs=6)
     foot.location = (0.0, 0.22, -1.68)
-    assign_material(foot, mats["BrushedTitanium"])
+    assign_material(foot, mats["DarkAnodized"])
     polish_mesh(foot, bevel_width=0.010, bevel_segments=2, smooth_angle_deg=35.0)
     return join_into(top, [trim, led, leg, foot])

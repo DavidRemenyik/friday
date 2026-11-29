@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-import bpy
-from mathutils import Vector
 
+import bpy
 from kinematics import ArmGeometrySpec
 from macbook_pencil import WorkstationSpec
+from mathutils import Vector
 
 
 def _set_active_nla_clip(rig_nodes: dict[str, bpy.types.Object], clip_name: str) -> None:

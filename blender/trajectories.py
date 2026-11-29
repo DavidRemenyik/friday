@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Literal
-from mathutils import Vector
 
 from macbook_pencil import WorkstationSpec
+from mathutils import Vector
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,14 +97,14 @@ def clip_definitions() -> dict[str, list[Waypoint]]:
             Waypoint(0.86, "screen", 0.52, 0.84, 0.08),
         ],
         "SteerTrackpad": [
-            Waypoint(0.00, "key_opt", 0.50, 0.50, 0.12),
-            Waypoint(0.10, "key_opt", 0.50, 0.50, -0.003),
-            Waypoint(0.18, "key_opt", 0.50, 0.50, 0.11),
-            Waypoint(0.30, "trackpad", 0.28, 0.35, 0.00),
-            Waypoint(0.48, "trackpad", 0.74, 0.66, 0.00),
-            Waypoint(0.64, "trackpad", 0.42, 0.72, 0.00),
-            Waypoint(0.76, "trackpad", 0.58, 0.42, -0.002),
-            Waypoint(0.88, "screen", 0.64, 0.62, 0.00),
+            Waypoint(0.00, "key_opt", 0.50, 0.50, 0.24),
+            Waypoint(0.07, "key_opt", 0.50, 0.50, -0.003),
+            Waypoint(0.20, "key_opt", 0.50, 0.50, -0.003),
+            Waypoint(0.28, "key_opt", 0.50, 0.50, 0.22),
+            Waypoint(0.38, "trackpad", 0.20, 0.18, 0.00),
+            Waypoint(0.56, "trackpad", 0.80, 0.22, 0.00),
+            Waypoint(0.72, "trackpad", 0.48, 0.15, -0.002),
+            Waypoint(0.86, "screen", 0.72, 0.42, 0.00),
         ],
         "SketchLasso": [
             Waypoint(0.00, "hover", 0.50, 0.56, 0.04),

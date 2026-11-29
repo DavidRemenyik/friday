@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
+
 import bpy
 
 
@@ -68,11 +69,11 @@ def build_studio_palette() -> dict[str, bpy.types.Material]:
         PbrSpec("KeycapMatte", hex_rgba("#111419"), metallic=0.06, roughness=0.46),
         PbrSpec(
             "KeycapRightOption",
-            hex_rgba("#1c2b24"),
+            hex_rgba("#1f3a2c"),
             metallic=0.10,
-            roughness=0.36,
+            roughness=0.32,
             emission_color=hex_rgba("#adfaa7"),
-            emission_strength=0.45,
+            emission_strength=2.2,
         ),
         PbrSpec("TrackpadGlass", hex_rgba("#cad2dc"), metallic=0.38, roughness=0.18, coat_weight=0.6, coat_roughness=0.06),
         PbrSpec("DisplayBezel", hex_rgba("#05070a"), metallic=0.04, roughness=0.22, specular=0.22, coat_weight=0.20, coat_roughness=0.10),
@@ -84,7 +85,16 @@ def build_studio_palette() -> dict[str, bpy.types.Material]:
             emission_color=hex_rgba("#bfe0ff"),
             emission_strength=1.1,
         ),
-        PbrSpec("RobotStudioWhite", hex_rgba("#f1f4f8"), metallic=0.06, roughness=0.28, coat_weight=0.35, coat_roughness=0.12),
+        PbrSpec(
+            "RobotStudioWhite",
+            hex_rgba("#f3f6fa"),
+            metallic=0.08,
+            roughness=0.26,
+            coat_weight=0.35,
+            coat_roughness=0.12,
+            emission_color=hex_rgba("#dce8f8"),
+            emission_strength=0.10,
+        ),
         PbrSpec("ConduitBraided", hex_rgba("#dfe5ee"), metallic=0.15, roughness=0.48),
         PbrSpec("ElastomerGrip", hex_rgba("#232933"), metallic=0.02, roughness=0.72),
         PbrSpec(
@@ -95,7 +105,16 @@ def build_studio_palette() -> dict[str, bpy.types.Material]:
             emission_color=hex_rgba("#adfaa7"),
             emission_strength=3.6,
         ),
-        PbrSpec("PencilBodyWhite", hex_rgba("#f7f9fc"), metallic=0.02, roughness=0.22, coat_weight=0.45, coat_roughness=0.08),
+        PbrSpec(
+            "PencilBodyWhite",
+            hex_rgba("#fafcff"),
+            metallic=0.02,
+            roughness=0.20,
+            coat_weight=0.45,
+            coat_roughness=0.08,
+            emission_color=hex_rgba("#ffffff"),
+            emission_strength=0.22,
+        ),
         PbrSpec("PencilCollarSilver", hex_rgba("#cfd6e0"), metallic=0.82, roughness=0.26),
         PbrSpec("PencilNibMatte", hex_rgba("#e3e8f0"), metallic=0.04, roughness=0.30),
         PbrSpec("StudioDeskSurface", hex_rgba("#1a2029"), metallic=0.24, roughness=0.36, coat_weight=0.2, coat_roughness=0.18),
@@ -104,11 +123,11 @@ def build_studio_palette() -> dict[str, bpy.types.Material]:
         PbrSpec("CorridorArchMetal", hex_rgba("#28313e"), metallic=0.72, roughness=0.36),
         PbrSpec(
             "StudioStripLight",
-            hex_rgba("#eef6ff"),
-            metallic=0.0,
-            roughness=0.2,
-            emission_color=hex_rgba("#dceeff"),
-            emission_strength=2.8,
+            hex_rgba("#7fa6cc"),
+            metallic=0.1,
+            roughness=0.3,
+            emission_color=hex_rgba("#8cb4dc"),
+            emission_strength=0.55,
         ),
     ]
     return {s.name: make_material(s) for s in specs}

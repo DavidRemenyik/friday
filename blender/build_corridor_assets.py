@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Literal
+
 import bpy
 from mathutils import Euler, Quaternion, Vector
 
