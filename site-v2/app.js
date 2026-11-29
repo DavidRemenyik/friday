@@ -152,13 +152,13 @@ function buildHome() {
   const last = el(`
     <div class="ov last">
       <button type="button">Scroll back</button>
-      <a class="last-cta" href="${href("contact/")}" tabindex="-1" aria-hidden="true">
+      <a class="last-cta" href="${href("account")}" tabindex="-1" aria-hidden="true">
         <i></i><i></i><i></i><i></i>
         <svg viewBox="0 0 29 29" fill="none" stroke="currentColor"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>
         <strong>${$("#contact p").textContent}</strong>
-        <span>Sign in with Google and download her</span>
+        <span>Sign up to join the waitlist</span>
       </a>
-      <ul class="links" aria-hidden="true">${LINKS.map(([label, url]) => `<li><a class="arrow" href="${url}" tabindex="-1">${label}</a></li>`).join("")}</ul>
+      <ul class="links" aria-hidden="true">${LINKS.filter(([label]) => label !== "Download").map(([label, url]) => `<li><a class="arrow" href="${url}" tabindex="-1">${label}</a></li>`).join("")}</ul>
     </div>`);
   last.append(footer());
   const project = el(`
