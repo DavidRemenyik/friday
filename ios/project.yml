@@ -98,3 +98,23 @@ targets:
         FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app
         FridayContextURL: https://context.friday.vastveit.dev
         FirebaseAPIKey: AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Friday
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kristianvastveit.friday.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Friday
+schemes:
+  Walk:
+    build:
+      targets:
+        Friday: all
+        UITests: [test]
+    test:
+      targets: [UITests]

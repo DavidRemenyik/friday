@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct ThreadView: View {
     @ObservedObject var engine: ChatEngine
-    @State private var atBottom = true
+    @State private var scroll = ScrollState()
 
     public init(engine: ChatEngine) {
         self.engine = engine
@@ -11,16 +11,18 @@ public struct ThreadView: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(engine.chat.messages) { message in
-                        MessageRow(message: message,
-                                   working: message.id == engine.replyID ? engine.action : nil)
-                            .equatable()
+                VStack(spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(engine.chat.messages) { message in
+                            MessageRow(message: message,
+                                       working: message.id == engine.replyID ? engine.action : nil)
+                                .equatable()
+                        }
+                        if let failure = engine.failure {
+                            Label(failure, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red)
+                        }
                     }
-                    if let failure = engine.failure {
-                        Label(failure, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red)
-                    }
-                    Color.clear.frame(height: 1).id("end").modifier(BottomTracker(atBottom: $atBottom))
+                    Color.clear.frame(height: 1).id("end").modifier(BottomTracker(scroll: scroll))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -29,30 +31,43 @@ public struct ThreadView: View {
             }
             .defaultScrollAnchor(.bottom)
             .overlay(alignment: .bottom) {
-                if !atBottom {
-                    Button {
-                        withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) }
-                    } label: {
-                        Image(systemName: "arrow.down").font(.body.weight(.semibold)).padding(10)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-                    .accessibilityLabel("Jump to latest")
-                }
+                JumpButton(scroll: scroll) { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .onChange(of: engine.chat.id) { proxy.scrollTo("end", anchor: .bottom) }
         }
     }
 }
 
+private final class ScrollState: ObservableObject {
+    @Published var atBottom = true
+}
+
+private struct JumpButton: View {
+    @ObservedObject var scroll: ScrollState
+    let action: () -> Void
+
+    var body: some View {
+        if !scroll.atBottom {
+            Button(action: action) {
+                Image(systemName: "arrow.down").font(.body.weight(.semibold)).padding(10)
+                    .background(.regularMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 8)
+            .transition(.opacity)
+            .accessibilityLabel("Jump to latest")
+        }
+    }
+}
+
 private struct BottomTracker: ViewModifier {
-    @Binding var atBottom: Bool
+    let scroll: ScrollState
 
     func body(content: Content) -> some View {
         if #available(iOS 18, macOS 15, *) {
-            content.onScrollVisibilityChange(threshold: 0.01) { atBottom = $0 }
+            content.onScrollVisibilityChange(threshold: 0.01) { visible in
+                if scroll.atBottom != visible { scroll.atBottom = visible }
+            }
         } else {
             content
         }
