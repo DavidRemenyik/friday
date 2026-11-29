@@ -1,3 +1,5 @@
+import "./face.js";
+
 const html = document.documentElement;
 const root = html.dataset.root;
 const pageName = document.body.dataset.page;
