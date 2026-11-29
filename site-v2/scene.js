@@ -365,7 +365,7 @@ function makeCurvedScreenGeometry(w, h, segX = 28, segY = 18, bulge = 0.55) {
 
 function createHeadDriver() {
   const S = 240;
-  const k = S * 0.74 / 66;
+  const k = S * 0.96 / 66;
   const bodyW = 46 * k;
   const bodyH = 36 * k;
   const ear = 10 * k;
@@ -442,10 +442,11 @@ function createHeadDriver() {
   const ectx = eyeCanvas.getContext("2d");
   const eyeBox = 30 * k;
   const brain = new window.FridayFace.Brain();
+  brain.wasAsleep = false;
+  brain.phase = "awake";
 
   function paint(t, cursor, reducedMotion) {
-    ectx.fillStyle = "#000";
-    ectx.fillRect(0, 0, S, S);
+    ectx.clearRect(0, 0, S, S);
     const sampleT = reducedMotion ? 1002.05 : t;
     if (reducedMotion) {
       brain.blinkStart = -10;
@@ -468,6 +469,7 @@ function createHeadDriver() {
   return {
     shapeTexture,
     eyeTexture,
+    eye: { y: 5.1 - (bodyH / 2) / S * 10.2, z: 2.65, size: eyeBox / S * 10.2 },
     update(t, cursor, reducedMotion) {
       paint(t, cursor, reducedMotion);
       eyeTexture.needsUpdate = true;
@@ -680,10 +682,10 @@ function buildIntroRoom(disposables) {
 
         float sx = 10.2;
         float sy = 10.2;
-        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief * 2.65 + eye * 0.12);
+        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief * 2.65);
 
-        float front = uReveal * 5.8;
-        float dist = length(cellCenter.xy - vec2(0.0, 3.0));
+        float front = uReveal * 6.4;
+        float dist = length(cellCenter.xy - vec2(0.0, 2.4));
         float shown = smoothstep(front, front - 0.35, dist);
         float trail = 1.0 - clamp((front - dist) / 2.6, 0.0, 1.0);
         vGlow = shown * max(trail, 0.0) * uGlow;
@@ -695,15 +697,18 @@ function buildIntroRoom(disposables) {
         cellCenter.z = mix(0.0, cellCenter.z, solid);
         cellCenter.z += vGlow * trail * 0.5;
 
-        float scaleXY = max(solid * mix(0.62, 1.0, clamp(relief * 1.15 + eye * 0.28, 0.0, 1.0)), step(0.01, vLine) * 0.9);
-        float scaleZ = max(solid * (0.42 + relief * 1.7 + eye * 0.52), step(0.01, vLine) * 0.08);
+        float scaleXY = max(solid * mix(0.62, 1.0, clamp(relief * 1.15, 0.0, 1.0)), step(0.01, vLine) * 0.9);
+        float scaleZ = max(solid * (0.42 + relief * 1.7), step(0.01, vLine) * 0.08);
 
-        vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ) * aPushState.x;
+        float onEye = texture2D(uFaceTex, aGridUv).a;
+        float landsOnEye = texture2D(uFaceTex, aGridUv + aPush.xy / 10.2).a;
+        float still = 1.0 - smoothstep(0.05, 0.3, max(onEye, landsOnEye)) * mask;
+        vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ) * mix(1.0, aPushState.x, still);
         vec2 fromWave = cellCenter.xy - uWave.xy;
         float waveDist = length(fromWave);
         float ring = smoothstep(4.6, 0.0, abs(waveDist - uWave.z * 36.0)) * (1.0 - uWave.z);
-        vec3 worldPos = cellCenter + localPos + aPush + vec3(fromWave / max(waveDist, 0.0001) * ring * 0.3, ring * 0.35);
-        vHeat = aPushState.y;
+        vec3 worldPos = cellCenter + localPos + (aPush + vec3(fromWave / max(waveDist, 0.0001) * ring * 0.3, ring * 0.35)) * still;
+        vHeat = aPushState.y * still;
 
         float cy = cos(uTurn), syaw = sin(uTurn);
         vec3 p2 = vec3(worldPos.x * cy + worldPos.z * syaw, worldPos.y, -worldPos.x * syaw + worldPos.z * cy);
@@ -1962,8 +1967,8 @@ export function mountScene(canvas, options = {}) {
   let isDocHidden = typeof document !== "undefined" ? document.hidden : false;
   let lastNow = performance.now();
   let elapsed = 0;
-  let lastFacePaint = -1;
   let entryStart = Infinity;
+  const eyeAt = new THREE.Vector3();
 
   let progress = 0;
   let activeScreen = 0;
@@ -2186,13 +2191,16 @@ export function mountScene(canvas, options = {}) {
     intro.portraitMat.uniforms.uGlow.value = 1 - smoothstep(1.15, 1.9, entry);
     intro.portraitMat.uniforms.uTurn.value = 0.8 * (1 - turn * turn * (3 - 2 * turn));
 
-    if (p < 0.26 && (reducedMotion || elapsed - lastFacePaint >= 1 / 30 || lastFacePaint < 0)) {
-      const dx = pointerTarget.x * width * 0.5;
-      const dy = pointerTarget.y * height * 0.5;
+    if (p < 0.26) {
+      const { eye } = intro.faceDriver;
+      intro.portraitMesh.updateMatrixWorld();
+      eyeAt.set(0, eye.y, eye.z).applyMatrix4(intro.portraitMesh.matrixWorld).project(camera);
+      const dx = (pointerTarget.x - eyeAt.x) * width * 0.5;
+      const dy = (pointerTarget.y + eyeAt.y) * height * 0.5;
+      const eyePx = eye.size / (2 * tanHalfFov * (z - eye.z)) * height;
       const d = Math.max(1, Math.hypot(dx, dy));
-      const reach = Math.min(1, d / 180);
+      const reach = Math.min(1, d / (eyePx * 6));
       intro.faceDriver.update(elapsed, { x: dx / d * reach, y: dy / d * reach }, reducedMotion);
-      lastFacePaint = elapsed;
     }
 
     intro.group.visible = p < 0.22;
