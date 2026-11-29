@@ -10,6 +10,9 @@ const keys = await generateKeyPair("RS256");
 const { privateKey: unrelated } = await generateKeyPair("RS256");
 const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
 const streamed = 'data: {"candidates":[{"content":{"parts":[{"text":"ans"}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"wer"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":10}}\r\n\r\n';
+const [slowStart, slowEnd] = streamed.split("\r\n\r\n").filter(Boolean).map((event) => `${event}\r\n\r\n`) as [string, string];
+let finishSlow = () => {};
+const slowGate = new Promise<void>((resolve) => { finishSlow = resolve; });
 const liveSetups: unknown[] = [];
 const liveUsage = {
   promptTokenCount: 600, promptTokensDetails: [{ modality: "TEXT", tokenCount: 400 }, { modality: "AUDIO", tokenCount: 200 }],
@@ -31,6 +34,16 @@ const upstream = Bun.serve({
     }
     if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "test prompt") {
       return new Response(streamed, { headers: { "content-type": "text/event-stream" } });
+    }
+    if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "slow prompt") {
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode(slowStart));
+          await slowGate;
+          controller.enqueue(new TextEncoder().encode(slowEnd));
+          controller.close();
+        },
+      }), { headers: { "content-type": "text/event-stream" } });
     }
     return Response.json({ error: { message: "Unexpected upstream payload" } }, { status: 400 });
   },
@@ -57,7 +70,7 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user", "stream-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user"]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -275,6 +288,32 @@ test("generation streams server-sent events when asked", async () => {
   expect(response.headers.get("content-type")).toBe("text/event-stream");
   expect(await response.text()).toBe(streamed);
   expect(await quota.spent("stream-user")).toBe(90);
+});
+
+test("a turn keeps streaming after its reader drops; the owner reattaches from the last event id and is charged once", async () => {
+  const token = await sign("turn-user");
+  const get = (path: string, as = token) => fetch(new URL(path, keyed.url), { headers: { Authorization: `Bearer ${as}` } });
+  expect((await post(keyed.url, "/v1/turns", token, { model: "gemini-3.8-live", body: {} })).status).toBe(400);
+  const started = await post(keyed.url, "/v1/turns", token, { model: "gemini-4-hydrogen", body: { contents: ["slow prompt"] } });
+  expect(started.status).toBe(200);
+  expect(started.headers.get("content-type")).toBe("text/event-stream");
+  const reader = started.body!.getReader();
+  const decoder = new TextDecoder();
+  let head = "";
+  while (!head.includes("id: 1\n")) head += decoder.decode((await reader.read()).value, { stream: true });
+  await reader.cancel();
+  const id = /event: turn\ndata: \{"id":"([0-9a-f-]{36})"\}/.exec(head)?.[1] ?? "";
+  expect(head).toContain('id: 1\ndata: {"candidates":[{"content":{"parts":[{"text":"ans"}]}}]}\n\n');
+  expect((await get(`/v1/turns/${id}?after=1`, alice)).status).toBe(404);
+  expect((await get(`/v1/turns/${id}?after=9`)).status).toBe(400);
+  const resumed = await get(`/v1/turns/${id}?after=1`);
+  finishSlow();
+  const tail = await resumed.text();
+  expect(tail).not.toContain("id: 1\n");
+  expect(tail).toContain('id: 2\ndata: {"candidates":[{"content":{"parts":[{"text":"wer"}]}}],"usageMetadata"');
+  expect((await (await get(`/v1/turns/${id}`)).text()).match(/^id: /gm)).toHaveLength(2);
+  expect(await quota.spent("turn-user")).toBe(90);
+  expect((await get("/v1/turns/3f1c0c52-6a51-4c0e-9a57-0c7d2f4b8a11")).status).toBe(404);
 });
 
 test("Cloud users invite up to their allowance; invitees get Friday Cloud, show as joined, and owners are unlimited", async () => {

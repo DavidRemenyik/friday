@@ -121,6 +121,9 @@ const readJSON = async (request: Request): Promise<unknown> => {
 };
 const spentOut = "You've used today's Friday Cloud usage. It resets at midnight UTC.";
 type Relay = { readonly uid: string; spent: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
+type Turn = { readonly uid: string; readonly events: string[]; done: boolean; expires: number; readonly waiting: Set<() => void> };
+const turnLifetime = 5 * 60_000;
+const turnPath = /^\/v1\/turns\/([0-9a-f-]{36})$/;
 const callerOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 const githubShape = /^[A-Za-z0-9-]{1,39}$/;
 
@@ -272,8 +275,57 @@ export function gateway(config: Gateway) {
     }));
   };
 
+  const turns = new Map<string, Turn>();
+  const pump = async (turn: Turn, body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const wake = () => {
+      for (const waiter of turn.waiting) waiter();
+      turn.waiting.clear();
+    };
+    try {
+      for await (const chunk of body) {
+        const lines = (buffer + decoder.decode(chunk, { stream: true })).split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) if (line.startsWith("data:")) turn.events.push(line.slice(5).trim());
+        wake();
+      }
+      if (buffer.startsWith("data:")) turn.events.push(buffer.slice(5).trim());
+    } catch {
+      turn.events.push(JSON.stringify({ error: { message: "Gemini stream failed" } }));
+    }
+    turn.done = true;
+    turn.expires = Date.now() + turnLifetime;
+    wake();
+  };
+  const follow = (id: string, turn: Turn, after: number) => {
+    const encoder = new TextEncoder();
+    let next = after;
+    let waiter: (() => void) | undefined;
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`event: turn\ndata: ${JSON.stringify({ id })}\n\n`));
+      },
+      async pull(controller) {
+        while (next >= turn.events.length && !turn.done) {
+          await new Promise<void>((resolve) => {
+            waiter = resolve;
+            turn.waiting.add(resolve);
+          });
+        }
+        if (next >= turn.events.length) return controller.close();
+        controller.enqueue(encoder.encode(`id: ${next + 1}\ndata: ${turn.events[next]}\n\n`));
+        next++;
+      },
+      cancel() {
+        if (waiter) turn.waiting.delete(waiter);
+      },
+    }), { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+  };
+
   const handle = async (request: Request, server: Server<Relay>): Promise<Response | undefined> => {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/source") return Response.redirect("https://github.com/kristianvast/friday", 302);
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase, origin(request));
@@ -283,9 +335,11 @@ export function gateway(config: Gateway) {
       if (request.method === "POST") return open(await invite(request));
     }
     const live = path === "/v1/live";
-    const usage = live || path === "/v1/generate";
+    const starting = path === "/v1/turns";
+    const turnID = turnPath.exec(path)?.[1];
+    const usage = live || starting || turnID !== undefined || path === "/v1/generate";
     const signedIn = usage || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
-    if (!signedIn || request.method !== (live ? "GET" : "POST")) return fail("Not found", 404);
+    if (!signedIn || request.method !== (live || turnID ? "GET" : "POST")) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
     const email = caller.email;
@@ -327,6 +381,13 @@ export function gateway(config: Gateway) {
     }
     const uid = caller.uid;
     if (!config.apiKey) return fail("Gemini API key is not configured", 503);
+    if (turnID) {
+      const turn = turns.get(turnID);
+      const after = Number(url.searchParams.get("after") ?? 0);
+      if (!turn || turn.uid !== uid || turn.expires <= Date.now()) return fail("That reply is no longer available", 404);
+      if (!Number.isSafeInteger(after) || after < 0 || after > turn.events.length) return fail("Expected after: the last event id received", 400);
+      return follow(turnID, turn, after);
+    }
 
     let generation: { model: string; body: Record<string, unknown>; stream: boolean } | undefined;
     if (!live) {
@@ -349,6 +410,16 @@ export function gateway(config: Gateway) {
       return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
     }
     try {
+      if (starting) {
+        const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
+        if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
+        for (const [id, turn] of turns) if (turn.expires <= Date.now()) turns.delete(id);
+        const id = crypto.randomUUID();
+        const turn: Turn = { uid, events: [], done: false, expires: Infinity, waiting: new Set() };
+        turns.set(id, turn);
+        void pump(turn, metered(uid, generation.model, reply.body));
+        return follow(id, turn, 0);
+      }
       if (generation.stream) {
         const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
         if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
