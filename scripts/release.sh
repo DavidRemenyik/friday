@@ -32,12 +32,8 @@ scripts/bundle.sh
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 DMG=".build/Friday-$VERSION.dmg"
 
-STAGE="$(mktemp -d)"
-ditto "$APP" "$STAGE/Friday.app"
-ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname Friday -srcfolder "$STAGE" -format UDZO -ov "$DMG" >/dev/null
-rm -rf "$STAGE"
+uvx dmgbuild==2.0.0 -s scripts/dmg.json Friday "$DMG" >/dev/null
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
 xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait

@@ -1,0 +1,30 @@
+{
+  "title": "Friday",
+  "background": "Assets/dmg-background.png",
+  "icon-size": 128,
+  "text-size": 13,
+  "window": {
+    "position": {
+      "x": 200,
+      "y": 160
+    },
+    "size": {
+      "width": 660,
+      "height": 452
+    }
+  },
+  "contents": [
+    {
+      "x": 180,
+      "y": 210,
+      "type": "file",
+      "path": ".build/Friday.app"
+    },
+    {
+      "x": 480,
+      "y": 210,
+      "type": "link",
+      "path": "/Applications"
+    }
+  ]
+}
