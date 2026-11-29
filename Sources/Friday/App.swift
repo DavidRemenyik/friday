@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Today.shared.start(state: agent.state)
         Capture.shared.start()
         Extensive.shared.start()
+        CloudContext.shared.start()
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })

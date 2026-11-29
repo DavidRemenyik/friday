@@ -199,6 +199,15 @@ enum Personal {
         return store.rows("SELECT \(listing) FROM wiki_pages ORDER BY updated_at DESC,slug LIMIT ?", [max(0, limit)])
     }
 
+    static func allPages() -> [JSON] {
+        guard ready else { return [] }
+        return store.rows("SELECT slug,name,type,summary,facts,snapshot_ids,updated_at FROM wiki_pages ORDER BY slug").map { row in
+            ["slug": row["slug"] ?? "", "name": row["name"] ?? "", "type": row["type"] ?? "", "summary": row["summary"] ?? "",
+             "facts": array(row["facts"]) as [JSON], "snapshot_ids": array(row["snapshot_ids"]) as [Int],
+             "updated": row["updated_at"] ?? 0]
+        }
+    }
+
     private static func match(_ query: String, namesOnly: Bool = false) -> String {
         query.split { !$0.isLetter && !$0.isNumber }.prefix(16)
             .map { "\(namesOnly ? "name:" : "")\"\($0.prefix(60))\"*" }.joined(separator: " AND ")

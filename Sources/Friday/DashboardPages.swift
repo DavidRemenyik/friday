@@ -740,6 +740,117 @@ struct InvitesSection: View {
     }
 }
 
+struct CloudContextSection: View {
+    @ObservedObject private var cloud = CloudContext.shared
+    @State private var name = ""
+    @State private var write = false
+    @State private var created: String?
+    @State private var creating = false
+    @State private var problem: String?
+
+    var body: some View {
+        DashboardSection("Cloud context") {
+            HStack(spacing: FridayStyle.Space.md) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Share with your agents")
+                    Text(cloud.statusText)
+                        .font(.caption)
+                        .foregroundStyle(cloud.failure == nil ? Color.secondary : FridayStyle.statusError)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(get: { cloud.enabled }, set: { cloud.setEnabled($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+            if cloud.enabled {
+                DashboardDivider()
+                HStack(spacing: FridayStyle.Space.sm) {
+                    TextField("Agent name", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(create)
+                    Toggle("Can write", isOn: $write)
+                    Button(creating ? "Creating…" : "Create Token", action: create)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if let problem {
+                    Text(problem)
+                        .font(.caption)
+                        .foregroundStyle(FridayStyle.statusError)
+                }
+                if let created {
+                    let command = cloud.setupCommand(created)
+                    VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
+                        Text("Shown once. Add it to Claude Code:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(alignment: .top) {
+                            Text(command)
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(command, forType: .string)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                ForEach(cloud.tokens) { token in
+                    HStack {
+                        Text(token.name)
+                        Text(token.write ? "read + write" : "read")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Revoke") { Task { await cloud.revoke(token.id) } }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                if !cloud.audit.isEmpty {
+                    DashboardDivider()
+                    ForEach(cloud.audit) { event in
+                        HStack {
+                            Text(event.client)
+                            Text(event.tool)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if let at = event.at {
+                                Text(at.formatted(.relative(presentation: .named)))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: cloud.enabled) {
+            if cloud.enabled { await cloud.loadAccess() }
+        }
+    }
+
+    private func create() {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, !creating else { return }
+        creating = true
+        problem = nil
+        Task {
+            do {
+                created = try await cloud.createToken(name: label, write: write)
+                name = ""
+            } catch {
+                problem = error.localizedDescription
+            }
+            creating = false
+        }
+    }
+}
+
 struct AccountPage: View {
     @ObservedObject private var account = Account.shared
 
@@ -784,6 +895,7 @@ struct AccountPage: View {
 
             if account.isSignedIn && !account.waitlisted {
                 InvitesSection()
+                CloudContextSection()
             }
 
             DashboardSection("Developer Mode") {

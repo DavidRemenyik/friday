@@ -41,6 +41,8 @@ enum Chronicle {
         return result
     }
 
+    static var firstWeekday: Int { calendar.firstWeekday }
+
     static func tick() async {
         if await runner.tick(includeOpenHour: false) { await Today.shared.trackScreen() }
     }

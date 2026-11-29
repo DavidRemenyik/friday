@@ -186,6 +186,8 @@ Other AI apps on your Mac can call:
 
 `friday_recall` · `friday_remember` · `friday_core_memory` · `friday_today` · `friday_recent_activity` · `friday_search_activity` · `friday_snapshots` · `friday_chronicle` · `friday_time_report` · `friday_wiki` · `friday_about_me`
 
+**Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, Today, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a service that proves, through Google Confidential Space attestation, that it runs a released Friday build. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
+
 ---
 
 ## 🗺️ Project layout

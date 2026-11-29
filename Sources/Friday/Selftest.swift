@@ -36,6 +36,7 @@ final class Selftest {
         case "personal": passed = await Personal.selftest()
         case "extensive": passed = await Extensive.selftest()
         case "reminders": passed = await Proactive.selftest()
+        case "cloud-context": passed = await CloudContext.selftest()
         case "dashboard-shots": passed = await DashboardSelftest.run(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()

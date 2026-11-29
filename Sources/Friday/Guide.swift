@@ -122,7 +122,10 @@ enum Guide {
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \
-            has a daily limit. Developers can instead use their own Google Cloud project through the gcloud login.
+            has a daily limit. Developers can instead use their own Google Cloud project through the gcloud login. \
+            Cloud context on the Account page, off by default, keeps an encrypted copy of memory, Today and the last \
+            week of activity for agents off this Mac. Create an agent token there (read, or read and write), and turning \
+            it off deletes the copy.
             """,
         "settings": """
             Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and Today), Memory, \

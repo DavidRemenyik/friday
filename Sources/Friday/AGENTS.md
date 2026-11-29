@@ -10,12 +10,13 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
 | Text chat | `Chat.swift` (loop); the input is the island composer in `FridayUI` | uses `Tools.declarations(live: false)` |
-| Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `firebaseAPIKey`, `project`, `voice`, `wakeWord`, `wakePhrase` |
+| Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `contextURL`, `firebaseAPIKey`, `project`, `voice`, `wakeWord`, `wakePhrase`; debug only: `contextDigests`, `contextAttestationJWKS`, `contextTestIdentity` |
 | Feature settings files | `Capture.swift` (`capture.json`), `Extensive.swift` (`extensive.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
 | Vertex calls | `Google.swift` `enum Vertex` (`generate`, `structured`), `actor GoogleAuth` | ADC from gcloud |
 | Gateway / sign-in | `Account.swift` | Firebase refresh token in `account.json` (0600) under `Config.home`; see `server/AGENTS.md` |
+| Cloud context | `CloudContext.swift` | off by default (`cloudContext`); seals records with `vault.key`, pushes changes per `cloud-sync.json` to `Config.contextURL` through `Account.contextRequest`, releases the key only after verifying the attestation JWT (digests from `scripts/context-digests.txt`); contract in `.omo/plans/cloud-context.md` |
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |

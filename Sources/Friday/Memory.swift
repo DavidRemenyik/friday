@@ -77,6 +77,10 @@ final class Memory: @unchecked Sendable {
         items(query("SELECT id, kind, text FROM memories ORDER BY id DESC LIMIT ?", [limit]))
     }
 
+    func all() -> [[String: Any]] {
+        query("SELECT id, kind, text, created FROM memories ORDER BY id", [])
+    }
+
     func procedures(limit: Int) -> [Item] {
         items(query("SELECT id, kind, text FROM memories WHERE kind = 'procedure' ORDER BY id DESC LIMIT ?", [limit]))
     }

@@ -4,7 +4,11 @@ typealias JSON = [String: Any]
 
 struct FridayError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    var status: Int?
+    init(_ message: String, status: Int? = nil) {
+        self.message = message
+        self.status = status
+    }
     var errorDescription: String? { message }
 }
 
@@ -20,8 +24,34 @@ enum Config {
     enum Mode { case account, developer }
 
     static var gatewayURL: URL? {
-        guard let value = UserDefaults.standard.string(forKey: "gatewayURL")
-                ?? Bundle.main.object(forInfoDictionaryKey: "FridayGatewayURL") as? String,
+        serviceURL("gatewayURL", plist: "FridayGatewayURL")
+    }
+
+    static var contextURL: URL? {
+        serviceURL("contextURL", plist: "FridayContextURL", fallback: "https://context.friday.vastveit.dev")
+    }
+
+    #if DEBUG
+    static let contextTestOverrides = true
+    #else
+    static let contextTestOverrides = false
+    #endif
+
+    static var contextAttestationJWKS: URL? {
+        guard contextTestOverrides else { return nil }
+        return UserDefaults.standard.string(forKey: "contextAttestationJWKS").flatMap(URL.init(string:))
+    }
+
+    static var contextDigests: Set<String> {
+        let override = contextTestOverrides ? UserDefaults.standard.object(forKey: "contextDigests") : nil
+        let value = override ?? Bundle.main.object(forInfoDictionaryKey: "FridayContextDigests")
+        if let list = value as? [String] { return Set(list) }
+        return Set((value as? String ?? "").split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init))
+    }
+
+    private static func serviceURL(_ key: String, plist: String, fallback: String? = nil) -> URL? {
+        guard let value = UserDefaults.standard.string(forKey: key)
+                ?? Bundle.main.object(forInfoDictionaryKey: plist) as? String ?? fallback,
               let parts = URLComponents(string: value), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))

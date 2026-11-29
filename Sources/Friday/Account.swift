@@ -16,7 +16,7 @@ final class Account: ObservableObject {
         let joined: Bool
         var id: String { email }
     }
-    var isSignedIn: Bool { refreshToken != nil }
+    var isSignedIn: Bool { refreshToken != nil || Self.testIdentity != nil }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
         if !isSignedIn { return "Sign in to use Friday Cloud." }
@@ -40,6 +40,13 @@ final class Account: ObservableObject {
     private var cached: (token: String, expires: Date)?
     private var refresh: Task<String, Error>?
     private var generation = 0
+
+    private static var testIdentity: String? {
+        guard Config.contextTestOverrides,
+              Config.contextURL?.scheme == "http",
+              let identity = UserDefaults.standard.string(forKey: "contextTestIdentity"), identity.hasPrefix("test:") else { return nil }
+        return identity
+    }
 
     private let file: URL
 
@@ -78,6 +85,7 @@ final class Account: ObservableObject {
         invitesLoaded = false
         invitesLeft = nil
         sentInvites = []
+        CloudContext.shared.accountChanged()
     }
 
     func loadInvites() async throws {
@@ -124,6 +132,7 @@ final class Account: ObservableObject {
             resetRefresh()
             refreshToken = token
             self.email = email
+            CloudContext.shared.accountChanged()
             checkAccess()
             return true
         } catch {
@@ -133,6 +142,7 @@ final class Account: ObservableObject {
     }
 
     func idToken() async throws -> String {
+        if let identity = Self.testIdentity { return identity }
         if let cached, cached.expires > Date().addingTimeInterval(60) { return cached.token }
         if let refresh { return try await refresh.value }
         guard let refreshToken else { throw FridayError("Sign in to Friday first") }
@@ -153,8 +163,20 @@ final class Account: ObservableObject {
     }
 
     func request(_ path: String, body: Data? = nil, timeout: Double = 120) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: gatewayRequest(path, body, timeout))
-        try check(response, data)
+        try await send(gatewayRequest(path, body, timeout))
+    }
+
+    func contextRequest(_ path: String, method: String = "GET", body: Data? = nil, signed: Bool = true,
+                        session: URLSession) async throws -> Data {
+        guard let base = Config.contextURL else { throw FridayError("Cloud context is not configured") }
+        let token = signed ? try await idToken() : nil
+        return try await send(makeRequest(base, path, token, method, body, 60), session: session, service: "Cloud context")
+    }
+
+    private func send(_ request: URLRequest, session: URLSession = .shared, service: String = "Friday gateway") async throws -> Data {
+        try Task.checkCancellation()
+        let (data, response) = try await session.data(for: request)
+        try check(response, data, service: service)
         return data
     }
 
@@ -181,13 +203,13 @@ final class Account: ObservableObject {
         return bytes
     }
 
-    private func check(_ response: URLResponse, _ data: Data) throws {
+    private func check(_ response: URLResponse, _ data: Data, service: String = "Friday gateway") throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode else {
-            throw FridayError("Friday gateway returned an unreadable response")
+            throw FridayError("\(service) returned an unreadable response")
         }
         guard (200..<300).contains(status) else {
             let message = (decodeJSON(data)?["error"] as? JSON)?["message"] as? String
-            throw FridayError(message ?? "Friday gateway request failed (\(status))")
+            throw FridayError(message ?? "\(service) request failed (\(status))", status: status)
         }
     }
 
@@ -195,10 +217,17 @@ final class Account: ObservableObject {
         guard let gateway = Config.gatewayURL else { throw FridayError("Friday gateway is not configured") }
         let token = try await idToken()
         try Task.checkCancellation()
-        var request = URLRequest(url: gateway.appendingPathComponent("v1").appendingPathComponent(path))
-        request.httpMethod = "POST"
+        return try makeRequest(gateway, path, token, "POST", body, timeout)
+    }
+
+    private func makeRequest(_ base: URL, _ path: String, _ token: String?, _ method: String, _ body: Data?,
+                             _ timeout: Double) throws -> URLRequest {
+        let root = base.absoluteString.hasSuffix("/") ? base.absoluteString : base.absoluteString + "/"
+        guard let url = URL(string: root + "v1/" + path) else { throw FridayError("Invalid service address") }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
         request.timeoutInterval = timeout
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
