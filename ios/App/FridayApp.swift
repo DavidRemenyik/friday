@@ -1,19 +1,52 @@
+import AppIntents
 import FridayChat
 import PhotosUI
 import SwiftUI
+import WidgetKit
 
 @main
 struct FridayApp: App {
-    @StateObject private var session = Session()
+    @StateObject private var session: Session
+
+    init() {
+        Settings.mirrorDebugOverrides()
+        let session = Session()
+        _session = StateObject(wrappedValue: session)
+        AppDependencyManager.shared.add(dependency: session)
+        #if DEBUG
+        if let text = Settings.debug("intentRemember") {
+            Task {
+                let intent = RememberIntent()
+                intent.text = text
+                do {
+                    _ = try await intent.perform()
+                    NSLog("intentRemember stored")
+                } catch {
+                    NSLog("intentRemember failed: \(error.localizedDescription)")
+                }
+            }
+        }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
             Group {
+                #if DEBUG
+                if Settings.debug("widgetPreview") == "YES" {
+                    WidgetPreview()
+                } else if session.signedIn {
+                    HomeView(session: session)
+                } else {
+                    SignInView(session: session)
+                }
+                #else
                 if session.signedIn {
                     HomeView(session: session)
                 } else {
                     SignInView(session: session)
                 }
+                #endif
             }
             .onOpenURL { session.handle($0) }
         }
@@ -89,8 +122,12 @@ struct HomeView: View {
             await engine.refresh()
         }
         .onChange(of: phase) {
-            if phase == .active { Task { await engine.refresh() } }
+            if phase == .active {
+                sendShared()
+                Task { await engine.refresh() }
+            }
         }
+        .onChange(of: engine.replying, initial: true) { sendShared() }
         .onChange(of: session.asked, initial: true) {
             guard let text = session.asked, !engine.replying else { return }
             session.asked = nil
@@ -98,6 +135,13 @@ struct HomeView: View {
             engine.send(text)
             column = .detail
         }
+    }
+
+    private func sendShared() {
+        guard phase == .active, !engine.replying, let item = Handoff.take() else { return }
+        engine.newChat()
+        engine.send(item.text, images: item.images)
+        column = .detail
     }
 }
 
@@ -134,7 +178,7 @@ struct ChatScreen: View {
             Task {
                 var loaded: [Data] = []
                 for item in picked {
-                    if let data = try? await item.loadTransferable(type: Data.self), let small = Self.shrink(data) { loaded.append(small) }
+                    if let data = try? await item.loadTransferable(type: Data.self), let small = Handoff.shrink(data) { loaded.append(small) }
                 }
                 images = loaded
             }
@@ -147,14 +191,30 @@ struct ChatScreen: View {
         images = []
         picked = []
     }
+}
 
-    static func shrink(_ data: Data) -> Data? {
-        guard let image = UIImage(data: data) else { return nil }
-        let scale = min(1, 1280 / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-            .jpegData(compressionQuality: 0.8)
+#if DEBUG
+struct WidgetPreview: View {
+    @State private var entry: TodayEntry?
+
+    var body: some View {
+        VStack(spacing: 24) {
+            if let entry {
+                tile(entry, .systemSmall, width: 170)
+                tile(entry, .systemMedium, width: 364)
+                tile(TodayEntry(date: .now, state: .signedOut), .systemSmall, width: 170)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .task { entry = await TodayEntry.load() }
+    }
+
+    private func tile(_ entry: TodayEntry, _ family: WidgetFamily, width: CGFloat) -> some View {
+        TodayWidgetView(entry: entry, family: family).padding(16).frame(width: width, height: 170)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 }
+#endif

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct TodayContextView: View {
     let service: ContextService
-    @State private var items: [TodayEntry] = []
+    @State private var items: [TodayItem] = []
     @State private var loaded = false
     @State private var failure: ContextFailure?
 

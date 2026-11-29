@@ -47,12 +47,6 @@ enum ContextFailure: Equatable {
     }
 }
 
-struct TodayEntry: Identifiable, Equatable {
-    let id: String
-    let text: String
-    let done: Bool
-}
-
 enum MemoryKind: String, CaseIterable, Identifiable {
     case fact, preference, procedure
 
@@ -140,16 +134,16 @@ struct ContextService: Sendable {
         client = ContextClient(account: account)
     }
 
-    func today() async throws -> [TodayEntry] {
+    func today() async throws -> [TodayItem] {
         let reply = try await client.tool("friday_today")
         let rows = reply["today"] as? [[String: Any]] ?? []
-        let items: [TodayEntry] = rows.enumerated().compactMap { index, row in
+        let items: [TodayItem] = rows.enumerated().compactMap { index, row in
             guard let text = (row["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return nil
             }
             let id = (row["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(index)-\(text)"
             let done = row["done"] as? Bool ?? false
-            return TodayEntry(id: id, text: text, done: done)
+            return TodayItem(id: id, text: text, done: done)
         }
         return items.filter { !$0.done } + items.filter { $0.done }
     }

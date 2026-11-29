@@ -18,11 +18,15 @@ targets:
     platform: iOS
     sources:
       - App
+      - Shared
     dependencies:
       - package: FridayChat
+      - target: Share
+      - target: FridayWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kristianvastveit.friday
+        CODE_SIGN_ENTITLEMENTS: App/Friday.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
@@ -36,6 +40,59 @@ targets:
           - CFBundleURLName: com.kristianvastveit.friday
             CFBundleURLSchemes: [friday]
         NSMicrophoneUsageDescription: Friday listens when you talk to her.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app
+        FridayContextURL: https://context.friday.vastveit.dev
+        FirebaseAPIKey: AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54
+  Share:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share
+      - Shared/Auth.swift
+      - Shared/Handoff.swift
+    dependencies:
+      - package: FridayChat
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kristianvastveit.friday.share
+        CODE_SIGN_ENTITLEMENTS: Share/Share.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Friday
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 4
+  FridayWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+      - Shared/Auth.swift
+      - Shared/Today.swift
+      - App/Assets.xcassets
+    dependencies:
+      - package: FridayChat
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kristianvastveit.friday.widget
+        CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Friday
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app

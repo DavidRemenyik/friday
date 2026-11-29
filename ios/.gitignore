@@ -1,4 +1,6 @@
 Friday.xcodeproj/
 App/Info.plist
+Share/Info.plist
+Widget/Info.plist
 build/
 qa/token.txt

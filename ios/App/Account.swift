@@ -3,102 +3,14 @@ import FridayChat
 import Security
 import SwiftUI
 
-enum Settings {
-    static func url(_ name: String, plist: String) -> URL {
-        #if DEBUG
-        if let value = UserDefaults.standard.string(forKey: name), let url = URL(string: value) { return url }
-        #endif
-        return URL(string: Bundle.main.object(forInfoDictionaryKey: plist) as? String ?? "")!
-    }
-
-    static func debug(_ name: String) -> String? {
-        #if DEBUG
-        return UserDefaults.standard.string(forKey: name)
-        #else
-        return nil
-        #endif
-    }
-
-    static var testToken: String? { debug("idToken") }
-}
-
-enum Keychain {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.kristianvastveit.friday",
-        kSecAttrAccount as String: "refreshToken",
-    ]
-
-    static var refreshToken: String? {
-        get {
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &item)
-            return status == errSecSuccess ? (item as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil
-        }
-        set {
-            SecItemDelete(query as CFDictionary)
-            guard let newValue else { return }
-            SecItemAdd(query.merging([
-                kSecValueData as String: Data(newValue.utf8),
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-            ]) { $1 } as CFDictionary, nil)
-        }
-    }
-}
-
-actor Tokens: ChatAccount {
-    nonisolated let gatewayURL = Settings.url("gatewayURL", plist: "FridayGatewayURL")
-    nonisolated let contextURL = Settings.url("contextURL", plist: "FridayContextURL")
-    private var cached: (token: String, expires: Date)?
-    private var refreshing: Task<Reply, Error>?
-
-    func reset() {
-        cached = nil
-        refreshing?.cancel()
-        refreshing = nil
-    }
-
-    func idToken() async throws -> String {
-        if let token = Settings.testToken { return token }
-        if let cached, cached.expires > Date().addingTimeInterval(60) { return cached.token }
-        if let refreshing { return try await refreshing.value.id_token }
-        guard let refreshToken = Keychain.refreshToken else { throw ChatError("Sign in to Friday first") }
-        let task = Task { try await Self.exchange(refreshToken) }
-        refreshing = task
-        defer { refreshing = nil }
-        let reply = try await task.value
-        if reply.refresh_token != refreshToken { Keychain.refreshToken = reply.refresh_token }
-        cached = (reply.id_token, Date().addingTimeInterval(Double(reply.expires_in) ?? 0))
-        return reply.id_token
-    }
-
-    private struct Reply: Decodable {
-        let id_token: String
-        let refresh_token: String
-        let expires_in: String
-    }
-
-    private static func exchange(_ token: String) async throws -> Reply {
-        let key = Bundle.main.object(forInfoDictionaryKey: "FirebaseAPIKey") as? String ?? ""
-        var request = URLRequest(url: URL(string: "https://securetoken.googleapis.com/v1/token?key=\(key)")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var form = URLComponents()
-        form.queryItems = [URLQueryItem(name: "grant_type", value: "refresh_token"), URLQueryItem(name: "refresh_token", value: token)]
-        request.httpBody = Data((form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ChatError("Your sign-in ended. Sign in again.") }
-        return try JSONDecoder().decode(Reply.self, from: data)
-    }
-}
-
 @MainActor
 final class Session: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
-    @Published private(set) var signedIn = Settings.testToken != nil || Keychain.refreshToken != nil
+    @Published private(set) var signedIn = Tokens.signedIn
     @Published private(set) var email = UserDefaults.standard.string(forKey: "email")
     @Published private(set) var waitlisted = false
     @Published var failure: String?
     @Published var asked = Settings.debug("ask")
+    @Published var wantsVoice = false
 
     let tokens = Tokens()
     private var pendingState: String?
@@ -122,13 +34,14 @@ final class Session: NSObject, ObservableObject, ASWebAuthenticationPresentation
     }
 
     func handle(_ url: URL) {
-        guard url.scheme == "friday", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
+        guard url.scheme == "friday" else { return }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? {
             let matches = items.filter { $0.name == name }
             return matches.count == 1 ? matches[0].value : nil
         }
         if url.host == "ask" {
-            asked = value("text")
+            asked = value("text") ?? ""
             return
         }
         guard url.host == "auth" else { return }
