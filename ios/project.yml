@@ -35,6 +35,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.kristianvastveit.friday
             CFBundleURLSchemes: [friday]
+        NSMicrophoneUsageDescription: Friday listens when you talk to her.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app

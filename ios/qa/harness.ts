@@ -4,6 +4,7 @@ import { contextService, localAttestor, localKMS, MemoryClients, MemoryGrants, M
 import { MemoryInvites, MemoryQuota } from "../../server/quota";
 
 const projectId = "friday-local";
+const port = Number(process.env.PORT_BASE ?? 8800);
 const keys = await generateKeyPair("RS256");
 const jwk = { ...await exportJWK(keys.publicKey), kid: "local", alg: "RS256" };
 const now = Math.floor(Date.now() / 1000);
@@ -17,7 +18,7 @@ const long = answer + "\n\n" +
 const encoder = new TextEncoder();
 const sse = (value: unknown) => encoder.encode(`data: ${JSON.stringify(value)}\r\n\r\n`);
 const upstream = Bun.serve({
-  hostname: "127.0.0.1", port: 8800, idleTimeout: 120,
+  hostname: "127.0.0.1", port, idleTimeout: 120,
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/jwks") return Response.json({ keys: [jwk] });
@@ -47,7 +48,7 @@ const invites = new MemoryInvites();
 invites.approvals.add("qa@example.com");
 const firebase = { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId };
 Bun.serve({
-  hostname: "127.0.0.1", port: 8801, idleTimeout: 120,
+  hostname: "127.0.0.1", port: port + 1, idleTimeout: 120,
   ...gateway({
     firebase, jwksURL, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 3, budget: 3_000_000,
     limits: { invite: 5, email: 5, emailCaller: 20 }, apiKey: "test-value",
@@ -55,14 +56,14 @@ Bun.serve({
       { preconnect: fetch.preconnect }),
   }),
 });
-const base = "http://127.0.0.1:8802";
+const base = `http://127.0.0.1:${port + 2}`;
 const kms = await localKMS();
 const attestor = await localAttestor(`sha256:${"a".repeat(64)}`);
 const service = contextService({
   base, firebase, verify: firebaseVerifier(projectId, jwksURL), invites, owners: new Set(), vault: new MemoryVault(),
   grants: new MemoryGrants(), clients: new MemoryClients(), kms, attest: attestor.attest, tls: () => "",
 });
-Bun.serve({ hostname: "127.0.0.1", port: 8802, idleTimeout: 120, fetch: service.fetch });
+Bun.serve({ hostname: "127.0.0.1", port: port + 2, idleTimeout: 120, fetch: service.fetch });
 
 const call = (method: string, path: string, body?: unknown) => fetch(base + path, {
   method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
