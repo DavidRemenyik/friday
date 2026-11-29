@@ -510,11 +510,13 @@ final class CloudContext: ObservableObject {
             print("Cloud context selftest: \(reason)")
             return false
         }
-        guard Config.contextTestOverrides, let base = Config.contextURL, base.scheme == "http" else {
-            return fail("needs a debug build and -contextURL http://127.0.0.1:<port>")
+        guard Config.contextTestOverrides, let base = Config.contextURL else {
+            return fail("needs a debug build and -contextURL")
         }
-        guard Account.shared.isSignedIn else { return fail("needs -contextTestIdentity test:<uid>:<email>") }
-        UserDefaults.standard.register(defaults: ["contextAttestationJWKS": base.absoluteString + "/test/jwks"])
+        guard Account.shared.isSignedIn else { return fail("needs -contextTestIdentity test:<uid>:<email>, or account.json for https") }
+        if base.scheme == "http" {
+            UserDefaults.standard.register(defaults: ["contextAttestationJWKS": base.absoluteString + "/test/jwks"])
+        }
         let cloud = shared
         do {
             let nonce = base64URL(try random(32))
