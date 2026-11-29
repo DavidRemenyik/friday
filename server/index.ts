@@ -4,6 +4,8 @@ import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./
 import type { Invites, Meter, Quota } from "./quota";
 import { inviteMail, sendMail, signInLink, signInMail } from "./email";
 import type { Mail } from "./email";
+import { allowedURL, linkPreviews } from "./preview";
+import type { Fetcher } from "./preview";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 
@@ -11,7 +13,8 @@ export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/se
 const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
-const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+const imageModel = "gemini-3.1-flash-image";
+const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
 
 type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
 // USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
@@ -20,6 +23,7 @@ const prices: Readonly<Record<string, Rates>> = {
   "gemini-4-hydrogen": { input: { TEXT: 1.5 }, output: { TEXT: 7.5 } },
   "gemini-3.8-flash": { input: { TEXT: 0.75 }, output: { TEXT: 3.75 } },
   "gemini-3.5-flash-lite": { input: { TEXT: 0.3 }, output: { TEXT: 2.5 } },
+  [imageModel]: { input: { TEXT: 0.5, IMAGE: 0.5 }, output: { TEXT: 3, IMAGE: 60 } },
 };
 
 export function cost(model: string, usage: unknown) {
@@ -138,6 +142,7 @@ type Gateway = {
   readonly budget: number;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
+  readonly web?: Fetcher;
   readonly liveURL?: string;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
@@ -148,6 +153,20 @@ type Gateway = {
 export function gateway(config: Gateway) {
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
   const upstream = config.upstream ?? fetch;
+  const previews = linkPreviews(config.web ?? fetch);
+  const preview = async (url: URL, uid: string) => {
+    const target = allowedURL(url.searchParams.get("url") ?? "");
+    if (!target) return fail("Expected url: an https address on a public host", 400);
+    const known = previews.cached(target.href);
+    if (known) return json(known);
+    try {
+      if (!await config.quota.take(uid, "preview", config.limits.preview)) return fail("Too many link previews today", 429);
+    } catch {
+      return fail("Quota store unavailable", 503);
+    }
+    const found = await previews.resolve(target);
+    return found ? json(found) : fail("Couldn't reach that link", 502);
+  };
   const approvedUntil = new Map<string, number>();
   const allowed = async (email: string | null) => {
     if (!email) return false;
@@ -337,9 +356,10 @@ export function gateway(config: Gateway) {
     const live = path === "/v1/live";
     const starting = path === "/v1/turns";
     const turnID = turnPath.exec(path)?.[1];
+    const previewing = path === "/v1/preview";
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
-    if (!signedIn || request.method !== (live || turnID ? "GET" : "POST")) return fail("Not found", 404);
+    const signedIn = usage || previewing || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    if (!signedIn || request.method !== (live || turnID || previewing ? "GET" : "POST")) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
     const email = caller.email;
@@ -372,6 +392,7 @@ export function gateway(config: Gateway) {
       return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
+    if (previewing) return preview(url, caller.uid);
     if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
@@ -522,6 +543,7 @@ if (import.meta.main) {
         invite: limit("INVITES_PER_DAY", 5),
         email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
         emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
+        preview: limit("PREVIEWS_PER_DAY", 300),
       },
       apiKey: env.GEMINI_API_KEY?.trim(),
       mail: env.RESEND_API_KEY ? {

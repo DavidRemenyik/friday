@@ -1,4 +1,4 @@
-export type Meter = "invite" | "email" | "emailCaller";
+export type Meter = "invite" | "email" | "emailCaller" | "preview";
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;

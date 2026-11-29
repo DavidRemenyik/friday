@@ -212,9 +212,10 @@ test("a signed-in device runs tools and keeps chats sealed, with a conflict when
   expect(listed.find((entry: any) => entry.name === "friday_recall").inputSchema.required).toEqual(["query"]);
   expect((await call("GET", "/v1/context/chats", "test:dave-uid:alice@example.com")).status).toBe(409);
   const id = "3f1c0c52-6a51-4c0e-9a57-0c7d2f4b8a11";
-  const first = { title: "Pelican trip", updated: 100, messages: [{ id: "m1", role: "user", text: "Plan the pelican trip" }] };
+  const first = { title: "Pelican trip", updated: 100, pinned: false, archived: false, messages: [{ id: "m1", role: "user", text: "Plan the pelican trip" }] };
   expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, first)).status).toBe(200);
-  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([{ id, title: "Pelican trip", updated: 100 }]);
+  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats)
+    .toEqual([{ id, title: "Pelican trip", updated: 100, pinned: false, archived: false }]);
   expect(await (await call("GET", `/v1/context/chats/${id}`, users.alice.id)).json()).toEqual(first);
   const stale = await call("PUT", `/v1/context/chats/${id}`, users.alice.id, { ...first, updated: 200, base: 50 });
   expect(stale.status).toBe(409);
@@ -227,6 +228,29 @@ test("a signed-in device runs tools and keeps chats sealed, with a conflict when
   expect((await call("PUT", "/v1/context/chats/not-an-id", users.alice.id, first)).status).toBe(404);
   expect((await call("DELETE", `/v1/context/chats/${id}`, users.alice.id)).status).toBe(200);
   expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([]);
+});
+
+test("chats keep pinned and archived with ChatGPT-style replies, old records list as unpinned, and bad flags are refused", async () => {
+  const id = "6b0f7c1e-2d4a-4f8e-9c3b-5a1d2e3f4a5b";
+  const old = "0c9e8d7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
+  const reply = {
+    id: "m2", role: "model", text: "Pelicans nest in colonies [1].", thought: "Look up nesting.", thoughtSeconds: 3, queries: ["pelican nesting"],
+    sources: [{ url: "https://example.com/pelicans", title: "example.com", site: "Example", image: "https://example.com/p.jpg", snippet: "Colonies" }],
+    citations: [{ text: "Pelicans nest in colonies", sources: [0] }], files: [{ name: "trip.pdf", mime: "application/pdf", size: 1200 }],
+    feedback: 1, mode: "thinking", version: 1, versions: [{ id: "m2", role: "model", text: "An older answer", versions: [] }],
+  };
+  const chat = { title: "Pelicans", updated: 300, pinned: true, archived: true, messages: [{ id: "m1", role: "user", text: "Where do pelicans nest?" }, reply] };
+  expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, { ...chat, pinned: "yes" })).status).toBe(400);
+  expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, chat)).status).toBe(200);
+  expect(await (await call("GET", `/v1/context/chats/${id}`, users.alice.id)).json()).toEqual(chat);
+  expect((await alice.sync({ [`chat:${old}`]: { title: "Old chat", updated: 200, messages: [] } })).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([
+    { id, title: "Pelicans", updated: 300, pinned: true, archived: true },
+    { id: old, title: "Old chat", updated: 200, pinned: false, archived: false },
+  ]);
+  expect((await call("PUT", `/v1/context/chats/${id}`, users.alice.id, { ...chat, updated: 400, base: 300, pinned: undefined, archived: false })).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats[0]).toEqual({ id, title: "Pelicans", updated: 400, pinned: false, archived: false });
+  for (const chatId of [id, old]) expect((await call("DELETE", `/v1/context/chats/${chatId}`, users.alice.id)).status).toBe(200);
 });
 
 test("a device hands the Mac a task through the sealed inbox", async () => {

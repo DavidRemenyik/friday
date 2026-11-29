@@ -703,8 +703,10 @@ export function contextService(config: ContextConfig) {
       return json({ ok: true });
     }
     if (method === "GET" && path === "/v1/context/chats") {
-      return json({ chats: rows(db, `SELECT substr(id,6) AS id,json_extract(json,'$.title') AS title,json_extract(json,'$.updated') AS updated
-        FROM records WHERE id LIKE 'chat:%' ORDER BY updated DESC,id`) });
+      const chats = rows(db, `SELECT substr(id,6) AS id,json_extract(json,'$.title') AS title,json_extract(json,'$.updated') AS updated,
+        json_extract(json,'$.pinned') IS 1 AS pinned,json_extract(json,'$.archived') IS 1 AS archived
+        FROM records WHERE id LIKE 'chat:%' ORDER BY updated DESC,id`);
+      return json({ chats: chats.map((chat) => ({ ...chat, pinned: chat.pinned === 1, archived: chat.archived === 1 })) });
     }
     const id = chatPath.exec(path)?.[1];
     if (!id) return fail("Not found", 404);
@@ -721,13 +723,14 @@ export function contextService(config: ContextConfig) {
     if (text === null) return fail("Chats are limited to 700 KB", 413);
     const input = parse(text);
     if (!isObject(input) || typeof input.title !== "string" || input.title.length > 200 || typeof input.updated !== "number" ||
-        !Number.isFinite(input.updated) || !Array.isArray(input.messages) || input.messages.length > 2000 || !input.messages.every(isObject)) {
-      return fail("Expected {title, updated, messages: [objects], base}", 400);
+        !Number.isFinite(input.updated) || !Array.isArray(input.messages) || input.messages.length > 2000 || !input.messages.every(isObject) ||
+        ![input.pinned, input.archived].every((flag) => flag === undefined || typeof flag === "boolean")) {
+      return fail("Expected {title, updated, messages: [objects], base, pinned?, archived?}", 400);
     }
     if (isObject(stored) && stored.updated !== input.base) {
       return json({ error: { message: "This chat changed on another device" }, chat: stored }, 409);
     }
-    const chat = { title: input.title, updated: input.updated, messages: input.messages };
+    const chat = { title: input.title, updated: input.updated, pinned: input.pinned === true, archived: input.archived === true, messages: input.messages };
     await config.vault.apply(current.user, [{ id: record, data: await seal(current.key, current.uid, record, chat) }], []);
     index(db, record, chat);
     return json({ ok: true });

@@ -32,6 +32,13 @@ const upstream = Bun.serve({
     if (path === "/v1beta/models/gemini-3.8-flash:generateContent" && body.contents?.[0] === "test prompt") {
       return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } });
     }
+    if (path === "/v1beta/models/gemini-3.1-flash-image:generateContent" && body.contents?.[0] === "draw a pelican") {
+      return Response.json({
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: "iVBORw0K" } }] } }],
+        usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1130,
+          candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }, { modality: "TEXT", tokenCount: 10 }] },
+      });
+    }
     if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "test prompt") {
       return new Response(streamed, { headers: { "content-type": "text/event-stream" } });
     }
@@ -58,10 +65,31 @@ const upstream = Bun.serve({
     },
   },
 });
+const fetched: string[] = [];
+const redirect = (location: string, status = 302) => new Response(null, { status, headers: { location } });
+const page = (html: string) => new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+const pages: Record<string, () => Response> = {
+  "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc": () => redirect("https://www.example.com/start"),
+  "https://www.example.com/start": () => redirect("/article", 301),
+  "https://www.example.com/article": () => page(`<html><head><title>Fallback</title>
+    <meta property="og:title" content="Pelicans &amp; friends"><meta property="og:site_name" content='Bird News'>
+    <meta name="description" content="Where pelicans nest."><meta property="og:image" content="/img/p.jpg">
+    <link rel="shortcut icon" href="//static.example.com/i.png"></head><body>${"x".repeat(600_000)}</body></html>`),
+  "https://cdn.example.com/photo.png": () => new Response("png", { headers: { "content-type": "image/png" } }),
+  "https://evil.example.com/": () => redirect("https://10.0.0.1/"),
+  "https://sneaky.example.com/": () => redirect("https://metadata.google.internal/computeMetadata"),
+};
+const web = async (url: string) => {
+  fetched.push(url);
+  const hop = /^https:\/\/hop\.example\.com\/(\d+)$/.exec(url)?.[1];
+  if (hop !== undefined) return Number(hop) < 10 ? redirect(`/${Number(hop) + 1}`) : page("<title>Hop end</title>");
+  return pages[url]?.() ?? new Response("missing", { status: 404 });
+};
 const config = {
   firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
   jwksURL: new URL("/jwks", upstream.url),
-  limits: { invite: 2, email: 2, emailCaller: 10 },
+  limits: { invite: 2, email: 2, emailCaller: 10, preview: 6 },
+  web,
   budget: 1000,
   liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
   upstream: Object.assign(
@@ -70,7 +98,7 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user"]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -277,6 +305,49 @@ test("generation allowlists models, forwards the body, charges real usage and st
   expect(await quota.spent("generate-user")).toBe(1125);
   expect((await post(keyed.url, generate, token, allowed)).status).toBe(429);
   expect((await liveRequest(keyed.url, token)).status).toBe(429);
+});
+
+test("the image model is allowlisted and its image output is charged at the image rate", async () => {
+  const token = await sign("image-user");
+  const response = await post(keyed.url, generate, token, { model: "gemini-3.1-flash-image", body: { contents: ["draw a pelican"] } });
+  expect(response.status).toBe(200);
+  expect((await response.json()).candidates[0].content.parts[0].inlineData.mimeType).toBe("image/png");
+  expect(await quota.spent("image-user")).toBe(100 * 0.5 + 1120 * 60 + 10 * 3);
+});
+
+test("link previews follow https redirects, refuse private hosts, cap redirects, cache per url and are capped per user", async () => {
+  const token = await sign("preview-user");
+  const ask = (target?: string, as: string | null = token) => fetch(new URL(`/v1/preview${target === undefined ? "" : `?url=${encodeURIComponent(target)}`}`, keyed.url),
+    { headers: as ? { Authorization: `Bearer ${as}` } : {} });
+  const grounding = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc";
+  expect((await ask(grounding, null)).status).toBe(401);
+  expect((await ask(grounding, await sign("stranger"))).status).toBe(403);
+  expect((await post(keyed.url, "/v1/preview", token)).status).toBe(404);
+  for (const bad of [undefined, "http://www.example.com/", "https://127.0.0.1/", "https://[::1]/", "https://localhost/", "https://printer.local/",
+    "https://metadata.google.internal/", "https://www.example.com:8443/"]) {
+    expect((await ask(bad)).status).toBe(400);
+  }
+  expect(fetched).toEqual([]);
+  const article = {
+    url: "https://www.example.com/article", title: "Pelicans & friends", site: "Bird News", description: "Where pelicans nest.",
+    image: "https://www.example.com/img/p.jpg", icon: "https://static.example.com/i.png",
+  };
+  expect(await (await ask(grounding)).json()).toEqual(article);
+  expect(fetched).toEqual([grounding, "https://www.example.com/start", "https://www.example.com/article"]);
+  expect(await (await ask(grounding)).json()).toEqual(article);
+  expect(fetched).toHaveLength(3);
+  expect(await (await ask("https://cdn.example.com/photo.png")).json()).toEqual({ url: "https://cdn.example.com/photo.png" });
+  expect((await ask("https://evil.example.com/")).status).toBe(502);
+  expect((await ask("https://sneaky.example.com/")).status).toBe(502);
+  expect(fetched.filter((url) => url.includes("10.0.0.1") || url.includes(".internal"))).toEqual([]);
+  expect((await ask("https://hop.example.com/0")).status).toBe(502);
+  expect(fetched.filter((url) => url.startsWith("https://hop.example.com/"))).toHaveLength(6);
+  expect(await (await ask("https://hop.example.com/5")).json()).toEqual({
+    url: "https://hop.example.com/10", title: "Hop end", site: "hop.example.com", icon: "https://hop.example.com/favicon.ico",
+  });
+  const capped = await ask("https://cdn.example.com/other.png");
+  expect(capped.status).toBe(429);
+  expect(await quota.spent("preview-user")).toBe(0);
 });
 
 test("generation streams server-sent events when asked", async () => {
