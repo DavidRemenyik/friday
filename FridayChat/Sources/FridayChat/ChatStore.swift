@@ -20,7 +20,39 @@ struct ChatStore {
     }
 
     var summaries: [ChatSummary] {
-        entries.values.map(\.summary).sorted { $0.updated > $1.updated }
+        entries.values.map(\.summary).filter { !$0.archived }.sorted { $0.updated > $1.updated }
+    }
+
+    var archived: [ChatSummary] {
+        entries.values.map(\.summary).filter(\.archived).sorted { $0.updated > $1.updated }
+    }
+
+    func search(_ query: String) -> [ChatSearchHit] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return summaries.compactMap { summary in
+            let messages = chat(summary.id)?.messages ?? []
+            for message in messages {
+                if let range = message.text.range(of: query, options: options) {
+                    return hit(summary, message.id, Self.excerpt(message.text, around: range))
+                }
+            }
+            guard let range = summary.title.range(of: query, options: options) else { return nil }
+            let first = messages.first { !$0.text.isEmpty }
+            return hit(summary, first?.id ?? "", first.map { Self.excerpt($0.text, around: nil) } ?? Self.excerpt(summary.title, around: range))
+        }
+    }
+
+    private func hit(_ summary: ChatSummary, _ message: String, _ excerpt: String) -> ChatSearchHit {
+        ChatSearchHit(chat: summary.id, message: message, title: summary.title, excerpt: excerpt, updated: summary.updated)
+    }
+
+    static func excerpt(_ text: String, around range: Range<String.Index>?) -> String {
+        let start = range.map { text.index($0.lowerBound, offsetBy: -30, limitedBy: text.startIndex) ?? text.startIndex } ?? text.startIndex
+        let end = max(text.index(start, offsetBy: 80, limitedBy: text.endIndex) ?? text.endIndex, range?.upperBound ?? start)
+        let piece = text[start..<end].replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return (start > text.startIndex ? "..." : "") + piece + (end < text.endIndex ? "..." : "")
     }
 
     func chat(_ id: String) -> Chat? {

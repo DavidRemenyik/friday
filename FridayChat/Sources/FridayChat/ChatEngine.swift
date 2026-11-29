@@ -7,68 +7,60 @@ public protocol ChatTools {
     func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any]
 }
 
-@MainActor
-public final class ContextTools: ChatTools {
-    private let context: ContextClient
-    private var cached: [[String: Any]] = []
+extension ChatMode {
+    public var model: String { self == .fast ? "gemini-3.8-flash" : "gemini-4-hydrogen" }
+}
 
-    public init(context: ContextClient) {
-        self.context = context
+extension ChatMessage {
+    var answered: Bool { !text.isEmpty || !images.isEmpty }
+
+    var variant: ChatMessage {
+        var copy = self
+        copy.id = UUID().uuidString.lowercased()
+        copy.versions = []
+        copy.version = 0
+        return copy
     }
 
-    public func declarations() async -> [[String: Any]] {
-        if !cached.isEmpty { return cached }
-        cached = ((try? await context.tools()) ?? []).map { tool in
-            var result: [String: Any] = ["name": tool["name"] ?? "", "description": tool["description"] ?? ""]
-            let schema = tool["inputSchema"] as? [String: Any]
-            let fields = schema?["properties"] as? [String: [String: Any]] ?? [:]
-            if !fields.isEmpty {
-                result["parameters"] = [
-                    "type": "OBJECT",
-                    "properties": fields.mapValues { ["type": "STRING", "description": $0["description"] ?? ""] },
-                    "required": schema?["required"] ?? [String](),
-                ]
-            }
-            return result
-        }
-        if !cached.isEmpty {
-            cached.append([
-                "name": "friday_mac_task",
-                "description": "Hand Friday on the user's Mac something to do there: open, find, type or run something. The Mac asks the user to approve it unless they allowed automatic runs, and the result shows up as a chat. Use it only when the user wants something done on the Mac.",
-                "parameters": [
-                    "type": "OBJECT",
-                    "properties": ["text": ["type": "STRING", "description": "What the Mac should do, as one complete instruction"]],
-                    "required": ["text"],
-                ],
-            ])
-        }
-        return cached
+    mutating func show(_ variant: ChatMessage) {
+        text = variant.text
+        actions = variant.actions
+        images = variant.images
+        thought = variant.thought
+        thoughtSeconds = variant.thoughtSeconds
+        queries = variant.queries
+        sources = variant.sources
+        citations = variant.citations
+        feedback = variant.feedback
+        mode = variant.mode
     }
 
-    public func label(_ name: String, _ arguments: [String: Any]) -> String {
-        switch name {
-        case "friday_recall", "friday_core_memory": "Checking memory"
-        case "friday_remember": "Saving to memory"
-        case "friday_today": "Reading Today"
-        case "friday_recent_activity", "friday_search_activity", "friday_snapshots": "Looking at what you did on the Mac"
-        case "friday_chronicle": "Reading your days"
-        case "friday_time_report": "Adding up your time"
-        case "friday_wiki": "Opening the wiki"
-        case "friday_about_me": "Reading your profile"
-        case "friday_mac_task": "Sending to your Mac"
-        default: "Working"
-        }
+    mutating func mirror() {
+        guard versions.indices.contains(version) else { return }
+        let id = versions[version].id
+        versions[version] = variant
+        versions[version].id = id
     }
+}
 
-    public func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
-        do {
-            if name == "friday_mac_task" {
-                try await context.task(arguments["text"] as? String ?? "")
-                return ["status": "ok", "message": "Sent to the Mac. It runs once the user approves it there, unless they allowed automatic runs."]
-            }
-            return try await context.tool(name, arguments.mapValues { "\($0)" })
-        } catch {
-            return ["status": "error", "message": error.localizedDescription]
+struct Grounding {
+    var queries: [String] = []
+    var sources: [ChatSource] = []
+    var citations: [ChatCitation] = []
+
+    init(_ meta: [String: Any], offset: Int) {
+        queries = meta["webSearchQueries"] as? [String] ?? []
+        var position: [Int: Int] = [:]
+        for (index, chunk) in (meta["groundingChunks"] as? [[String: Any]] ?? []).enumerated() {
+            guard let web = chunk["web"] as? [String: Any], let uri = web["uri"] as? String else { continue }
+            let title = web["title"] as? String ?? URL(string: uri)?.host ?? uri
+            position[index] = offset + sources.count
+            sources.append(ChatSource(url: uri, title: title, site: title))
+        }
+        citations = (meta["groundingSupports"] as? [[String: Any]] ?? []).compactMap { support in
+            guard let text = (support["segment"] as? [String: Any])?["text"] as? String, !text.isEmpty else { return nil }
+            let cited = (support["groundingChunkIndices"] as? [Int] ?? []).compactMap { position[$0] }
+            return cited.isEmpty ? nil : ChatCitation(text: text, sources: cited)
         }
     }
 }
@@ -76,6 +68,7 @@ public final class ContextTools: ChatTools {
 @MainActor
 public final class ChatEngine: ObservableObject {
     @Published public private(set) var summaries: [ChatSummary]
+    @Published public private(set) var archived: [ChatSummary]
     @Published public private(set) var chat = Chat()
     @Published public private(set) var replying = false
     @Published public private(set) var action = ""
@@ -84,60 +77,65 @@ public final class ChatEngine: ObservableObject {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "chatMode") }
     }
 
+    static let imageModel = "gemini-3.1-flash-image"
+    static let searching = "Searching the web"
+    static let creatingImage = "Creating image"
+    static let formats = """
+    When it helps the answer, you may use a diagram in a ```mermaid block, math as $$...$$ or \\( ... \\), \
+    or a chart as a ```chart block holding JSON like {"type":"bar|line|pie","title":"...","x":["..."],\
+    "series":[{"name":"...","values":[1,2]}]}. You can search the web, and create_image makes a picture.
+    """
+    static let createImage: [String: Any] = [
+        "name": "create_image",
+        "description": "Create a picture from a description and show it to the user. Use it when the user asks for an image, drawing, photo, logo or illustration.",
+        "parameters": [
+            "type": "OBJECT",
+            "properties": ["prompt": ["type": "STRING", "description": "A detailed description of the picture"]],
+            "required": ["prompt"],
+        ],
+    ]
+
     private let turns: TurnTransport
     private let remote: () -> ContextClient?
     private let tools: ChatTools
     private let persona: () -> String
-    private let model: String
+    private let model: String?
+    private let previews: PreviewClient?
     private var store: ChatStore
     private var work: Task<Void, Never>?
     public private(set) var replyID: String?
     private var pending = ""
+    private var pendingThought = ""
+    private var thinkingSince: Date?
     private var flushing: Task<Void, Never>?
     private var queued = false
     private var fresh = false
     private var context: ContextClient? { remote() }
 
-    public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String = "gemini-4-hydrogen",
+    public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String? = nil, previews: PreviewClient? = nil,
                 context: @escaping () -> ContextClient?, persona: @escaping () -> String) {
         self.turns = turns
         remote = context
         self.tools = tools
         self.persona = persona
         self.model = model
+        self.previews = previews
         store = ChatStore(folder: folder)
         summaries = store.summaries
+        archived = store.archived
     }
 
     public convenience init(account: ChatAccount, folder: URL, persona: @escaping () -> String) {
         let context = ContextClient(account: account)
-        self.init(folder: folder, turns: TurnStream(account: account), tools: ContextTools(context: context), context: { context },
-                  persona: persona)
+        self.init(folder: folder, turns: TurnStream(account: account), tools: ContextTools(context: context),
+                  previews: PreviewClient(account: account), context: { context }, persona: persona)
     }
-
-    public var archived: [ChatSummary] { [] }
-
-    public func regenerate(_ id: String) {}
-
-    public func edit(_ id: String, to text: String) {}
-
-    public func showVersion(_ id: String, _ index: Int) {}
-
-    public func rate(_ id: String, _ value: Int) {}
-
-    public func rename(_ id: String, _ title: String) async {}
-
-    public func pin(_ id: String, _ on: Bool) async {}
-
-    public func archive(_ id: String, _ on: Bool) async {}
-
-    public func search(_ query: String) -> [ChatSearchHit] { [] }
 
     public func send(_ text: String, images: [Data] = [], files: [ChatFile] = []) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         chat.messages.append(ChatMessage(role: .user, text: text, images: images.map { $0.base64EncodedString() }, files: files))
-        if chat.title.isEmpty { chat.title = String((text.isEmpty ? "Photo" : text).prefix(60)) }
+        if chat.title.isEmpty { chat.title = String((text.isEmpty ? files.first?.name ?? "Photo" : text).prefix(60)) }
         if replying {
             queued = true
             return
@@ -145,14 +143,72 @@ public final class ChatEngine: ObservableObject {
         answer()
     }
 
+    public func regenerate(_ id: String) {
+        guard !replying, let index = chat.messages.firstIndex(where: { $0.id == id && $0.role == .friday }) else { return }
+        var message = chat.messages[index]
+        if message.versions.isEmpty { message.versions = [message.variant] }
+        message.show(ChatMessage(role: .friday, text: ""))
+        chat.messages = Array(chat.messages[..<index]) + [message]
+        start(index)
+    }
+
+    public func edit(_ id: String, to text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !replying, let index = chat.messages.firstIndex(where: { $0.id == id && $0.role == .user }) else { return }
+        let message = chat.messages[index]
+        guard !text.isEmpty || !message.images.isEmpty || !message.files.isEmpty else { return }
+        chat.messages[index].text = text
+        chat.messages = Array(chat.messages[...index])
+        answer()
+    }
+
+    public func showVersion(_ id: String, _ index: Int) {
+        guard let position = chat.messages.firstIndex(where: { $0.id == id }), chat.messages[position].versions.indices.contains(index),
+              !(replying && id == replyID) else { return }
+        chat.messages[position].show(chat.messages[position].versions[index])
+        chat.messages[position].version = index
+        saveCurrent()
+    }
+
+    public func rate(_ id: String, _ value: Int) {
+        guard let position = chat.messages.firstIndex(where: { $0.id == id && $0.role == .friday }) else { return }
+        chat.messages[position].feedback = max(-1, min(1, value))
+        chat.messages[position].mirror()
+        saveCurrent()
+    }
+
+    public func rename(_ id: String, _ title: String) async {
+        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !title.isEmpty else { return }
+        await change(id) { $0.title = title }
+    }
+
+    public func pin(_ id: String, _ on: Bool) async {
+        await change(id) { $0.pinned = on }
+    }
+
+    public func archive(_ id: String, _ on: Bool) async {
+        await change(id) { $0.archived = on }
+        if on, chat.id == id, !replying { chat = Chat() }
+    }
+
+    public func search(_ query: String) -> [ChatSearchHit] {
+        store.search(query)
+    }
+
     private func answer() {
+        chat.messages.append(ChatMessage(role: .friday, text: ""))
+        start(chat.messages.count - 1)
+    }
+
+    private func start(_ index: Int) {
         failure = nil
-        let contents = contents()
-        let reply = ChatMessage(role: .friday, text: "")
-        chat.messages.append(reply)
-        replyID = reply.id
+        chat.messages[index].mode = mode
+        replyID = chat.messages[index].id
         replying = true
-        work = Task { await self.reply(contents) }
+        let history = chat.messages[..<index].map(content).filter { !($0["parts"] as? [Any] ?? []).isEmpty }
+        let mode = mode
+        work = Task { await self.reply(history, mode) }
     }
 
     public func stop() {
@@ -179,6 +235,8 @@ public final class ChatEngine: ObservableObject {
         if local == nil, let summary = store.entries[id]?.summary {
             opened.title = summary.title
             opened.updated = summary.updated
+            opened.pinned = summary.pinned
+            opened.archived = summary.archived
         }
         chat = opened
         guard let remote = try? await context?.chat(id), chat.id == id, !replying else { return }
@@ -192,7 +250,7 @@ public final class ChatEngine: ObservableObject {
             let adopted = remote.keepingImages(of: local)
             store.put(adopted, base: remote.updated, dirty: false)
             chat = adopted
-            summaries = store.summaries
+            relist()
         }
     }
 
@@ -203,14 +261,14 @@ public final class ChatEngine: ObservableObject {
         recorded.messages = messages
         recorded.updated = Date().timeIntervalSince1970
         store.put(recorded, base: nil, dirty: true)
-        summaries = store.summaries
+        relist()
         if !replying { chat = recorded }
         await push(recorded)
     }
 
     public func delete(_ id: String) async {
         store.delete(id)
-        summaries = store.summaries
+        relist()
         if chat.id == id { newChat() }
         try? await context?.delete(id)
     }
@@ -232,21 +290,75 @@ public final class ChatEngine: ObservableObject {
         for (id, entry) in store.entries where entry.dirty && listed.contains(id) {
             if let unsent = store.chat(id) { await push(unsent) }
         }
+        relist()
+    }
+
+    private func relist() {
         summaries = store.summaries
+        archived = store.archived
+    }
+
+    private func saveCurrent() {
+        chat.updated = Date().timeIntervalSince1970
+        store.put(chat, base: store.entries[chat.id]?.base, dirty: true)
+        relist()
+        guard !replying else { return }
+        let saved = chat
+        Task { await push(saved) }
+    }
+
+    private func change(_ id: String, _ apply: (inout Chat) -> Void) async {
+        var target: Chat
+        var base = store.entries[id]?.base
+        if chat.id == id {
+            target = chat
+        } else if let local = store.chat(id) {
+            target = local
+        } else if let fetched = try? await context?.chat(id) {
+            target = fetched
+            base = base ?? fetched.updated
+        } else {
+            return
+        }
+        if chat.id == id { target = chat }
+        apply(&target)
+        target.updated = Date().timeIntervalSince1970
+        store.put(target, base: base, dirty: true)
+        if chat.id == id { chat = target }
+        relist()
+        if !(replying && chat.id == id) { await push(target) }
     }
 
     private func content(_ message: ChatMessage) -> [String: Any] {
         var parts: [[String: Any]] = message.images.map { ["inlineData": ["mimeType": "image/jpeg", "data": $0]] }
+        parts += message.files.filter { !$0.data.isEmpty }.map { ["inlineData": ["mimeType": $0.mime, "data": $0.data]] }
         if !message.text.isEmpty { parts.append(["text": message.text]) }
         return ["role": message.role == .user ? "user" : "model", "parts": parts]
     }
 
-    private func contents() -> [[String: Any]] {
-        chat.messages.filter { !$0.text.isEmpty || !$0.images.isEmpty }.map(content)
+    private func request(_ contents: [[String: Any]], _ declarations: [[String: Any]], _ mode: ChatMode) -> [String: Any] {
+        var thinking: [String: Any] = ["thinkingLevel": mode == .fast ? "low" : "high"]
+        if mode == .thinking { thinking["includeThoughts"] = true }
+        return [
+            "systemInstruction": ["parts": [["text": persona() + "\n\n" + Self.formats]]],
+            "contents": contents,
+            "generationConfig": ["thinkingConfig": thinking],
+            "tools": [["googleSearch": [String: Any]()], ["functionDeclarations": declarations]],
+            "toolConfig": ["includeServerSideToolInvocations": true],
+        ]
     }
 
-    private func write(_ piece: String) {
-        pending += piece
+    private func updateReply(_ apply: (inout ChatMessage) -> Void) {
+        if let index = chat.messages.lastIndex(where: { $0.id == replyID }) { apply(&chat.messages[index]) }
+    }
+
+    private func note(_ label: String) {
+        action = label
+        updateReply { if $0.actions.last != label { $0.actions.append(label) } }
+    }
+
+    private func write(_ piece: String, thought: Bool = false) {
+        if thought { pendingThought += piece } else { pending += piece }
         guard flushing == nil else { return }
         flushing = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 40_000_000)
@@ -257,37 +369,91 @@ public final class ChatEngine: ObservableObject {
     private func flush() {
         flushing?.cancel()
         flushing = nil
-        if !pending.isEmpty, let index = chat.messages.lastIndex(where: { $0.id == replyID }) {
-            chat.messages[index].text += pending
-        }
+        let text = pending, thought = pendingThought
         pending = ""
+        pendingThought = ""
+        guard !text.isEmpty || !thought.isEmpty else { return }
+        updateReply {
+            $0.text += text
+            $0.thought += thought
+        }
     }
 
-    private func reply(_ history: [[String: Any]]) async {
-        var contents = history
+    private func receive(_ part: [String: Any]) {
+        if part["toolCall"] != nil { note(Self.searching) }
+        guard let piece = part["text"] as? String, !piece.isEmpty else { return }
+        if part["thought"] as? Bool == true {
+            thinkingSince = thinkingSince ?? Date()
+            write(piece, thought: true)
+            return
+        }
+        if let since = thinkingSince {
+            updateReply { if $0.thoughtSeconds == nil { $0.thoughtSeconds = Date().timeIntervalSince(since) } }
+        }
+        action = ""
+        write(piece)
+    }
+
+    private func ground(_ meta: [String: Any]) {
+        let offset = chat.messages.last(where: { $0.id == replyID })?.sources.count ?? 0
+        let found = Grounding(meta, offset: offset)
+        if !found.queries.isEmpty, chat.messages.last(where: { $0.id == replyID })?.actions.contains(Self.searching) != true {
+            note(Self.searching)
+        }
+        updateReply { message in
+            message.queries += found.queries.filter { !message.queries.contains($0) }
+            message.sources += found.sources
+            message.citations += found.citations
+        }
+    }
+
+    private func createImage(_ prompt: String) async throws -> [String: Any] {
+        let body: [String: Any] = [
+            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "generationConfig": ["responseModalities": ["TEXT", "IMAGE"]],
+        ]
+        var made: [String] = []
         do {
-            let declarations = await tools.declarations()
+            for try await event in turns.events(model: Self.imageModel, body: try JSONSerialization.data(withJSONObject: body)) {
+                guard let chunk = try JSONSerialization.jsonObject(with: event) as? [String: Any] else { continue }
+                if let error = chunk["error"] as? [String: Any] { throw ChatError(error["message"] as? String ?? "The image failed") }
+                let parts = ((chunk["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+                made += parts.compactMap { ($0["inlineData"] as? [String: Any])?["data"] as? String }
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            return ["status": "error", "message": error.localizedDescription]
+        }
+        guard !made.isEmpty else { return ["status": "error", "message": "No image came back. Tell the user and offer to try again."] }
+        updateReply { $0.images += made }
+        return ["status": "ok", "message": "Created \(made.count) image(s); the user sees them under your reply."]
+    }
+
+    private func reply(_ history: [[String: Any]], _ mode: ChatMode) async {
+        var contents = history
+        thinkingSince = nil
+        do {
+            let declarations = await tools.declarations() + [Self.createImage]
             for _ in 0..<8 {
-                var request: [String: Any] = [
-                    "systemInstruction": ["parts": [["text": persona()]]],
-                    "contents": contents,
-                    "generationConfig": ["thinkingConfig": ["thinkingLevel": "medium"]],
-                ]
-                if !declarations.isEmpty { request["tools"] = [["functionDeclarations": declarations]] }
+                let body = try JSONSerialization.data(withJSONObject: request(contents, declarations, mode))
                 var parts: [[String: Any]] = []
-                for try await event in turns.events(model: model, body: try JSONSerialization.data(withJSONObject: request)) {
+                var grounding: [String: Any]?
+                for try await event in turns.events(model: model ?? mode.model, body: body) {
                     guard let chunk = try JSONSerialization.jsonObject(with: event) as? [String: Any] else { continue }
                     if let error = chunk["error"] as? [String: Any] {
                         throw ChatError(error["message"] as? String ?? "The reply failed")
                     }
                     let candidate = (chunk["candidates"] as? [[String: Any]])?.first
+                    if let meta = candidate?["groundingMetadata"] as? [String: Any] {
+                        grounding = meta
+                        if !(meta["webSearchQueries"] as? [String] ?? []).isEmpty { note(Self.searching) }
+                    }
                     let new = (candidate?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
                     parts += new
-                    for part in new where part["thought"] as? Bool != true {
-                        if let piece = part["text"] as? String { write(piece) }
-                    }
+                    new.forEach(receive)
                 }
                 flush()
+                if let grounding { ground(grounding) }
                 guard !parts.isEmpty else { throw ChatError("Friday returned no answer") }
                 contents.append(["role": "model", "parts": parts])
                 let calls = parts.compactMap { $0["functionCall"] as? [String: Any] }
@@ -296,11 +462,12 @@ public final class ChatEngine: ObservableObject {
                 for call in calls {
                     try Task.checkCancellation()
                     let name = call["name"] as? String ?? ""
-                    action = tools.label(name, call["args"] as? [String: Any] ?? [:])
-                    if let index = chat.messages.lastIndex(where: { $0.id == replyID }), chat.messages[index].actions.last != action {
-                        chat.messages[index].actions.append(action)
-                    }
-                    var response: [String: Any] = ["name": name, "response": await tools.run(name, call["args"] as? [String: Any] ?? [:])]
+                    let arguments = call["args"] as? [String: Any] ?? [:]
+                    note(name == "create_image" ? Self.creatingImage : tools.label(name, arguments))
+                    let result = name == "create_image"
+                        ? try await createImage(arguments["prompt"] as? String ?? "")
+                        : await tools.run(name, arguments)
+                    var response: [String: Any] = ["name": name, "response": result]
                     if let id = call["id"] { response["id"] = id }
                     responses.append(["functionResponse": response])
                 }
@@ -314,15 +481,31 @@ public final class ChatEngine: ObservableObject {
             failure = error.localizedDescription
         }
         flush()
-        if let index = chat.messages.lastIndex(where: { $0.id == replyID }), chat.messages[index].text.isEmpty {
-            chat.messages.remove(at: index)
+        let chatID = chat.id
+        let messageID = replyID
+        if let index = chat.messages.lastIndex(where: { $0.id == replyID }) {
+            var message = chat.messages[index]
+            if message.answered {
+                if !message.versions.isEmpty {
+                    message.versions.append(message.variant)
+                    message.version = message.versions.count - 1
+                }
+                chat.messages[index] = message
+            } else if message.versions.isEmpty {
+                chat.messages.remove(at: index)
+            } else {
+                message.show(message.versions[message.version])
+                if message.versions.count == 1 { message.versions = [] }
+                chat.messages[index] = message
+            }
         }
         replyID = nil
         action = ""
         replying = false
         chat.updated = Date().timeIntervalSince1970
         store.put(chat, base: store.entries[chat.id]?.base, dirty: true)
-        summaries = store.summaries
+        relist()
+        if let messageID { await resolve(chatID, messageID) }
         if fresh {
             fresh = false
             queued = false
@@ -335,6 +518,21 @@ public final class ChatEngine: ObservableObject {
         } else {
             await push(chat)
         }
+    }
+
+    private func resolve(_ chatID: String, _ messageID: String) async {
+        guard let previews, let sources = (chat.id == chatID ? chat : store.chat(chatID))?
+            .messages.first(where: { $0.id == messageID })?.sources, !sources.isEmpty else { return }
+        let resolved = await previews.resolve(sources)
+        guard resolved != sources, var latest = chat.id == chatID ? chat : store.chat(chatID),
+              let index = latest.messages.firstIndex(where: { $0.id == messageID }),
+              latest.messages[index].sources == sources else { return }
+        latest.messages[index].sources = resolved
+        latest.messages[index].mirror()
+        latest.updated = Date().timeIntervalSince1970
+        store.put(latest, base: store.entries[chatID]?.base, dirty: true)
+        if chat.id == chatID { chat = latest }
+        relist()
     }
 
     private func push(_ unsent: Chat) async {
@@ -354,6 +552,6 @@ public final class ChatEngine: ObservableObject {
                 break
             }
         }
-        summaries = store.summaries
+        relist()
     }
 }
