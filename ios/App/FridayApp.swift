@@ -46,6 +46,7 @@ struct HomeView: View {
     @ObservedObject var session: Session
     @StateObject private var engine: ChatEngine
     @State private var column = NavigationSplitViewColumn.detail
+    @State private var contextPresented = ContextTab.launch != nil
     @Environment(\.scenePhase) private var phase
 
     init(session: Session) {
@@ -73,9 +74,15 @@ struct HomeView: View {
                             Button("Sign out", role: .destructive, action: session.signOut)
                         }
                     }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Context", systemImage: "brain") { contextPresented = true }
+                    }
                 }
         } detail: {
             ChatScreen(engine: engine, waitlisted: session.waitlisted)
+        }
+        .sheet(isPresented: $contextPresented) {
+            ContextView(account: session.tokens)
         }
         .task {
             await session.checkAccess()
