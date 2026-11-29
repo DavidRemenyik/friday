@@ -7,6 +7,7 @@ import WidgetKit
 @main
 struct FridayApp: App {
     @StateObject private var session: Session
+    @AppStorage("appearance") private var appearance = AppAppearance.system.rawValue
 
     init() {
         Settings.mirrorDebugOverrides()
@@ -29,13 +30,23 @@ struct FridayApp: App {
         #endif
     }
 
+    private var colorScheme: ColorScheme? {
+        #if DEBUG
+        if let forced = Settings.debug("appearance").flatMap(AppAppearance.init(rawValue:)) {
+            return forced.colorScheme
+        }
+        if SampleScreen.current == .darkShowcase { return .dark }
+        #endif
+        return AppAppearance(rawValue: appearance)?.colorScheme
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
                 #if DEBUG
                 if Settings.debug("widgetPreview") == "YES" {
                     WidgetPreview()
-                } else if session.signedIn {
+                } else if session.signedIn || SampleScreen.enabled {
                     HomeView(session: session)
                 } else {
                     SignInView(session: session)
@@ -48,6 +59,7 @@ struct FridayApp: App {
                 }
                 #endif
             }
+            .preferredColorScheme(colorScheme)
             .onOpenURL { session.handle($0) }
         }
     }
@@ -78,52 +90,108 @@ struct SignInView: View {
 struct HomeView: View {
     @ObservedObject var session: Session
     @StateObject private var engine: ChatEngine
-    @State private var column = NavigationSplitViewColumn.detail
+    @State private var drawerOpen: Bool
     @State private var contextPresented = ContextTab.launch != nil
+    @State private var settingsPresented: Bool
+    @State private var settingsOnArchived: Bool
     @Environment(\.scenePhase) private var phase
+    private let initialChatID: String?
+    private let initialDrawerSearch: String
 
     init(session: Session) {
         self.session = session
+        #if DEBUG
+        let screen = SampleScreen.current
+        let isSample = SampleScreen.enabled
+        let folder: URL
+        if isSample {
+            folder = SampleData.folder()
+            initialChatID = SampleData.seed(into: folder, screen: screen)
+        } else {
+            folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("chats")
+            initialChatID = nil
+        }
+        _drawerOpen = State(initialValue: screen == .drawer || screen == .emptyDrawer || screen == .search)
+        _settingsPresented = State(initialValue: screen == .settings || screen == .archived)
+        _settingsOnArchived = State(initialValue: screen == .archived)
+        initialDrawerSearch = screen == .search ? "Swift" : ""
+        #else
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("chats")
+        initialChatID = nil
+        _drawerOpen = State(initialValue: false)
+        _settingsPresented = State(initialValue: false)
+        _settingsOnArchived = State(initialValue: false)
+        initialDrawerSearch = ""
+        #endif
+
         _engine = StateObject(wrappedValue: ChatEngine(account: session.tokens, folder: folder) {
             let date = Date().formatted(date: .complete, time: .shortened)
-            return """
+            let custom = (UserDefaults.standard.string(forKey: "customInstructions") ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            var prompt = """
                 You are Friday, the user's assistant, on their iPhone. You share one memory with Friday on their Mac: use your tools to read \
                 what they saved, their Today list, what they did on the Mac, their days, their wiki and their profile, and to save new notes. \
                 Look things up before you say you do not know something about them. You cannot control the Mac from here.
                 Answer in the language the user writes in. Be short and direct, and use markdown when it makes the answer easier to read.
                 It is \(date).
                 """
+            if !custom.isEmpty {
+                prompt += "\n\nUser's custom instructions:\n\(custom)"
+            }
+            return prompt
         })
     }
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $column) {
-            ChatListView(engine: engine) { column = .detail }
-                .navigationTitle("Friday")
-                .toolbar {
-                    ToolbarItem(placement: .bottomBar) {
-                        Menu(session.email ?? "Account") {
-                            Button("Sign out", role: .destructive, action: session.signOut)
-                        }
-                    }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("Context", systemImage: "brain") { contextPresented = true }
+        DrawerContainer(isOpen: $drawerOpen) {
+            NavigationStack {
+                ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        drawerOpen.toggle()
                     }
                 }
-        } detail: {
-            ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session)
+            }
+        } drawer: {
+            HistoryDrawerView(
+                engine: engine,
+                session: session,
+                isOpen: $drawerOpen,
+                initialSearch: initialDrawerSearch,
+                onOpenContext: { contextPresented = true },
+                onOpenSettings: {
+                    settingsOnArchived = false
+                    settingsPresented = true
+                }
+            )
         }
         .sheet(isPresented: $contextPresented) {
             ContextView(account: session.tokens)
         }
+        .sheet(isPresented: $settingsPresented) {
+            SettingsView(
+                session: session,
+                engine: engine,
+                onOpenContext: { contextPresented = true },
+                startOnArchived: settingsOnArchived
+            )
+        }
         .task {
+            if let initialChatID {
+                await engine.open(initialChatID)
+                return
+            }
+            #if DEBUG
+            if SampleScreen.enabled { return }
+            #endif
             await session.checkAccess()
             await engine.refresh()
         }
         .onChange(of: phase) {
             if phase == .active {
                 sendShared()
+                #if DEBUG
+                if SampleScreen.enabled { return }
+                #endif
                 Task { await engine.refresh() }
             }
         }
@@ -133,7 +201,7 @@ struct HomeView: View {
             session.asked = nil
             engine.newChat()
             engine.send(text)
-            column = .detail
+            drawerOpen = false
         }
     }
 
@@ -141,7 +209,7 @@ struct HomeView: View {
         guard phase == .active, !engine.replying, let item = Handoff.take() else { return }
         engine.newChat()
         engine.send(item.text, images: item.images)
-        column = .detail
+        drawerOpen = false
     }
 }
 
@@ -149,57 +217,196 @@ struct ChatScreen: View {
     @ObservedObject var engine: ChatEngine
     let waitlisted: Bool
     let session: Session
+    let onToggleDrawer: () -> Void
+
     @State private var talking = Settings.debug("voice") == "YES"
     @State private var draft = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var images: [Data] = []
-    @State private var picking = false
+    @State private var files: [ChatFile] = []
+    @State private var pickingPhotos = false
+    @State private var pickingCamera = false
+    @State private var pickingFiles = false
+    @State private var editSheetPreview = false
+    @StateObject private var dictation = SpeechDictation()
+
+    private var defaultThoughtExpanded: Bool {
+        #if DEBUG
+        SampleScreen.current == .thoughtExpanded
+        #else
+        false
+        #endif
+    }
+
+    private var defaultSourcesOpen: Bool {
+        #if DEBUG
+        SampleScreen.current == .sourcesSheet
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if engine.chat.messages.isEmpty {
-                Spacer()
-                Text(waitlisted ? "You're on the Friday Cloud list. We'll email you when you're in." : "What's on your mind?")
-                    .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(32)
-                Spacer()
+                EmptySuggestionsView(waitlisted: waitlisted) { prompt in
+                    engine.send(prompt)
+                }
             } else {
-                ThreadView(engine: engine)
+                ThreadView(
+                    engine: engine,
+                    defaultThoughtExpanded: defaultThoughtExpanded,
+                    defaultSourcesOpen: defaultSourcesOpen
+                )
             }
-            ComposerView(text: $draft, replying: engine.replying, attachments: images.count, onAttach: { picking = true }, onSend: send,
-                         onStop: engine.stop)
+
+            if let dictationError = dictation.failure {
+                Text(dictationError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+            }
+
+            ComposerView(
+                text: $draft,
+                replying: engine.replying,
+                images: $images,
+                files: $files,
+                dictating: dictation.recording,
+                onCamera: { pickingCamera = true },
+                onPhotos: { pickingPhotos = true },
+                onFiles: { pickingFiles = true },
+                onDictate: {
+                    dictation.toggle(currentText: draft) { updated in
+                        draft = updated
+                    }
+                },
+                onVoice: { talking = true },
+                onSend: send,
+                onStop: engine.stop
+            )
         }
-        .navigationTitle(engine.chat.title.isEmpty ? "New chat" : engine.chat.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("New chat", systemImage: "square.and.pencil", action: engine.newChat).disabled(engine.replying)
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: onToggleDrawer) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.body.weight(.medium))
+                }
+                .accessibilityLabel("History")
+                .accessibilityIdentifier("drawer-button")
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Talk", systemImage: "waveform") { talking = true }.disabled(engine.replying)
+
+            ToolbarItem(placement: .principal) {
+                Menu {
+                    ForEach(ChatMode.allCases, id: \.self) { mode in
+                        Button {
+                            ChatHaptics.tap()
+                            engine.mode = mode
+                        } label: {
+                            Text(mode.title)
+                            Text(mode.detail)
+                            if engine.mode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Friday")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text(engine.mode.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("model-picker")
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    ChatHaptics.tap()
+                    engine.newChat()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.body.weight(.medium))
+                }
+                .disabled(engine.replying)
+                .accessibilityLabel("New chat")
             }
         }
-        .fullScreenCover(isPresented: $talking) { VoiceScreen(account: session.tokens, engine: engine) }
+        .fullScreenCover(isPresented: $talking) {
+            VoiceScreen(account: session.tokens, engine: engine)
+        }
+        .sheet(isPresented: $pickingCamera) {
+            CameraPicker { data in
+                images.append(data)
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $editSheetPreview) {
+            if let userMsg = engine.chat.messages.first(where: { $0.role == .user }) {
+                EditMessageSheet(initialText: userMsg.text) { updated in
+                    engine.edit(userMsg.id, to: updated)
+                }
+            }
+        }
+        .photosPicker(isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: 4, matching: .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: FileAttachmentLoader.allowedTypes, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                let loaded = FileAttachmentLoader.load(urls: urls)
+                images.append(contentsOf: loaded.images)
+                files.append(contentsOf: loaded.files)
+            }
+        }
+        .onChange(of: picked) {
+            Task {
+                var loaded: [Data] = []
+                for item in picked {
+                    if let data = try? await item.loadTransferable(type: Data.self), let small = Handoff.shrink(data) {
+                        loaded.append(small)
+                    }
+                }
+                images.append(contentsOf: loaded)
+                picked = []
+            }
+        }
         .onChange(of: session.wantsVoice, initial: true) {
             guard session.wantsVoice else { return }
             session.wantsVoice = false
             talking = true
         }
-        .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
-        .onChange(of: picked) {
-            Task {
-                var loaded: [Data] = []
-                for item in picked {
-                    if let data = try? await item.loadTransferable(type: Data.self), let small = Handoff.shrink(data) { loaded.append(small) }
-                }
-                images = loaded
+        .onAppear {
+            #if DEBUG
+            if SampleScreen.current == .composerAttachments && images.isEmpty && files.isEmpty {
+                let sample = SampleData.sampleAttachments()
+                images = sample.images
+                files = sample.files
+                draft = "Summarize the architecture spec and review this sketch."
             }
+            if SampleScreen.current == .editSheet {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    editSheetPreview = true
+                }
+            }
+            #endif
         }
     }
 
     private func send() {
-        engine.send(draft, images: images)
+        dictation.stop()
+        engine.send(draft, images: images, files: files)
         draft = ""
         images = []
+        files = []
         picked = []
     }
 }

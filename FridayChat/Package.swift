@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.library(name: "FridayChat", targets: ["FridayChat"])],
     targets: [
-        .target(name: "FridayChat"),
+        .target(name: "FridayChat", resources: [.copy("WebAssets")]),
         .testTarget(name: "FridayChatTests", dependencies: ["FridayChat"]),
     ],
     swiftLanguageModes: [.v5]

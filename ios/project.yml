@@ -48,6 +48,10 @@ targets:
           - CFBundleURLName: com.kristianvastveit.friday
             CFBundleURLSchemes: [friday]
         NSMicrophoneUsageDescription: Friday listens when you talk to her.
+        NSCameraUsageDescription: Friday uses the camera to take photos you attach to a chat.
+        NSPhotoLibraryUsageDescription: Friday accesses your photos so you can attach images to a chat.
+        NSPhotoLibraryAddUsageDescription: Friday saves generated images to your photo library.
+        NSSpeechRecognitionUsageDescription: Friday transcribes your speech into the message box.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app

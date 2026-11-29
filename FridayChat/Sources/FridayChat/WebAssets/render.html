@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  body.light { color: #111111; }
+  body.dark { color: #f2f2f7; }
+  #root {
+    width: 100%;
+    min-height: 1px;
+  }
+  #root.math {
+    padding: 4px 2px;
+    overflow-x: auto;
+  }
+  #root.math .katex-display {
+    margin: 0.25em 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  #root.inline-math {
+    padding: 0;
+    word-wrap: break-word;
+  }
+  #root.mermaid {
+    padding: 8px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow-x: auto;
+  }
+  #root.mermaid svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+  pre.fallback {
+    margin: 0;
+    padding: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+    opacity: 0.75;
+  }
+</style>
+<script src="katex.min.js"></script>
+<script src="mermaid.min.js"></script>
+</head>
+<body class="light">
+<div id="root"></div>
+<script>
+  let renderSeq = 0;
+
+  function reportHeight() {
+    const root = document.getElementById('root');
+    const h = Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height));
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.resize) {
+      window.webkit.messageHandlers.resize.postMessage(h);
+    }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderInlineText(text) {
+    const parts = [];
+    const regex = /\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g;
+    let last = 0;
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      if (match.index > last) {
+        parts.push(escapeHtml(text.slice(last, match.index)));
+      }
+      const expr = match[1] !== undefined ? match[1] : match[2];
+      try {
+        parts.push(katex.renderToString(expr, { displayMode: false, throwOnError: false }));
+      } catch (e) {
+        parts.push(escapeHtml(match[0]));
+      }
+      last = regex.lastIndex;
+    }
+    if (last < text.length) {
+      parts.push(escapeHtml(text.slice(last)));
+    }
+    return parts.join('').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  window.renderContent = async function(kind, source, dark) {
+    document.body.className = dark ? 'dark' : 'light';
+    const root = document.getElementById('root');
+    root.className = kind;
+    root.innerHTML = '';
+
+    if (kind === 'math') {
+      try {
+        katex.render(source, root, { displayMode: true, throwOnError: false });
+      } catch (e) {
+        root.innerHTML = '<pre class="fallback">' + escapeHtml(source) + '</pre>';
+      }
+      reportHeight();
+      setTimeout(reportHeight, 60);
+      return;
+    }
+
+    if (kind === 'inline-math') {
+      root.innerHTML = renderInlineText(source);
+      reportHeight();
+      setTimeout(reportHeight, 60);
+      return;
+    }
+
+    if (kind === 'mermaid') {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: dark ? 'dark' : 'default',
+          securityLevel: 'loose',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
+          themeVariables: dark ? {
+            background: 'transparent',
+            primaryColor: '#1f3a32',
+            primaryTextColor: '#f2f2f7',
+            primaryBorderColor: '#2ea67d',
+            lineColor: '#8e8e93',
+            secondaryColor: '#2c2c2e',
+            tertiaryColor: '#1c1c1e'
+          } : {
+            background: 'transparent',
+            primaryColor: '#e6f4ef',
+            primaryTextColor: '#111111',
+            primaryBorderColor: '#088059',
+            lineColor: '#636366',
+            secondaryColor: '#f2f2f7',
+            tertiaryColor: '#ffffff'
+          }
+        });
+        renderSeq += 1;
+        const result = await mermaid.render('mmd_' + renderSeq, source);
+        root.innerHTML = result.svg;
+        const svg = root.querySelector('svg');
+        if (svg) {
+          svg.style.background = 'transparent';
+          svg.removeAttribute('height');
+        }
+      } catch (e) {
+        root.innerHTML = '<pre class="fallback">' + escapeHtml(source) + '</pre>';
+      }
+      reportHeight();
+      setTimeout(reportHeight, 80);
+      return;
+    }
+  };
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => reportHeight()).observe(document.getElementById('root'));
+  }
+</script>
+</body>
+</html>

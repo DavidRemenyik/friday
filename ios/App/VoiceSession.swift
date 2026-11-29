@@ -254,9 +254,13 @@ final class VoiceSession: ObservableObject {
         socket.maximumMessageSize = 32 * 1024 * 1024
         self.socket = socket
         socket.resume()
+        let selectedVoice = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
         var setup: [String: Any] = [
             "model": "models/gemini-3.8-live",
-            "generationConfig": ["responseModalities": ["AUDIO"]],
+            "generationConfig": [
+                "responseModalities": ["AUDIO"],
+                "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": selectedVoice]]],
+            ],
             "systemInstruction": ["parts": [["text": Self.instruction()]]],
             "inputAudioTranscription": [String: Any](),
             "outputAudioTranscription": [String: Any](),

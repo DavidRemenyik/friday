@@ -4,6 +4,9 @@ public enum MarkdownBlock: Equatable {
     case heading(Int, String)
     case paragraph(String)
     case code(language: String, text: String)
+    case mermaid(String)
+    case chart(ChartSpec)
+    case math(String)
     case list([Item])
     case quote(String)
     case table([[String]])
@@ -12,6 +15,7 @@ public enum MarkdownBlock: Equatable {
     public struct Item: Equatable {
         let marker: String
         let depth: Int
+        let checked: Bool?
         var text: String
     }
 }
@@ -48,16 +52,39 @@ public enum Markdown {
         return result
     }
 
+    static func hasInlineMath(_ text: String) -> Bool {
+        if text.contains("\\(") && text.contains("\\)") { return true }
+        let pattern = #"\$([^$\n]{2,}?)\$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        let range = NSRange(text.startIndex..., in: text)
+        for match in regex.matches(in: text, range: range) {
+            if let innerRange = Range(match.range(at: 1), in: text) {
+                let inner = text[innerRange]
+                if inner.contains("\\") || inner.contains("^") || inner.contains("_") || inner.contains("=") || inner.contains("+") || inner.contains("/") {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private static func item(_ line: Substring) -> MarkdownBlock.Item? {
         let body = line.drop { $0 == " " || $0 == "\t" }
         let depth = (line.count - body.count) / 2
         if let first = body.first, "-*+".contains(first), body.dropFirst().first == " " {
-            return .init(marker: "•", depth: depth, text: String(body.dropFirst(2)))
+            let content = body.dropFirst(2)
+            if content.hasPrefix("[ ] ") {
+                return .init(marker: "", depth: depth, checked: false, text: String(content.dropFirst(4)))
+            }
+            if content.hasPrefix("[x] ") || content.hasPrefix("[X] ") {
+                return .init(marker: "", depth: depth, checked: true, text: String(content.dropFirst(4)))
+            }
+            return .init(marker: "•", depth: depth, checked: nil, text: String(content))
         }
         let digits = body.prefix { $0.isNumber }
         let rest = body.dropFirst(digits.count)
         if !digits.isEmpty, digits.count < 4, let mark = rest.first, mark == "." || mark == ")", rest.dropFirst().first == " " {
-            return .init(marker: "\(digits).", depth: depth, text: String(rest.dropFirst(2)))
+            return .init(marker: "\(digits).", depth: depth, checked: nil, text: String(rest.dropFirst(2)))
         }
         return nil
     }
@@ -88,13 +115,72 @@ public enum Markdown {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") {
                 close()
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces).lowercased()
                 var body: [Substring] = []
                 index += 1
-                while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                var closed = false
+                while index < lines.count {
+                    if lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                        closed = true
+                        break
+                    }
                     body.append(lines[index])
                     index += 1
                 }
-                blocks.append(.code(language: String(trimmed.dropFirst(3)), text: body.joined(separator: "\n")))
+                let content = body.joined(separator: "\n")
+                if lang == "mermaid" && closed && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    blocks.append(.mermaid(content))
+                } else if lang == "chart", let spec = ChartSpec.decode(content) {
+                    blocks.append(.chart(spec))
+                } else {
+                    blocks.append(.code(language: lang, text: content))
+                }
+            } else if trimmed.hasPrefix("$$") {
+                close()
+                if trimmed.count > 4 && trimmed.hasSuffix("$$") {
+                    let expr = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+                    if !expr.isEmpty { blocks.append(.math(expr)) }
+                } else {
+                    var body: [String] = []
+                    let first = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                    if !first.isEmpty { body.append(first) }
+                    index += 1
+                    while index < lines.count {
+                        let cur = lines[index].trimmingCharacters(in: .whitespaces)
+                        if cur.hasSuffix("$$") {
+                            let before = String(cur.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                            if !before.isEmpty { body.append(before) }
+                            break
+                        }
+                        body.append(String(lines[index]))
+                        index += 1
+                    }
+                    let expr = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !expr.isEmpty { blocks.append(.math(expr)) }
+                }
+            } else if trimmed.hasPrefix("\\[") {
+                close()
+                if trimmed.count > 4 && trimmed.hasSuffix("\\]") {
+                    let expr = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+                    if !expr.isEmpty { blocks.append(.math(expr)) }
+                } else {
+                    var body: [String] = []
+                    let first = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                    if !first.isEmpty { body.append(first) }
+                    index += 1
+                    while index < lines.count {
+                        let cur = lines[index].trimmingCharacters(in: .whitespaces)
+                        if cur.hasSuffix("\\]") {
+                            let before = String(cur.dropLast(2)).trimmingCharacters(in: .whitespaces)
+                            if !before.isEmpty { body.append(before) }
+                            break
+                        }
+                        body.append(String(lines[index]))
+                        index += 1
+                    }
+                    let expr = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !expr.isEmpty { blocks.append(.math(expr)) }
+                }
             } else if trimmed.isEmpty {
                 close()
             } else if let level = Optional(trimmed.prefix { $0 == "#" }.count), (1...6).contains(level), trimmed.dropFirst(level).first == " " {
@@ -150,22 +236,129 @@ public enum Markdown {
 
 public struct MarkdownView: View {
     let text: String
+    let streaming: Bool
+    let citations: [ChatCitation]
+    let sources: [ChatSource]
+    let onOpenSources: (() -> Void)?
 
-    public init(_ text: String) {
+    public init(_ text: String, streaming: Bool = false, citations: [ChatCitation] = [], sources: [ChatSource] = [],
+                onOpenSources: (() -> Void)? = nil) {
         self.text = text
+        self.streaming = streaming
+        self.citations = citations
+        self.sources = sources
+        self.onOpenSources = onOpenSources
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, block in
-                BlockView(block: block).equatable()
+        let blocks = Markdown.blocks(text)
+        VStack(alignment: .leading, spacing: 11) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                let matchedSources = citedSources(for: block)
+                StreamingFade(active: streaming && index == blocks.count - 1) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        BlockView(block: block)
+                        if !matchedSources.isEmpty {
+                            InlineCitationPills(sources: matchedSources, onOpenSources: onOpenSources)
+                        }
+                    }
+                }
             }
         }
         .textSelection(.enabled)
     }
+
+    private func citedSources(for block: MarkdownBlock) -> [ChatSource] {
+        guard !citations.isEmpty, !sources.isEmpty else { return [] }
+        let text: String
+        switch block {
+        case .paragraph(let s): text = s
+        case .quote(let s): text = s
+        case .list(let items): text = items.map(\.text).joined(separator: " ")
+        default: return []
+        }
+        var seen = Set<Int>()
+        var matched: [ChatSource] = []
+        for citation in citations {
+            let needle = citation.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !needle.isEmpty, text.localizedCaseInsensitiveContains(needle) else { continue }
+            for idx in citation.sources where sources.indices.contains(idx) && seen.insert(idx).inserted {
+                matched.append(sources[idx])
+            }
+        }
+        return matched
+    }
 }
 
-private struct BlockView: View, Equatable {
+private struct StreamingFade<Content: View>: View {
+    let active: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var shown = false
+
+    var body: some View {
+        content()
+            .opacity(active ? (shown ? 1 : 0.35) : 1)
+            .animation(.easeOut(duration: 0.22), value: shown)
+            .onAppear { shown = true }
+    }
+}
+
+private struct InlineCitationPills: View {
+    let sources: [ChatSource]
+    let onOpenSources: (() -> Void)?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        FlowWrap(spacing: 6) {
+            ForEach(Array(sources.prefix(4).enumerated()), id: \.offset) { _, source in
+                Button {
+                    if let onOpenSources {
+                        onOpenSources()
+                    } else if let url = URL(string: source.url) {
+                        openURL(url)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(sourceDomain(source))
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(ChatTheme.surfaceSubtle, in: Capsule())
+                    .overlay(Capsule().stroke(ChatTheme.hairline, lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+            }
+            if sources.count > 4 {
+                Button {
+                    onOpenSources?()
+                } label: {
+                    Text("+\(sources.count - 4)")
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(ChatTheme.surfaceSubtle, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+func sourceDomain(_ source: ChatSource) -> String {
+    if !source.site.isEmpty { return source.site }
+    if let host = URL(string: source.url)?.host {
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+    return source.title.isEmpty ? "Source" : source.title
+}
+
+private struct BlockView: View {
     let block: MarkdownBlock
 
     var body: some View {
@@ -173,17 +366,41 @@ private struct BlockView: View, Equatable {
         case .heading(let level, let text):
             Text(Markdown.inline(text))
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .padding(.top, 4)
+                .padding(.top, level <= 2 ? 6 : 3)
         case .paragraph(let text):
-            Text(Markdown.inline(text))
+            if Markdown.hasInlineMath(text) {
+                MathBlockView(kind: "inline-math", source: text)
+            } else {
+                Text(Markdown.inline(text))
+                    .lineSpacing(3)
+            }
         case .code(let language, let text):
             CodeBlock(language: language, text: text)
+        case .mermaid(let source):
+            MermaidBlockView(source: source)
+        case .chart(let spec):
+            ChartBlockView(spec: spec)
+        case .math(let expr):
+            MathBlockView(kind: "math", source: expr)
         case .list(let items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.marker).foregroundStyle(.secondary).monospacedDigit()
-                        Text(Markdown.inline(item.text))
+                        if let checked = item.checked {
+                            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                .font(.callout)
+                                .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                        } else {
+                            Text(item.marker).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        if Markdown.hasInlineMath(item.text) {
+                            MathBlockView(kind: "inline-math", source: item.text)
+                        } else {
+                            Text(Markdown.inline(item.text))
+                                .strikethrough(item.checked == true)
+                                .foregroundStyle(item.checked == true ? .secondary : .primary)
+                                .lineSpacing(2)
+                        }
                     }
                     .padding(.leading, CGFloat(item.depth) * 16)
                 }
@@ -191,25 +408,37 @@ private struct BlockView: View, Equatable {
         case .quote(let text):
             Text(Markdown.inline(text))
                 .foregroundStyle(.secondary)
+                .lineSpacing(3)
+                .padding(.vertical, 2)
                 .padding(.leading, 12)
-                .overlay(alignment: .leading) { Capsule().fill(.quaternary).frame(width: 3) }
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(ChatTheme.hairline.opacity(2.2)).frame(width: 3)
+                }
         case .table(let rows):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            ScrollView(.horizontal, showsIndicators: true) {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { row, cells in
                         GridRow {
                             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                                Text(Markdown.inline(cell)).fontWeight(row == 0 ? .semibold : .regular)
+                                Text(Markdown.inline(cell))
+                                    .font(row == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                                    .foregroundStyle(row == 0 ? Color.primary : Color.primary.opacity(0.9))
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        if row == 0 { Divider() }
+                        if row == 0 {
+                            Divider()
+                        } else if row < rows.count - 1 {
+                            Divider().opacity(0.45)
+                        }
                     }
                 }
-                .padding(12)
+                .padding(ChatTheme.Space.md)
             }
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+            .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
         case .rule:
-            Divider()
+            Divider().padding(.vertical, 2)
         }
     }
 }
@@ -222,32 +451,76 @@ private struct CodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "code" : language).font(.caption).foregroundStyle(.secondary)
+                Text(language.isEmpty ? "code" : language)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button(copied ? "Copied" : "Copy") {
-                    copy(text)
+                Button {
+                    copyToClipboard(text)
+                    ChatHaptics.tap()
                     copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.caption.weight(.medium))
                 }
-                .font(.caption)
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, ChatTheme.Space.md)
+            .padding(.vertical, ChatTheme.Space.sm)
             Divider()
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(text).font(.system(.callout, design: .monospaced)).padding(12)
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(text)
+                    .font(.system(.callout, design: .monospaced))
+                    .padding(ChatTheme.Space.md)
             }
         }
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+        .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card).stroke(ChatTheme.hairline, lineWidth: 1))
     }
 }
 
-func copy(_ text: String) {
-    #if canImport(UIKit)
-    UIPasteboard.general.string = text
-    #else
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #endif
+struct FlowWrap: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var totalWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x + size.width > maxWidth && x > 0 {
+                x = 0
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+            x += size.width + spacing
+            totalWidth = max(totalWidth, x - spacing)
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: min(totalWidth, maxWidth), height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var lineHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX && x > bounds.minX {
+                x = bounds.minX
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+    }
 }
