@@ -125,6 +125,10 @@ public struct ContextClient: Sendable {
         _ = try await checked("chats/\(id)", method: "DELETE")
     }
 
+    public func task(_ text: String) async throws {
+        _ = try await checked("task", method: "POST", body: JSONSerialization.data(withJSONObject: ["text": text]))
+    }
+
     public func tools() async throws -> [[String: Any]] {
         let reply = try JSONSerialization.jsonObject(with: try await checked("tool")) as? [String: Any]
         return reply?["tools"] as? [[String: Any]] ?? []

@@ -30,7 +30,9 @@ const upstream = Bun.serve<{ inputs: number }>({
     const called = (last.parts ?? []).some((part: any) => part.functionResponse);
     return new Response(new ReadableStream({
       async start(controller) {
-        if (!called && asked.includes("today")) {
+        if (!called && asked.includes("on my mac")) {
+          controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "friday_mac_task", args: { text: "Open the ferry timetable" } } }] } }] }));
+        } else if (!called && asked.includes("today")) {
           controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "friday_today", args: {} } }] } }] }));
         } else {
           const text = asked.includes("short") ? "Short answer: **yes**." : asked.includes("long") ? long : answer;

@@ -31,6 +31,17 @@ public final class ContextTools: ChatTools {
             }
             return result
         }
+        if !cached.isEmpty {
+            cached.append([
+                "name": "friday_mac_task",
+                "description": "Hand Friday on the user's Mac something to do there: open, find, type or run something. The Mac asks the user to approve it unless they allowed automatic runs, and the result shows up as a chat. Use it only when the user wants something done on the Mac.",
+                "parameters": [
+                    "type": "OBJECT",
+                    "properties": ["text": ["type": "STRING", "description": "What the Mac should do, as one complete instruction"]],
+                    "required": ["text"],
+                ],
+            ])
+        }
         return cached
     }
 
@@ -44,12 +55,17 @@ public final class ContextTools: ChatTools {
         case "friday_time_report": "Adding up your time"
         case "friday_wiki": "Opening the wiki"
         case "friday_about_me": "Reading your profile"
+        case "friday_mac_task": "Sending to your Mac"
         default: "Working"
         }
     }
 
     public func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
         do {
+            if name == "friday_mac_task" {
+                try await context.task(arguments["text"] as? String ?? "")
+                return ["status": "ok", "message": "Sent to the Mac. It runs once the user approves it there, unless they allowed automatic runs."]
+            }
             return try await context.tool(name, arguments.mapValues { "\($0)" })
         } catch {
             return ["status": "error", "message": error.localizedDescription]
@@ -76,6 +92,7 @@ public final class ChatEngine: ObservableObject {
     private var pending = ""
     private var flushing: Task<Void, Never>?
     private var queued = false
+    private var fresh = false
     private var context: ContextClient? { remote() }
 
     public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String = "gemini-4-hydrogen",
@@ -123,9 +140,13 @@ public final class ChatEngine: ObservableObject {
     }
 
     public func newChat() {
-        guard !replying else { return }
-        chat = Chat()
         failure = nil
+        if replying {
+            fresh = true
+            stop()
+        } else {
+            chat = Chat()
+        }
     }
 
     public func open(_ id: String) async {
@@ -281,7 +302,13 @@ public final class ChatEngine: ObservableObject {
         chat.updated = Date().timeIntervalSince1970
         store.put(chat, base: store.entries[chat.id]?.base, dirty: true)
         summaries = store.summaries
-        if queued {
+        if fresh {
+            fresh = false
+            queued = false
+            let finished = chat
+            chat = Chat()
+            await push(finished)
+        } else if queued {
             queued = false
             answer()
         } else {
