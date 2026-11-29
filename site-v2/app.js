@@ -18,7 +18,7 @@ const href = (path) => `${root}/${path}`;
 const footer = () => el(`
   <footer class="footer">
     <a href="${href("privacy/")}">Privacy policy</a>
-    <p>Friday is free and open source</p>
+    <p>Friday is open source</p>
     <p>©2026</p>
   </footer>`);
 
