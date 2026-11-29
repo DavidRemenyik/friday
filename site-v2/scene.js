@@ -365,16 +365,11 @@ function makeCurvedScreenGeometry(w, h, segX = 28, segY = 18, bulge = 0.55) {
 
 function createHeadDriver() {
   const S = 240;
-  const k = S * 0.96 / 66;
+  const k = S * 0.67 / 46;
   const bodyW = 46 * k;
   const bodyH = 36 * k;
-  const ear = 10 * k;
-  const botR = 18 * k;
   const cx = S / 2;
-  const top = 0;
-  const left = cx - bodyW / 2;
-  const right = cx + bodyW / 2;
-  const bot = top + bodyH;
+  const cy = S / 2;
 
   const shapeCanvas = document.createElement("canvas");
   shapeCanvas.width = shapeCanvas.height = S;
@@ -390,16 +385,7 @@ function createHeadDriver() {
     for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] / 255;
     return out;
   };
-  const body = fillMask(() => {
-    sctx.moveTo(left - ear, top);
-    sctx.lineTo(right + ear, top);
-    sctx.quadraticCurveTo(right, top, right, top + ear);
-    sctx.arcTo(right, bot, right - botR, bot, botR);
-    sctx.arcTo(left, bot, left, bot - botR, botR);
-    sctx.lineTo(left, top + ear);
-    sctx.quadraticCurveTo(left, top, left - ear, top);
-    sctx.closePath();
-  });
+  const body = fillMask(() => sctx.roundRect(cx - bodyW / 2, cy - bodyH / 2, bodyW, bodyH, 18 * k));
 
   const dist = new Float32Array(S * S);
   for (let i = 0; i < dist.length; i++) dist[i] = body[i] > 0.5 ? 1e9 : 0;
@@ -440,7 +426,9 @@ function createHeadDriver() {
   const eyeCanvas = document.createElement("canvas");
   eyeCanvas.width = eyeCanvas.height = S;
   const ectx = eyeCanvas.getContext("2d");
-  const eyeBox = 30 * k;
+  // The eyes sit on the raised front, about 10% nearer the camera than the silhouette.
+  const faceW = 32 * k * 0.9;
+  const faceH = 28 * k * 0.9;
   const brain = new window.FridayFace.Brain();
   brain.wasAsleep = false;
   brain.phase = "awake";
@@ -456,8 +444,8 @@ function createHeadDriver() {
     const pose = brain.pose(sampleT, "awake", cursor, "calm", null);
     if (reducedMotion) pose.left.open = pose.right.open = 1;
     ectx.save();
-    ectx.translate(cx - eyeBox / 2, top + bodyH / 2 - eyeBox / 2);
-    window.FridayFace.draw(ectx, pose, sampleT, eyeBox, eyeBox, { avatar: "classic", color: "white", mood: "calm", light: false });
+    ectx.translate(cx - faceW / 2, cy - faceH / 2);
+    window.FridayFace.draw(ectx, pose, sampleT, faceW, faceH, { avatar: "classic", color: "white", mood: "calm", light: false });
     ectx.restore();
   }
 
@@ -469,7 +457,8 @@ function createHeadDriver() {
   return {
     shapeTexture,
     eyeTexture,
-    eye: { y: 5.1 - (bodyH / 2) / S * 10.2, z: 2.65, size: eyeBox / S * 10.2 },
+    width: bodyW / S * 10.2,
+    eye: { y: 0, z: 1 },
     update(t, cursor, reducedMotion) {
       paint(t, cursor, reducedMotion);
       eyeTexture.needsUpdate = true;
@@ -682,10 +671,10 @@ function buildIntroRoom(disposables) {
 
         float sx = 10.2;
         float sy = 10.2;
-        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief * 2.65);
+        vec3 cellCenter = vec3((aGridUv.x - 0.5) * sx, (aGridUv.y - 0.5) * sy, relief);
 
-        float front = uReveal * 6.4;
-        float dist = length(cellCenter.xy - vec2(0.0, 2.4));
+        float front = uReveal * 5.0;
+        float dist = length(cellCenter.xy);
         float shown = smoothstep(front, front - 0.35, dist);
         float trail = 1.0 - clamp((front - dist) / 2.6, 0.0, 1.0);
         vGlow = shown * max(trail, 0.0) * uGlow;
@@ -2182,7 +2171,10 @@ export function mountScene(canvas, options = {}) {
     intro.floorMat.uniforms.uWipe.value = wipe;
     intro.portraitMat.uniforms.uTime.value = elapsed;
     intro.portraitMat.uniforms.uDissolve.value = smoothstep(0.05, 0.18, p);
-    intro.portraitMesh.position.y = y + tanHalfFov * (introZ - 2.9) - 5.1 + 0.1 + smoothstep(0, 0.2, p) * 2.2;
+    const headH = intro.faceDriver.width * 36 / 46;
+    const frontH = 2 * tanHalfFov * (introZ - intro.faceDriver.eye.z);
+    intro.portraitMesh.scale.setScalar(Math.min(1, 0.68 * frontH * aspect / intro.faceDriver.width, 0.66 * frontH / headH));
+    intro.portraitMesh.position.y = smoothstep(0, 0.2, p) * 2.2;
     const entry = elapsed - entryStart;
     const reveal = smoothstep(0.85, 1.25, entry);
     const turn = clamp((entry - 0.95) / 0.95, 0, 1);
@@ -2197,9 +2189,8 @@ export function mountScene(canvas, options = {}) {
       eyeAt.set(0, eye.y, eye.z).applyMatrix4(intro.portraitMesh.matrixWorld).project(camera);
       const dx = (pointerTarget.x - eyeAt.x) * width * 0.5;
       const dy = (pointerTarget.y + eyeAt.y) * height * 0.5;
-      const eyePx = eye.size / (2 * tanHalfFov * (z - eye.z)) * height;
       const d = Math.max(1, Math.hypot(dx, dy));
-      const reach = Math.min(1, d / (eyePx * 6));
+      const reach = Math.min(1, d / 180);
       intro.faceDriver.update(elapsed, { x: dx / d * reach, y: dy / d * reach }, reducedMotion);
     }
 
