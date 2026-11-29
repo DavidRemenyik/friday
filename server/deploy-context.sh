@@ -16,13 +16,13 @@ KMS_KEY_VERSION="projects/$PROJECT/locations/$REGION/keyRings/friday/cryptoKeys/
 WIP_PROVIDER="projects/$NUMBER/locations/global/workloadIdentityPools/friday-context/providers/attestation-verifier"
 FIREBASE_API_KEY="$(gcloud secrets versions access latest --secret=friday-firebase-web-api-key --project="$PROJECT")"
 
-gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-META="$(mktemp)"
-trap 'rm -f "$META"' EXIT
-docker buildx build --platform=linux/amd64 --provenance=false --sbom=false -f Dockerfile.context \
-  -t "$IMAGE:$(git rev-parse --short HEAD)" --metadata-file="$META" --push .
-DIGEST="$(META="$META" bun -e 'console.log((await Bun.file(process.env.META).json())["containerimage.digest"])')"
-[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image digest in the build metadata" >&2; exit 1; }
+TAG="$IMAGE:$(git rev-parse --short HEAD)"
+CONFIG="$(mktemp)"
+trap 'rm -f "$CONFIG"' EXIT
+printf 'steps:\n- name: gcr.io/cloud-builders/docker\n  args: [build, -f, Dockerfile.context, -t, "%s", .]\nimages: ["%s"]\n' "$TAG" "$TAG" > "$CONFIG"
+gcloud builds submit --project="$PROJECT" --region="$REGION" --config="$CONFIG" .
+DIGEST="$(gcloud artifacts docker images describe "$TAG" --project="$PROJECT" --format='value(image_summary.digest)')"
+[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image digest for $TAG" >&2; exit 1; }
 echo "Image digest: $DIGEST"
 if grep -q . "$DIGESTS" 2>/dev/null; then
   grep -qx "$DIGEST" "$DIGESTS" || echo "$DIGEST" >> "$DIGESTS"
