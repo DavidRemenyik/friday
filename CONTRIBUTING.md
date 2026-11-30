@@ -95,7 +95,7 @@ Match the checks to the change:
 | Anything Swift | `swift build --product Friday` (SourceKit can be stale; the build is the authority) |
 | A feature with a selftest | That selftest, alone |
 | The island or Today widget | `swift run IslandDemo --phase <state>` and look at it |
-| The dashboard | `--selftest dashboard-shots <dir>` and look at the PNGs |
+| The dashboard | `--selftest dashboard` (off-screen) or `--selftest dashboard-shot <page> [out.png]` |
 | `server/` | `cd server && bun test` |
 
 ### Selftest rules

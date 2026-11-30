@@ -597,123 +597,152 @@ private struct DashboardRootView: View {
 
 @MainActor
 enum DashboardSelftest {
-    static func run(_ args: [String]) async -> Bool {
+    static func selftest() async -> Bool {
         guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
-            print("dashboard-shots requires scratch FRIDAY_HOME")
-            return false
-        }
-
-        let directory = args.first.map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("friday-dashboard-shots", isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            print("failed to create screenshot directory: \(error.localizedDescription)")
+            print("dashboard selftest requires scratch FRIDAY_HOME")
             return false
         }
 
         await seedScratchState()
 
+        let defaults = UserDefaults.standard
+        let savedStyle = defaults.object(forKey: GlassSettings.styleKey)
+        let savedClarity = defaults.object(forKey: GlassSettings.clarityKey)
+        let savedHideVideo = defaults.object(forKey: FaceSettings.hideDuringVideoKey)
+        let savedIgnore = Capture.shared.ignoreList
+        defer {
+            if let savedStyle { defaults.set(savedStyle, forKey: GlassSettings.styleKey) }
+            else { defaults.removeObject(forKey: GlassSettings.styleKey) }
+            if let savedClarity { defaults.set(savedClarity, forKey: GlassSettings.clarityKey) }
+            else { defaults.removeObject(forKey: GlassSettings.clarityKey) }
+            if let savedHideVideo { defaults.set(savedHideVideo, forKey: FaceSettings.hideDuringVideoKey) }
+            else { defaults.removeObject(forKey: FaceSettings.hideDuringVideoKey) }
+            Capture.shared.ignoreList = savedIgnore
+            DashboardWindow.shared.model.previewConnections = nil
+        }
+
+        let model = DashboardModel()
+        model.previewConnections = DashboardWindow.shared.model.previewConnections
+        let host = NSHostingView(rootView: DashboardRootView(model: model))
+        host.frame = NSRect(x: 0, y: 0, width: 920, height: 700)
+
+        for page in DashboardPage.allCases {
+            guard !page.title.isEmpty, !page.subtitle.isEmpty, !page.symbol.isEmpty else {
+                print("dashboard: missing metadata for page \(page.rawValue)")
+                return false
+            }
+            model.page = page
+            host.layoutSubtreeIfNeeded()
+            guard model.page == page, host.frame.width > 0, host.frame.height > 0 else {
+                print("dashboard: failed to layout page \(page.rawValue)")
+                return false
+            }
+        }
+        model.page = .home
+        host.layoutSubtreeIfNeeded()
+
+        GlassSettings.style = .clear
+        GlassSettings.clarity = 1.5
+        guard GlassSettings.style == .clear, abs(GlassSettings.clarity - 1.0) < 0.001 else {
+            print("dashboard: glass settings persistence/clamping failed")
+            return false
+        }
+        GlassSettings.style = .solid
+        GlassSettings.clarity = -0.2
+        guard GlassSettings.style == .solid, abs(GlassSettings.clarity - 0.0) < 0.001 else {
+            print("dashboard: glass settings lower clamp failed")
+            return false
+        }
+
+        let beforeHide = FaceSettings.hidesDuringVideo
+        FaceSettings.hidesDuringVideo = !beforeHide
+        guard FaceSettings.hidesDuringVideo == !beforeHide else {
+            print("dashboard: hide-during-video setting toggle failed")
+            return false
+        }
+
+        let probeItem = Today.shared.add("Dashboard selftest probe", source: "Selftest")
+        guard let probeID = probeItem?.id,
+              AppState.shared.today.contains(where: { $0.id == probeID && !$0.done }) else {
+            print("dashboard: Today add did not surface in AppState")
+            return false
+        }
+        Today.shared.toggle(probeID)
+        guard AppState.shared.today.contains(where: { $0.id == probeID && $0.done }) else {
+            print("dashboard: Today toggle did not update AppState")
+            return false
+        }
+        Today.shared.remove(probeID)
+
+        Capture.shared.ignoreList = ["Slack", "1Password"]
+        guard Capture.shared.ignoreList == ["Slack", "1Password"] else {
+            print("dashboard: ignoreList update failed")
+            return false
+        }
+
+        print("dashboard: verified \(DashboardPage.allCases.count) pages off-screen + settings state")
+        return true
+    }
+
+    static func shot(_ args: [String]) async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+            print("dashboard-shot requires scratch FRIDAY_HOME")
+            return false
+        }
+
+        var page: DashboardPage = .home
+        var outputURL: URL?
+        var appearanceName: NSAppearance.Name?
+        var i = 0
+        while i < args.count {
+            let arg = args[i]
+            if arg == "--appearance", i + 1 < args.count {
+                let raw = args[i + 1].lowercased()
+                appearanceName = raw == "light" ? .aqua : (raw == "dark" ? .darkAqua : nil)
+                i += 2
+            } else if i == 0, let parsed = DashboardPage(rawValue: arg.lowercased()) {
+                page = parsed
+                i += 1
+            } else if i == 0, !arg.hasPrefix("-"), !arg.contains("/"), !arg.hasSuffix(".png") {
+                let valid = DashboardPage.allCases.map(\.rawValue).joined(separator: ", ")
+                print("dashboard-shot: unknown page '\(arg)'. Valid pages: \(valid)")
+                return false
+            } else if outputURL == nil {
+                outputURL = URL(fileURLWithPath: arg)
+                i += 1
+            } else {
+                i += 1
+            }
+        }
+
+        let targetURL = outputURL ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("friday-dashboard-\(page.rawValue).png")
+        do {
+            try FileManager.default.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch {
+            print("dashboard-shot: failed to create parent directory: \(error.localizedDescription)")
+            return false
+        }
+
+        await seedScratchState()
         let previousAppearance = NSApp.appearance
-        let previousGlassStyle = UserDefaults.standard.object(forKey: GlassSettings.styleKey)
-        let previousGlassClarity = UserDefaults.standard.object(forKey: GlassSettings.clarityKey)
         defer {
             NSApp.appearance = previousAppearance
-            if let previousGlassStyle {
-                UserDefaults.standard.set(previousGlassStyle, forKey: GlassSettings.styleKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: GlassSettings.styleKey)
-            }
-            if let previousGlassClarity {
-                UserDefaults.standard.set(previousGlassClarity, forKey: GlassSettings.clarityKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: GlassSettings.clarityKey)
-            }
             DashboardWindow.shared.model.previewConnections = nil
             DashboardWindow.shared.close()
         }
 
-        GlassSettings.style = .tinted
-        GlassSettings.clarity = GlassSettings.defaultClarity
-
-        var shots: [(name: String, path: String)] = []
-        var lastAppearanceName: NSAppearance.Name? = NSApp.appearance?.name
-
-        func capture(window: NSWindow?, filename: String) async -> Bool {
-            guard let window else { return false }
-            let currentAppearanceName = NSApp.appearance?.name
-            let appearanceChanged = currentAppearanceName != lastAppearanceName
-            lastAppearanceName = currentAppearanceName
-            window.displayIfNeeded()
-            try? await Task.sleep(for: .milliseconds(appearanceChanged ? 900 : 450))
-            let url = directory.appendingPathComponent(filename)
-            try? FileManager.default.removeItem(at: url)
-            let ok = await captureWindow(window, to: url)
-            if ok {
-                shots.append((filename, url.path))
-                print("shot: \(url.path)")
-            } else {
-                print("failed shot: \(filename)")
-            }
-            return ok
+        if let appearanceName {
+            NSApp.appearance = NSAppearance(named: appearanceName)
         }
-
-        NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-light.png") else { return false }
-
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .home, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-dark.png") else { return false }
-
-        GlassSettings.style = .tinted
-        GlassSettings.clarity = 0.2
-        NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-02-light.png") else { return false }
-
-        GlassSettings.style = .tinted
-        GlassSettings.clarity = 0.9
-        NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .home, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clarity-09-light.png") else { return false }
-
-        GlassSettings.style = .clear
-        GlassSettings.clarity = 0.9
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .home, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-home-clear-dark.png") else { return false }
-
-        GlassSettings.style = .tinted
-        GlassSettings.clarity = GlassSettings.defaultClarity
-
-        NSApp.appearance = NSAppearance(named: .aqua)
-        DashboardWindow.shared.show(page: .appearance, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-light.png") else { return false }
-
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        DashboardWindow.shared.show(page: .appearance, activate: false)
-        guard await capture(window: DashboardWindow.shared.window, filename: "dashboard-appearance-dark.png") else { return false }
-
-        NSApp.appearance = NSAppearance(named: .aqua)
-        let otherPages: [(DashboardPage, String)] = [
-            (.voice, "dashboard-voice.png"),
-            (.memory, "dashboard-memory.png"),
-            (.timeline, "dashboard-timeline.png"),
-            (.reminders, "dashboard-reminders.png"),
-            (.connections, "dashboard-connections.png"),
-            (.local, "dashboard-local.png"),
-            (.privacy, "dashboard-privacy.png"),
-            (.account, "dashboard-account.png"),
-            (.updates, "dashboard-updates.png"),
-            (.help, "dashboard-help.png"),
-        ]
-        for (page, file) in otherPages {
-            DashboardWindow.shared.show(page: page, activate: false)
-            guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
-        }
-        DashboardWindow.shared.close()
-        return shots.count == 17
+        DashboardWindow.shared.show(page: page, activate: false)
+        guard let window = DashboardWindow.shared.window else { return false }
+        window.displayIfNeeded()
+        try? await Task.sleep(for: .milliseconds(appearanceName != nil ? 700 : 350))
+        try? FileManager.default.removeItem(at: targetURL)
+        let ok = await captureWindow(window, to: targetURL)
+        print(ok ? "shot: \(targetURL.path)" : "failed shot: \(targetURL.path)")
+        return ok
     }
 
     private static func seedScratchState() async {
