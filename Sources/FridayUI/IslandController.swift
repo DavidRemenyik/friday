@@ -1044,6 +1044,7 @@ public final class IslandController {
                 if abs(panel.frame.width - target.width) < 1 && abs(panel.frame.height - target.height) < 1
                     && hypot(panel.frame.minX - target.minX, panel.frame.minY - target.minY) < 4 {
                     panel.setFrame(target, display: true)
+                    panel.invalidateShadow()
                 } else {
                     self.animatePanel(panel, to: target)
                 }
@@ -1753,8 +1754,8 @@ public final class IslandController {
         var steps = 0
 
         springTimer = Timer.scheduledTimer(withTimeInterval: Double(dt), repeats: true) { [weak self, weak panel] timer in
-            Task { @MainActor in
-                guard let panel else {
+            MainActor.assumeIsolated {
+                guard let self, self.springTimer === timer, let panel else {
                     timer.invalidate()
                     return
                 }
@@ -1783,7 +1784,8 @@ public final class IslandController {
 
                 if done {
                     panel.setFrame(target, display: true)
-                    self?.stopSpring()
+                    panel.invalidateShadow()
+                    self.stopSpring()
                 } else {
                     panel.setFrame(current, display: true)
                 }
