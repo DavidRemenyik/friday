@@ -223,8 +223,8 @@ struct IslandRootView: View {
                     .padding(dropEdgePadding)
             }
             .frame(width: layout.panelSize.width, height: layout.panelSize.height, alignment: dropContainerAlignment)
-            .animation(activeMorphAnimation, value: layout.dropWidth)
-            .animation(activeMorphAnimation, value: layout.dropHeight)
+            .animation((model.isOrb || model.travel != nil) ? nil : activeMorphAnimation, value: layout.dropWidth)
+            .animation((model.isOrb || model.travel != nil) ? nil : activeMorphAnimation, value: layout.dropHeight)
 
             if model.isHovered, let tipAction = model.visibleTooltipAction {
                 tooltipOverlay(for: tipAction)

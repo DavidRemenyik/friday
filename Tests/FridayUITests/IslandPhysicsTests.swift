@@ -296,4 +296,28 @@ final class IslandPhysicsTests: XCTestCase {
         XCTAssertEqual(landed?.edge, .bottom)
         XCTAssertLessThanOrEqual(ball.position.y, BallPhysics.ballRadius + 1)
     }
+
+    func testNotchReleaseLockAndTossedArcCatch() {
+        let notched = makeScreen(id: "built-in", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), hasNotch: true)
+
+        let nearNotch = CGPoint(x: notched.notchCenterX + 40, y: notched.screenFrame.maxY - 50)
+        XCTAssertTrue(BallPhysics.shouldLockToNotchOnRelease(point: nearNotch, screen: notched))
+
+        let farFromNotch = CGPoint(x: 300, y: 500)
+        XCTAssertFalse(BallPhysics.shouldLockToNotchOnRelease(point: farFromNotch, screen: notched))
+
+        var tossed = BallPhysics(
+            position: CGPoint(x: notched.notchCenterX - 180, y: notched.screenFrame.maxY - 260),
+            velocity: CGVector(dx: 480, dy: 960)
+        )
+        var landed: DropPlacement?
+        for _ in 0..<240 {
+            for event in tossed.step(dt: 1.0 / 120.0, screens: [notched]) {
+                if case .landed(let p, _) = event { landed = p }
+            }
+            if landed != nil { break }
+        }
+        XCTAssertEqual(landed?.edge, .notch)
+        XCTAssertEqual(landed?.screenID, "built-in")
+    }
 }

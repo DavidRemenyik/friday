@@ -310,6 +310,7 @@ struct BallPhysics {
     var velocity: CGVector
     var bounces: Int = 0
     var scoredThisThrow: Bool = false
+    var flightTime: CGFloat = 0
 
     init(position: CGPoint, velocity: CGVector) {
         self.position = position
@@ -329,6 +330,7 @@ struct BallPhysics {
 
         for _ in 0..<substeps {
             let prev = position
+            flightTime += subDt
             let dragFactor = max(0, 1 - Self.airDrag * subDt)
             velocity.dx *= dragFactor
             velocity.dy = (velocity.dy - Self.gravity * subDt) * dragFactor
@@ -353,6 +355,12 @@ struct BallPhysics {
             }
 
             let screen = Self.screenContaining(point: position, screens: screens)
+            if hoop == nil && flightTime >= 0.08 && screen.hasNotch
+                && Self.isInNotchCatchCore(point: position, screen: screen)
+                && velocity.dy > -500 && hypot(velocity.dx, velocity.dy) < 1500 {
+                events.append(.landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen))
+                return events
+            }
             if let edgeEvent = collideScreenBounds(screen: screen, screens: screens, hoop: hoop) {
                 events.append(edgeEvent)
                 if case .landed = edgeEvent {
@@ -459,9 +467,10 @@ struct BallPhysics {
         if position.y + r >= sf.maxY && velocity.dy > 0 {
             if !Self.hasAdjacentScreen(from: screen, edge: .top, at: position, screens: screens) {
                 let impact = abs(velocity.dy)
-                if impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces {
+                let inNotch = Self.isInNotchCaptureZone(point: position, screen: screen)
+                if (inNotch && impact < 1350) || impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces {
                     position.y = sf.maxY - r
-                    if Self.isInNotchCaptureZone(point: position, screen: screen) {
+                    if inNotch {
                         return .landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen)
                     }
                     let frac = Self.horizontalFraction(x: position.x, visible: vis)
@@ -497,14 +506,25 @@ struct BallPhysics {
 
     static func isInNotchCaptureZone(point: CGPoint, screen: ScreenMetrics) -> Bool {
         if screen.hasNotch {
-            let halfW = screen.notchWidth * 0.5 + 52
-            let minY = screen.screenFrame.maxY - screen.notchHeight - 54
+            let halfW = screen.notchWidth * 0.5 + 68
+            let minY = screen.screenFrame.maxY - screen.notchHeight - 68
             return abs(point.x - screen.notchCenterX) <= halfW && point.y >= minY
         } else {
-            let halfW: CGFloat = 86
-            let minY = screen.screenFrame.maxY - 64
+            let halfW: CGFloat = 92
+            let minY = screen.screenFrame.maxY - 68
             return abs(point.x - screen.screenFrame.midX) <= halfW && point.y >= minY
         }
+    }
+
+    static func isInNotchCatchCore(point: CGPoint, screen: ScreenMetrics) -> Bool {
+        guard screen.hasNotch else { return false }
+        let halfW = screen.notchWidth * 0.5 + 28
+        let minY = screen.screenFrame.maxY - screen.notchHeight - 28
+        return abs(point.x - screen.notchCenterX) <= halfW && point.y >= minY
+    }
+
+    static func shouldLockToNotchOnRelease(point: CGPoint, screen: ScreenMetrics) -> Bool {
+        isInNotchCaptureZone(point: point, screen: screen)
     }
 
     static func verticalFraction(y: CGFloat, visible: CGRect) -> CGFloat {

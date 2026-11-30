@@ -528,6 +528,8 @@ public final class IslandController {
             }
         )
         let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = []
+        hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         panel.contentView = hostingView
@@ -1029,7 +1031,15 @@ public final class IslandController {
                 guard p >= 1 else { return }
                 self.settleTravel()
                 let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-                self.animatePanel(panel, to: self.computeFrame(layout: layout, placement: model.placement, screen: model.screen))
+                let target = self.computeFrame(layout: layout, placement: model.placement, screen: model.screen)
+                self.stopSpring()
+                panel.orderFrontRegardless()
+                if abs(panel.frame.width - target.width) < 1 && abs(panel.frame.height - target.height) < 1
+                    && hypot(panel.frame.minX - target.minX, panel.frame.minY - target.minY) < 4 {
+                    panel.setFrame(target, display: true)
+                } else {
+                    self.animatePanel(panel, to: target)
+                }
             }
         }
     }
@@ -1431,14 +1441,19 @@ public final class IslandController {
         let velocity = dragTracker.releaseVelocity(at: now)
         let speed = hypot(velocity.dx, velocity.dy)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let dropScreen = ScreenMetrics.screenContaining(point: point)
+        let lockNotch = BallPhysics.shouldLockToNotchOnRelease(point: point, screen: dropScreen)
 
-        if !reduceMotion && speed >= BallPhysics.throwMinSpeed {
+        if !reduceMotion && !lockNotch && speed >= BallPhysics.throwMinSpeed {
             startFlight(from: point, velocity: velocity)
             return
         }
 
         let latched = latchPlacement(for: point)
         let targetScreen = ScreenMetrics.resolve(screenID: latched.screenID)
+        if lockNotch {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
 
         model.isDragging = false
         model.isFlying = false
