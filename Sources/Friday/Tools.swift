@@ -82,7 +82,7 @@ enum Tools {
         case "switch_tab": return await input { computer.switchTab(text("id")) }
         case "show_screen": return Screen.show(Int(number("screen")))
         case "run_shell": return await offMain { computer.shell(text("command")) }
-        case "draw": return await Lessons.shared.draw(request: text("request"), speak: true)
+        case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "offer_takeover": return await TakeOver.shared.offer(text("goal"))
         case "start_takeover": return await TakeOver.shared.start(spokenYes: true)
         case "take_over": return await TakeOver.shared.offerAndWait(text("goal"))
@@ -141,7 +141,7 @@ enum Tools {
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
                     ["keys": string("Key combination")], required: ["keys"]),
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
-        declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself, starts drawing at once and sends its lines one at a time in say. After calling it stay silent until a line arrives, then speak exactly that line and nothing else.",
+        declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself and starts drawing at once. In voice mode, stay silent until the explanation arrives, then speak it smoothly in one turn without calling other tools.",
                     ["request": string("What to show or explain, in the user's words")], required: ["request"]),
         declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
         declaration("recall", "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Use scope 'all' (default), 'memory', 'activity', 'recent' (pass minutes in query or empty for 30), or 'summary' (pass today, yesterday, this week, last week, or YYYY-MM-DD in query).",

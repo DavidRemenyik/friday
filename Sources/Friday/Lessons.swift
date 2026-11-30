@@ -22,7 +22,6 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
     private var spoken: [ObjectIdentifier: Int] = [:]
     private var linesWaiter: (([String]) -> Void)?
     private(set) var heard: [String] = []
-    private var lineHook: (([String]) -> Void)?
     private var finishWaiter: (([String]) -> Void)?
     private var errors: [String]?
     private var showing = 0
@@ -38,7 +37,6 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         overlay.spokenLines = { [weak self] lines in
             guard let self else { return }
             self.heard += lines
-            self.lineHook?(lines)
             self.linesWaiter?(self.heard)
             self.linesWaiter = nil
         }
@@ -57,8 +55,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func draw(request: String, speak: Bool, shot: Data? = nil, onLines: (([String]) -> Void)? = nil) async -> JSON {
-        defer { lineHook = nil }
+    func draw(request: String, speak: Bool, shot: Data? = nil) async -> JSON {
         guard InkEngine.available else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         guard let screen = Self.screenInView else { return ["error": "No screen to draw on."] }
         let canvas = InkEngine.canvas(for: screen, width: Self.grid)
@@ -66,7 +63,6 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         if picture == nil { picture = try? await Screen.capture(maxWidth: 1280, quality: 0.7) }
         guard let picture, let square = Self.square(picture, canvas) else { return ["error": "I can't see the screen right now."] }
         guard open(on: screen, speak: speak, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
-        lineHook = onLines
         var program = "", fed = 0, first = 0.0
         let asked = Date()
         do {
@@ -94,9 +90,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
         let lines = await play(program, on: screen, question: request, picture: picture, speak: speak, save: true, width: Self.grid)
         guard !lines.isEmpty else { return ["error": "The drawing had nothing to say."] }
-        if onLines != nil { return ["ok": true] }
-        return speak ? ["ok": true, "lines": lines]
-            : ["ok": true, "lines": lines, "note": "The drawing is on screen now. Say these lines aloud, in this order, with nothing added."]
+        return ["ok": true, "lines": lines, "note": "The drawing is on screen now."]
     }
 
     func replay(_ name: String) async -> JSON {

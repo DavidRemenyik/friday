@@ -34,7 +34,7 @@ final class Agent {
     private var pushToTalk = false
     private var keyHeld = false
     private var sharp = false
-    private var lines: (call: String, waiting: [String], speaking: Bool, spoke: Bool) = ("", [], false, false)
+    private var drawNarration: (call: String, speaking: Bool, spoke: Bool) = ("", false, false)
     private var cutOff = false
     private var keyPressedAt: Date?
     private var activeAtPress = false
@@ -152,13 +152,16 @@ final class Agent {
             }
             start()
             pendingAudio = preroll
-        } else if pushToTalk {
-            if replying {
-                audio.flush()
-                cutOff = true
-                state.phase = .listening
+        } else {
+            drawNarration = ("", false, false)
+            if pushToTalk {
+                if replying {
+                    audio.flush()
+                    cutOff = true
+                    state.phase = .listening
+                }
+                stream(preroll, level: 0)
             }
-            stream(preroll, level: 0)
         }
     }
 
@@ -328,6 +331,7 @@ final class Agent {
         timedInputAt = nil
         replying = false
         pushToTalk = false
+        drawNarration = ("", false, false)
         pendingAudio = Data()
         showMicrophone()
         let finished = transcript
@@ -382,7 +386,7 @@ final class Agent {
             if toolWork == nil { state.phase = .listening }
         case .outputText(let text):
             said += text
-            if lines.speaking { lines.spoke = true }
+            if drawNarration.speaking { drawNarration.spoke = true }
             state.caption = String(said.suffix(120))
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
@@ -393,7 +397,7 @@ final class Agent {
             }
         case .interrupted:
             TakeOver.shared.stop("you started talking")
-            lines = ("", [], false, false)
+            drawNarration = ("", false, false)
             replying = false
             cutOff = false
             audio.flush()
@@ -402,9 +406,8 @@ final class Agent {
             replying = false
             cutOff = false
             turnComplete()
-            if lines.speaking, lines.spoke {
-                lines.speaking = false
-                sayNextLine()
+            if drawNarration.speaking, drawNarration.spoke {
+                drawNarration = ("", false, false)
             }
         case .toolCalls(let calls):
             lastActivityAt = Date()
@@ -538,17 +541,26 @@ final class Agent {
                     continue
                 }
                 let started = Date()
+                let drawing = !self.drawNarration.call.isEmpty
                 let result: JSON
-                if let refusal = Agent.refusal(name, keyHeld: self.keyHeld, sharp: self.sharp) {
+                var silent = false
+                if let refusal = Agent.refusal(name, keyHeld: self.keyHeld, sharp: self.sharp, drawing: drawing) {
                     result = ["status": "error", "message": refusal]
+                    if drawing && Agent.refusal(name, keyHeld: false, sharp: true, drawing: true) != nil {
+                        silent = true
+                    } else if Tools.showsScreen.contains(name) {
+                        showsScreen = true
+                    }
                 } else {
                     result = await self.perform(name, arguments)
+                    if Tools.showsScreen.contains(name) { showsScreen = true }
                 }
-                if Tools.showsScreen.contains(name) { showsScreen = true }
                 let elapsed = Date().timeIntervalSince(started)
                 self.toolTime += elapsed
                 Log.write("tool result (\(Int(elapsed * 1000)) ms): \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
-                responses.append(["id": (call["id"] as? String) ?? "", "name": name, "response": result])
+                var response: JSON = ["id": (call["id"] as? String) ?? "", "name": name, "response": result]
+                if silent { response["scheduling"] = "SILENT" }
+                responses.append(response)
             }
             guard let self, !Task.isCancelled else { return }
             if self.noiseEnd {
@@ -570,36 +582,38 @@ final class Agent {
 
     private func drawAloud(id: String, request: String) {
         let began = Date()
-        lines = (id, [], false, false)
-        let started: JSON = ["id": id, "name": "draw", "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing. Say nothing yet: the first line to say arrives in a moment."] as JSON]
+        drawNarration = (id, false, false)
+        let started: JSON = ["id": id, "name": "draw", "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
         session?.sendToolResponses([started])
-        let say: ([String]) -> Void = { [weak self] new in
-            guard let self, self.lines.call == id else { return }
-            self.lines.waiting += new
-            self.sayNextLine()
-        }
         Task { [weak self] in
-            let drawn = Tools.finished(await Lessons.shared.draw(request: request, speak: false, onLines: say))
+            let drawn = Tools.finished(await Lessons.shared.draw(request: request, speak: false))
+            guard let self, self.drawNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
             if !failed { Onboarding.shared.noteGesture("draw") }
             Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): draw \(failed ? "failed" : "finished")")
-            guard failed else { return }
-            let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": drawn]
-            self?.session?.sendToolResponses([reply])
+            if failed {
+                self.drawNarration = ("", false, false)
+                let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": drawn]
+                self.session?.sendToolResponses([reply])
+                return
+            }
+            let script = ((drawn["lines"] as? [String]) ?? []).joined(separator: " ")
+            guard !script.isEmpty else {
+                self.drawNarration = ("", false, false)
+                return
+            }
+            self.drawNarration.speaking = true
+            self.drawNarration.spoke = false
+            Log.write("draw: script to Live: \(script)")
+            let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "The drawing is on screen now. Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
+            self.session?.sendToolResponses([reply])
         }
     }
 
-    private func sayNextLine() {
-        guard !lines.speaking, !lines.waiting.isEmpty else { return }
-        let line = lines.waiting.removeFirst()
-        lines.speaking = true
-        lines.spoke = false
-        Log.write("draw: line to Live: \(line)")
-        let reply: JSON = ["id": lines.call, "name": "draw", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Say this line aloud now, word for word, and nothing else.", "say": line] as JSON]
-        session?.sendToolResponses([reply])
-    }
-
-    static func refusal(_ name: String, keyHeld: Bool, sharp: Bool) -> String? {
+    static func refusal(_ name: String, keyHeld: Bool, sharp: Bool, drawing: Bool = false) -> String? {
+        if drawing, ["look_at_screen", "ask_screen", "list_open", "show_screen", "click", "type_text", "press_keys", "scroll"].contains(name) {
+            return "Drawing narration is in progress. Do not call tools; just finish speaking the explanation."
+        }
         guard ["click", "type_text", "press_keys", "scroll"].contains(name) else { return nil }
         if keyHeld { return "Not done: the user started talking. Stop and listen to them." }
         if name == "click", !sharp { return "Not clicked: you had no sharp screenshot of the screen as it is now. One follows; take the coordinates from it." }
@@ -611,8 +625,12 @@ final class Agent {
         let typing = refusal("type_text", keyHeld: false, sharp: false) == nil
         let talking = ["click", "type_text", "press_keys", "scroll"].allSatisfy { refusal($0, keyHeld: true, sharp: true) != nil }
         let looking = refusal("look_at_screen", keyHeld: true, sharp: false) == nil && refusal("draw", keyHeld: true, sharp: false) == nil
-        print("hands off: click without a sharp screenshot refused \(blind), with one allowed \(seen), typing allowed \(typing), every input refused while the user talks \(talking), looking still allowed \(looking)")
-        return blind && seen && typing && talking && looking
+        let narrating = refusal("look_at_screen", keyHeld: false, sharp: true, drawing: true) != nil
+            && refusal("click", keyHeld: false, sharp: true, drawing: true) != nil
+            && refusal("draw", keyHeld: false, sharp: true, drawing: true) == nil
+            && refusal("end_conversation", keyHeld: false, sharp: true, drawing: true) == nil
+        print("hands off: click without a sharp screenshot refused \(blind), with one allowed \(seen), typing allowed \(typing), every input refused while the user talks \(talking), looking still allowed \(looking), stray tools blocked while narrating \(narrating)")
+        return blind && seen && typing && talking && looking && narrating
     }
 
     private func perform(_ name: String, _ arguments: JSON) async -> JSON {
@@ -673,7 +691,7 @@ enum Persona {
             - If an action did not do what you meant, never repeat it on the same spot: try one different approach on the new screenshot, and if that fails too, stop and say what you see.
             - When a request needs more than two actions, first say in a few words what you are going to do, so the user is never left in silence while you work.
             - A job with several steps that the user wants done for them: call offer_takeover with the goal in their words and ask in one short line. After their yes, call start_takeover; a driver then works the screen while you stay quiet, and you tell them the result. Keep doing single quick actions yourself.
-            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw and say each line it sends, as it arrives. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. A plain factual question gets a spoken answer, not a drawing.
+            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw, wait silently until its explanation arrives, and speak it smoothly in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. A plain factual question gets a spoken answer, not a drawing.
             - When the answer needs exact reading of the screen (long text, small print, a table, code), call ask_screen and answer from what it returns.
             """)
             - Messages to a person or to another agent (chat, email, a comment, an agent's terminal prompt): type the text into the field without sending it, tell the user it is there or read it back, and press send or return only after they have seen it and explicitly told you to send. Being asked to write, reply or tell someone something is not permission to send.

@@ -57,6 +57,7 @@ final class Selftest {
         case "action": passed = await test.action()
         case "steps": passed = await test.steps()
         case "takeover": passed = await test.takeOver() && Agent.refusalSelftest()
+        case "refusal": passed = Agent.refusalSelftest()
         case "aim": passed = await TakeOver.aimSelftest(images: Array(arguments.dropFirst()))
         case "ask-screen": passed = await test.askScreen()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
