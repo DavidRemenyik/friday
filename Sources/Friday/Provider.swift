@@ -319,7 +319,7 @@ final class Provider: ObservableObject {
 
     nonisolated static func generate(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                      session: URLSession = .shared) async throws -> JSON {
-        if needsGeminiOnly(model, body: body), snapshot.backend != .gemini {
+        if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             guard !snapshot.geminiKey.isEmpty else {
                 throw FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings.")
             }
@@ -341,7 +341,7 @@ final class Provider: ObservableObject {
 
     nonisolated static func streamEvents(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                          session: URLSession = .shared) -> AsyncThrowingStream<Data, Error> {
-        if needsGeminiOnly(model, body: body), snapshot.backend != .gemini {
+        if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             if snapshot.geminiKey.isEmpty {
                 return failingStream(FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings."))
             }
