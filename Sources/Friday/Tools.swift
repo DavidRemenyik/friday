@@ -85,7 +85,11 @@ enum Tools {
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "offer_takeover": return await TakeOver.shared.offer(text("goal"))
         case "start_takeover": return await TakeOver.shared.start(spokenYes: true)
-        case "take_over": return await TakeOver.shared.offerAndWait(text("goal"))
+        case "take_over":
+            if await Relay.shared.allowsUnattendedTakeOver {
+                return await TakeOver.shared.startUnattended(text("goal"))
+            }
+            return await TakeOver.shared.offerAndWait(text("goal"))
         case "ask_screen": return await TakeOver.look(text("question"))
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":

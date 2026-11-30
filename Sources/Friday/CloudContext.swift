@@ -68,7 +68,7 @@ final class CloudContext: ObservableObject {
 
     var statusText: String {
         if let failure { return failure }
-        if !enabled { return "An encrypted copy of your memory and last week of activity, for your agents." }
+        if !enabled { return "Encrypted sync for the iPhone app, shared memory, phone-to-Mac tasks, and agents." }
         if syncing { return "Syncing…" }
         guard let digest, let lastSync else { return "Waiting to sync" }
         return "Verified \(digest.prefix(19)) · synced \(lastSync.formatted(.relative(presentation: .named)))"
@@ -585,6 +585,8 @@ final class CloudContext: ObservableObject {
             guard Relay.shared.pending == [errand] else { return fail("a task from another device did not wait for approval") }
             Relay.shared.dismiss(errand)
             print("Cloud context selftest: a task from another device waits for approval")
+            guard await Relay.selftest() else { return fail("unattended phone relay takeover check failed") }
+            print("Cloud context selftest: automatic phone relay unlocks unattended take_over and clears on normal chat")
             try await cloud.erase()
             return !FileManager.default.fileExists(atPath: cloud.keyFile.path)
                 && !FileManager.default.fileExists(atPath: cloud.stateFile.path)

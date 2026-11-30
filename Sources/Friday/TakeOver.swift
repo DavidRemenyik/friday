@@ -87,6 +87,14 @@ final class TakeOver {
         return yes ? await start(spokenYes: false) : ["error": "They chose to do it themselves. Guide them instead."]
     }
 
+    func startUnattended(_ wanted: String) async -> JSON {
+        guard !driving else { return ["error": "You are already driving."] }
+        let text = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return ["error": "Say what you would do in the goal."] }
+        Log.write("take-over: starting unattended (automatic phone relay): \(text)")
+        return await drive(text)
+    }
+
     func stop(_ reason: String) {
         guard driving, stopped == nil else { return }
         stopped = reason

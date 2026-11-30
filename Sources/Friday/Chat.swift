@@ -102,6 +102,7 @@ final class Chat {
     }
 
     func newChat() {
+        Relay.shared.clearUnattended()
         consolidateCurrent()
         engine.newChat()
     }
@@ -148,11 +149,20 @@ final class Relay: ObservableObject {
     static let shared = Relay()
 
     @Published private(set) var pending: [String] = []
+    private(set) var unattendedChatID: String?
+
+    var allowsUnattendedTakeOver: Bool {
+        Config.relayAutomatic && unattendedChatID != nil && Chat.shared.engine.chat.id == unattendedChatID
+    }
+
+    func clearUnattended() {
+        unattendedChatID = nil
+    }
 
     func receive(_ text: String) {
         if Config.relayAutomatic {
             Log.write("relay: running a task from the phone")
-            run(text)
+            run(text, unattended: true)
         } else {
             Log.write("relay: a task from the phone waits for approval")
             pending.append(text)
@@ -162,7 +172,7 @@ final class Relay: ObservableObject {
 
     func approve(_ text: String) {
         dismiss(text)
-        run(text)
+        run(text, unattended: false)
     }
 
     func dismiss(_ text: String) {
@@ -170,8 +180,35 @@ final class Relay: ObservableObject {
         if pending.isEmpty, AppState.shared.nudge.hasPrefix("Your iPhone asks:") { AppState.shared.nudge = "" }
     }
 
-    private func run(_ text: String) {
+    private func run(_ text: String, unattended: Bool) {
         Chat.shared.newChat()
+        unattendedChatID = unattended ? Chat.shared.engine.chat.id : nil
         Chat.shared.send(text)
+    }
+
+    static func selftest() async -> Bool {
+        let wasAuto = Config.relayAutomatic
+        let prevDesk = TakeOver.shared.desk
+        defer {
+            Config.relayAutomatic = wasAuto
+            TakeOver.shared.desk = prevDesk
+            Relay.shared.clearUnattended()
+        }
+        Config.relayAutomatic = false
+        Relay.shared.receive("Check Safari")
+        guard Relay.shared.pending.contains("Check Safari"), !Relay.shared.allowsUnattendedTakeOver else { return false }
+        Relay.shared.dismiss("Check Safari")
+        Chat.shared.newChat()
+        Config.relayAutomatic = true
+        Relay.shared.unattendedChatID = Chat.shared.engine.chat.id
+        guard Relay.shared.allowsUnattendedTakeOver else { return false }
+        TakeOver.shared.desk = TakeOver.Desk(capture: { _, _ in nil }, act: { _, _ in [:] }, settle: {}, real: false)
+        let result = await Tools.run("take_over", ["goal": "Check Safari"])
+        guard (result["message"] as? String) == "I can't see the screen right now." else { return false }
+        Config.relayAutomatic = false
+        guard !Relay.shared.allowsUnattendedTakeOver else { return false }
+        Config.relayAutomatic = true
+        Chat.shared.newChat()
+        return !Relay.shared.allowsUnattendedTakeOver
     }
 }

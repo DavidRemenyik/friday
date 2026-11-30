@@ -370,7 +370,8 @@ final class VoiceSession: ObservableObject {
         return """
             You are Friday, the user's assistant, talking with them by voice on their iPhone. You share one memory with Friday on their Mac: \
             use your tools to read what they saved, their Today list, what they did on the Mac and their days, \
-            and to save new notes. Look things up before you say you do not know something about them. You cannot control the Mac from here.
+            and to save new notes. Look things up before you say you do not know something about them. \
+            When the user asks you to do something on their Mac, call friday_mac_task with one complete instruction so Friday on their Mac handles it.
             Speak in the language the user speaks. Keep answers short and natural to hear: no markdown, no lists read out.
             It is \(date).
             """
