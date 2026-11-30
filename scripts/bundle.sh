@@ -40,6 +40,9 @@ BIN="$(swift build -c release --show-bin-path)/Friday"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
+for bundle in "$(dirname "$BIN")"/*.bundle; do
+    [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
+done
 cp site-v2/fonts/Doto-latin.woff2 site-v2/fonts/Doto-OFL.txt "$APP/Contents/Resources/"
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"

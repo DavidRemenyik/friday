@@ -80,12 +80,6 @@ final class LiveSession {
             return
         }
         let image: JSON = ["inlineData": ["mimeType": "image/jpeg", "data": screenshot.base64EncodedString()]]
-        if accountMode {
-            var attached = responses
-            attached[attached.count - 1]["parts"] = [image]
-            send(["toolResponse": ["functionResponses": attached]])
-            return
-        }
         send(["toolResponse": ["functionResponses": responses.map { $0.merging(["scheduling": "SILENT"]) { $1 } }]])
         send(["clientContent": ["turns": [["role": "user", "parts": [image, ["text": LiveSession.screenshotCaption]]]], "turnComplete": true]])
     }
