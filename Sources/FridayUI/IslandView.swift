@@ -15,13 +15,6 @@ private struct ComposerHeightKey: PreferenceKey {
     }
 }
 
-private struct PromptHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private extension DropAction {
     var tooltipTitle: String {
         switch self {
@@ -58,10 +51,11 @@ struct IslandRootView: View {
     let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
-    let onPromptPin: () -> Void
-    let onPromptCollapse: () -> Void
-    let onPromptClickAway: () -> Void
+    let onPromptFocus: () -> Void
     let onPromptSelectIndex: (Int) -> Void
+    let onPromptStepBack: () -> Void
+    let onPromptStepNext: () -> Void
+    let onPromptSubmit: () -> Void
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -99,8 +93,9 @@ struct IslandRootView: View {
         return state.prompts[activePromptIndex]
     }
 
-    private var showsPromptOverlay: Bool {
-        activePrompt != nil && model.isPromptExpanded && model.canvasMode == .prompt && !model.isComposing && !model.isHovered && !state.showsOnboarding && !model.isOrb
+    private var activeComposePrompt: IslandPromptItem? {
+        guard model.composeShowsPrompt else { return nil }
+        return activePrompt
     }
 
     private var trimmedError: String {
@@ -123,7 +118,7 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isPromptExpanded || model.isFlying || model.noticeGlanceStage != .none,
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying || model.noticeGlanceStage != .none,
             cheer: state.onboardingCheer || model.throwCheer
         )
     }
@@ -189,7 +184,7 @@ struct IslandRootView: View {
 
     private var showsBubbleStack: Bool {
         if model.isComposing || model.bubblesExiting {
-            return !bubbleItems.isEmpty || state.chatReplying
+            return activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
         }
         return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isOrb
     }
@@ -211,7 +206,7 @@ struct IslandRootView: View {
         if model.placement.edge == .bottom {
             return .bottom
         }
-        let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge || model.canvasMode == .prompt
+        let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge
             ? layout.stackUp
             : layout.hoverGrowsUp
         if model.placement.edge == .right {
@@ -221,7 +216,7 @@ struct IslandRootView: View {
     }
 
     private var dropEdgePadding: EdgeInsets {
-        if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge || model.canvasMode == .prompt) {
+        if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge) {
             let pad: CGFloat = model.canvasMode == .hover ? 12 : (model.canvasMode == .compose ? 6 : 4)
             let anchorBottom = model.canvasMode == .hover ? layout.hoverGrowsUp : layout.stackUp
             return anchorBottom
@@ -246,18 +241,10 @@ struct IslandRootView: View {
                     .onTapGesture {
                         onCloseCompose()
                     }
-            } else if showsPromptOverlay && model.isPromptExpanded {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        onPromptClickAway()
-                    }
             }
 
             if showsBubbleStack {
                 bubbleStackOverlay
-            } else if showsPromptOverlay, let prompt = activePrompt {
-                promptOverlay(for: prompt)
             }
 
             ZStack(alignment: dropContainerAlignment) {
@@ -466,7 +453,10 @@ struct IslandRootView: View {
                 },
                 onNewChat: {
                     state.newChat()
-                }
+                },
+                onPromptStepBack: onPromptStepBack,
+                onPromptStepNext: onPromptStepNext,
+                onPromptSubmit: onPromptSubmit
             )
             .padding(.horizontal, sidePad)
             .background(
@@ -505,6 +495,7 @@ struct IslandRootView: View {
 
     private var bubbleStackOverlay: some View {
         let isNudgeOnly = !model.isComposing && !model.bubblesExiting
+        let promptForStack = isNudgeOnly ? nil : activeComposePrompt
         let rows: [DropBubbleItem] = isNudgeOnly
             ? [DropBubbleItem(id: "proactive-nudge", fromUser: false, text: trimmedNudge, isNudge: true)]
             : bubbleItems
@@ -530,13 +521,17 @@ struct IslandRootView: View {
             if layout.stackUp { Spacer(minLength: 0) }
             DropBubbleStackView(
                 items: rows,
-                isReplying: isNudgeOnly ? false : state.chatReplying && !state.chatStreaming,
+                prompt: promptForStack,
+                promptCount: state.prompts.count,
+                promptIndex: activePromptIndex,
+                model: model,
+                isReplying: (isNudgeOnly || promptForStack != nil) ? false : (state.chatReplying && !state.chatStreaming),
                 actionText: state.chatAction,
                 stackUp: layout.stackUp,
                 visible: isNudgeOnly ? true : model.bubblesVisible,
                 exiting: isNudgeOnly ? false : model.bubblesExiting,
                 columnWidth: layout.bubbleColumnWidth,
-                maxHeight: min(layout.bubbleMaxHeight + 36, stackHeight),
+                maxHeight: min(layout.bubbleMaxHeight, stackHeight),
                 glassStyle: effectiveGlassStyle,
                 glassClarity: glassClarity,
                 reduceMotion: reduceMotion,
@@ -547,81 +542,24 @@ struct IslandRootView: View {
                 },
                 onDismissNudge: {
                     state.nudge = ""
+                },
+                onSelectPromptIndex: onPromptSelectIndex,
+                onDismissPrompt: { id in
+                    state.dismissPrompt(id)
+                },
+                onPromptFocus: onPromptFocus,
+                onMeasuredHeight: { height in
+                    let measured = ceil(height)
+                    if abs(model.measuredBubbleStackHeight - measured) > 1 {
+                        model.measuredBubbleStackHeight = measured
+                        onLayoutNeeded()
+                    }
                 }
             )
             if !layout.stackUp { Spacer(minLength: 0) }
         }
         .frame(width: layout.bubbleColumnWidth + 36, height: stackHeight)
         .offset(x: stackX, y: stackFrameY)
-    }
-
-    private func promptOverlay(for prompt: IslandPromptItem) -> some View {
-        let stackVisualW = layout.bubbleColumnWidth + 36
-        let stackX: CGFloat = {
-            if layout.isVerticalEdge {
-                return model.placement.edge == .right
-                    ? (layout.panelSize.width - stackVisualW)
-                    : 0
-            }
-            return (layout.panelSize.width - stackVisualW) * 0.5
-        }()
-
-        let stackFrameY: CGFloat = layout.stackUp
-            ? 2
-            : (layout.dropOriginInPanel.y + layout.dropHeight + IslandTheme.Spacing.bubbleStackOffset - 10)
-        let stackHeight: CGFloat = layout.stackUp
-            ? max(44, layout.dropOriginInPanel.y - IslandTheme.Spacing.bubbleStackOffset + 10)
-            : max(44, layout.panelSize.height - stackFrameY - 2)
-        let horizontalAlignment: HorizontalAlignment = layout.isVerticalEdge
-            ? (model.placement.edge == .right ? .trailing : .leading)
-            : .center
-
-        return VStack(alignment: horizontalAlignment, spacing: 0) {
-            if layout.stackUp { Spacer(minLength: 0) }
-
-            IslandPromptCardView(
-                item: prompt,
-                totalCount: state.prompts.count,
-                currentIndex: activePromptIndex,
-                columnWidth: layout.bubbleColumnWidth,
-                maxHeight: layout.bubbleMaxHeight,
-                stackUp: layout.stackUp,
-                glassStyle: effectiveGlassStyle,
-                glassClarity: glassClarity,
-                reduceMotion: reduceMotion,
-                keyEvent: model.promptKeyEvent,
-                onSelectIndex: onPromptSelectIndex,
-                onCollapse: onPromptCollapse,
-                onDismiss: {
-                    state.dismissPrompt(prompt.id)
-                },
-                onFocusInput: onPromptPin,
-                onSubmit: { submission in
-                    state.submitPrompt(submission)
-                }
-            )
-            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(key: PromptHeightKey.self, value: geo.size.height)
-                }
-            )
-            .onPreferenceChange(PromptHeightKey.self) { height in
-                let measured = ceil(height)
-                if measured > 20 && abs(model.measuredPromptHeight - measured) > 1 {
-                    model.measuredPromptHeight = measured
-                    onLayoutNeeded()
-                }
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 14)
-            .padding(.horizontal, 18)
-
-            if !layout.stackUp { Spacer(minLength: 0) }
-        }
-        .frame(width: stackVisualW, height: stackHeight, alignment: layout.stackUp ? .bottom : .top)
-        .offset(x: stackX, y: stackFrameY)
-        .animation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.hoverSpring, value: model.isPromptExpanded)
     }
 
     @ViewBuilder

@@ -6,24 +6,9 @@ enum DropCanvasMode: Equatable {
     case compact
     case hover
     case compose
-    case prompt
     case nudge
     case onboarding
     case dragging
-}
-
-enum PromptKeyAction: Equatable {
-    case up
-    case down
-    case left
-    case right
-    case toggle
-    case confirm
-}
-
-struct PromptKeyEvent: Equatable {
-    let id = UUID()
-    let action: PromptKeyAction
 }
 
 enum NoticeGlanceStage: Equatable {
@@ -44,17 +29,22 @@ final class IslandModel: ObservableObject {
     @Published var hoveredAction: DropAction? = nil
     @Published var visibleTooltipAction: DropAction? = nil
     @Published var isComposing: Bool = false
+    @Published var composeShowsPrompt: Bool = false
     @Published var composeContentShown: Bool = false
     @Published var bubblesVisible: Bool = false
     @Published var bubblesExiting: Bool = false
     @Published var composeDraft: String = ""
     @Published var shouldFocusComposeInput: Bool = true
     @Published var composeFocusTick: Int = 0
-    @Published var isPromptExpanded: Bool = false
-    @Published var isPromptPinned: Bool = false
     @Published var selectedPromptIndex: Int = 0
-    @Published var measuredPromptHeight: CGFloat = 180
-    @Published var promptKeyEvent: PromptKeyEvent? = nil
+    @Published var promptStepIndex: Int = 0
+    @Published var promptAnswers: [String: PromptAnswer] = [:]
+    @Published var promptNoteDraft: String = ""
+    @Published var promptReplyMode: PromptReplyMode = .direct
+    @Published var promptHighlightedOption: Int = 0
+    @Published var promptKeyboardNavigating: Bool = false
+    var promptLastHapticKey: String? = nil
+    var activePromptDraftID: String? = nil
     @Published var noticeGlanceStage: NoticeGlanceStage = .none
     @Published var isDragging: Bool = false
     @Published var isFlying: Bool = false
@@ -68,11 +58,103 @@ final class IslandModel: ObservableObject {
     @Published var showsBriefError: Bool = false
     @Published var measuredOnboardingHeight: CGFloat = 220
     @Published var measuredComposerHeight: CGFloat = IslandTheme.Size.composerMinHeight
+    @Published var measuredBubbleStackHeight: CGFloat = 0
     @Published var lastTransitionWasClose: Bool = false
 
     init(placement: DropPlacement, screen: ScreenMetrics) {
         self.placement = placement
         self.screen = screen
+    }
+
+    func resetPromptDrafts(for promptID: String?) {
+        activePromptDraftID = promptID
+        promptStepIndex = 0
+        promptAnswers = [:]
+        promptNoteDraft = ""
+        composeDraft = ""
+        promptReplyMode = .direct
+        promptHighlightedOption = 0
+        promptKeyboardNavigating = false
+        promptLastHapticKey = nil
+        measuredBubbleStackHeight = 0
+    }
+
+    func selectPromptStep(_ index: Int) {
+        promptStepIndex = max(0, index)
+        promptHighlightedOption = 0
+        promptKeyboardNavigating = false
+        promptLastHapticKey = nil
+        measuredBubbleStackHeight = 0
+    }
+
+    func isOptionSelected(_ label: String, in questionID: String) -> Bool {
+        promptAnswers[questionID]?.selected.contains(label) == true
+    }
+
+    func isQuestionAnswered(_ questionID: String) -> Bool {
+        guard let answer = promptAnswers[questionID] else { return false }
+        return !answer.selected.isEmpty || !answer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func toggleOption(_ label: String, in question: PromptQuestion) {
+        var current = promptAnswers[question.id] ?? PromptAnswer()
+        if question.multiSelect {
+            if let idx = current.selected.firstIndex(of: label) {
+                current.selected.remove(at: idx)
+            } else {
+                current.selected.append(label)
+            }
+        } else {
+            current.selected = current.selected == [label] ? [] : [label]
+        }
+        promptAnswers[question.id] = current
+    }
+
+    func formattedAnswerSummary(for question: PromptQuestion) -> String {
+        guard let answer = promptAnswers[question.id] else { return "Skipped" }
+        var parts: [String] = []
+        if !answer.selected.isEmpty { parts.append(answer.selected.joined(separator: ", ")) }
+        let trimmed = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { parts.append(trimmed) }
+        return parts.isEmpty ? "Skipped" : parts.joined(separator: " — ")
+    }
+
+    func canSubmitPrompt(_ item: IslandPromptItem) -> Bool {
+        if promptReplyMode == .askFriday && item.allowsAskFridayToggle {
+            return true
+        }
+        if item.isQuestion && !item.questions.isEmpty {
+            let hasAnswer = item.questions.contains { isQuestionAnswered($0.id) }
+            let hasNote = !promptNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return hasAnswer || hasNote
+        }
+        return !composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func buildPromptSubmission(for item: IslandPromptItem) -> PromptSubmission {
+        let mode: PromptReplyMode = item.allowsAskFridayToggle ? promptReplyMode : .direct
+        if item.isQuestion && !item.questions.isEmpty {
+            let cleanedAnswers: [String: PromptAnswer] = item.questions.reduce(into: [:]) { acc, q in
+                if let ans = promptAnswers[q.id] {
+                    let trimmed = ans.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !ans.selected.isEmpty || !trimmed.isEmpty {
+                        acc[q.id] = PromptAnswer(selected: ans.selected, text: trimmed)
+                    }
+                }
+            }
+            return PromptSubmission(
+                itemID: item.id,
+                mode: mode,
+                answers: cleanedAnswers,
+                text: promptNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+        return PromptSubmission(
+            itemID: item.id,
+            mode: mode,
+            answers: [:],
+            text: composeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
     }
 }
 
@@ -119,11 +201,20 @@ struct IslandSurfaceLayout: Equatable {
         }
 
         let notchH = max(screen.notchHeight, 32)
-        let composerH = max(IslandTheme.Size.composerMinHeight, min(140, model.measuredComposerHeight))
-        let bubbleColW = isHardwareNotch
-            ? max(IslandTheme.Size.composerWidth, screen.notchWidth + 84)
-            : IslandTheme.Size.composerWidth
-        let promptColW = min(max(bubbleColW, 436), max(320, screen.visibleFrame.width - 48))
+        let composerH = max(IslandTheme.Size.composerMinHeight, min(168, model.measuredComposerHeight))
+        let activeComposePrompt: IslandPromptItem? = {
+            guard model.composeShowsPrompt, !state.prompts.isEmpty else { return nil }
+            let idx = min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
+            return state.prompts[idx]
+        }()
+        let bubbleColW = MiniChatSizing.columnWidth(
+            chat: state.chat,
+            nudge: state.nudge,
+            prompt: activeComposePrompt,
+            isHardwareNotch: isHardwareNotch,
+            notchWidth: screen.notchWidth,
+            screenVisibleWidth: screen.visibleFrame.width
+        )
 
         if model.isOrb {
             let d: CGFloat = 44
@@ -254,10 +345,21 @@ struct IslandSurfaceLayout: Equatable {
 
         switch model.canvasMode {
         case .compose:
-            let hasBubbles = !state.chat.isEmpty || state.chatReplying || hasNudge
-            bubbleMaxH = hasBubbles ? min(IslandTheme.Size.bubbleStackMaxHeight, screen.visibleFrame.height * 0.42) : 0
-            let stackReserve: CGFloat = hasBubbles ? (bubbleMaxH + IslandTheme.Spacing.bubbleStackOffset + 12) : 14
+            let hasBubbles = activeComposePrompt != nil || !state.chat.isEmpty || state.chatReplying || hasNudge
             let baseComposerH = isHardwareNotch ? (notchH + composerH) : (isVerticalEdge ? (composerH + 22) : composerH)
+            bubbleMaxH = hasBubbles
+                ? MiniChatSizing.maxStackHeight(
+                    isVerticalEdge: isVerticalEdge,
+                    dropHeight: baseComposerH,
+                    screenVisibleHeight: screen.visibleFrame.height
+                )
+                : 0
+            let reservedH = MiniChatSizing.reservedStackHeight(
+                measuredHeight: model.measuredBubbleStackHeight,
+                maxStackHeight: bubbleMaxH,
+                hasContent: hasBubbles
+            )
+            let stackReserve: CGFloat = hasBubbles ? (reservedH + IslandTheme.Spacing.bubbleStackOffset + 12) : 14
 
             if isVerticalEdge {
                 panelW = bubbleColW + 38
@@ -288,25 +390,6 @@ struct IslandSurfaceLayout: Equatable {
             } else {
                 panelW = 178 + 32
                 panelH = (showsExtra ? 56 : 36) + 38
-                originX = (panelW - dropW) * 0.5
-                originY = edge == .bottom ? panelH - dropH : 0
-            }
-
-        case .prompt:
-            let maxCardH: CGFloat = isVerticalEdge
-                ? min(560, max(280, screen.visibleFrame.height * 0.72))
-                : min(560, max(280, screen.visibleFrame.height - dropH - 64))
-            bubbleMaxH = maxCardH
-            let contentH: CGFloat = min(maxCardH, max(180, model.measuredPromptHeight))
-            let stackReserve: CGFloat = contentH + IslandTheme.Spacing.bubbleStackOffset + 28
-            if isVerticalEdge {
-                panelW = promptColW + 38
-                panelH = max(dropH, 66) + stackReserve + 8
-                originX = edge == .right ? (panelW - dropW) : 0
-                originY = stackUp ? (panelH - dropH - 4) : 4
-            } else {
-                panelW = max(dropW, promptColW + 40)
-                panelH = dropH + stackReserve
                 originX = (panelW - dropW) * 0.5
                 originY = edge == .bottom ? panelH - dropH : 0
             }
@@ -344,7 +427,7 @@ struct IslandSurfaceLayout: Equatable {
             isFakeNotch: isFakeNotch,
             isVerticalEdge: isVerticalEdge,
             stackUp: stackUp,
-            bubbleColumnWidth: model.canvasMode == .prompt ? promptColW : bubbleColW,
+            bubbleColumnWidth: bubbleColW,
             bubbleMaxHeight: bubbleMaxH,
             showsExtraHoverInfo: showsExtra,
             hoverGrowsUp: hoverGrowsUp
@@ -473,7 +556,6 @@ public final class IslandController {
     private var travelHome: (placement: DropPlacement, screen: ScreenMetrics)?
     private var forcedHover = false
     private var forcedCompose = false
-    private var forcedPromptExpanded = false
     private var persistPlacement = true
 
     public init() {}
@@ -540,7 +622,7 @@ public final class IslandController {
 
         panel.canStartDrag = { [weak self] in
             guard let self, let state = self.state, let model = self.model else { return true }
-            return !state.showsOnboarding && !model.isComposing && !model.isPromptExpanded
+            return !state.showsOnboarding && !model.isComposing
         }
         panel.isFlying = { [weak self] in
             self?.model?.isFlying == true
@@ -581,19 +663,22 @@ public final class IslandController {
                 self?.handleHoveredActionChanged(action)
             },
             onCloseCompose: { [weak self] in
-                self?.closeCompose()
+                self?.closeCompose(dismissViewedFinished: true)
             },
-            onPromptPin: { [weak self] in
-                self?.pinPromptForInput()
-            },
-            onPromptCollapse: { [weak self] in
-                self?.collapsePrompt(dismissViewed: false)
-            },
-            onPromptClickAway: { [weak self] in
-                self?.collapsePrompt(dismissViewed: true)
+            onPromptFocus: { [weak self] in
+                self?.focusComposePanel()
             },
             onPromptSelectIndex: { [weak self] index in
                 self?.selectPromptIndex(index)
+            },
+            onPromptStepBack: { [weak self] in
+                self?.stepPromptBack()
+            },
+            onPromptStepNext: { [weak self] in
+                self?.stepPromptNext()
+            },
+            onPromptSubmit: { [weak self] in
+                self?.submitActivePrompt()
             }
         )
         let hostingView = NSHostingView(rootView: rootView)
@@ -641,15 +726,13 @@ public final class IslandController {
     public func setForcedHover(_ hovered: Bool, action: DropAction? = nil, showTooltip: Bool = true) {
         forcedHover = hovered
         forcedCompose = false
-        forcedPromptExpanded = false
         cancelTimers()
         guard let model else { return }
         model.isComposing = false
+        model.composeShowsPrompt = false
         model.composeContentShown = false
         model.bubblesVisible = false
         model.bubblesExiting = false
-        model.isPromptExpanded = false
-        model.isPromptPinned = false
         panel?.allowsKeyFocus = false
         model.isPointerOver = hovered
         model.canvasMode = hovered ? .hover : desiredRestCanvasMode()
@@ -660,19 +743,20 @@ public final class IslandController {
         relayout(animated: false)
     }
 
-    public func setForcedCompose(_ open: Bool, draft: String = "", focus: Bool = false) {
+    public func setForcedCompose(_ open: Bool, draft: String = "", focus: Bool = false, forPrompt: Bool = false) {
         forcedCompose = open
         forcedHover = false
-        forcedPromptExpanded = false
         cancelTimers()
         guard let model else { return }
         model.isHovered = false
         model.hoverIconsShown = false
         model.hoveredAction = nil
         model.visibleTooltipAction = nil
-        model.isPromptExpanded = false
-        model.isPromptPinned = false
         model.isPointerOver = open
+        model.composeShowsPrompt = open && forPrompt && !(state?.prompts.isEmpty ?? true)
+        if model.composeShowsPrompt, let item = activePromptItem() {
+            model.resetPromptDrafts(for: item.id)
+        }
         model.composeDraft = draft
         model.shouldFocusComposeInput = focus
         if open {
@@ -684,6 +768,7 @@ public final class IslandController {
             panel?.allowsKeyFocus = focus
         } else {
             model.isComposing = false
+            model.composeShowsPrompt = false
             model.composeContentShown = false
             model.bubblesVisible = false
             model.bubblesExiting = false
@@ -694,26 +779,7 @@ public final class IslandController {
     }
 
     public func setForcedPromptExpanded(_ expanded: Bool) {
-        forcedPromptExpanded = expanded
-        forcedHover = false
-        forcedCompose = false
-        cancelTimers()
-        guard let model else { return }
-        model.isHovered = false
-        model.hoverIconsShown = false
-        model.hoveredAction = nil
-        model.visibleTooltipAction = nil
-        model.isComposing = false
-        model.composeContentShown = false
-        model.bubblesVisible = false
-        model.bubblesExiting = false
-        model.isPointerOver = expanded
-        model.isPromptExpanded = expanded
-        model.isPromptPinned = expanded
-        model.measuredPromptHeight = expanded ? 320 : 180
-        model.canvasMode = desiredRestCanvasMode()
-        panel?.allowsKeyFocus = expanded
-        relayout(animated: false)
+        setForcedCompose(expanded, draft: "", focus: expanded, forPrompt: expanded)
     }
 
     public func triggerAnimatedHover(after delay: TimeInterval, action: DropAction? = nil) {
@@ -797,14 +863,26 @@ public final class IslandController {
         catchBall(at: point)
     }
 
-    public func openCompose(animated: Bool = true, focus: Bool = true) {
+    public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false) {
         guard let panel, let model, let state, !model.isOrb, !state.showsOnboarding else { return }
         hoop.hide(animated: true)
         cancelTimers()
 
-        forcedPromptExpanded = false
-        model.isPromptExpanded = false
-        model.isPromptPinned = false
+        let showPrompt = forPrompt && !state.prompts.isEmpty
+        if showPrompt {
+            let idx = min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
+            model.selectedPromptIndex = idx
+            let item = state.prompts[idx]
+            state.markPromptInteracted(item.id)
+            cancelNoticeGlance()
+            if model.activePromptDraftID != item.id {
+                model.resetPromptDrafts(for: item.id)
+            }
+        } else if model.composeShowsPrompt {
+            model.measuredBubbleStackHeight = 0
+        }
+
+        model.composeShowsPrompt = showPrompt
         model.hoveredAction = nil
         model.visibleTooltipAction = nil
         model.isPointerOver = true
@@ -846,9 +924,13 @@ public final class IslandController {
                 NSApp.activate(ignoringOtherApps: true)
                 panel.makeKeyAndOrderFront(nil)
                 model.composeFocusTick += 1
+            } else if showPrompt {
+                panel.allowsKeyFocus = true
+                panel.makeKeyAndOrderFront(nil)
             } else {
                 panel.orderFrontRegardless()
             }
+            self.relayout(animated: false)
         }
 
         if needsCanvasGrow && animated {
@@ -860,13 +942,22 @@ public final class IslandController {
         }
     }
 
-    public func closeCompose() {
+    public func closeCompose(dismissViewedFinished: Bool = false) {
         guard let panel, let model, model.isComposing else { return }
         guard !forcedCompose else { return }
         composeRevealTimer?.invalidate()
         composeRevealTimer = nil
         canvasShrinkTimer?.invalidate()
         canvasShrinkTimer = nil
+
+        let wasPrompt = model.composeShowsPrompt
+        let viewedFinishedID: String? = {
+            guard dismissViewedFinished, wasPrompt, let item = activePromptItem(), item.kind == .agentFinished else { return nil }
+            return item.id
+        }()
+        if wasPrompt {
+            suppressPromptHoverUntilExit = true
+        }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         model.lastTransitionWasClose = true
@@ -880,11 +971,16 @@ public final class IslandController {
             model.isComposing = false
         }
 
+        if let viewedFinishedID {
+            state?.dismissPrompt(viewedFinishedID)
+        }
+
         let settleDelay = reduceMotion ? 0.24 : 0.48
         canvasShrinkTimer = Timer.scheduledTimer(withTimeInterval: settleDelay, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let model = self.model, !model.isComposing, !model.isHovered else { return }
                 model.bubblesExiting = false
+                model.composeShowsPrompt = false
                 model.isPointerOver = false
                 model.canvasMode = self.desiredRestCanvasMode()
                 self.relayout(animated: false)
@@ -895,7 +991,6 @@ public final class IslandController {
     private func desiredRestCanvasMode() -> DropCanvasMode {
         guard let state else { return .compact }
         if state.showsOnboarding { return .onboarding }
-        if !state.prompts.isEmpty && model?.isPromptExpanded == true { return .prompt }
         if !state.prompts.isEmpty { return .compact }
         if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nudge }
         return .compact
@@ -919,55 +1014,18 @@ public final class IslandController {
     private func handleEscape() {
         guard let model else { return }
         if model.isComposing && !forcedCompose {
-            closeCompose()
-        } else if model.isPromptExpanded && !forcedPromptExpanded {
-            collapsePrompt()
+            closeCompose(dismissViewedFinished: false)
         }
     }
 
-    private func expandPrompt(pinned: Bool) {
-        promptHoverExpandTimer?.invalidate()
-        promptHoverExpandTimer = nil
-        guard let model, let state, !state.prompts.isEmpty, !model.isOrb, !state.showsOnboarding, !model.isComposing else { return }
-        hoverOpenTimer?.invalidate()
-        hoverOpenTimer = nil
-        hoverCloseTimer?.invalidate()
-        hoverCloseTimer = nil
-        canvasShrinkTimer?.invalidate()
-        canvasShrinkTimer = nil
-
+    private func activePromptItem() -> IslandPromptItem? {
+        guard let state, let model, !state.prompts.isEmpty else { return nil }
         let idx = min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
-        model.selectedPromptIndex = idx
-        state.markPromptInteracted(state.prompts[idx].id)
-        cancelNoticeGlance()
-
-        model.isHovered = false
-        model.hoverIconsShown = false
-        model.hoveredAction = nil
-        model.visibleTooltipAction = nil
-        model.canvasMode = .prompt
-        if !model.isPromptExpanded {
-            model.measuredPromptHeight = max(model.measuredPromptHeight, 260)
-        }
-
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.composeOpenSpring) {
-            model.isPromptExpanded = true
-        }
-        if pinned {
-            pinPromptForInput()
-        } else if let panel {
-            panel.allowsKeyFocus = true
-            panel.makeKeyAndOrderFront(nil)
-        }
-        relayout(animated: false)
+        return state.prompts[idx]
     }
 
-    private func pinPromptForInput() {
-        guard let panel, let model, model.isPromptExpanded else { return }
-        if !model.isPromptPinned {
-            model.isPromptPinned = true
-        }
+    private func focusComposePanel() {
+        guard let panel, let model, model.isComposing else { return }
         if !panel.allowsKeyFocus || !panel.isKeyWindow {
             panel.allowsKeyFocus = true
             NSApp.activate(ignoringOtherApps: true)
@@ -975,35 +1033,39 @@ public final class IslandController {
         }
     }
 
-    private func collapsePrompt(dismissViewed: Bool = false) {
-        guard let panel, let model, model.isPromptExpanded, !forcedPromptExpanded else { return }
-        promptHoverExpandTimer?.invalidate()
-        promptHoverExpandTimer = nil
-        suppressPromptHoverUntilExit = true
-
-        let viewedID: String? = {
-            guard dismissViewed, let state, !state.prompts.isEmpty else { return nil }
-            let idx = min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
-            return state.prompts[idx].id
-        }()
-
-        model.isPromptPinned = false
-        panel.allowsKeyFocus = false
-        panel.resignKey()
+    private func stepPromptBack() {
+        guard let model, model.promptStepIndex > 0 else { return }
+        IslandHaptics.play(.optionSelected)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.composeCloseSpring) {
-            model.isPromptExpanded = false
+        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+            model.selectPromptStep(model.promptStepIndex - 1)
         }
-        if let viewedID {
-            state?.dismissPrompt(viewedID)
-        }
-        model.canvasMode = desiredRestCanvasMode()
         relayout(animated: false)
+    }
+
+    private func stepPromptNext() {
+        guard let model, let item = activePromptItem(), item.isQuestion, !item.questions.isEmpty else { return }
+        let next = min(item.questions.count, model.promptStepIndex + 1)
+        guard next != model.promptStepIndex else { return }
+        IslandHaptics.play(.optionSelected)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+            model.selectPromptStep(next)
+        }
+        relayout(animated: false)
+    }
+
+    private func submitActivePrompt() {
+        guard let state, let model, let item = activePromptItem(), model.canSubmitPrompt(item) else { return }
+        IslandHaptics.play(.optionSelected)
+        let submission = model.buildPromptSubmission(for: item)
+        model.resetPromptDrafts(for: nil)
+        state.submitPrompt(submission)
     }
 
     private func triggerNoticeGlance() {
         guard let model, let state,
-              !model.isPromptExpanded, !model.isComposing, !model.isHovered, !model.isOrb,
+              !model.isComposing, !model.isHovered, !model.isOrb,
               state.phase == .idle, !state.showsOnboarding,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         noticeGlanceTask?.cancel()
@@ -1029,7 +1091,7 @@ public final class IslandController {
 
     private func canContinueNoticeGlance() -> Bool {
         guard let model, let state else { return false }
-        return !state.prompts.isEmpty && !model.isPromptExpanded && !model.isComposing && !model.isHovered && !model.isOrb && state.phase == .idle
+        return !state.prompts.isEmpty && !model.isComposing && !model.isHovered && !model.isOrb && state.phase == .idle
     }
 
     private func cancelNoticeGlance() {
@@ -1043,8 +1105,13 @@ public final class IslandController {
     private func selectPromptIndex(_ index: Int) {
         guard let model, let state, !state.prompts.isEmpty else { return }
         let clamped = min(max(0, index), state.prompts.count - 1)
+        guard clamped != model.selectedPromptIndex else { return }
+        IslandHaptics.play(.optionSelected)
         model.selectedPromptIndex = clamped
-        state.markPromptInteracted(state.prompts[clamped].id)
+        let item = state.prompts[clamped]
+        model.resetPromptDrafts(for: item.id)
+        state.markPromptInteracted(item.id)
+        relayout(animated: false)
     }
 
     private func bindState(_ state: AppState, model: IslandModel) {
@@ -1065,8 +1132,8 @@ public final class IslandController {
             state.$localLoadingSince.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredOnboardingHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredComposerHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            model.$measuredPromptHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            model.$isPromptExpanded.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
+            model.$measuredBubbleStackHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.$composeShowsPrompt.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
         ]
         Publishers.MergeMany(triggers)
             .receive(on: RunLoop.main)
@@ -1084,21 +1151,23 @@ public final class IslandController {
                         self.promptHoverExpandTimer?.invalidate()
                         self.promptHoverExpandTimer = nil
                         self.suppressPromptHoverUntilExit = false
-                        self.forcedPromptExpanded = false
-                        if model.isPromptExpanded || model.isPromptPinned {
-                            model.isPromptExpanded = false
-                            model.isPromptPinned = false
-                            if !model.isComposing {
-                                self.panel?.allowsKeyFocus = false
-                                self.panel?.resignKey()
-                            }
-                        }
                         model.selectedPromptIndex = 0
+                        if model.isComposing && model.composeShowsPrompt && !self.forcedCompose {
+                            self.closeCompose(dismissViewedFinished: false)
+                        } else if model.composeShowsPrompt {
+                            model.composeShowsPrompt = false
+                        }
                     } else {
                         if model.selectedPromptIndex >= prompts.count {
                             model.selectedPromptIndex = prompts.count - 1
                         }
+                        if model.composeShowsPrompt,
+                           let active = self.activePromptItem(),
+                           model.activePromptDraftID != active.id {
+                            model.resetPromptDrafts(for: active.id)
+                        }
                         if !arrived.isEmpty {
+                            IslandHaptics.play(.notificationArrived)
                             self.triggerNoticeGlance()
                         }
                     }
@@ -1183,11 +1252,7 @@ public final class IslandController {
             guard let self else { return event }
             if event.keyCode == 53 {
                 if let model = self.model, model.isComposing, !self.forcedCompose {
-                    self.closeCompose()
-                    return nil
-                }
-                if let model = self.model, model.isPromptExpanded, !self.forcedPromptExpanded {
-                    self.collapsePrompt()
+                    self.closeCompose(dismissViewedFinished: false)
                     return nil
                 }
                 if self.hoop.isActive {
@@ -1195,30 +1260,69 @@ public final class IslandController {
                     return nil
                 }
             }
-            if let model = self.model, model.isPromptExpanded, let state = self.state, !state.prompts.isEmpty {
+            if let model = self.model, model.isComposing, model.composeShowsPrompt,
+               let item = self.activePromptItem() {
                 let editingView = self.panel?.firstResponder as? NSTextView
                 let hasTypedText = !(editingView?.string.isEmpty ?? true)
                 let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if mods.isEmpty {
+                    let hasQuestions = item.isQuestion && !item.questions.isEmpty
+                    let activeQuestion: PromptQuestion? = (hasQuestions && model.promptStepIndex >= 0 && model.promptStepIndex < item.questions.count)
+                        ? item.questions[model.promptStepIndex]
+                        : nil
                     switch event.keyCode {
                     case 126:
-                        model.promptKeyEvent = PromptKeyEvent(action: .up)
-                        return nil
+                        if let q = activeQuestion, !q.options.isEmpty {
+                            let next = (model.promptHighlightedOption - 1 + q.options.count) % q.options.count
+                            model.promptKeyboardNavigating = true
+                            model.promptHighlightedOption = next
+                            model.promptLastHapticKey = "\(q.id)::\(q.options[next].id)"
+                            IslandHaptics.play(.optionStepped)
+                            return nil
+                        }
                     case 125:
-                        model.promptKeyEvent = PromptKeyEvent(action: .down)
-                        return nil
+                        if let q = activeQuestion, !q.options.isEmpty {
+                            let next = (model.promptHighlightedOption + 1) % q.options.count
+                            model.promptKeyboardNavigating = true
+                            model.promptHighlightedOption = next
+                            model.promptLastHapticKey = "\(q.id)::\(q.options[next].id)"
+                            IslandHaptics.play(.optionStepped)
+                            return nil
+                        }
                     case 123 where !hasTypedText:
-                        model.promptKeyEvent = PromptKeyEvent(action: .left)
-                        return nil
+                        if hasQuestions && model.promptStepIndex > 0 {
+                            self.stepPromptBack()
+                            return nil
+                        }
                     case 124 where !hasTypedText:
-                        model.promptKeyEvent = PromptKeyEvent(action: .right)
-                        return nil
+                        if hasQuestions && model.promptStepIndex < item.questions.count {
+                            self.stepPromptNext()
+                            return nil
+                        }
                     case 49 where editingView == nil:
-                        model.promptKeyEvent = PromptKeyEvent(action: .toggle)
-                        return nil
+                        if let q = activeQuestion, !q.options.isEmpty {
+                            let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
+                            model.toggleOption(q.options[idx].label, in: q)
+                            IslandHaptics.play(.optionSelected)
+                            return nil
+                        }
                     case 36 where !hasTypedText, 76 where !hasTypedText:
-                        model.promptKeyEvent = PromptKeyEvent(action: .confirm)
-                        return nil
+                        if let q = activeQuestion {
+                            if !q.options.isEmpty && !model.isQuestionAnswered(q.id) {
+                                let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
+                                model.toggleOption(q.options[idx].label, in: q)
+                                IslandHaptics.play(.optionSelected)
+                                if !q.multiSelect {
+                                    self.stepPromptNext()
+                                }
+                            } else {
+                                self.stepPromptNext()
+                            }
+                            return nil
+                        } else if model.canSubmitPrompt(item) {
+                            self.submitActivePrompt()
+                            return nil
+                        }
                     default:
                         break
                     }
@@ -1233,9 +1337,7 @@ public final class IslandController {
         let mouse = NSEvent.mouseLocation
         guard !panel.frame.contains(mouse) else { return }
         if model.isComposing && !forcedCompose {
-            closeCompose()
-        } else if model.isPromptExpanded && !forcedPromptExpanded {
-            collapsePrompt(dismissViewed: true)
+            closeCompose(dismissViewedFinished: true)
         }
     }
 
@@ -1267,7 +1369,7 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let panel, let state, let model, !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !model.isPromptExpanded, !hoop.isActive,
+        guard let panel, let state, let model, !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !hoop.isActive,
               !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
@@ -1492,14 +1594,6 @@ public final class IslandController {
             refreshDockFloor()
         }
         guard let panel, let model, let state, !model.isOrb, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
-        if model.isPromptExpanded {
-            let insidePanel = panel.frame.insetBy(dx: -10, dy: -10).contains(mouse)
-            if model.isPointerOver != insidePanel {
-                model.isPointerOver = insidePanel
-                updateVisibility()
-            }
-            return
-        }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
@@ -1517,7 +1611,7 @@ public final class IslandController {
                 if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
-                            self?.expandPrompt(pinned: false)
+                            self?.openCompose(animated: true, focus: false, forPrompt: true)
                         }
                     }
                 }
@@ -1634,13 +1728,7 @@ public final class IslandController {
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.contains(NSEvent.mouseLocation) else { return }
         if !state.prompts.isEmpty {
-            if model.isPromptExpanded {
-                if !forcedPromptExpanded {
-                    collapsePrompt()
-                }
-            } else {
-                expandPrompt(pinned: true)
-            }
+            openCompose(animated: true, focus: true, forPrompt: true)
             return
         }
         hoverOpenTimer?.invalidate()
@@ -1701,12 +1789,10 @@ public final class IslandController {
         model.hoveredAction = nil
         model.visibleTooltipAction = nil
         model.isComposing = false
+        model.composeShowsPrompt = false
         model.composeContentShown = false
         model.bubblesVisible = false
         model.bubblesExiting = false
-        model.isPromptExpanded = false
-        model.isPromptPinned = false
-        forcedPromptExpanded = false
         model.isPointerOver = true
         if model.travel != nil {
             settleTravel()
@@ -1829,12 +1915,10 @@ public final class IslandController {
         model.hoveredAction = nil
         model.visibleTooltipAction = nil
         model.isComposing = false
+        model.composeShowsPrompt = false
         model.composeContentShown = false
         model.bubblesVisible = false
         model.bubblesExiting = false
-        model.isPromptExpanded = false
-        model.isPromptPinned = false
-        forcedPromptExpanded = false
         model.isDragging = false
         model.isFlying = true
         model.isPointerOver = false
@@ -2025,7 +2109,7 @@ public final class IslandController {
     private func updateVisibility() {
         guard let panel, let state, let model else { return }
         let hidden = state.fullScreenVideo && state.phase == .idle && desiredRestCanvasMode() == .compact
-            && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isPromptExpanded && !model.isOrb
+            && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isOrb
         let alpha: CGFloat = hidden ? 0 : 1
         guard panel.alphaValue != alpha else { return }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = alpha }

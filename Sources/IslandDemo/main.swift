@@ -37,6 +37,7 @@ private struct DemoOptions {
     var agentQuestion = false
     var agentLongQuestion = false
     var agentFinished = false
+    var agentShortFinished = false
     var localLoading = false
     var micClosed = false
     var cursor = false
@@ -59,7 +60,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -151,6 +152,8 @@ private struct DemoOptions {
                 opts.agentLongQuestion = true
             case "--agent-finished":
                 opts.agentFinished = true
+            case "--agent-short-finished":
+                opts.agentShortFinished = true
             case "--local-loading":
                 opts.localLoading = true
             case "--mic-closed":
@@ -453,8 +456,24 @@ MainActor.assumeIsolated {
         sessionTitle: "Release build",
         cwd: "/Users/kristianvastveit/projects/FRIDAY",
         surface: "mac",
-        preview: "Finished: Updated IslandPromptView and verified IslandDemo build",
-        summary: "Built the prompt preview bubble and expandable interactive card in FridayUI. All three IslandDemo flags compile with zero warnings and preserve notch wing alignment across light and dark glass."
+        preview: "Mac app relaunched, push live, iOS build 266 on TestFlight",
+        summary: """
+        - Mac app is fixed and relaunched with accurate idle detection.
+        - Gateway push notifications are live on Cloud Run.
+        - iOS build 266 is uploaded to TestFlight with Push enabled.
+        """
+    )
+
+    let sampleShortFinishedItem = IslandPromptItem(
+        id: "demo-fin-short",
+        kind: .agentFinished,
+        agent: "omo",
+        sessionID: "sess-ios-ship",
+        sessionTitle: "iOS deploy",
+        cwd: "/Users/kristianvastveit/projects/FRIDAY",
+        surface: "mac",
+        preview: "iOS build 266 is uploaded to TestFlight.",
+        summary: "iOS build 266 is uploaded to TestFlight."
     )
 
     let longQuestionItem = IslandPromptItem(
@@ -509,6 +528,8 @@ MainActor.assumeIsolated {
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
     } else if options.agentLongQuestion {
         state.prompts = [longQuestionItem]
+    } else if options.agentShortFinished {
+        state.prompts = [sampleShortFinishedItem]
     } else if options.agentFinished {
         state.prompts = [sampleFinishedItem]
     } else if options.agentNotice {
@@ -666,7 +687,7 @@ MainActor.assumeIsolated {
             fflush(stdout)
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
-        } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished {
+        } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished || options.agentShortFinished {
             IslandController.shared.setForcedPromptExpanded(true)
         } else if options.agentNotice {
             IslandController.shared.setForcedPromptExpanded(false)
