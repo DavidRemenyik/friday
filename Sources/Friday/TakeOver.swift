@@ -149,10 +149,14 @@ final class TakeOver {
         guard Provider.shared.canUseComputerUse else {
             return ["error": Provider.shared.usesLocal
                 ? "Screen control take-over is not available in local mode."
-                : "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
+                : "Screen control take-over requires Friday Cloud, an OpenAI key or a Gemini API key in Account settings."]
         }
+        let driver = Self.driverModel
+        let tools = Self.tools(openAI: Provider.shared.usesOpenAIDrive)
+        let openAI = Provider.shared.usesOpenAIDrive
         guard var shot = await desk.capture(1440, 0.7) else { return ["error": "I can't see the screen right now."] }
-        var contents: [JSON] = [["role": "user", "parts": [["text": "Goal: \(goal)"], Self.image(shot)]]]
+        var size = Self.pixels(shot)
+        var contents: [JSON] = [["role": "user", "parts": [["text": "Goal: \(goal)" + (openAI ? "\nThe screenshot is \(Int(size.width))x\(Int(size.height)) pixels." : "")], Self.image(shot)]]]
         let began = Date()
         var summary = ""
         var reached = false
@@ -162,10 +166,10 @@ final class TakeOver {
             if let stopped { ending = stopped; break }
             let reply: JSON
             do {
-                reply = try await Vertex.generate(model: Config.workerModel, body: [
-                    "systemInstruction": ["parts": [["text": Self.instruction]]],
+                reply = try await Vertex.generate(model: driver, body: [
+                    "systemInstruction": ["parts": [["text": Self.instruction(openAI: openAI)]]],
                     "contents": contents,
-                    "tools": Self.tools,
+                    "tools": tools,
                 ])
             } catch {
                 ending = error.localizedDescription
@@ -181,7 +185,8 @@ final class TakeOver {
             contents.append(turn)
             var results: [JSON] = []
             for call in calls {
-                let name = (call["name"] as? String) ?? "", arguments = (call["args"] as? JSON) ?? [:]
+                let name = (call["name"] as? String) ?? "", given = (call["args"] as? JSON) ?? [:]
+                let arguments = openAI ? Self.normalized(given, size) : given
                 if name == "finish" {
                     summary = (arguments["summary"] as? String) ?? ""
                     reached = (arguments["reached"] as? Bool) ?? false
@@ -207,10 +212,11 @@ final class TakeOver {
                     actions += 1
                     acted(actions)
                     await desk.settle()
-                    if let fresh = await desk.capture(1440, 0.7) { shot = fresh }
+                    if let fresh = await desk.capture(1440, 0.7) { shot = fresh; size = Self.pixels(fresh) }
                     picture = shot
                 }
                 result["url"] = "desktop"
+                if openAI, name != "zoom" { result["screenshot_size"] = "\(Int(size.width))x\(Int(size.height)) pixels" }
                 var response: JSON = ["name": name, "response": result]
                 if let id = call["id"] { response["id"] = id }
                 if let picture { response["parts"] = [Self.image(picture)] }
@@ -341,13 +347,14 @@ final class TakeOver {
             print("aim: \(URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent.prefix(30)): \(picture.width)x\(picture.height), \(lines.count) text lines, \(targets.count) targets")
             for target in targets {
                 let began = Date()
-                let reply = try? await Vertex.generate(model: Config.workerModel, body: [
-                    "contents": [["role": "user", "parts": [["text": "Click the text \"\(target.text)\"."], image(jpeg)]]],
-                    "tools": [["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]]],
+                let reply = try? await Vertex.generate(model: driverModel, body: [
+                    "systemInstruction": ["parts": [["text": instruction(openAI: Provider.shared.usesOpenAIDrive)]]],
+                    "contents": [["role": "user", "parts": [["text": "Click the text \"\(target.text)\"." + aimSize(jpeg)], image(jpeg)]]],
+                    "tools": aimTools,
                 ])
                 seconds += Date().timeIntervalSince(began)
                 asked += 1
-                let arguments = (((reply.flatMap(Vertex.content)?["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }.first?["args"] as? JSON) ?? [:]
+                let arguments = aimArguments((((reply.flatMap(Vertex.content)?["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }.first?["args"] as? JSON) ?? [:], jpeg)
                 guard let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue else {
                     print("aim: \"\(target.text)\": no click")
                     continue
@@ -403,13 +410,14 @@ final class TakeOver {
         var hits = 0, near = 0, total = 0.0
         for target in targets {
             let began = Date()
-            let reply = try? await Vertex.generate(model: Config.workerModel, body: [
-                "contents": [["role": "user", "parts": [["text": "Click the \(target.role) named \"\(target.name)\" in the app \(front.localizedName ?? "")."], image(shot)]]],
-                "tools": [["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]]],
+            let reply = try? await Vertex.generate(model: driverModel, body: [
+                "systemInstruction": ["parts": [["text": instruction(openAI: Provider.shared.usesOpenAIDrive)]]],
+                "contents": [["role": "user", "parts": [["text": "Click the \(target.role) named \"\(target.name)\" in the app \(front.localizedName ?? "")." + aimSize(shot)], image(shot)]]],
+                "tools": aimTools,
             ])
             total += Date().timeIntervalSince(began)
             let call = ((reply.flatMap(Vertex.content)?["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }.first
-            let arguments = (call?["args"] as? JSON) ?? [:]
+            let arguments = aimArguments((call?["args"] as? JSON) ?? [:], shot)
             guard let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue else {
                 print("aim: \(target.role) \(target.name): no click (\(call?["name"] ?? "no call"))")
                 continue
@@ -449,8 +457,75 @@ final class TakeOver {
 
     private static let quick: JSON = ["thinkingConfig": ["thinkingLevel": "LOW"]]
 
-    private static let tools: [JSON] = [
-        ["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]],
+    private static var driverModel: String {
+        Provider.shared.usesOpenAIDrive ? (ProcessInfo.processInfo.environment["FRIDAY_DRIVE_MODEL"] ?? Provider.openAIDriveModel) : Config.workerModel
+    }
+
+    static func pixels(_ jpeg: Data) -> CGSize {
+        guard let rep = NSBitmapImageRep(data: jpeg) else { return CGSize(width: 1000, height: 1000) }
+        return CGSize(width: max(1, rep.pixelsWide), height: max(1, rep.pixelsHigh))
+    }
+
+    static func normalized(_ arguments: JSON, _ size: CGSize) -> JSON {
+        var result = arguments
+        for (key, value) in arguments {
+            guard let number = (value as? NSNumber)?.doubleValue else { continue }
+            if ["x", "start_x", "end_x", "x1", "x2"].contains(key) { result[key] = number / size.width * 1000 }
+            if ["y", "start_y", "end_y", "y1", "y2"].contains(key) { result[key] = number / size.height * 1000 }
+        }
+        return result
+    }
+
+    private static func aimSize(_ jpeg: Data) -> String {
+        guard Provider.shared.usesOpenAIDrive else { return "" }
+        let size = pixels(jpeg)
+        return " The screenshot is \(Int(size.width))x\(Int(size.height)) pixels."
+    }
+
+    private static func aimArguments(_ arguments: JSON, _ jpeg: Data) -> JSON {
+        Provider.shared.usesOpenAIDrive ? normalized(arguments, pixels(jpeg)) : arguments
+    }
+
+    private static var aimTools: [JSON] {
+        Provider.shared.usesOpenAIDrive ? [["functionDeclarations": actionDeclarations]] : [["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]]]
+    }
+
+    private static func tools(openAI: Bool) -> [JSON] {
+        let custom = (extraTools.first?["functionDeclarations"] as? [JSON]) ?? []
+        return openAI ? [["functionDeclarations": actionDeclarations + custom]] : [["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]]] + extraTools
+    }
+
+    private static func point(_ what: String) -> JSON {
+        ["x": ["type": "NUMBER", "description": "Pixels from the left edge of the screenshot\(what)"],
+         "y": ["type": "NUMBER", "description": "Pixels from the top edge of the screenshot\(what)"]]
+    }
+
+    private static let intent: JSON = ["intent": ["type": "STRING", "description": "A few words on what this action is for"]]
+
+    private static func action(_ name: String, _ description: String, _ properties: JSON, _ required: [String]) -> JSON {
+        ["name": name, "description": description,
+         "parameters": ["type": "OBJECT", "properties": properties.merging(intent) { $1 }, "required": required]]
+    }
+
+    private static let actionDeclarations: [JSON] = [
+        action("click", "Left-click a point.", point(""), ["x", "y"]),
+        action("double_click", "Double-click a point.", point(""), ["x", "y"]),
+        action("right_click", "Right-click a point.", point(""), ["x", "y"]),
+        action("move", "Move the pointer to a point without clicking.", point(""), ["x", "y"]),
+        action("drag_and_drop", "Drag from one point to another.",
+               ["start_x": ["type": "NUMBER"], "start_y": ["type": "NUMBER"], "end_x": ["type": "NUMBER"], "end_y": ["type": "NUMBER"]],
+               ["start_x", "start_y", "end_x", "end_y"]),
+        action("type", "Type text into the focused field.",
+               ["text": ["type": "STRING"], "press_enter": ["type": "BOOLEAN", "description": "Press return after typing"]], ["text"]),
+        action("hotkey", "Press a key or key combination, for example [\"cmd\", \"l\"].",
+               ["keys": ["type": "ARRAY", "items": ["type": "STRING"]]], ["keys"]),
+        action("scroll", "Scroll at a point.",
+               point("").merging(["direction": ["type": "STRING", "enum": ["up", "down", "left", "right"]],
+                                  "magnitude_in_wheel_clicks": ["type": "NUMBER"]]) { $1 }, ["x", "y", "direction"]),
+        action("wait", "Wait for the screen to change.", ["seconds": ["type": "NUMBER"]], []),
+    ]
+
+    private static let extraTools: [JSON] = [
         ["functionDeclarations": [
             ["name": "zoom", "description": "Look closer at one part of the screen before acting on a small or crowded target. Returns that region enlarged.",
              "parameters": ["type": "OBJECT", "properties": ["x1": ["type": "NUMBER"], "y1": ["type": "NUMBER"], "x2": ["type": "NUMBER"], "y2": ["type": "NUMBER"]],
@@ -460,6 +535,12 @@ final class TakeOver {
                                                                "reached": ["type": "BOOLEAN"]], "required": ["summary", "reached"]]],
         ]],
     ]
+
+    private static func instruction(openAI: Bool) -> String {
+        guard openAI else { return instruction }
+        return instruction.replacingOccurrences(of: "Coordinates run from 0 to 1000 from the left and the top of the screenshot.",
+                                                with: "Coordinates are pixels of the latest full screenshot, counted from its top-left corner; its size is given with it. Zoom takes the same pixel coordinates.")
+    }
 
     private static let instruction = """
         You drive this Mac for its user toward one goal, one action at a time. After every action you get a fresh screenshot; act only on what it shows.
