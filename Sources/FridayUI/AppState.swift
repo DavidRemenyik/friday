@@ -74,6 +74,124 @@ public struct OnboardingItem: Identifiable, Equatable, Sendable {
     }
 }
 
+public enum PromptKind: String, Codable, Equatable, Sendable {
+    case agentQuestion
+    case agentFinished
+    case fridayQuestion
+}
+
+public enum PromptReplyMode: String, Codable, Equatable, Sendable {
+    case direct
+    case askFriday
+}
+
+public struct PromptOption: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { label }
+    public let label: String
+    public let description: String
+
+    public init(label: String, description: String = "") {
+        self.label = label
+        self.description = description
+    }
+}
+
+public struct PromptQuestion: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let header: String
+    public let question: String
+    public let options: [PromptOption]
+    public let multiSelect: Bool
+
+    public init(id: String, header: String, question: String, options: [PromptOption], multiSelect: Bool = false) {
+        self.id = id
+        self.header = header
+        self.question = question
+        self.options = options
+        self.multiSelect = multiSelect
+    }
+}
+
+public struct PromptAnswer: Codable, Equatable, Sendable {
+    public var selected: [String]
+    public var text: String
+
+    public init(selected: [String] = [], text: String = "") {
+        self.selected = selected
+        self.text = text
+    }
+}
+
+public struct IslandPromptItem: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public let kind: PromptKind
+    public let agent: String
+    public let sessionID: String
+    public let sessionTitle: String
+    public let cwd: String
+    public let surface: String
+    public let preview: String
+    public let summary: String
+    public let questions: [PromptQuestion]
+    public let createdAt: Date
+
+    public init(
+        id: String,
+        kind: PromptKind,
+        agent: String,
+        sessionID: String = "",
+        sessionTitle: String = "",
+        cwd: String = "",
+        surface: String = "",
+        preview: String,
+        summary: String,
+        questions: [PromptQuestion] = [],
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.agent = agent
+        self.sessionID = sessionID
+        self.sessionTitle = sessionTitle
+        self.cwd = cwd
+        self.surface = surface
+        self.preview = preview
+        self.summary = summary
+        self.questions = questions
+        self.createdAt = createdAt
+    }
+
+    public var isQuestion: Bool {
+        kind == .agentQuestion || kind == .fridayQuestion
+    }
+
+    public var allowsAskFridayToggle: Bool {
+        kind == .agentQuestion || kind == .agentFinished
+    }
+
+    public var sourceLabel: String {
+        if kind == .fridayQuestion { return "Friday" }
+        let project = cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent
+        if !project.isEmpty { return "\(agent) · \(project)" }
+        if !sessionTitle.isEmpty { return "\(agent) · \(sessionTitle)" }
+        return agent
+    }
+}
+
+public struct PromptSubmission: Equatable, Sendable {
+    public let itemID: String
+    public let mode: PromptReplyMode
+    public let answers: [String: PromptAnswer]
+    public let text: String
+
+    public init(itemID: String, mode: PromptReplyMode, answers: [String: PromptAnswer] = [:], text: String = "") {
+        self.itemID = itemID
+        self.mode = mode
+        self.answers = answers
+        self.text = text
+    }
+}
+
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -108,6 +226,8 @@ public final class AppState: ObservableObject {
     @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
+    /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
+    @Published public var prompts: [IslandPromptItem] = []
     /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
     @Published public var fullScreenVideo = false
 
@@ -138,6 +258,9 @@ public final class AppState: ObservableObject {
     public var toggleTodo: (String) -> Void = { _ in }
     public var addTodo: (String) -> Void = { _ in }
     public var editTodo: (String, String) -> Void = { _, _ in }
+    public var submitPrompt: (PromptSubmission) -> Void = { _ in }
+    public var dismissPrompt: (String) -> Void = { _ in }
+    public var markPromptInteracted: (String) -> Void = { _ in }
 
     public init() {}
 }

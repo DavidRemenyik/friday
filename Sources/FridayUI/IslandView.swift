@@ -15,6 +15,13 @@ private struct ComposerHeightKey: PreferenceKey {
     }
 }
 
+private struct PromptHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private extension DropAction {
     var tooltipTitle: String {
         switch self {
@@ -51,6 +58,11 @@ struct IslandRootView: View {
     let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
+    let onPromptPreviewHover: (Bool) -> Void
+    let onPromptExpand: () -> Void
+    let onPromptPin: () -> Void
+    let onPromptCollapse: () -> Void
+    let onPromptSelectIndex: (Int) -> Void
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -78,6 +90,20 @@ struct IslandRootView: View {
         !trimmedNudge.isEmpty
     }
 
+    private var activePromptIndex: Int {
+        guard !state.prompts.isEmpty else { return 0 }
+        return min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
+    }
+
+    private var activePrompt: IslandPromptItem? {
+        guard !state.prompts.isEmpty else { return nil }
+        return state.prompts[activePromptIndex]
+    }
+
+    private var showsPromptOverlay: Bool {
+        activePrompt != nil && model.canvasMode == .prompt && !model.isComposing && !model.isHovered && !state.showsOnboarding && !model.isOrb
+    }
+
     private var trimmedError: String {
         state.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -98,7 +124,7 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying,
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isPromptExpanded || model.isFlying,
             cheer: state.onboardingCheer || model.throwCheer
         )
     }
@@ -127,6 +153,9 @@ struct IslandRootView: View {
     private var accentColor: Color {
         if state.phase != .idle {
             return palette.accent(for: state.phase, micClosed: state.micClosed)
+        }
+        if let prompt = activePrompt {
+            return PromptVisualTokens.dotColor(for: prompt, palette: palette)
         }
         if hasNudge {
             return palette.accentNudge
@@ -174,7 +203,7 @@ struct IslandRootView: View {
         if model.placement.edge == .bottom {
             return .bottom
         }
-        let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge
+        let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge || model.canvasMode == .prompt
             ? layout.stackUp
             : layout.hoverGrowsUp
         if model.placement.edge == .right {
@@ -184,7 +213,7 @@ struct IslandRootView: View {
     }
 
     private var dropEdgePadding: EdgeInsets {
-        if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge) {
+        if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge || model.canvasMode == .prompt) {
             let pad: CGFloat = model.canvasMode == .hover ? 12 : (model.canvasMode == .compose ? 6 : 4)
             let anchorBottom = model.canvasMode == .hover ? layout.hoverGrowsUp : layout.stackUp
             return anchorBottom
@@ -209,10 +238,18 @@ struct IslandRootView: View {
                     .onTapGesture {
                         onCloseCompose()
                     }
+            } else if showsPromptOverlay && model.isPromptExpanded {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onPromptCollapse()
+                    }
             }
 
             if showsBubbleStack {
                 bubbleStackOverlay
+            } else if showsPromptOverlay, let prompt = activePrompt {
+                promptOverlay(for: prompt)
             }
 
             ZStack(alignment: dropContainerAlignment) {
@@ -508,6 +545,95 @@ struct IslandRootView: View {
         }
         .frame(width: layout.bubbleColumnWidth + 36, height: stackHeight)
         .offset(x: stackX, y: stackFrameY)
+    }
+
+    private func promptOverlay(for prompt: IslandPromptItem) -> some View {
+        let stackVisualW = layout.bubbleColumnWidth + 36
+        let stackX: CGFloat = {
+            if layout.isVerticalEdge {
+                return model.placement.edge == .right
+                    ? (layout.panelSize.width - stackVisualW)
+                    : 0
+            }
+            return (layout.panelSize.width - stackVisualW) * 0.5
+        }()
+
+        let stackFrameY: CGFloat = layout.stackUp
+            ? 2
+            : (layout.dropOriginInPanel.y + layout.dropHeight + IslandTheme.Spacing.bubbleStackOffset - 10)
+        let stackHeight: CGFloat = layout.stackUp
+            ? max(44, layout.dropOriginInPanel.y - IslandTheme.Spacing.bubbleStackOffset + 10)
+            : max(44, layout.panelSize.height - stackFrameY - 2)
+        let horizontalAlignment: HorizontalAlignment = layout.isVerticalEdge
+            ? (model.placement.edge == .right ? .trailing : .leading)
+            : .center
+
+        return VStack(alignment: horizontalAlignment, spacing: 0) {
+            if layout.stackUp { Spacer(minLength: 0) }
+
+            Group {
+                if model.isPromptExpanded {
+                    IslandPromptCardView(
+                        item: prompt,
+                        totalCount: state.prompts.count,
+                        currentIndex: activePromptIndex,
+                        columnWidth: layout.bubbleColumnWidth,
+                        maxHeight: layout.bubbleMaxHeight,
+                        stackUp: layout.stackUp,
+                        glassStyle: effectiveGlassStyle,
+                        glassClarity: glassClarity,
+                        reduceMotion: reduceMotion,
+                        onSelectIndex: onPromptSelectIndex,
+                        onCollapse: onPromptCollapse,
+                        onDismiss: {
+                            state.dismissPrompt(prompt.id)
+                        },
+                        onFocusInput: onPromptPin,
+                        onSubmit: { submission in
+                            state.submitPrompt(submission)
+                        }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
+                } else {
+                    IslandPromptPreviewBubble(
+                        item: prompt,
+                        totalCount: state.prompts.count,
+                        currentIndex: activePromptIndex,
+                        columnWidth: layout.bubbleColumnWidth,
+                        stackUp: layout.stackUp,
+                        glassStyle: effectiveGlassStyle,
+                        glassClarity: glassClarity,
+                        reduceMotion: reduceMotion,
+                        onHoverChanged: onPromptPreviewHover,
+                        onExpand: onPromptExpand,
+                        onDismiss: {
+                            state.dismissPrompt(prompt.id)
+                        }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: PromptHeightKey.self, value: geo.size.height)
+                }
+            )
+            .onPreferenceChange(PromptHeightKey.self) { height in
+                let measured = ceil(height)
+                if measured > 20 && abs(model.measuredPromptHeight - measured) > 1 {
+                    model.measuredPromptHeight = measured
+                    onLayoutNeeded()
+                }
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 14)
+            .padding(.horizontal, 18)
+
+            if !layout.stackUp { Spacer(minLength: 0) }
+        }
+        .frame(width: stackVisualW, height: stackHeight, alignment: layout.stackUp ? .bottom : .top)
+        .offset(x: stackX, y: stackFrameY)
+        .animation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.hoverSpring, value: model.isPromptExpanded)
     }
 
     @ViewBuilder
@@ -839,6 +965,17 @@ struct IslandRootView: View {
                                     .offset(y: 4)
                             }
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if state.phase == .idle, let prompt = activePrompt {
+                                NudgeDotView(
+                                    reduceMotion: reduceMotion,
+                                    size: 6.5,
+                                    palette: palette,
+                                    color: PromptVisualTokens.dotColor(for: prompt, palette: palette)
+                                )
+                                .offset(x: 3, y: -2)
+                            }
+                        }
 
                     if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
                         Text(trimmedError)
@@ -864,7 +1001,13 @@ struct IslandRootView: View {
     private var trailingWing: some View {
         switch state.phase {
         case .idle:
-            if hasNudge {
+            if let prompt = activePrompt {
+                NudgeDotView(
+                    reduceMotion: reduceMotion,
+                    palette: palette,
+                    color: PromptVisualTokens.dotColor(for: prompt, palette: palette)
+                )
+            } else if hasNudge {
                 NudgeDotView(reduceMotion: reduceMotion, palette: palette)
             } else if state.isLocalLoading, let since = state.localLoadingSince {
                 HStack(spacing: 3) {

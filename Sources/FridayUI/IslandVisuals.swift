@@ -4,17 +4,22 @@ struct NudgeDotView: View {
     let reduceMotion: Bool
     var size: CGFloat = IslandTheme.Size.nudgeDot
     var palette: IslandPalette = .dark
+    var color: Color? = nil
+
+    private var dotColor: Color {
+        color ?? palette.accentNudge
+    }
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { timeline in
             let pulse = reduceMotion ? 0.85 : 0.7 + 0.3 * sin(timeline.date.timeIntervalSinceReferenceDate * 2.8)
             ZStack {
                 Circle()
-                    .fill(palette.accentNudge.opacity(0.45 * pulse))
+                    .fill(dotColor.opacity(0.45 * pulse))
                     .frame(width: size + 5, height: size + 5)
                     .blur(radius: 2)
                 Circle()
-                    .fill(palette.accentNudge)
+                    .fill(dotColor)
                     .frame(width: size, height: size)
                     .overlay(
                         Circle()

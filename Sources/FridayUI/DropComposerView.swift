@@ -453,7 +453,7 @@ private struct DropPendingReplyPill: View {
     }
 }
 
-private struct DropGlassFill<S: InsettableShape>: View {
+struct DropGlassFill<S: InsettableShape>: View {
     let shape: S
     let style: GlassStyle
     let clarity: Double

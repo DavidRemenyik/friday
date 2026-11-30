@@ -33,6 +33,9 @@ private struct DemoOptions {
     var splash = false
     var today = false
     var nudge = false
+    var agentNotice = false
+    var agentQuestion = false
+    var agentFinished = false
     var localLoading = false
     var micClosed = false
     var cursor = false
@@ -40,6 +43,7 @@ private struct DemoOptions {
     var inkShot: String?
     var inkShotAfter: TimeInterval?
     var inkHidden = false
+    var shotPath: String?
     var takeOverCard: String?
     var demoThrow = false
     var demoHoop = false
@@ -54,7 +58,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -138,6 +142,12 @@ private struct DemoOptions {
                 opts.today = true
             case "--nudge":
                 opts.nudge = true
+            case "--agent-notice":
+                opts.agentNotice = true
+            case "--agent-question":
+                opts.agentQuestion = true
+            case "--agent-finished":
+                opts.agentFinished = true
             case "--local-loading":
                 opts.localLoading = true
             case "--mic-closed":
@@ -163,6 +173,11 @@ private struct DemoOptions {
                 opts.demoHoop = true
             case "--ink-hidden":
                 opts.inkHidden = true
+            case "--shot":
+                if let p = next {
+                    opts.shotPath = p
+                    i += 1
+                }
             case "--ink-shot-after":
                 opts.inkShotAfter = next.flatMap(Double.init)
                 i += 1
@@ -346,6 +361,23 @@ MainActor.assumeIsolated {
         }
     }
 
+    state.submitPrompt = { submission in
+        print("DEMO_PROMPT_SUBMIT id=\(submission.itemID) mode=\(submission.mode.rawValue) answers=\(submission.answers.count) text=\(submission.text)")
+        fflush(stdout)
+        state.prompts.removeAll { $0.id == submission.itemID }
+    }
+
+    state.dismissPrompt = { id in
+        print("DEMO_PROMPT_DISMISS id=\(id)")
+        fflush(stdout)
+        state.prompts.removeAll { $0.id == id }
+    }
+
+    state.markPromptInteracted = { id in
+        print("DEMO_PROMPT_INTERACT id=\(id)")
+        fflush(stdout)
+    }
+
     IslandController.shared.install(state: state)
 
     if let edge = options.edge {
@@ -354,6 +386,80 @@ MainActor.assumeIsolated {
 
     if options.nudge {
         state.nudge = "Gate changed to B14 for your 3:20 PM flight."
+    }
+
+    let sampleQuestionItem = IslandPromptItem(
+        id: "demo-q-1",
+        kind: .agentQuestion,
+        agent: "omo",
+        sessionID: "sess-friday-ui",
+        sessionTitle: "Island prompts",
+        cwd: "/Users/kristianvastveit/projects/FRIDAY",
+        surface: "mac",
+        preview: "Question: Which transport should relay agent events?",
+        summary: "Choosing the event channel for live agent prompt updates.",
+        questions: [
+            PromptQuestion(
+                id: "transport",
+                header: "Transport",
+                question: "Which transport should relay live agent prompts to the island?",
+                options: [
+                    PromptOption(
+                        label: "Local Unix socket",
+                        description: "Zero-config IPC in Application Support with sub-millisecond delivery."
+                    ),
+                    PromptOption(
+                        label: "Loopback HTTP + SSE",
+                        description: "Easy to inspect with curl and works across sandboxed helper tools."
+                    ),
+                    PromptOption(
+                        label: "Distributed notifications",
+                        description: "Lightweight macOS broadcast without maintaining a persistent connection."
+                    )
+                ],
+                multiSelect: false
+            ),
+            PromptQuestion(
+                id: "behaviors",
+                header: "Behaviors",
+                question: "Which prompt behaviors should be enabled by default?",
+                options: [
+                    PromptOption(
+                        label: "Hover preview expansion",
+                        description: "Expand the interactive card smoothly after a brief hover over the bubble."
+                    ),
+                    PromptOption(
+                        label: "Soundless visual dot",
+                        description: "Show an amber dot for questions and mint dot when a turn finishes."
+                    ),
+                    PromptOption(
+                        label: "Ask Friday routing",
+                        description: "Allow switching from Direct reply to Ask Friday for extra context."
+                    )
+                ],
+                multiSelect: true
+            )
+        ]
+    )
+
+    let sampleFinishedItem = IslandPromptItem(
+        id: "demo-fin-1",
+        kind: .agentFinished,
+        agent: "omo",
+        sessionID: "sess-friday-build",
+        sessionTitle: "Release build",
+        cwd: "/Users/kristianvastveit/projects/FRIDAY",
+        surface: "mac",
+        preview: "Finished: Updated IslandPromptView and verified IslandDemo build",
+        summary: "Built the prompt preview bubble and expandable interactive card in FridayUI. All three IslandDemo flags compile with zero warnings and preserve notch wing alignment across light and dark glass."
+    )
+
+    if options.agentQuestion {
+        state.prompts = [sampleQuestionItem, sampleFinishedItem]
+    } else if options.agentFinished {
+        state.prompts = [sampleFinishedItem]
+    } else if options.agentNotice {
+        state.prompts = [sampleQuestionItem, sampleFinishedItem]
     }
 
     if options.localLoading {
@@ -507,6 +613,10 @@ MainActor.assumeIsolated {
             fflush(stdout)
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
+        } else if options.agentQuestion || options.agentFinished {
+            IslandController.shared.setForcedPromptExpanded(true)
+        } else if options.agentNotice {
+            IslandController.shared.setForcedPromptExpanded(false)
         } else if options.hover {
             IslandController.shared.setForcedHover(true, action: options.hoverAction ?? .chat, showTooltip: true)
         }
@@ -587,6 +697,25 @@ MainActor.assumeIsolated {
         state.caption = initial.caption
         state.actionText = initial.actionText
         state.errorText = initial.errorText
+    }
+
+    if let shotPath = options.shotPath {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            MainActor.assumeIsolated {
+                if let win = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 10 }),
+                   let view = win.contentView {
+                    view.layoutSubtreeIfNeeded()
+                    let bounds = view.bounds
+                    if let rep = view.bitmapImageRepForCachingDisplay(in: bounds) {
+                        view.cacheDisplay(in: bounds, to: rep)
+                        if let png = rep.representation(using: .png, properties: [:]) {
+                            try? png.write(to: URL(fileURLWithPath: shotPath))
+                        }
+                    }
+                }
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
