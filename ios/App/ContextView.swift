@@ -4,6 +4,7 @@ import SwiftUI
 struct ContextView: View {
     private let service: ContextService
     @State private var tab = ContextTab.launch ?? .today
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.dismiss) private var dismiss
 
     init(account: ChatAccount) {
@@ -31,6 +32,7 @@ struct ContextView: View {
                 }
             }
         }
+        .tint(ChatTheme.mint)
     }
 
     @ToolbarContentBuilder

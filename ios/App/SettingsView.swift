@@ -53,9 +53,30 @@ struct SettingsView: View {
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage("voice") private var voice = FridayVoice.aoede.rawValue
     @AppStorage("customInstructions") private var customInstructions = ""
+    @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
+    @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @State private var confirmingSignOut = false
     @State private var path: [String] = []
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+
+    private var eyeAvatar: EyeAvatar { EyeAvatar(rawValue: avatarRaw) ?? .classic }
+    private var eyeColor: EyeColor { EyeColor(rawValue: eyeColorRaw) ?? .white }
+    private var faceMood: FaceMood { FaceMood(rawValue: moodRaw) ?? .happy }
+
+    private var moodBinding: Binding<FaceMood> {
+        Binding(
+            get: { faceMood },
+            set: { next in
+                guard next != faceMood else { return }
+                ChatHaptics.tap()
+                moodRaw = next.rawValue
+                FaceSettings.recordLocalChange(mood: next)
+                Task { await session.pushPreferences() }
+            }
+        )
+    }
 
     init(session: Session, engine: ChatEngine, onOpenContext: @escaping () -> Void, startOnArchived: Bool = false) {
         self.session = session
@@ -104,6 +125,50 @@ struct SettingsView: View {
                     }
                 } header: {
                     sectionHeader("Account")
+                }
+                .listRowBackground(ChatTheme.surfaceSubtle)
+
+                Section {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 8) {
+                            ForEach(EyeAvatar.allCases) { avatar in
+                                avatarTile(avatar)
+                            }
+                        }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Eye & app color")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(ChatTheme.inkPrimary)
+                            HStack(spacing: 0) {
+                                ForEach(EyeColor.allCases) { color in
+                                    colorSwatch(color)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Mood")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(ChatTheme.inkPrimary)
+                            Picker("Mood", selection: moodBinding) {
+                                ForEach(FaceMood.allCases) { mood in
+                                    Text(mood.label).tag(mood)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    sectionHeader("Friday Eyes")
+                } footer: {
+                    Text("Synced automatically with Friday on your Mac.")
                 }
                 .listRowBackground(ChatTheme.surfaceSubtle)
 
@@ -216,8 +281,76 @@ struct SettingsView: View {
                     path = ["archived"]
                 }
             }
+            .task {
+                #if DEBUG
+                if SampleScreen.enabled { return }
+                #endif
+                await session.syncPreferences()
+            }
         }
         .tint(ChatTheme.mint)
+    }
+
+    private func avatarTile(_ avatar: EyeAvatar) -> some View {
+        let selected = avatar == eyeAvatar
+        let accent = ChatTheme.mint(colorScheme, color: eyeColor)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button {
+            guard avatar != eyeAvatar else { return }
+            ChatHaptics.tap()
+            avatarRaw = avatar.rawValue
+            FaceSettings.recordLocalChange(avatar: avatar)
+            Task { await session.pushPreferences() }
+        } label: {
+            VStack(spacing: 5) {
+                FridayFacePreview(avatar: avatar, color: eyeColor, mood: faceMood)
+                    .frame(height: 44)
+                    .frame(maxWidth: .infinity)
+                    .background(shape.fill(ChatTheme.eyeHousing))
+                    .overlay(
+                        shape.strokeBorder(
+                            selected ? accent : ChatTheme.hairline(colorScheme, color: eyeColor),
+                            lineWidth: selected ? 2 : 0.9
+                        )
+                    )
+                Text(avatar.label)
+                    .font(.caption2.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? ChatTheme.inkPrimary : ChatTheme.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(avatar.label) eyes")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("eye-avatar-\(avatar.rawValue)")
+    }
+
+    private func colorSwatch(_ color: EyeColor) -> some View {
+        let selected = color == eyeColor
+        let accent = ChatTheme.mint(colorScheme, color: eyeColor)
+        return Button {
+            guard color != eyeColor else { return }
+            ChatHaptics.tap()
+            eyeColorRaw = color.rawValue
+            FaceSettings.recordLocalChange(color: color)
+            Task { await session.pushPreferences() }
+        } label: {
+            Circle()
+                .fill(color.color)
+                .frame(width: 26, height: 26)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.22), lineWidth: 1))
+                .padding(4)
+                .overlay(Circle().strokeBorder(selected ? accent : .clear, lineWidth: 2.2))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(color.label) eye color")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("eye-color-\(color.rawValue)")
     }
 
     private func sectionHeader(_ title: String) -> some View {

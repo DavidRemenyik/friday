@@ -84,6 +84,43 @@ final class Session: NSObject, ObservableObject, ASWebAuthenticationPresentation
         }
     }
 
+    func syncPreferences() async {
+        guard signedIn else { return }
+        let client = ContextClient(account: tokens)
+        let local = FaceSettings.current()
+        do {
+            if let remote = try await client.preferences() {
+                if remote.updated > local.updated {
+                    FaceSettings.applyRemote(remote)
+                    Settings.shared?.set(remote.color.rawValue, forKey: FaceSettings.colorKey)
+                } else if local.updated > remote.updated {
+                    let saved = try await client.savePreferences(local)
+                    FaceSettings.applyRemote(saved)
+                    Settings.shared?.set(saved.color.rawValue, forKey: FaceSettings.colorKey)
+                }
+            } else if local.updated > 0 {
+                let saved = try await client.savePreferences(local)
+                FaceSettings.applyRemote(saved)
+                Settings.shared?.set(saved.color.rawValue, forKey: FaceSettings.colorKey)
+            }
+        } catch {
+            NSLog("preferences sync failed: \(error.localizedDescription)")
+        }
+    }
+
+    func pushPreferences() async {
+        guard signedIn else { return }
+        let local = FaceSettings.current()
+        Settings.shared?.set(local.color.rawValue, forKey: FaceSettings.colorKey)
+        do {
+            let saved = try await ContextClient(account: tokens).savePreferences(local)
+            FaceSettings.applyRemote(saved)
+            Settings.shared?.set(saved.color.rawValue, forKey: FaceSettings.colorKey)
+        } catch {
+            NSLog("preferences push failed: \(error.localizedDescription)")
+        }
+    }
+
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()

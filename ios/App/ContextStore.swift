@@ -192,7 +192,7 @@ struct ContextErrorView: View {
 
 struct ContextBadge: View {
     let text: String
-    var tint: Color = .accentColor
+    var tint: Color = ChatTheme.mint
 
     var body: some View {
         Text(text.capitalized)
@@ -208,7 +208,7 @@ extension Color {
     static func contextTag(_ name: String) -> Color {
         switch name.lowercased() {
         case "person": .orange
-        case "preference": .accentColor
+        case "preference": ChatTheme.mint
         case "fact": .blue
         case "procedure": .purple
         default: .secondary

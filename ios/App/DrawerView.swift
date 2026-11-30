@@ -98,6 +98,7 @@ struct HistoryDrawerView: View {
 
     @State private var renaming: ChatSummary?
     @State private var renameText = ""
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
 
     init(engine: ChatEngine, session: Session, isOpen: Binding<Bool>, initialSearch: String = "",

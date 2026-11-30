@@ -29,7 +29,7 @@ struct TodayContextView: View {
                     ForEach(items) { item in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(item.done ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(item.done ? ChatTheme.mint : Color.secondary)
                             Text(item.text)
                                 .strikethrough(item.done)
                                 .foregroundStyle(item.done ? .secondary : .primary)
@@ -95,7 +95,7 @@ struct MemoryContextView: View {
                                 systemImage: "checkmark.circle.fill"
                             )
                             .font(.footnote)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ChatTheme.mint)
                         }
                     }
 
