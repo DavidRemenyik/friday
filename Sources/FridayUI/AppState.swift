@@ -27,7 +27,7 @@ public enum AgentPhase: String, CaseIterable, Sendable {
 }
 
 public enum DropAction: String, CaseIterable, Sendable {
-    case talk, chat, dashboard, today
+    case talk, chat, dashboard, today, local
 }
 
 public struct TodoItem: Identifiable, Equatable, Sendable {
@@ -117,6 +117,22 @@ public final class AppState: ObservableObject {
     /// Reply text is arriving, so the drop hides its working pill.
     @Published public var chatStreaming: Bool = false
     @Published public var chatAction: String = ""
+    /// True when local models are configured/available so the hover menu shows the quick toggle.
+    @Published public var localModelsAvailable: Bool = false
+    /// True when "Use local models" (incognito/local mode) is currently active.
+    @Published public var localMode: Bool = false
+    /// Non-nil while local servers or models are starting/warming into memory.
+    @Published public var localLoadingSince: Date? = nil
+    /// Short status label shown while local models are loading.
+    @Published public var localLoadingStatus: String = ""
+
+    public var isLocalLoading: Bool {
+        localMode && localLoadingSince != nil
+    }
+
+    public var visibleDropActions: [DropAction] {
+        localModelsAvailable ? DropAction.allCases : [.talk, .chat, .dashboard, .today]
+    }
 
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }

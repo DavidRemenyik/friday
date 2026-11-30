@@ -16,14 +16,14 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Feature settings files | `Capture.swift` (`capture.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
-| Model calls | `Google.swift` `enum Vertex` (`generate`, `structured`, `stream`) + `Provider.swift` | routes to Friday Cloud / custom gateway, direct Gemini API key, OpenAI, OpenRouter, Anthropic, or custom OpenAI-compatible endpoint (`provider.json` 0600); `Config.ready` / `Provider.shared.canTalk` gate features |
+| Model calls | `Google.swift` `enum Vertex` (`generate`, `structured`, `stream`) + `Provider.swift` + `LocalLLM.swift` | routes to Friday Cloud / custom gateway, direct Gemini API key, OpenAI, OpenRouter, Anthropic, custom OpenAI-compatible endpoint (`provider.json` 0600), or local MLX servers when `Provider.shared.usesLocal` (`Config.localEnabled && LocalServer.shared.ready`); `Config.ready` / `Provider.shared.canTalk` gate features; `TakeOver` is disabled in local mode |
 | Gateway / sign-in | `Account.swift` | Firebase refresh token in `account.json` (0600) under `Config.home`; see `server/AGENTS.md` |
 | Cloud context | `CloudContext.swift` | off by default (`cloudContext`); seals records with `vault.key`, pushes changes per `cloud-sync.json` to `Config.contextURL` through `Account.contextRequest`, releases the key only after verifying the attestation JWT (digests from `scripts/context-digests.txt`); contract in `.omo/plans/cloud-context.md`. `chat:<uuid>` records are written by the user's devices through the service, never by this sync, so it never seeds them into its state and never deletes them |
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
-| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; settings live in the dashboard |
+| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
 | Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
 | Entry / CLI modes | `main.swift` (`--selftest`), `MCPServer.swift` (`--mcp`) | |
 | Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |

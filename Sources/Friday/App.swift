@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
+    private var localWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
 
@@ -141,10 +142,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Chat.shared.consolidateCurrent()
         Memory.shared.flushGit()
         Connections.shared.shutdown()
+        LocalServer.shared.stop()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IslandController.shared.install(state: agent.state)
+        syncLocalState()
+        LocalServer.shared.$textUp
+            .combineLatest(LocalServer.shared.$visionUp, LocalServer.shared.$loadingSince, LocalServer.shared.$loadingStatus)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _, _, _, _ in self?.syncLocalState() }
+            .store(in: &localWatch)
+        LocalServer.shared.$ready
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncLocalState() }
+            .store(in: &localWatch)
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncLocalState() }
+            .store(in: &localWatch)
+        Task {
+            if Config.localEnabled { await LocalServer.shared.activateForLocalMode() } else { await LocalServer.shared.refresh() }
+        }
 
         let menu = NSMenu()
         menu.delegate = self
@@ -300,6 +320,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
         menu.addItem(wakeWord)
+        let incognitoTitle: String
+        if Config.localEnabled, LocalServer.shared.loadingSince != nil {
+            incognitoTitle = "Incognito Mode (Loading…)"
+        } else if Provider.shared.usesLocal {
+            incognitoTitle = "Incognito Mode (Local)"
+        } else {
+            incognitoTitle = "Incognito Mode"
+        }
+        let incognito = item(incognitoTitle, symbol: "eyeglasses", #selector(toggleLocalMode))
+        incognito.state = Config.localEnabled ? .on : .off
+        menu.addItem(incognito)
         let video = item("Hide Eyes During Full-Screen Video", symbol: "eye.slash", #selector(toggleHideDuringVideo))
         video.state = FaceSettings.hidesDuringVideo ? .on : .off
         menu.addItem(video)
@@ -328,6 +359,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleConversation() { agent.toggle() }
     @objc private func toggleWakeWord() { Config.wakeWord.toggle() }
+    @objc private func toggleLocalMode() {
+        let on = !Config.localEnabled
+        UserDefaults.standard.set(on, forKey: "localMode")
+        syncLocalState()
+        Log.write("local: mode \(on ? "on" : "off")")
+        if on {
+            Task {
+                await LocalServer.shared.activateForLocalMode()
+                if !(LocalServer.shared.textUp && LocalServer.shared.visionUp) {
+                    if LocalServer.missingDownloads().isEmpty {
+                        LocalServer.shared.start()
+                    } else {
+                        DashboardWindow.shared.show(page: .local)
+                    }
+                }
+            }
+        } else {
+            LocalServer.shared.stop()
+            syncLocalState()
+        }
+    }
     @objc private func toggleHideDuringVideo() {
         FaceSettings.hidesDuringVideo.toggle()
         watchVideo()
@@ -342,6 +394,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openChatWindow() { ChatWindow.shared.show(fullScreen: false) }
     @objc private func openDashboard() { perform(.dashboard) }
 
+    private func syncLocalState() {
+        let state = agent.state
+        let localOn = Config.localEnabled
+        let available = Config.hasLocalModelsConfigured
+        let loadingSince = localOn ? LocalServer.shared.loadingSince : nil
+        let loadingStatus = localOn ? LocalServer.shared.loadingStatus : ""
+        if state.localMode != localOn { state.localMode = localOn }
+        if state.localModelsAvailable != available { state.localModelsAvailable = available }
+        if state.localLoadingSince != loadingSince { state.localLoadingSince = loadingSince }
+        if state.localLoadingStatus != loadingStatus { state.localLoadingStatus = loadingStatus }
+    }
+
     private func perform(_ action: DropAction) {
         let state = agent.state
         switch action {
@@ -353,6 +417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .today:
             Today.shared.clearNudge()
             TodayPanelController.shared.toggle(state: state)
+        case .local:
+            toggleLocalMode()
         }
     }
 

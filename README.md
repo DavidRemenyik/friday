@@ -134,7 +134,7 @@ Friday asks for three permissions on first launch: **Microphone**, **Screen Reco
 
 ### Sign in or bring your own key
 
-Sign in to **Friday Cloud** (invite only — sign in at [friday.vastveit.dev/account](https://friday.vastveit.dev/account) to join the waitlist) — or click **Use your own key** in onboarding / **Dashboard → Account** to bring your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session carries over automatically.
+Sign in to **Friday Cloud** (invite only — sign in at [friday.vastveit.dev/account](https://friday.vastveit.dev/account) to join the waitlist) — or click **Use your own key** in onboarding / **Dashboard → Account** to bring your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. For fully offline **Incognito Mode**, enable **Local Models** in **Dashboard → Local Models**, the menu bar (**Incognito Mode**), or the island hover toggle (runs MLX text + vision servers with Parakeet STT and Kokoro TTS on Apple Silicon; cloud/BYOK stays active while models download and warm up, and takes over again when turned off). If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session carries over automatically.
 
 ---
 
@@ -203,7 +203,7 @@ swift build --product Friday
 FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor
 ```
 
-`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `open-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `personal` · `extensive` · `reminders` · `guide` · `onboarding` · `soak`
+`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `open-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `reminders` · `guide` · `onboarding` · `provider` · `local` · `local-routing` · `local-server` · `soak`
 
 Preview the notch overlay without the agent:
 
