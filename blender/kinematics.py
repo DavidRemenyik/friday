@@ -8,10 +8,11 @@ from mathutils import Matrix, Quaternion, Vector
 
 @dataclass(frozen=True, slots=True)
 class ArmGeometrySpec:
-    shoulder_z: float = 0.56
-    upper_len: float = 1.38
-    forearm_len: float = 1.28
-    pen_grip_from_nib: float = 0.46
+    turret_z: float = 1.16
+    shoulder_z: float = 2.38
+    upper_len: float = 2.38
+    forearm_len: float = 2.18
+    pen_grip_from_nib: float = 0.76
 
 
 @dataclass(frozen=True, slots=True)

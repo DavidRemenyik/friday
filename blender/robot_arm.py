@@ -4,10 +4,11 @@ import math
 
 import bmesh
 import bpy
-from kinematics import ArmGeometrySpec
-from macbook_pencil import join_into, new_mesh_obj, rounded_rect_prism
-from materials import assign_material, polish_mesh
 from mathutils import Matrix, Vector
+
+from blender.kinematics import ArmGeometrySpec
+from blender.macbook_pencil import join_into, new_mesh_obj, rounded_rect_prism
+from blender.materials import assign_material, polish_mesh
 
 
 def lofted_capsule_beam(
@@ -18,7 +19,7 @@ def lofted_capsule_beam(
     dome_bot: float,
     dome_top: float,
     col: bpy.types.Collection,
-    ring_segs: int = 40,
+    ring_segs: int = 32,
 ) -> bpy.types.Object:
     bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
@@ -59,7 +60,7 @@ def lofted_capsule_beam(
 
 
 def cyl_along(
-    name: str, r1: float, r2: float, depth: float, axis: str, center: tuple[float, float, float], col: bpy.types.Collection, segs: int = 36
+    name: str, r1: float, r2: float, depth: float, axis: str, center: tuple[float, float, float], col: bpy.types.Collection, segs: int = 32
 ) -> bpy.types.Object:
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=depth)
@@ -69,11 +70,11 @@ def cyl_along(
         bmesh.ops.rotate(bm, verts=bm.verts, matrix=Matrix.Rotation(math.pi * 0.5, 3, "X"))
     bmesh.ops.translate(bm, verts=bm.verts, vec=center)
     obj = new_mesh_obj(name, bm, col)
-    polish_mesh(obj, bevel_width=0.006, bevel_segments=3, smooth_angle_deg=48.0)
+    polish_mesh(obj, bevel_width=0.006, bevel_segments=2, smooth_angle_deg=48.0)
     return obj
 
 
-def smooth_bezier_pts(p0: Vector, p1: Vector, p2: Vector, p3: Vector, count: int = 24) -> list[Vector]:
+def smooth_bezier_pts(p0: Vector, p1: Vector, p2: Vector, p3: Vector, count: int = 20) -> list[Vector]:
     return [
         (p0 * ((1.0 - i / (count - 1)) ** 3))
         + (p1 * (3.0 * ((1.0 - i / (count - 1)) ** 2) * (i / (count - 1))))
@@ -83,7 +84,7 @@ def smooth_bezier_pts(p0: Vector, p1: Vector, p2: Vector, p3: Vector, count: int
     ]
 
 
-def conduit_tube(name: str, pts: list[Vector], radius: float, col: bpy.types.Collection, ring_segs: int = 18) -> bpy.types.Object:
+def conduit_tube(name: str, pts: list[Vector], radius: float, col: bpy.types.Collection, ring_segs: int = 14) -> bpy.types.Object:
     bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
     for idx, p in enumerate(pts):
@@ -107,107 +108,127 @@ def conduit_tube(name: str, pts: list[Vector], radius: float, col: bpy.types.Col
 def build_robot_arm_links(
     spec: ArmGeometrySpec, mats: dict[str, bpy.types.Material], col: bpy.types.Collection
 ) -> dict[str, bpy.types.Object]:
-    base = cyl_along("ArmLink0_Base", 0.34, 0.30, 0.16, "Z", (0.0, 0.0, 0.08), col, segs=40)
-    assign_material(base, mats["AnodizedSilver"])
-    col_ped = cyl_along("BasePedestal", 0.27, 0.24, 1.68, "Z", (0.0, 0.0, -0.84), col, segs=36)
-    assign_material(col_ped, mats["DarkAnodized"])
-    foot_flange = cyl_along("BaseFoot", 0.44, 0.40, 0.07, "Z", (0.0, 0.0, -1.66), col, segs=40)
-    assign_material(foot_flange, mats["BrushedTitanium"])
-    mint_ring = cyl_along("BaseMintLED", 0.312, 0.312, 0.022, "Z", (0.0, 0.0, 0.115), col, segs=40)
+    tz = spec.turret_z
+    base = cyl_along("ArmLink0_Base", 0.74, 0.68, 0.11, "Z", (0.0, 0.0, 0.055), col, segs=36)
+    assign_material(base, mats["BrushedTitanium"])
+    ped = cyl_along("BasePedestal", 0.56, 0.46, tz - 0.24, "Z", (0.0, 0.0, 0.11 + (tz - 0.24) * 0.5), col, segs=36)
+    assign_material(ped, mats["DarkAnodized"])
+    slew = cyl_along("BaseSlew", 0.50, 0.47, 0.13, "Z", (0.0, 0.0, tz - 0.065), col, segs=36)
+    assign_material(slew, mats["AnodizedSilver"])
+    mint_ring = cyl_along("BaseMintLED", 0.508, 0.508, 0.026, "Z", (0.0, 0.0, tz - 0.045), col, segs=36)
     assign_material(mint_ring, mats["FridayMintLED"])
-    bolts: list[bpy.types.Object] = [col_ped, foot_flange, mint_ring]
-    for b_idx in range(8):
-        ang = 2.0 * math.pi * (b_idx / 8.0)
-        bolt = cyl_along("Bolt", 0.017, 0.017, 0.020, "Z", (math.cos(ang) * 0.255, math.sin(ang) * 0.255, 0.162), col, segs=14)
-        assign_material(bolt, mats["DarkAnodized"])
-        bolts.append(bolt)
-    join_into(base, bolts)
+    jbox = rounded_rect_prism("ServoJunction", 0.46, 0.34, 0.56, 0.05, col, corner_segs=3)
+    jbox.location = (0.0, 0.52, 0.18)
+    assign_material(jbox, mats["SpaceBlackMetal"])
+    jled = rounded_rect_prism("JunctionLED", 0.24, 0.02, 0.022, 0.005, col, corner_segs=2)
+    jled.location = (0.0, 0.692, 0.64)
+    assign_material(jled, mats["TelemetryCyanLED"])
 
-    sh_local = spec.shoulder_z - 0.16
+    base_parts: list[bpy.types.Object] = [ped, slew, mint_ring, jbox, jled]
+    for g_idx in range(6):
+        ang = 2.0 * math.pi * (g_idx / 6.0)
+        rib = rounded_rect_prism("Gusset", 0.18, 0.055, 0.58, 0.015, col, corner_segs=2)
+        if isinstance(rib.data, bpy.types.Mesh):
+            rib.data.transform(Matrix.Translation((0.52, 0.0, 0.10)))
+            rib.data.transform(Matrix.Rotation(ang, 4, "Z"))
+        assign_material(rib, mats["BrushedTitanium"])
+        base_parts.append(rib)
+    for b_idx in range(10):
+        ang = 2.0 * math.pi * (b_idx / 10.0)
+        bolt = cyl_along("AnchorBolt", 0.028, 0.028, 0.036, "Z", (math.cos(ang) * 0.62, math.sin(ang) * 0.62, 0.125), col, segs=10)
+        assign_material(bolt, mats["DarkAnodized"])
+        base_parts.append(bolt)
+    join_into(base, base_parts)
+
+    sh_local = spec.shoulder_z - tz
     turret = lofted_capsule_beam(
-        "ArmLink1_Turret", 0.02, sh_local + 0.05, [(0.0, 0.268, 0.268), (0.30, 0.244, 0.244), (0.72, 0.192, 0.194), (1.0, 0.162, 0.180)], 0.015, 0.09, col
+        "ArmLink1_Turret", 0.02, sh_local + 0.08, [(0.0, 0.45, 0.45), (0.30, 0.40, 0.42), (0.70, 0.31, 0.35), (1.0, 0.27, 0.32)], 0.02, 0.12, col
     )
     assign_material(turret, mats["RobotStudioWhite"])
-    seam0 = cyl_along("TurretSeam", 0.274, 0.274, 0.020, "Z", (0.0, 0.0, 0.012), col, segs=40)
+    seam0 = cyl_along("TurretSeam", 0.46, 0.46, 0.032, "Z", (0.0, 0.0, 0.018), col, segs=36)
     assign_material(seam0, mats["DarkAnodized"])
-    cap_l = cyl_along("ShoulderCapL", 0.186, 0.172, 0.056, "Y", (0.0, 0.236, sh_local), col, segs=36)
-    cap_r = cyl_along("ShoulderCapR", 0.186, 0.172, 0.056, "Y", (0.0, -0.236, sh_local), col, segs=36)
+    cdrive = cyl_along("CounterDrive", 0.21, 0.19, 0.44, "X", (-0.32, 0.0, sh_local * 0.55), col, segs=28)
+    assign_material(cdrive, mats["SpaceBlackMetal"])
+    cap_l = cyl_along("ShoulderCapL", 0.31, 0.28, 0.12, "Y", (0.0, 0.37, sh_local), col, segs=32)
+    cap_r = cyl_along("ShoulderCapR", 0.31, 0.28, 0.12, "Y", (0.0, -0.37, sh_local), col, segs=32)
     assign_material(cap_l, mats["BrushedTitanium"])
     assign_material(cap_r, mats["BrushedTitanium"])
-    ring_l = cyl_along("ShoulderRingL", 0.190, 0.190, 0.018, "Y", (0.0, 0.202, sh_local), col, segs=36)
-    ring_r = cyl_along("ShoulderRingR", 0.190, 0.190, 0.018, "Y", (0.0, -0.202, sh_local), col, segs=36)
+    ring_l = cyl_along("ShoulderRingL", 0.315, 0.315, 0.028, "Y", (0.0, 0.305, sh_local), col, segs=32)
+    ring_r = cyl_along("ShoulderRingR", 0.315, 0.315, 0.028, "Y", (0.0, -0.305, sh_local), col, segs=32)
     assign_material(ring_l, mats["DarkAnodized"])
     assign_material(ring_r, mats["DarkAnodized"])
-    join_into(turret, [seam0, cap_l, cap_r, ring_l, ring_r])
+    join_into(turret, [seam0, cdrive, cap_l, cap_r, ring_l, ring_r])
 
     l1 = spec.upper_len
     upper = lofted_capsule_beam(
-        "ArmLink2_Upper", 0.0, l1, [(0.0, 0.148, 0.160), (0.18, 0.136, 0.146), (0.42, 0.112, 0.120), (0.68, 0.108, 0.116), (0.86, 0.120, 0.128), (1.0, 0.128, 0.138)], 0.085, 0.085, col
+        "ArmLink2_Upper", 0.0, l1, [(0.0, 0.24, 0.27), (0.20, 0.22, 0.25), (0.48, 0.185, 0.21), (0.76, 0.185, 0.21), (1.0, 0.21, 0.235)], 0.12, 0.12, col
     )
     assign_material(upper, mats["RobotStudioWhite"])
-    band_low = lofted_capsule_beam("UpperBandLow", l1 * 0.19, l1 * 0.25, [(0.0, 0.141, 0.151), (1.0, 0.134, 0.143)], 0.004, 0.004, col, ring_segs=36)
-    band_high = lofted_capsule_beam("UpperBandHigh", l1 * 0.77, l1 * 0.83, [(0.0, 0.118, 0.126), (1.0, 0.123, 0.131)], 0.004, 0.004, col, ring_segs=36)
+    band_low = lofted_capsule_beam("UpperBandLow", l1 * 0.18, l1 * 0.24, [(0.0, 0.228, 0.258), (1.0, 0.218, 0.248)], 0.005, 0.005, col, ring_segs=28)
+    band_high = lofted_capsule_beam("UpperBandHigh", l1 * 0.76, l1 * 0.82, [(0.0, 0.194, 0.218), (1.0, 0.204, 0.228)], 0.005, 0.005, col, ring_segs=28)
     assign_material(band_low, mats["AnodizedSilver"])
     assign_material(band_high, mats["AnodizedSilver"])
+    spine_ch = rounded_rect_prism("UpperSpine", 0.10, 0.46, l1 * 0.46, 0.025, col, corner_segs=2)
+    spine_ch.location = (0.0, 0.0, l1 * 0.27)
+    assign_material(spine_ch, mats["DarkAnodized"])
 
-    arc_pts = smooth_bezier_pts(Vector((-0.132, 0.0, l1 * 0.16)), Vector((-0.30, 0.0, l1 * 0.34)), Vector((-0.30, 0.0, l1 * 0.68)), Vector((-0.122, 0.0, l1 * 0.86)), count=26)
-    conduit = conduit_tube("UpperConduit", arc_pts, 0.024, col)
-    assign_material(conduit, mats["ConduitBraided"])
-    clamp_a = cyl_along("ClampA", 0.035, 0.035, 0.028, "Z", (-0.136, 0.0, l1 * 0.16), col, segs=20)
-    clamp_b = cyl_along("ClampB", 0.035, 0.035, 0.028, "Z", (-0.126, 0.0, l1 * 0.86), col, segs=20)
+    u_parts: list[bpy.types.Object] = [band_low, band_high, spine_ch]
+    for cy_off in (-0.085, 0.085):
+        pts = smooth_bezier_pts(Vector((-0.21, cy_off, l1 * 0.14)), Vector((-0.52, cy_off, l1 * 0.34)), Vector((-0.52, cy_off, l1 * 0.68)), Vector((-0.20, cy_off, l1 * 0.86)), count=20)
+        hose = conduit_tube("UpperConduit", pts, 0.036, col)
+        assign_material(hose, mats["ConduitBraided"])
+        u_parts.append(hose)
+    clamp_a = rounded_rect_prism("ClampA", 0.12, 0.28, 0.055, 0.015, col, corner_segs=2)
+    clamp_a.location = (-0.22, 0.0, l1 * 0.13)
+    clamp_b = rounded_rect_prism("ClampB", 0.12, 0.28, 0.055, 0.015, col, corner_segs=2)
+    clamp_b.location = (-0.21, 0.0, l1 * 0.85)
     assign_material(clamp_a, mats["DarkAnodized"])
     assign_material(clamp_b, mats["DarkAnodized"])
-    join_into(upper, [band_low, band_high, conduit, clamp_a, clamp_b])
+    u_parts.extend([clamp_a, clamp_b])
+    join_into(upper, u_parts)
 
     l2 = spec.forearm_len
     fore = lofted_capsule_beam(
-        "ArmLink3_Forearm", 0.06, l2 - 0.06, [(0.0, 0.126, 0.134), (0.24, 0.114, 0.118), (0.65, 0.088, 0.090), (1.0, 0.074, 0.075)], 0.06, 0.05, col
+        "ArmLink3_Forearm", 0.08, l2 - 0.08, [(0.0, 0.20, 0.21), (0.28, 0.175, 0.182), (0.68, 0.132, 0.136), (1.0, 0.112, 0.114)], 0.08, 0.06, col
     )
     assign_material(fore, mats["RobotStudioWhite"])
-    elb_drum = cyl_along("ElbowDrum", 0.140, 0.140, 0.29, "Y", (0.0, 0.0, 0.0), col, segs=36)
+    j4_motor = cyl_along("ElbowRearMotor", 0.185, 0.165, 0.42, "Z", (0.0, 0.0, -0.21), col, segs=28)
+    assign_material(j4_motor, mats["SpaceBlackMetal"])
+    j4_cap = cyl_along("ElbowRearCap", 0.168, 0.152, 0.06, "Z", (0.0, 0.0, -0.44), col, segs=28)
+    assign_material(j4_cap, mats["BrushedTitanium"])
+    elb_drum = cyl_along("ElbowDrum", 0.235, 0.235, 0.46, "Y", (0.0, 0.0, 0.0), col, segs=32)
     assign_material(elb_drum, mats["RobotStudioWhite"])
-    elb_cap_l = cyl_along("ElbowCapL", 0.136, 0.124, 0.046, "Y", (0.0, 0.166, 0.0), col, segs=36)
-    elb_cap_r = cyl_along("ElbowCapR", 0.136, 0.124, 0.046, "Y", (0.0, -0.166, 0.0), col, segs=36)
+    elb_cap_l = cyl_along("ElbowCapL", 0.225, 0.205, 0.075, "Y", (0.0, 0.265, 0.0), col, segs=32)
+    elb_cap_r = cyl_along("ElbowCapR", 0.225, 0.205, 0.075, "Y", (0.0, -0.265, 0.0), col, segs=32)
     assign_material(elb_cap_l, mats["BrushedTitanium"])
     assign_material(elb_cap_r, mats["BrushedTitanium"])
-    elb_mint = cyl_along("ElbowMint", 0.138, 0.138, 0.012, "Y", (0.0, 0.145, 0.0), col, segs=36)
+    elb_mint = cyl_along("ElbowMint", 0.230, 0.230, 0.018, "Y", (0.0, 0.232, 0.0), col, segs=32)
     assign_material(elb_mint, mats["FridayMintLED"])
-    wrist_collar = cyl_along("ForearmWristCollar", 0.080, 0.075, 0.062, "Z", (0.0, 0.0, l2 - 0.055), col, segs=32)
+    wrist_collar = cyl_along("ForearmWristCollar", 0.122, 0.114, 0.085, "Z", (0.0, 0.0, l2 - 0.065), col, segs=28)
     assign_material(wrist_collar, mats["AnodizedSilver"])
-    join_into(fore, [elb_drum, elb_cap_l, elb_cap_r, elb_mint, wrist_collar])
+    join_into(fore, [j4_motor, j4_cap, elb_drum, elb_cap_l, elb_cap_r, elb_mint, wrist_collar])
 
     bm_ws = bmesh.new()
-    bmesh.ops.create_uvsphere(bm_ws, u_segments=32, v_segments=18, radius=0.082)
+    bmesh.ops.create_uvsphere(bm_ws, u_segments=28, v_segments=16, radius=0.122)
     wrist = new_mesh_obj("ArmLink4_WristChuck", bm_ws, col)
     assign_material(wrist, mats["AnodizedSilver"])
     polish_mesh(wrist, smooth_angle_deg=60.0)
 
-    chuck_body = cyl_along("ChuckBody", 0.068, 0.054, 0.095, "Z", (0.0, 0.0, -0.068), col, segs=32)
+    chuck_body = cyl_along("ChuckBody", 0.098, 0.076, 0.13, "Z", (0.0, 0.0, -0.095), col, segs=28)
     assign_material(chuck_body, mats["BrushedTitanium"])
-    chuck_ring = cyl_along("ChuckMintRing", 0.070, 0.070, 0.013, "Z", (0.0, 0.0, -0.042), col, segs=32)
+    chuck_ring = cyl_along("ChuckMintRing", 0.102, 0.102, 0.018, "Z", (0.0, 0.0, -0.058), col, segs=28)
     assign_material(chuck_ring, mats["FridayMintLED"])
-    collet_cone = cyl_along("ColletNose", 0.044, 0.054, 0.050, "Z", (0.0, 0.0, -0.135), col, segs=32)
+    collet_cone = cyl_along("ColletNose", 0.058, 0.076, 0.068, "Z", (0.0, 0.0, -0.188), col, segs=28)
     assign_material(collet_cone, mats["DarkAnodized"])
 
     jaws: list[bpy.types.Object] = [chuck_body, chuck_ring, collet_cone]
     for j_idx in range(3):
-        jaw = rounded_rect_prism("StylusJaw", 0.018, 0.024, 0.075, 0.005, col, corner_segs=3)
+        jaw = rounded_rect_prism("StylusJaw", 0.024, 0.032, 0.095, 0.006, col, corner_segs=2)
         if isinstance(jaw.data, bpy.types.Mesh):
-            jaw.data.transform(Matrix.Translation((0.038, 0.0, -0.180)))
+            jaw.data.transform(Matrix.Translation((0.048, 0.0, -0.245)))
             jaw.data.transform(Matrix.Rotation(2.0 * math.pi * (j_idx / 3.0), 4, "Z"))
         assign_material(jaw, mats["ElastomerGrip"])
         jaws.append(jaw)
     join_into(wrist, jaws)
 
     return {"ArmLink0_Base": base, "ArmLink1_Turret": turret, "ArmLink2_Upper": upper, "ArmLink3_Forearm": fore, "ArmLink4_WristChuck": wrist}
-
-
-def build_corridor_arch_module(mats: dict[str, bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
-    pts_l = smooth_bezier_pts(Vector((-5.2, 0.0, -1.72)), Vector((-5.1, 0.0, 2.2)), Vector((-3.6, 0.0, 4.65)), Vector((0.0, 0.0, 4.78)), 16)
-    pts_r = smooth_bezier_pts(Vector((0.0, 0.0, 4.78)), Vector((3.6, 0.0, 4.65)), Vector((5.1, 0.0, 2.2)), Vector((5.2, 0.0, -1.72)), 16)
-    rib = conduit_tube("CorridorArch", pts_l + pts_r[1:], 0.11, col, ring_segs=18)
-    assign_material(rib, mats["CorridorArchMetal"])
-    light_bar = rounded_rect_prism("ArchLightStrip", 3.4, 0.10, 0.04, 0.015, col, corner_segs=3)
-    light_bar.location = (0.0, 0.0, 4.62)
-    assign_material(light_bar, mats["StudioStripLight"])
-    return join_into(rib, [light_bar])

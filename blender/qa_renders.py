@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import bmesh
 import bpy
-from kinematics import ArmGeometrySpec
-from macbook_pencil import WorkstationSpec
 from mathutils import Vector
+
+from blender.kinematics import ArmGeometrySpec
+from blender.macbook_pencil import WorkstationSpec, new_mesh_obj
+from blender.materials import assign_material
 
 
 def _set_active_nla_clip(rig_nodes: dict[str, bpy.types.Object], clip_name: str) -> None:
@@ -20,13 +23,13 @@ def render_qa_shots(
     qa_dir: Path,
     ws: WorkstationSpec,
     arm_spec: ArmGeometrySpec,
+    mats: dict[str, bpy.types.Material],
     links: dict[str, bpy.types.Object],
     pencil: bpy.types.Object,
-    arch: bpy.types.Object,
+    props: dict[str, bpy.types.Object],
     rig_r: dict[str, bpy.types.Object],
-    base_r: Vector,
 ) -> None:
-    _ = (ws, arm_spec, base_r)
+    _ = (ws, arm_spec)
     qa_dir.mkdir(parents=True, exist_ok=True)
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
@@ -34,7 +37,7 @@ def render_qa_shots(
     scene.render.resolution_y = 960
     scene.render.film_transparent = False
 
-    hidden_templates = list(links.values()) + [pencil, arch]
+    hidden_templates = list(links.values()) + [pencil] + list(props.values())
     for obj in hidden_templates:
         obj.hide_render = True
 
@@ -43,18 +46,24 @@ def render_qa_shots(
     if world.node_tree:
         bg = world.node_tree.nodes.get("Background")
         if bg:
-            bg.inputs[0].default_value = (0.012, 0.016, 0.024, 1.0)
-            bg.inputs[1].default_value = 0.8
+            bg.inputs[0].default_value = (0.010, 0.014, 0.022, 1.0)
+            bg.inputs[1].default_value = 0.85
 
     preview_col = bpy.data.collections.new("PreviewQA")
     scene.collection.children.link(preview_col)
 
-    def spawn_copy(src: bpy.types.Object, parent: bpy.types.Object) -> bpy.types.Object:
+    bm_fl = bmesh.new()
+    bmesh.ops.create_grid(bm_fl, x_segments=1, y_segments=1, size=14.0)
+    fl_obj = new_mesh_obj("QAFloor", bm_fl, preview_col)
+    assign_material(fl_obj, mats["FactoryWallPanel"])
+
+    def spawn_copy(src: bpy.types.Object, parent: bpy.types.Object | None, loc: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> bpy.types.Object:
         cp = src.copy()
         cp.hide_render = False
         preview_col.objects.link(cp)
-        cp.parent = parent
-        cp.location = (0.0, 0.0, 0.0)
+        if parent is not None:
+            cp.parent = parent
+        cp.location = loc
         return cp
 
     spawn_copy(links["ArmLink0_Base"], rig_r["Base"])
@@ -62,15 +71,15 @@ def render_qa_shots(
     spawn_copy(links["ArmLink2_Upper"], rig_r["Upper"])
     spawn_copy(links["ArmLink3_Forearm"], rig_r["Forearm"])
     w_cp = spawn_copy(links["ArmLink4_WristChuck"], rig_r["Wrist"])
-    p_cp = pencil.copy()
-    p_cp.hide_render = False
-    preview_col.objects.link(p_cp)
-    p_cp.parent = w_cp
-    p_cp.location = (0.0, 0.0, 0.0)
+    spawn_copy(pencil, w_cp)
 
-    def add_area(
-        name: str, loc: tuple[float, float, float], energy: float, color: tuple[float, float, float], size: float, target: Vector
-    ) -> None:
+    spawn_copy(props["ScannerGate"], None, (-3.25, -0.35, 0.0))
+    spawn_copy(props["ConveyorMacClosed"], None, (-3.99, -0.95, 0.68))
+    spawn_copy(props["ConveyorMacOpen"], None, (-2.51, 0.25, 0.68))
+    spawn_copy(props["TelemetryRack"], None, (3.85, 1.45, 0.0))
+    spawn_copy(props["CorridorGantryBay"], None, (-2.40, 0.0, 0.0))
+
+    def add_area(name: str, loc: tuple[float, float, float], energy: float, color: tuple[float, float, float], size: float, target: Vector) -> None:
         ldata = bpy.data.lights.new(name, type="AREA")
         ldata.energy = energy
         ldata.color = color
@@ -81,23 +90,24 @@ def render_qa_shots(
         lobj.rotation_mode = "QUATERNION"
         lobj.rotation_quaternion = (target - Vector(loc)).normalized().to_track_quat("-Z", "Y")
 
-    center = Vector((0.35, 0.15, 0.65))
-    add_area("KeyLight", (-1.8, -2.6, 2.8), 165.0, (1.0, 0.97, 0.94), 2.5, center)
-    add_area("RimLight", (2.5, 2.2, 2.6), 145.0, (0.78, 0.90, 1.0), 2.3, center)
-    add_area("FillLight", (0.2, -3.2, 1.4), 70.0, (0.88, 0.94, 1.0), 2.8, center)
+    center = Vector((0.35, 0.15, 2.2))
+    add_area("KeyLight", (-3.2, -5.4, 5.8), 520.0, (1.0, 0.97, 0.94), 4.5, center)
+    add_area("RimLight", (4.5, 4.2, 5.4), 420.0, (0.78, 0.90, 1.0), 4.0, center)
+    add_area("FillLight", (0.2, -6.2, 2.8), 260.0, (0.88, 0.94, 1.0), 4.8, center)
 
     cam_data = bpy.data.cameras.new("QACam")
-    cam_data.lens = 42.0
+    cam_data.lens = 38.0
     cam_obj = bpy.data.objects.new("QACam", cam_data)
     preview_col.objects.link(cam_obj)
     cam_obj.rotation_mode = "QUATERNION"
     scene.camera = cam_obj
 
     nla_shots = [
-        ("01-hero-screen-touch.png", "R_SteerScreen", 96, (-1.65, -2.75, 1.48), Vector((0.38, 0.18, 0.68))),
-        ("02-macro-right-option-tap.png", "R_SteerTrackpad", 18, (-0.95, -1.92, 1.04), Vector((0.36, -0.06, 0.24))),
-        ("03-arm-profile-joints.png", "R_SketchLasso", 40, (2.95, -2.65, 1.72), Vector((0.55, 0.22, 0.88))),
-        ("04-trackpad-glide-pose.png", "R_SteerTrackpad", 86, (-1.35, -2.35, 1.24), Vector((0.22, -0.18, 0.34))),
+        ("01-megafactory-full-cell.png", "R_SteerScreen", 96, (-3.6, -8.8, 3.45), Vector((0.05, 0.20, 2.25))),
+        ("02-macro-right-option-tap.png", "R_SteerTrackpad", 18, (-1.15, -2.35, 2.82), Vector((0.36, -0.06, 2.02))),
+        ("03-arm-profile-plinth-to-elbow.png", "R_SketchLasso", 40, (5.35, -5.05, 3.05), Vector((1.45, 0.25, 2.25))),
+        ("04-trackpad-glide-pose.png", "R_SteerTrackpad", 86, (-1.45, -2.75, 2.95), Vector((0.22, -0.18, 2.08))),
+        ("05-conveyor-macs-and-scanner-gate.png", "R_SteerScreen", 50, (-3.25, -4.65, 2.55), Vector((-3.25, -0.25, 1.45))),
     ]
     for fname, clip_name, frame_num, cam_loc, look_at in nla_shots:
         _set_active_nla_clip(rig_r, clip_name)
