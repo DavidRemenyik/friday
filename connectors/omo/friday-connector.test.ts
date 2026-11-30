@@ -8,6 +8,7 @@ import {
   TurnTracker,
   detectSurface,
   installFridayQuestionBridge,
+  readFirstUserTitle,
   readRecentTurnContext,
   type QuestionUI,
 } from "./friday-connector";
@@ -56,6 +57,7 @@ describe("readRecentTurnContext", () => {
         lastUserMessage: "Ship the connector",
         lastAssistantMessage: "Connector ready and green.",
       });
+      expect(readFirstUserTitle(file)).toBe("First ask");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -152,6 +154,34 @@ describe("FridayBridgeClient + question bridge round-trip", () => {
       expect(response.answers.q1?.selected).toEqual(["Unix socket"]);
       expect(received.some((m) => m.type === "hello")).toBe(true);
       expect(received.some((m) => m.type === "question_opened" && m.request_id === "req-42")).toBe(true);
+
+      const uiLocal: QuestionUI = {
+        question: async () => ({
+          status: "answered",
+          answers: { q1: { selected: ["HTTP"] } },
+          unanswered: [],
+        }),
+      };
+      installFridayQuestionBridge(uiLocal, {
+        client,
+        getMeta: () => ({
+          sessionId: "sess-1",
+          title: "Test",
+          cwd: "/tmp/proj",
+          surface: "tui",
+        }),
+      });
+      const localResp = await uiLocal.question!({
+        requestId: "req-local",
+        waitForAnswer: true,
+        timeoutMs: 60_000,
+        questions: [
+          { id: "q1", header: "Transport", question: "Pick?", multiSelect: false, options: [{ label: "HTTP" }] },
+        ],
+      });
+      expect(localResp.status).toBe("answered");
+      await Bun.sleep(40);
+      expect(received.some((m) => m.type === "question_resolved" && m.request_id === "req-local")).toBe(true);
     } finally {
       client.close();
       serverConn?.destroy();

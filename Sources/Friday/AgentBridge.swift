@@ -283,24 +283,33 @@ final class AgentBridge: ObservableObject {
         interactedIDs.remove(id)
         let wasPhoneDispatched = phoneDispatchedIDs.remove(id) != nil
         let item = pendingByID.removeValue(forKey: id)
-        let conn = itemToConn.removeValue(forKey: id)
+        itemToConn.removeValue(forKey: id)
         syncPrompts()
 
         if let cont = fridayQuestionContinuations.removeValue(forKey: id) {
             cont.resume(returning: ["status": "cancelled", "answers": [:]])
         } else if item?.kind == .fridayQuestion, Chat.shared.engine.pendingQuestion?.id == id {
             Chat.shared.engine.cancelQuestion()
-        } else if item?.kind == .agentQuestion, let conn {
-            socket?.send(fd: conn, payload: [
-                "type": "answer_question",
-                "request_id": id,
-                "answers": [:],
-                "cancelled": true,
-            ])
         }
         if wasPhoneDispatched {
             clearRemoteEvent(id)
         }
+    }
+
+    private func clearSessionPrompts(sessionID: String, onlyFinished: Bool = false) {
+        let matchingIDs = pendingByID.values
+            .filter { $0.sessionID == sessionID && (!onlyFinished || $0.kind == .agentFinished) }
+            .map(\.id)
+        guard !matchingIDs.isEmpty else { return }
+        for id in matchingIDs {
+            fallbackTimers.removeValue(forKey: id)?.cancel()
+            interactedIDs.remove(id)
+            let wasRemote = phoneDispatchedIDs.remove(id) != nil
+            pendingByID.removeValue(forKey: id)
+            itemToConn.removeValue(forKey: id)
+            if wasRemote { clearRemoteEvent(id) }
+        }
+        syncPrompts()
     }
 
     func mirrorChatQuestion(_ pending: PendingChatQuestion) {
@@ -492,7 +501,12 @@ final class AgentBridge: ObservableObject {
               let idx = sessions.firstIndex(where: { $0.sessionID == sessionID }) else { return }
         if let title = payload["title"] as? String { sessions[idx].title = title }
         if let cwd = payload["cwd"] as? String { sessions[idx].cwd = cwd }
-        if let state = payload["state"] as? String { sessions[idx].state = state }
+        if let state = payload["state"] as? String {
+            sessions[idx].state = state
+            if state == "working" {
+                clearSessionPrompts(sessionID: sessionID)
+            }
+        }
         if let path = payload["transcript_path"] as? String, !path.isEmpty { sessions[idx].transcriptPath = path }
     }
 
@@ -500,6 +514,7 @@ final class AgentBridge: ObservableObject {
         guard Config.agentBridgeEnabled,
               let sessionID = connToSession[fd],
               let session = sessions.first(where: { $0.sessionID == sessionID }) else { return }
+        clearSessionPrompts(sessionID: sessionID, onlyFinished: true)
 
         let eventID = (payload["event_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString.lowercased()
         let title = (payload["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? session.title
@@ -557,6 +572,7 @@ final class AgentBridge: ObservableObject {
               let sessionID = connToSession[fd],
               let session = sessions.first(where: { $0.sessionID == sessionID }) else { return }
         guard let requestID = payload["request_id"] as? String, !requestID.isEmpty else { return }
+        clearSessionPrompts(sessionID: sessionID, onlyFinished: true)
         let rawQuestions = payload["questions"] as? [JSON] ?? []
         let questions = Self.parseQuestions(rawQuestions)
         guard !questions.isEmpty else { return }
@@ -1186,6 +1202,28 @@ final class AgentBridge: ObservableObject {
         let fqResult = await qTask.value
         guard fqResult["status"] as? String == "answered" else {
             print("agent-bridge: friday ask_question did not resolve: \(fqResult)")
+            return false
+        }
+
+        sendLine(tuiFD, [
+            "type": "turn_finished", "event_id": "fin-terminal-resumed", "session_id": "tui-1",
+            "last_user_message": "Check", "last_assistant_message": "Done.",
+        ])
+        for _ in 0..<20 where !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) else {
+            print("agent-bridge: fin-terminal-resumed did not appear")
+            return false
+        }
+        sendLine(tuiFD, [
+            "type": "session_update", "session_id": "tui-1", "state": "working",
+        ])
+        for _ in 0..<20 where state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) else {
+            print("agent-bridge: working state did not clear stale prompt")
             return false
         }
         return true

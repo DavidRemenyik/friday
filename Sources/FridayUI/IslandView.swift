@@ -60,6 +60,7 @@ struct IslandRootView: View {
     let onCloseCompose: () -> Void
     let onPromptPin: () -> Void
     let onPromptCollapse: () -> Void
+    let onPromptClickAway: () -> Void
     let onPromptSelectIndex: (Int) -> Void
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
@@ -122,13 +123,22 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isPromptExpanded || model.isFlying,
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isPromptExpanded || model.isFlying || model.noticeGlanceStage != .none,
             cheer: state.onboardingCheer || model.throwCheer
         )
     }
 
     private func face() -> some View {
-        FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: IslandPointerGaze.vector)
+        let glanceStage = model.noticeGlanceStage
+        let isNotch = layout.isHardwareNotch
+        return FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion) { local in
+            switch glanceStage {
+            case .dotFirst, .dotSecond:
+                return CGPoint(x: 1.0, y: isNotch ? 0.0 : -0.35)
+            case .cursor, .none:
+                return IslandPointerGaze.vector(for: local)
+            }
+        }
     }
 
     private var showsMeter: Bool {
@@ -240,7 +250,7 @@ struct IslandRootView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        onPromptCollapse()
+                        onPromptClickAway()
                     }
             }
 
@@ -579,6 +589,7 @@ struct IslandRootView: View {
                 glassStyle: effectiveGlassStyle,
                 glassClarity: glassClarity,
                 reduceMotion: reduceMotion,
+                keyEvent: model.promptKeyEvent,
                 onSelectIndex: onPromptSelectIndex,
                 onCollapse: onPromptCollapse,
                 onDismiss: {

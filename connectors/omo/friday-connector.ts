@@ -182,6 +182,38 @@ function extractTextContent(content: unknown): string {
   return parts.join("\n").trim();
 }
 
+export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes = 16_384): string {
+  if (!transcriptPath) return "";
+  let fd: number | undefined;
+  try {
+    const size = statSync(transcriptPath).size;
+    const length = Math.min(size, maxBytes);
+    if (length <= 0) return "";
+    fd = openSync(transcriptPath, "r");
+    const buf = Buffer.allocUnsafe(length);
+    readSync(fd, buf, 0, length, 0);
+    const lines = buf.toString("utf8").split("\n");
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      try {
+        const entry = JSON.parse(line) as Record<string, unknown>;
+        const msg = (entry.message ?? entry) as Record<string, unknown>;
+        if (msg.role !== "user") continue;
+        const text = extractTextContent(msg.content ?? msg.text).replace(/\s+/g, " ").trim();
+        if (text) return text.length > 48 ? text.slice(0, 47).trimEnd() + "…" : text;
+      } catch {}
+    }
+    return "";
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
 export function readRecentTurnContext(
   transcriptPath: string | undefined,
   maxBytes = 65_536,
@@ -442,19 +474,31 @@ export function installFridayQuestionBridge(
       throw err;
     });
 
+    let resolvedLocallyStatus = { status: "answered" };
+    let sentResolved = false;
     try {
       const winner = await Promise.race([localPromise, fridayPromise]);
       if (fridayResponse) return fridayResponse;
+      resolvedLocallyStatus.status = winner.status || "answered";
       client.send({
         type: "question_resolved",
         request_id: requestId,
         session_id: meta.sessionId,
-        status: winner.status,
+        status: resolvedLocallyStatus.status,
       });
+      sentResolved = true;
       return winner;
     } finally {
       off();
       opts?.signal?.removeEventListener("abort", forwardAbort);
+      if (!fridayResponse && !sentResolved) {
+        client.send({
+          type: "question_resolved",
+          request_id: requestId,
+          session_id: meta.sessionId,
+          status: "cancelled",
+        });
+      }
     }
   };
 }
@@ -510,15 +554,17 @@ export default function fridayConnector(pi: any): void {
       ctx?.sessionManager?.getSessionId?.() ||
       process.env.PI_SESSION_ID ||
       randomUUID();
-    const title = (ctx?.sessionManager?.getSessionName?.() ?? "").trim();
-    const cwd = ctx?.cwd || process.env.PI_SESSION_CWD || process.cwd();
     const transcriptPath = ctx?.sessionManager?.getSessionFile?.() || process.env.PI_SESSION_FILE;
+    const safeTranscript = typeof transcriptPath === "string" && transcriptPath ? transcriptPath : undefined;
+    const explicitTitle = (ctx?.sessionManager?.getSessionName?.() ?? "").trim();
+    const title = explicitTitle || readFirstUserTitle(safeTranscript);
+    const cwd = ctx?.cwd || process.env.PI_SESSION_CWD || process.cwd();
     return {
       sessionId,
       title,
       cwd,
       surface,
-      transcriptPath: typeof transcriptPath === "string" && transcriptPath ? transcriptPath : undefined,
+      transcriptPath: safeTranscript,
       paneId: process.env.HERDR_PANE_ID || undefined,
       tty: process.env.TTY || undefined,
     };

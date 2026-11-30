@@ -171,9 +171,10 @@ public struct IslandPromptItem: Identifiable, Codable, Equatable, Sendable {
 
     public var sourceLabel: String {
         if kind == .fridayQuestion { return "Friday" }
+        let trimmedTitle = sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty { return "\(agent) · \(trimmedTitle)" }
         let project = cwd.isEmpty ? "" : URL(fileURLWithPath: cwd).lastPathComponent
         if !project.isEmpty { return "\(agent) · \(project)" }
-        if !sessionTitle.isEmpty { return "\(agent) · \(sessionTitle)" }
         return agent
     }
 }

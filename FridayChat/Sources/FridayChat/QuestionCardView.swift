@@ -34,6 +34,14 @@ public struct QuestionCardView: View {
         return questions[min(max(activeIndex, 0), questions.count - 1)]
     }
 
+    private var isMultiQuestion: Bool {
+        questions.count > 1
+    }
+
+    private var isFinalQuestion: Bool {
+        !isMultiQuestion || activeIndex >= questions.count - 1
+    }
+
     private var hasAnyAnswer: Bool {
         questions.contains { q in
             let picked = selections[q.id] ?? []
@@ -56,38 +64,52 @@ public struct QuestionCardView: View {
             }
 
             if questions.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(questions.enumerated()), id: \.element.id) { index, q in
-                            let selected = index == activeIndex
-                            let answered = isAnswered(q)
-                            Button {
-                                ChatHaptics.tap()
-                                activeIndex = index
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if answered {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(selected ? ChatTheme.onMint : ChatTheme.mint)
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(questions.enumerated()), id: \.element.id) { index, q in
+                                let selected = index == activeIndex
+                                let answered = isAnswered(q)
+                                Button {
+                                    ChatHaptics.tap()
+                                    activeIndex = index
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if answered {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(selected ? ChatTheme.onMint : ChatTheme.mint)
+                                        } else {
+                                            Text("\(index + 1)")
+                                                .font(.caption2.weight(.bold).monospacedDigit())
+                                                .foregroundStyle(selected ? ChatTheme.onMint : ChatTheme.inkMuted)
+                                        }
+                                        Text(q.header.isEmpty ? "Q\(index + 1)" : q.header)
+                                            .font(.caption.weight(.semibold))
                                     }
-                                    Text(q.header.isEmpty ? "Q\(index + 1)" : q.header)
-                                        .font(.caption.weight(.semibold))
+                                    .foregroundStyle(selected ? ChatTheme.onMint : ChatTheme.inkPrimary)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        selected ? ChatTheme.mint : ChatTheme.surfaceSubtle,
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(selected ? ChatTheme.mint : ChatTheme.hairline, lineWidth: 0.85)
+                                    )
                                 }
-                                .foregroundStyle(selected ? ChatTheme.onMint : ChatTheme.inkPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(
-                                    selected ? ChatTheme.mint : ChatTheme.surfaceSubtle,
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule().strokeBorder(selected ? ChatTheme.mint : ChatTheme.hairline, lineWidth: 0.85)
-                                )
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
+
+                    Text("\(activeIndex + 1) of \(questions.count)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(ChatTheme.mint)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(ChatTheme.mintSoft, in: Capsule())
+                        .fixedSize()
                 }
             }
 
@@ -103,6 +125,12 @@ public struct QuestionCardView: View {
                         .font(.headline)
                         .foregroundStyle(ChatTheme.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if current.multiSelect {
+                        Text("Select one or more")
+                            .font(.caption)
+                            .foregroundStyle(ChatTheme.inkSecondary)
+                    }
 
                     if !current.options.isEmpty {
                         VStack(spacing: 8) {
@@ -160,19 +188,76 @@ public struct QuestionCardView: View {
 
                 Spacer()
 
-                Button(action: submit) {
-                    Text(allowsAskFridayToggle && mode == "ask_friday" ? "Ask Friday" : submitLabel)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(canSubmit ? ChatTheme.onMint : ChatTheme.inkMuted)
+                if isMultiQuestion && activeIndex > 0 {
+                    Button {
+                        ChatHaptics.tap()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            activeIndex = max(0, activeIndex - 1)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.caption.weight(.semibold))
+                            Text("Back")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .foregroundStyle(ChatTheme.inkSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(
+                            ChatTheme.surfaceSubtle,
+                            in: RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                                .strokeBorder(ChatTheme.hairline, lineWidth: 0.85)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !isFinalQuestion {
+                    let currentAnswered = activeQuestion.map(isAnswered) ?? false
+                    Button {
+                        ChatHaptics.tap()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            activeIndex = min(questions.count - 1, activeIndex + 1)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Next")
+                                .font(.subheadline.weight(.semibold))
+                            Image(systemName: "arrow.right")
+                                .font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(currentAnswered ? ChatTheme.onMint : ChatTheme.inkPrimary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .background(
-                            canSubmit ? ChatTheme.mint : ChatTheme.surfaceSubtle,
+                            currentAnswered ? ChatTheme.mint : ChatTheme.surfaceSubtle,
                             in: RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
                         )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                                .strokeBorder(currentAnswered ? ChatTheme.mint : ChatTheme.hairlineStrong, lineWidth: 0.85)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(action: submit) {
+                        Text(allowsAskFridayToggle && mode == "ask_friday" ? "Ask Friday" : submitLabel)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(canSubmit ? ChatTheme.onMint : ChatTheme.inkMuted)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(
+                                canSubmit ? ChatTheme.mint : ChatTheme.surfaceSubtle,
+                                in: RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmit)
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSubmit)
             }
         }
         .padding(14)
@@ -239,10 +324,15 @@ public struct QuestionCardView: View {
             } else {
                 current.append(label)
             }
+            selections[question.id] = current
         } else {
-            current = current == [label] ? [] : [label]
+            selections[question.id] = [label]
+            if !isFinalQuestion {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    activeIndex = min(questions.count - 1, activeIndex + 1)
+                }
+            }
         }
-        selections[question.id] = current
     }
 
     private func isAnswered(_ question: ChatQuestion) -> Bool {
