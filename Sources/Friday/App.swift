@@ -263,6 +263,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == "friday", url.host == "restart" { restart() }
+            else if url.scheme == "friday", url.host == "updates" {
+                agent.state.nudge = ""
+                DashboardWindow.shared.show(page: .updates)
+            }
             else if Account.shared.handle(url: url) { agent.stopEverything() }
         }
     }
@@ -329,6 +333,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
+        Updater.shared.start { [weak self] message in
+            guard let self, !Onboarding.shared.isNeeded, !self.agent.isActive else { return }
+            if state.nudge.isEmpty { state.nudge = message }
+        }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchVideo() }
         }
@@ -493,6 +501,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(allow)
         }
         menu.addItem(.separator())
+        let updater = Updater.shared
+        let updateSymbol = updater.hasActionableUpdate ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath"
+        let updateItem = item(updater.menuTitle, symbol: updateSymbol, #selector(openUpdates))
+        updateItem.isEnabled = !updater.isBusy
+        menu.addItem(updateItem)
         menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command]))
     }
 
@@ -541,6 +554,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openChat() { perform(.chat) }
     @objc private func openChatWindow() { ChatWindow.shared.show(fullScreen: false) }
     @objc private func openDashboard() { perform(.dashboard) }
+    @objc private func openUpdates() {
+        agent.state.nudge = ""
+        DashboardWindow.shared.show(page: .updates)
+        Task { await Updater.shared.checkNow(userInitiated: true) }
+    }
 
     private func syncLocalState() {
         let state = agent.state

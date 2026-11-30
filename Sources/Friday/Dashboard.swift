@@ -238,6 +238,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case local
     case privacy
     case account
+    case updates
     case help
 
     var id: String { rawValue }
@@ -255,6 +256,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .local: return "Local Models"
         case .privacy: return "Privacy & Permissions"
         case .account: return "Account"
+        case .updates: return "Updates"
         case .help: return "Help"
         }
     }
@@ -272,6 +274,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Sign in to Friday Cloud, connect a custom gateway, or bring your own API key."
+        case .updates: return "App updates, local checkout sync, pull requests, and contributor CLA."
         case .help: return "The basics. Ask Friday for anything else."
         }
     }
@@ -289,6 +292,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .local: return "cpu"
         case .privacy: return "hand.raised"
         case .account: return "person.crop.circle"
+        case .updates: return "arrow.triangle.2.circlepath"
         case .help: return "questionmark.circle"
         }
     }
@@ -386,6 +390,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
 
 private struct DashboardRootView: View {
     @ObservedObject var model: DashboardModel
+    @ObservedObject private var updater = Updater.shared
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
     @Environment(\.colorScheme) private var colorScheme
@@ -464,6 +469,7 @@ private struct DashboardRootView: View {
                 sidebarButton(.local)
                 sidebarButton(.privacy)
                 sidebarButton(.account)
+                sidebarButton(.updates)
                 sidebarButton(.help)
             }
             .padding(.horizontal, 10)
@@ -534,6 +540,9 @@ private struct DashboardRootView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
+                if page == .updates, updater.hasActionableUpdate {
+                    StatusDot(color: FridayStyle.statusWarn)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -578,6 +587,8 @@ private struct DashboardRootView: View {
             PrivacyPage()
         case .account:
             AccountPage()
+        case .updates:
+            UpdatesPage()
         case .help:
             HelpPage()
         }
@@ -694,6 +705,7 @@ enum DashboardSelftest {
             (.local, "dashboard-local.png"),
             (.privacy, "dashboard-privacy.png"),
             (.account, "dashboard-account.png"),
+            (.updates, "dashboard-updates.png"),
             (.help, "dashboard-help.png"),
         ]
         for (page, file) in otherPages {
@@ -701,7 +713,7 @@ enum DashboardSelftest {
             guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
         }
         DashboardWindow.shared.close()
-        return shots.count == 16
+        return shots.count == 17
     }
 
     private static func seedScratchState() async {

@@ -24,6 +24,9 @@ enum Config {
     static let defaultGatewayURL = "https://friday-gateway-620690384067.europe-west1.run.app"
     static let defaultContextURL = "https://context.friday.vastveit.dev"
     static let defaultTestFlightURL = "https://testflight.apple.com/join/wg38agYN"
+    static let defaultUpdateURL = "https://friday.vastveit.dev/download/latest.json"
+    static let defaultRepoURL = "https://github.com/kristianvast/friday"
+    static let defaultTeamID = "CVJWS3US42"
     static let defaultFirebaseAPIKey = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54"
 
     static var gatewayURL: URL? {
@@ -36,6 +39,20 @@ enum Config {
 
     static var testFlightURL: URL? {
         serviceURL("testFlightURL", plist: "FridayTestFlightURL", fallback: defaultTestFlightURL)
+    }
+
+    static var updateURL: URL? {
+        serviceURL("updateURL", plist: "FridayUpdateURL", fallback: defaultUpdateURL)
+    }
+
+    static var repoURL: String {
+        (Bundle.main.object(forInfoDictionaryKey: "FridayRepoURL") as? String)
+            .flatMap { $0.isEmpty ? nil : $0 } ?? defaultRepoURL
+    }
+
+    static var expectedTeamID: String {
+        (Bundle.main.object(forInfoDictionaryKey: "FridayTeamID") as? String)
+            .flatMap { $0.isEmpty ? nil : $0 } ?? defaultTeamID
     }
 
     static var customGatewayURL: String {
@@ -179,6 +196,20 @@ enum Config {
     static var launchAtLogin: Bool {
         get { UserDefaults.standard.object(forKey: "launchAtLogin") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "launchAtLogin") }
+    }
+
+    static var githubUsername: String {
+        get { UserDefaults.standard.string(forKey: "githubUsername") ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+            if trimmed.isEmpty { UserDefaults.standard.removeObject(forKey: "githubUsername") }
+            else { UserDefaults.standard.set(trimmed, forKey: "githubUsername") }
+        }
+    }
+
+    static var skippedUpdateBuild: Int {
+        get { UserDefaults.standard.integer(forKey: "skippedUpdateBuild") }
+        set { UserDefaults.standard.set(newValue, forKey: "skippedUpdateBuild") }
     }
 
     static var wakeWord: Bool {

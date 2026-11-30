@@ -55,6 +55,16 @@ echo "Building ($CONFIG) and signing with $IDENTITY"
 APP=".build/Friday.app"
 INSTALL="/Applications/Friday.app"
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+CHANNEL="${FRIDAY_BUILD_CHANNEL:-local}"
+COMMIT="$(git rev-parse HEAD 2>/dev/null || true)"
+BRANCH="$(git branch --show-current 2>/dev/null || true)"
+DIRTY_TAG="<false/>"
+if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then DIRTY_TAG="<true/>"; fi
+xml_escape() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+SOURCE_REPO_LINE=""
+if [ "$CHANNEL" != "release" ] && [ -d .git ]; then
+    SOURCE_REPO_LINE="    <key>FridaySourceRepo</key><string>$(xml_escape "$(pwd)")</string>"
+fi
 PREV_AUTHORITY=""
 [ -d "$INSTALL" ] && PREV_AUTHORITY="$(cert_authority "$INSTALL" || true)"
 
@@ -68,6 +78,7 @@ for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
 cp site-v2/fonts/Doto-latin.woff2 site-v2/fonts/Doto-OFL.txt scripts/local-server.sh "$APP/Contents/Resources/"
+[ -f CLA.md ] && cp CLA.md "$APP/Contents/Resources/CLA.md"
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
@@ -98,6 +109,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.europe-west1.run.app</string>
     <key>FridayContextURL</key><string>https://context.friday.vastveit.dev</string>
     <key>FridayTestFlightURL</key><string>https://testflight.apple.com/join/wg38agYN</string>
+    <key>FridayUpdateURL</key><string>https://friday.vastveit.dev/download/latest.json</string>
+    <key>FridayRepoURL</key><string>https://github.com/kristianvast/friday</string>
+    <key>FridayTeamID</key><string>CVJWS3US42</string>
+    <key>FridayBuildChannel</key><string>$(xml_escape "$CHANNEL")</string>
+    <key>FridayBuildCommit</key><string>$(xml_escape "$COMMIT")</string>
+    <key>FridayBuildBranch</key><string>$(xml_escape "$BRANCH")</string>
+    <key>FridayBuildDirty</key>$DIRTY_TAG
+$SOURCE_REPO_LINE
     <key>FridayContextDigests</key><array>
 $CONTEXT_DIGESTS
     </array>

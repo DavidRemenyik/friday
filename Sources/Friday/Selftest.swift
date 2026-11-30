@@ -28,6 +28,7 @@ final class Selftest {
         switch name {
         case "onboarding": passed = Onboarding.selftest()
         case "startup": passed = LaunchAtLogin.selftest()
+        case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
