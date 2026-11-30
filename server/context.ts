@@ -140,25 +140,32 @@ export const testVerifier = async (request: Request): Promise<Caller | null> => 
 type Tool = { readonly name: string; readonly description: string; readonly fields?: Readonly<Record<string, string>>; readonly required?: readonly string[] };
 
 export const tools: readonly Tool[] = [
-  { name: "friday_core_memory", description: "Read Friday's short core notes about the user." },
-  { name: "friday_recall", description: "Search Friday's saved facts, preferences and procedures.",
-    fields: { query: "Terms to look up" }, required: ["query"] },
-  { name: "friday_remember", description: "Save a durable note to Friday's long-term memory.",
-    fields: { text: "One self-contained note", kind: "Fact, preference or procedure; defaults to fact" }, required: ["text"] },
+  { name: "friday_core_memory", description: "Read Friday's short standing core notes about the user (memory/core.md)." },
+  { name: "friday_recall",
+    description: "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Open snapshot ids with friday_snapshots before quoting.",
+    fields: {
+      query: "Terms to look up, empty or '*' for recent notes, or minutes for scope=recent",
+      scope: "all, memory, activity, recent, or summary",
+      days: "Days back for activity search, default 30",
+    },
+    required: [] },
+  { name: "friday_remember",
+    description: "Save a durable note to Friday's Markdown memory, or kind 'core' to add a standing core note.",
+    fields: {
+      text: "One self-contained note",
+      kind: "fact, preference, procedure, person, or core; defaults to fact",
+      title: "Optional short title",
+    },
+    required: ["text"] },
   { name: "friday_today", description: "Read Friday's current Today list, including done items." },
-  { name: "friday_recent_activity", description: "What the user was just doing on this Mac: the windows seen in the last minutes, oldest first, with their on-screen text. Start here when they say 'this' or 'that thing'.",
-    fields: { minutes: "How far back to look, default 30" } },
-  { name: "friday_search_activity", description: "Full-text search over everything the user has had on screen (apps, documents, pages, chats) and Friday's period summaries. Excerpts are short; open the ids with friday_snapshots before quoting.",
-    fields: { query: "Words that must all appear", days: "How many days back, default 30" }, required: ["query"] },
-  { name: "friday_snapshots", description: "Read the full captured text of activity snapshots by id.",
-    fields: { ids: "Comma-separated snapshot ids from a search or recent activity" }, required: ["ids"] },
-  { name: "friday_chronicle", description: "Read Friday's summaries of what the user did in a period.",
-    fields: { period: "today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD" }, required: ["period"] },
-  { name: "friday_time_report", description: "Tracked screen time by project or app for a period. This is sampled foreground time, not a timesheet.",
-    fields: { range: "today, yesterday, this week, or last week" }, required: ["range"] },
-  { name: "friday_wiki", description: "Friday's pages on the people, projects, organisations, tools and topics in the user's life. Pass query to search (empty lists the latest), or name to read one page with its dated facts.",
-    fields: { query: "Words to search for", name: "Exact page name to open", type: "person, project, org, tool or topic" } },
-  { name: "friday_about_me", description: "Friday's profile of the user: who they are, what they work on and how they like to work." },
+  { name: "friday_snapshots",
+    description: "Read the full captured text of activity snapshots by comma-separated id.",
+    fields: { ids: "Comma-separated snapshot ids from friday_recall" },
+    required: ["ids"] },
+  { name: "friday_chronicle",
+    description: "Read Friday's daily summaries of what the user did in a period.",
+    fields: { period: "today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD" },
+    required: ["period"] },
 ];
 const toolNames = new Set(tools.map((tool) => tool.name));
 const toolSchema = (tool: Tool) => ({
@@ -180,11 +187,10 @@ type Row = Record<string, unknown>;
 type Session = { readonly key: CryptoKey; readonly db: Database; readonly uid: string; readonly user: string };
 
 const indexed = {
-  memory: { table: "memories", columns: ["id", "kind", "text", "created"], text: ["text"] },
+  note: { table: "notes", columns: ["id", "kind", "title", "text", "updated"], text: ["title", "text"] },
   snapshot: { table: "snapshots", columns: ["id", "app", "title", "url", "focused_role", "focused_name", "captured_at", "last_seen_at", "content"],
     text: ["app", "title", "url", "content"] },
   chronicle: { table: "chronicle", columns: ["level", "period_key", "summary_text"], text: ["summary_text"] },
-  wiki: { table: "wiki", columns: ["slug", "name", "type", "summary", "facts", "snapshot_ids", "updated"], text: ["name", "summary", "facts"] },
 } as const;
 type Kind = keyof typeof indexed;
 const kindOf = (id: string) => {
@@ -239,9 +245,6 @@ const whole = (value?: string) => {
   return /^[+-]?\d+$/.test(text) ? Number(text) : undefined;
 };
 const clamp = (value: number | undefined, low: number, high: number, fallback: number) => Math.min(high, Math.max(low, value ?? fallback));
-const slug = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join("-");
-const wikiMatch = (query: string, namesOnly = false) =>
-  words(query).slice(0, 16).map((word) => `${namesOnly ? "name:" : ""}"${clip(word, 60)}"*`).join(" AND ");
 
 type Calendar = { readonly zone: string; readonly first: number };
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -311,7 +314,7 @@ async function unseal(key: CryptoKey, uid: string, id: string, data: string): Pr
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
-const recordShape = /^(meta|core|profile|today|(memory|wiki|snapshot|time|chronicle|chat):[^\x00-\x1f]{1,200})$/;
+const recordShape = /^(meta|core|today|(note|snapshot|chronicle|chat):[^\x00-\x1f]{1,200})$/;
 const chatPath = /^\/v1\/context\/chats\/([0-9a-f-]{36})$/;
 
 export function contextService(config: ContextConfig) {
@@ -400,27 +403,51 @@ export function contextService(config: ContextConfig) {
     }
   };
 
-  const summaries = (db: Database, range: { start: number; end: number; level: string }, calendar: Calendar) => {
-    const rolled = rows(db, "SELECT level,period_key,summary_text FROM chronicle WHERE level=? AND abs(period_key-?)<0.5",
-      range.level, range.start);
-    if (rolled.length) return rolled;
-    const within = rows(db, `SELECT level,period_key,summary_text FROM chronicle WHERE period_key>=? AND period_key<?
-      AND level IN ('day','hour') ORDER BY period_key`, range.start, range.end);
-    const startOfDay = (key: number) => {
-      const { y, m, d } = wall(key * 1000, calendar.zone);
-      return Math.round(midnight(y, m, d, calendar.zone));
-    };
-    const days = new Set(within.filter((row) => row.level === "day").map((row) => startOfDay(Number(row.period_key))));
-    return within.filter((row) => row.level === "day" || !days.has(startOfDay(Number(row.period_key))));
-  };
+  const summaries = (db: Database, range: { start: number; end: number }) =>
+    rows(db, "SELECT level,period_key,summary_text FROM chronicle WHERE level='day' AND period_key>=? AND period_key<? ORDER BY period_key",
+      range.start, range.end);
 
   const run = async (grant: Pick<Grant, "uid" | "name">, name: string, args: Readonly<Record<string, string>>): Promise<Row> => {
     const current = await session(grant.uid);
     const db = current.db;
     const calendar = () => calendarOf(recordOf(db, "meta"));
+    const chronicle = (period: string) => {
+      const range = periodRange(period, now(), calendar());
+      if (!range) throw new ContextError("Use today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD.");
+      return { period, summaries: summaries(db, range) };
+    };
+    const searchNotes = (query: string, limit: number) => {
+      if (!query || query === "*") {
+        return rows(db, "SELECT id,kind,title,text,updated FROM notes ORDER BY updated DESC,n DESC LIMIT ?", limit);
+      }
+      const terms = words(query.toLowerCase()).filter((word) => [...word].length > 1).map((word) => `"${clip(word, 60)}"*`);
+      if (!terms.length) return [];
+      return rows(db, `SELECT n.id,n.kind,n.title,n.text,n.updated FROM notes_fts JOIN notes n ON n.n=notes_fts.rowid
+        WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,3,1) LIMIT ?`, terms.join(" OR "), limit);
+    };
+    const recentActivity = (minutes?: number) => {
+      const window = clamp(minutes, 1, 720, 30);
+      return {
+        activity: rows(db, `SELECT id,app,title,url,focused_name AS focus,captured_at,last_seen_at,substr(content,1,1500) AS content
+          FROM snapshots WHERE last_seen_at>=? ORDER BY last_seen_at DESC LIMIT 20`, seconds() - window * 60).reverse(),
+      };
+    };
+    const searchActivity = (query: string, days: number) => {
+      const tokens = words(query).slice(0, 16);
+      if (!tokens.length) return { snapshots: [], summaries: [] };
+      const match = tokens.map((token) => `"${clip(token, 60)}"`).join(" AND ");
+      const after = seconds() - days * day;
+      return {
+        snapshots: rows(db, `SELECT s.id,s.app,s.title,s.url,s.last_seen_at AS time,snippet(snapshots_fts,-1,'','',' … ',27) AS excerpt
+          FROM snapshots_fts JOIN snapshots s ON s.n=snapshots_fts.rowid
+          WHERE snapshots_fts MATCH ? AND s.last_seen_at>=? ORDER BY rank,s.last_seen_at DESC LIMIT 15`, match, after),
+        summaries: rows(db, `SELECT c.level,c.period_key AS time,snippet(chronicle_fts,0,'','',' … ',32) AS excerpt
+          FROM chronicle_fts JOIN chronicle c ON c.n=chronicle_fts.rowid
+          WHERE chronicle_fts MATCH ? AND c.level='day' AND c.period_key>=? ORDER BY rank LIMIT 8`, match, after),
+      };
+    };
     switch (name) {
       case "friday_core_memory": return { core: textOf(recordOf(db, "core")) };
-      case "friday_about_me": return { profile: textOf(recordOf(db, "profile")) };
       case "friday_today": {
         const today = recordOf(db, "today");
         if (today === null) return { today: [] };
@@ -428,39 +455,27 @@ export function contextService(config: ContextConfig) {
         return { today: today.items };
       }
       case "friday_recall": {
-        const terms = words((args.query ?? "").toLowerCase()).filter((word) => [...word].length > 1).map((word) => `"${word}"*`);
-        const memories = terms.length
-          ? rows(db, `SELECT m.id,m.kind,m.text FROM memories_fts JOIN memories m ON m.n=memories_fts.rowid
-              WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT 8`, terms.join(" OR "))
-          : rows(db, "SELECT id,kind,text FROM memories ORDER BY created DESC,n DESC LIMIT 8");
-        return { memories };
+        const query = (args.query ?? "").trim();
+        const rawScope = (args.scope ?? "").trim().toLowerCase();
+        const days = clamp(whole(args.days), 1, 3650, 30);
+        const scope = rawScope || (!query || query === "*" ? "memory" : "all");
+        if (scope === "memory") return { memories: searchNotes(query, !query || query === "*" ? 50 : 10) };
+        if (scope === "recent") return recentActivity(whole(query) ?? 30);
+        if (scope === "summary") return chronicle(query || "today");
+        if (scope === "activity") return !query ? recentActivity(30) : searchActivity(query, days);
+        return {
+          memories: searchNotes(query, !query || query === "*" ? 20 : 8),
+          ...(!query || query === "*" ? recentActivity(30) : searchActivity(query, days)),
+        };
       }
       case "friday_remember": {
         const kind = args.kind?.trim() || "fact";
+        const title = args.title?.trim() || "";
         const id = `inbox:${crypto.randomUUID()}`;
         const at = seconds();
         await config.vault.deliver(current.user,
-          { id, data: await seal(current.key, current.uid, id, { tool: name, kind, text: args.text ?? "", client: grant.name, at }) }, at);
+          { id, data: await seal(current.key, current.uid, id, { tool: name, kind, title, text: args.text ?? "", client: grant.name, at }) }, at);
         return { stored: true };
-      }
-      case "friday_recent_activity": {
-        const minutes = clamp(whole(args.minutes), 1, 720, 30);
-        return { activity: rows(db, `SELECT id,app,title,url,focused_name AS focus,captured_at,last_seen_at,substr(content,1,1500) AS content
-          FROM snapshots WHERE last_seen_at>=? ORDER BY last_seen_at DESC LIMIT 20`, seconds() - minutes * 60).reverse() };
-      }
-      case "friday_search_activity": {
-        const tokens = words(args.query ?? "").slice(0, 16);
-        if (!tokens.length) throw new ContextError("Enter a word or phrase to search.");
-        const match = tokens.map((token) => `"${clip(token, 60)}"`).join(" AND ");
-        const after = seconds() - clamp(whole(args.days), 1, 3650, 30) * day;
-        return {
-          snapshots: rows(db, `SELECT s.id,s.app,s.title,s.url,s.last_seen_at AS time,snippet(snapshots_fts,-1,'','',' … ',27) AS excerpt
-            FROM snapshots_fts JOIN snapshots s ON s.n=snapshots_fts.rowid
-            WHERE snapshots_fts MATCH ? AND s.last_seen_at>=? ORDER BY rank,s.last_seen_at DESC LIMIT 15`, match, after),
-          summaries: rows(db, `SELECT c.level,c.period_key AS time,snippet(chronicle_fts,0,'','',' … ',32) AS excerpt
-            FROM chronicle_fts JOIN chronicle c ON c.n=chronicle_fts.rowid
-            WHERE chronicle_fts MATCH ? AND c.period_key>=? ORDER BY rank LIMIT 8`, match, after),
-        };
       }
       case "friday_snapshots": {
         const ids = (args.ids ?? "").split(/[^0-9]+/).filter(Boolean).map(Number).slice(0, 8);
@@ -468,48 +483,7 @@ export function contextService(config: ContextConfig) {
         return { snapshots: rows(db, `SELECT id,app,title,url,focused_role,focused_name,captured_at,last_seen_at,content
           FROM snapshots WHERE id IN (${ids.map(() => "?").join(",")})`, ...ids) };
       }
-      case "friday_chronicle": {
-        const period = args.period ?? "";
-        const range = periodRange(period, now(), calendar());
-        if (!range) throw new ContextError("Use today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD.");
-        return { period, summaries: summaries(db, range, calendar()) };
-      }
-      case "friday_time_report": {
-        const range = args.range ?? "";
-        if (!["today", "yesterday", "this week", "last week"].includes(range)) {
-          throw new ContextError("Use today, yesterday, this week, or last week.");
-        }
-        const report = recordOf(db, `time:${range}`);
-        const computed = isObject(report) && typeof report.computed === "number" ? report.computed : null;
-        const fresh = computed !== null && periodRange(range, computed * 1000, calendar())?.start === periodRange(range, now(), calendar())?.start;
-        return { range, time: fresh && isObject(report) && Array.isArray(report.time) ? report.time : [] };
-      }
-      case "friday_wiki": {
-        if ((args.name ?? "").trim()) {
-          if (!slug(args.name!)) throw new ContextError("Pass a page name.");
-          let found = db.query("SELECT rid FROM wiki WHERE slug=?").get(slug(args.name!)) as { rid: string } | null;
-          const names = wikiMatch(args.name!, true);
-          if (!found && names) {
-            found = db.query(`SELECT p.rid FROM wiki_fts JOIN wiki p ON p.n=wiki_fts.rowid WHERE wiki_fts MATCH ?
-              ORDER BY rank,p.updated DESC,p.slug LIMIT 1`).get(names) as { rid: string } | null;
-          }
-          const page = found ? recordOf(db, found.rid) : null;
-          if (!isObject(page)) throw new ContextError("No wiki page found.");
-          return { page: { ...page, facts: Array.isArray(page.facts) ? page.facts : [],
-            snapshot_ids: Array.isArray(page.snapshot_ids) ? page.snapshot_ids : [] } };
-        }
-        if (args.query === undefined) throw new ContextError("Pass a query or an empty string.");
-        const query = args.query.trim();
-        const type = (args.type ?? "").trim().toLowerCase();
-        if (!query) {
-          return { pages: rows(db, `SELECT name,type,summary,updated FROM wiki WHERE (?1='' OR type=?1)
-            ORDER BY updated DESC,slug LIMIT 20`, type) };
-        }
-        const term = wikiMatch(query);
-        if (!term) return { pages: [] };
-        return { pages: rows(db, `SELECT p.name,p.type,p.summary,p.updated FROM wiki_fts JOIN wiki p ON p.n=wiki_fts.rowid
-          WHERE wiki_fts MATCH ?1 AND (?2='' OR p.type=?2) ORDER BY bm25(wiki_fts,8,2,1),p.updated DESC,p.slug LIMIT 20`, term, type) };
-      }
+      case "friday_chronicle": return chronicle(args.period ?? "");
       default: throw new ContextError(`Unknown tool ${name}`);
     }
   };

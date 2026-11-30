@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
-import { attestationIssuer, contextService, localAttestor, localKMS, MemoryClients, MemoryGrants, MemoryVault, testVerifier } from "./context";
+import { attestationIssuer, contextService, localAttestor, localKMS, MemoryClients, MemoryGrants, MemoryVault, testVerifier, tools } from "./context";
 import { MemoryInvites } from "./quota";
 
 const base = "https://context.test";
@@ -66,19 +66,18 @@ const tool = async (token: string, name: string, args: Record<string, string> = 
 
 const alice = await mac(users.alice.uid, users.alice.id);
 const bob = await mac(users.bob.uid, users.bob.id);
-const created = seconds() - 3600;
+const updated = seconds() - 3600;
 expect((await alice.sync({
   meta: { timeZone: "Europe/Oslo", weekStart: 2, synced: seconds() },
   core: { text: "Kristian builds Friday." },
   today: { items: [{ id: "t1", text: "Ship cloud context", done: false }] },
-  "memory:1": { id: 1, kind: "preference", text: "Kristian prefers the Zed editor", created },
-  "memory:2": { id: 2, kind: "fact", text: "Kristian lives on Finnøy", created },
+  "note:1": { id: "1", kind: "preference", title: "Zed editor", text: "Kristian prefers the Zed editor", updated: updated + 10 },
+  "note:2": { id: "2", kind: "fact", title: "Home", text: "Kristian lives on Finnøy", updated },
+  "note:3": { id: "3", kind: "person", title: "Sara Berg", text: "Collaborator on the Northwind survey, leads the inspection", updated: updated + 20 },
+  "chronicle:day:1795820400": { level: "day", period_key: 1795820400, summary_text: "Prepared the Friday MemFS migration." },
   "chronicle:day:1795906800": { level: "day", period_key: 1795906800, summary_text: "Worked on the confidential context service." },
-  "time:today": { range: "today", time: [{ name: "Friday", seconds: 5400 }], computed: seconds() - 60 },
-  "wiki:sara-berg": { slug: "sara-berg", name: "Sara Berg", type: "person", summary: "Collaborator on the Northwind survey",
-    facts: [{ date: "2026-11-20", text: "Leads the inspection" }], snapshot_ids: [7], updated: seconds() },
 })).status).toBe(200);
-expect((await bob.sync({ "memory:1": { id: 1, kind: "fact", text: "Bob keeps a secret zebra plan", created } })).status).toBe(200);
+expect((await bob.sync({ "note:1": { id: "1", kind: "fact", title: "Plan", text: "Bob keeps a secret zebra plan", updated } })).status).toBe(200);
 
 test("attest returns the token with nonces in contract order", async () => {
   const nonce = random();
@@ -100,33 +99,75 @@ test("context routes need an approved Firebase user and a stored key", async () 
   expect((await reply.json()).error.message).toBeString();
 });
 
-test("sync round trip answers friday_recall over /mcp, and later syncs update the index", async () => {
-  const { token } = await alice.token();
-  const recall = await tool(token, "friday_recall", { query: "editor" });
-  expect(recall.body.result.structuredContent.memories).toEqual([{ id: 1, kind: "preference", text: "Kristian prefers the Zed editor" }]);
-  expect(JSON.parse(recall.body.result.content[0].text)).toEqual(recall.body.result.structuredContent);
-  expect((await tool(token, "friday_core_memory")).body.result.structuredContent).toEqual({ core: "Kristian builds Friday." });
-  expect((await tool(token, "friday_today")).body.result.structuredContent.today[0].text).toBe("Ship cloud context");
-  await alice.sync({ "memory:3": { id: 3, kind: "fact", text: "Friday syncs every five minutes", created } }, {}, ["memory:2"]);
-  expect((await tool(token, "friday_recall", { query: "minutes" })).body.result.structuredContent.memories[0].id).toBe(3);
-  expect((await tool(token, "friday_recall", { query: "Finnøy" })).body.result.structuredContent.memories).toEqual([]);
-  const ids = (await (await call("GET", "/v1/context/ids", users.alice.id)).json()).ids;
-  expect(ids).toContain("memory:3");
-  expect(ids).not.toContain("memory:2");
+test("exports exactly the 6 simplified MemFS tools and rejects removed tools and legacy record shapes", async () => {
+  const expected = ["friday_core_memory", "friday_recall", "friday_remember", "friday_today", "friday_snapshots", "friday_chronicle"];
+  expect(tools.map((entry) => entry.name)).toEqual(expected);
+  const { token } = await alice.token([], true);
+  const listed = await (await call("POST", "/mcp", token, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })).json();
+  expect(listed.result.tools.map((entry: any) => entry.name)).toEqual(expected);
+  const removed = ["friday_about_me", "friday_wiki", "friday_time_report", "friday_recent_activity", "friday_search_activity"];
+  for (const name of removed) {
+    expect((await tool(token, name)).body.error.code).toBe(-32602);
+    expect((await call("POST", "/v1/context/tool", users.alice.id, { name, arguments: {} })).status).toBe(400);
+    expect((await call("POST", "/v1/context/tokens", users.alice.id, { name: "x", tools: [name], write: false, days: 3 })).status).toBe(400);
+  }
+  for (const legacy of ["profile", "memory:1", "wiki:sara-berg", "time:today"]) {
+    expect((await alice.sync({ [legacy]: { text: "legacy" } })).status).toBe(400);
+    expect((await alice.sync({}, {}, [legacy])).status).toBe(400);
+  }
 });
 
-test("chronicle, time report and wiki follow the Mac's calendar and tools", async () => {
+test("sync round trip answers friday_recall over /mcp, and later syncs update the index", async () => {
+  const { token } = await alice.token();
+  const recall = await tool(token, "friday_recall", { query: "editor", scope: "memory" });
+  expect(recall.body.result.structuredContent.memories).toEqual([
+    { id: "1", kind: "preference", title: "Zed editor", text: "Kristian prefers the Zed editor", updated: updated + 10 },
+  ]);
+  expect(JSON.parse(recall.body.result.content[0].text)).toEqual(recall.body.result.structuredContent);
+  const recentNotes = (await tool(token, "friday_recall")).body.result.structuredContent;
+  expect(recentNotes.memories.map((row: any) => row.id)).toEqual(["3", "1", "2"]);
+  expect((await tool(token, "friday_recall", { query: "*" })).body.result.structuredContent.memories.map((row: any) => row.id))
+    .toEqual(["3", "1", "2"]);
+  expect((await tool(token, "friday_core_memory")).body.result.structuredContent).toEqual({ core: "Kristian builds Friday." });
+  expect((await tool(token, "friday_today")).body.result.structuredContent.today[0].text).toBe("Ship cloud context");
+  await alice.sync(
+    { "note:4": { id: "4", kind: "fact", title: "Sync cadence", text: "Friday syncs every five minutes", updated: updated + 30 } },
+    {},
+    ["note:2"],
+  );
+  expect((await tool(token, "friday_recall", { query: "minutes", scope: "memory" })).body.result.structuredContent.memories[0].id).toBe("4");
+  expect((await tool(token, "friday_recall", { query: "Finnøy", scope: "memory" })).body.result.structuredContent.memories).toEqual([]);
+  const ids = (await (await call("GET", "/v1/context/ids", users.alice.id)).json()).ids;
+  expect(ids).toContain("note:4");
+  expect(ids).not.toContain("note:2");
+});
+
+test("chronicle and friday_recall scopes (all, memory, activity, recent, summary) follow the Mac's calendar", async () => {
   const { token } = await alice.token();
   const chronicle = (await tool(token, "friday_chronicle", { period: "2026-11-29" })).body.result.structuredContent;
   expect(chronicle.summaries.map((row: any) => row.summary_text)).toEqual(["Worked on the confidential context service."]);
   expect((await tool(token, "friday_chronicle", { period: "today" })).body.result.structuredContent.summaries).toHaveLength(1);
+  expect((await tool(token, "friday_chronicle", { period: "this week" })).body.result.structuredContent.summaries.map((row: any) => row.summary_text))
+    .toEqual(["Prepared the Friday MemFS migration.", "Worked on the confidential context service."]);
   expect((await tool(token, "friday_chronicle", { period: "someday" })).body.result.isError).toBe(true);
-  expect((await tool(token, "friday_time_report", { range: "today" })).body.result.structuredContent.time).toEqual([{ name: "Friday", seconds: 5400 }]);
-  expect((await tool(token, "friday_search_activity", { query: "confidential context" })).body.result.structuredContent.summaries).toHaveLength(1);
-  expect((await tool(token, "friday_wiki", { query: "Sara" })).body.result.structuredContent.pages[0].name).toBe("Sara Berg");
-  const page = (await tool(token, "friday_wiki", { name: "sara berg" })).body.result.structuredContent.page;
-  expect(page.facts).toEqual([{ date: "2026-11-20", text: "Leads the inspection" }]);
-  expect(page.snapshot_ids).toEqual([7]);
+
+  const summaryScope = (await tool(token, "friday_recall", { scope: "summary" })).body.result.structuredContent;
+  expect(summaryScope.period).toBe("today");
+  expect(summaryScope.summaries.map((row: any) => row.summary_text)).toEqual(["Worked on the confidential context service."]);
+  expect((await tool(token, "friday_recall", { query: "2026-11-28", scope: "summary" })).body.result.structuredContent.summaries[0].summary_text)
+    .toBe("Prepared the Friday MemFS migration.");
+
+  const allScope = (await tool(token, "friday_recall", { query: "confidential context" })).body.result.structuredContent;
+  expect(allScope.memories).toEqual([]);
+  expect(allScope.summaries).toHaveLength(1);
+  expect(allScope.snapshots).toEqual([]);
+
+  const activityScope = (await tool(token, "friday_recall", { query: "confidential context", scope: "activity", days: "7" })).body.result.structuredContent;
+  expect(activityScope.summaries).toHaveLength(1);
+  expect(activityScope.memories).toBeUndefined();
+
+  const person = (await tool(token, "friday_recall", { query: "Sara", scope: "memory" })).body.result.structuredContent.memories;
+  expect(person[0]).toMatchObject({ id: "3", kind: "person", title: "Sara Berg" });
 });
 
 test("a token without a tool is refused and does not list it", async () => {
@@ -175,11 +216,14 @@ test("a snapshot past deleteAfter is never served and is deleted", async () => {
     captured_at: seconds() - 60, last_seen_at: seconds() - 30, content: "Revenue grew eleven percent" };
   await alice.sync({ "snapshot:41": snapshot }, { "snapshot:41": seconds() + 3600 });
   expect((await tool(token, "friday_snapshots", { ids: "41" })).body.result.structuredContent.snapshots[0].content).toBe("Revenue grew eleven percent");
-  expect((await tool(token, "friday_recent_activity", { minutes: "5" })).body.result.structuredContent.activity[0].id).toBe(41);
+  expect((await tool(token, "friday_recall", { query: "5", scope: "recent" })).body.result.structuredContent.activity[0].id).toBe(41);
+  expect((await tool(token, "friday_recall", { scope: "activity" })).body.result.structuredContent.activity[0].id).toBe(41);
+  expect((await tool(token, "friday_recall", { query: "revenue", scope: "activity" })).body.result.structuredContent.snapshots[0].id).toBe(41);
+  expect((await tool(token, "friday_recall", { scope: "all" })).body.result.structuredContent.activity[0].id).toBe(41);
   clock.now += 2 * 3600_000;
   try {
     expect((await tool(token, "friday_snapshots", { ids: "41" })).body.result.structuredContent.snapshots).toEqual([]);
-    expect((await tool(token, "friday_search_activity", { query: "revenue" })).body.result.structuredContent.snapshots).toEqual([]);
+    expect((await tool(token, "friday_recall", { query: "revenue", scope: "activity" })).body.result.structuredContent.snapshots).toEqual([]);
     expect((await (await call("GET", "/v1/context/ids", users.alice.id)).json()).ids).not.toContain("snapshot:41");
     expect(vault.dump()).not.toContain("snapshot:41");
     expect((await vault.ids(Buffer.from(new Bun.CryptoHasher("sha256").update(users.alice.uid).digest()).toString("hex")))
@@ -194,10 +238,13 @@ test("friday_remember needs write scope and lands sealed in the inbox", async ()
   expect((await tool(reader.token, "friday_remember", { text: "Prefers dark mode" })).body.error.code).toBe(-32602);
   const writer = await alice.token([], true);
   expect((await tool(writer.token, "friday_remember", { text: "Prefers dark mode" })).body.result.structuredContent).toEqual({ stored: true });
+  expect((await tool(writer.token, "friday_remember", { text: "Uses Bun for server", kind: "core", title: "Runtime" })).body.result.structuredContent).toEqual({ stored: true });
   const { items } = await (await call("GET", "/v1/context/inbox", users.alice.id)).json();
-  expect(items).toHaveLength(1);
-  expect(await alice.unseal(items[0].id, items[0].data)).toMatchObject({ tool: "friday_remember", kind: "fact", text: "Prefers dark mode", client: "agent" });
-  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [items[0].id] })).status).toBe(200);
+  expect(items).toHaveLength(2);
+  const opened = await Promise.all(items.map((item: any) => alice.unseal(item.id, item.data)));
+  expect(opened).toContainEqual(expect.objectContaining({ tool: "friday_remember", kind: "fact", title: "", text: "Prefers dark mode", client: "agent" }));
+  expect(opened).toContainEqual(expect.objectContaining({ tool: "friday_remember", kind: "core", title: "Runtime", text: "Uses Bun for server", client: "agent" }));
+  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: items.map((item: any) => item.id) })).status).toBe(200);
   expect((await (await call("GET", "/v1/context/inbox", users.alice.id)).json()).items).toEqual([]);
   const { events } = await (await call("GET", "/v1/context/audit", users.alice.id)).json();
   expect(events).toContainEqual({ at: seconds(), client: "agent", tool: "friday_remember" });
@@ -207,9 +254,13 @@ test("friday_remember needs write scope and lands sealed in the inbox", async ()
 test("a signed-in device runs tools and keeps chats sealed, with a conflict when another device wrote first", async () => {
   const today = await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_today", arguments: {} });
   expect((await today.json()).today[0].text).toBe("Ship cloud context");
-  expect((await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_recall", arguments: {} })).status).toBe(400);
+  const recallEmpty = await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_recall", arguments: {} });
+  expect(recallEmpty.status).toBe(200);
+  expect((await recallEmpty.json()).memories.length).toBeGreaterThan(0);
+  expect((await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_snapshots", arguments: {} })).status).toBe(400);
   const listed = (await (await call("GET", "/v1/context/tool", users.alice.id)).json()).tools;
-  expect(listed.find((entry: any) => entry.name === "friday_recall").inputSchema.required).toEqual(["query"]);
+  expect(listed.map((entry: any) => entry.name)).toEqual(tools.map((entry) => entry.name));
+  expect(listed.find((entry: any) => entry.name === "friday_recall").inputSchema.required).toEqual([]);
   expect((await call("GET", "/v1/context/chats", "test:dave-uid:alice@example.com")).status).toBe(409);
   const id = "3f1c0c52-6a51-4c0e-9a57-0c7d2f4b8a11";
   const first = { title: "Pelican trip", updated: 100, pinned: false, archived: false, messages: [{ id: "m1", role: "user", text: "Plan the pelican trip" }] };
@@ -310,7 +361,7 @@ test("OAuth: register, authorize with PKCE, token, refresh rotation, /mcp", asyn
   expect(granted.token_type).toBe("Bearer");
   expect((await exchange(code, verifier)).status).toBe(400);
 
-  expect((await tool(granted.access_token, "friday_recall", { query: "editor" })).body.result.structuredContent.memories[0].id).toBe(1);
+  expect((await tool(granted.access_token, "friday_recall", { query: "editor" })).body.result.structuredContent.memories[0].id).toBe("1");
   expect((await tool(granted.access_token, "friday_remember", { text: "x" })).body.error.code).toBe(-32602);
   const tokens = (await (await call("GET", "/v1/context/tokens", users.alice.id)).json()).tokens;
   expect(tokens.filter((entry: any) => entry.kind === "oauth").map((entry: any) => entry.name)).toEqual(["Test agent"]);
