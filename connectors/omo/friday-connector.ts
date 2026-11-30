@@ -194,6 +194,17 @@ export class TurnTracker {
   }
 }
 
+function stripSessionScaffolding(text: string): string {
+  return text
+    .replace(/<ultrawork-mode>[\s\S]*?<\/ultrawork-mode>/gi, "")
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, "")
+    .replace(/<recalled-memory[^>]*>[\s\S]*?<\/recalled-memory>/gi, "")
+    .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, "")
+    .replace(/\[Restored context after compaction[\s\S]*$/i, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function extractTextContent(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (!Array.isArray(content)) return "";
@@ -208,7 +219,7 @@ function extractTextContent(content: unknown): string {
   return parts.join("\n").trim();
 }
 
-export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes = 16_384): string {
+export function readFirstUserPrompt(transcriptPath: string | undefined, maxBytes = 32_768): string {
   if (!transcriptPath) return "";
   let fd: number | undefined;
   try {
@@ -226,8 +237,8 @@ export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes 
         const entry = JSON.parse(line) as Record<string, unknown>;
         const msg = (entry.message ?? entry) as Record<string, unknown>;
         if (msg.role !== "user") continue;
-        const text = extractTextContent(msg.content ?? msg.text).replace(/\s+/g, " ").trim();
-        if (text) return text.length > 48 ? text.slice(0, 47).trimEnd() + "…" : text;
+        const cleaned = stripSessionScaffolding(extractTextContent(msg.content ?? msg.text));
+        if (cleaned) return cleaned.slice(0, 1200);
       } catch {}
     }
     return "";
@@ -240,17 +251,24 @@ export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes 
   }
 }
 
+export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes = 32_768): string {
+  const first = readFirstUserPrompt(transcriptPath, maxBytes).replace(/\s+/g, " ").trim();
+  if (!first) return "";
+  return first.length > 48 ? first.slice(0, 47).trimEnd() + "…" : first;
+}
+
 export function readRecentTurnContext(
   transcriptPath: string | undefined,
-  maxBytes = 65_536,
-): { lastUserMessage: string; lastAssistantMessage: string } {
-  if (!transcriptPath) return { lastUserMessage: "", lastAssistantMessage: "" };
+  maxBytes = 524_288,
+): { sessionPrompt: string; lastUserMessage: string; lastAssistantMessage: string } {
+  if (!transcriptPath) return { sessionPrompt: "", lastUserMessage: "", lastAssistantMessage: "" };
+  const sessionPrompt = readFirstUserPrompt(transcriptPath);
   let fd: number | undefined;
   try {
     const size = statSync(transcriptPath).size;
     const start = Math.max(0, size - maxBytes);
     const length = size - start;
-    if (length <= 0) return { lastUserMessage: "", lastAssistantMessage: "" };
+    if (length <= 0) return { sessionPrompt, lastUserMessage: sessionPrompt, lastAssistantMessage: "" };
     fd = openSync(transcriptPath, "r");
     const buf = Buffer.allocUnsafe(length);
     readSync(fd, buf, 0, length, start);
@@ -268,13 +286,21 @@ export function readRecentTurnContext(
         const role = typeof msg.role === "string" ? msg.role : "";
         const extracted = extractTextContent(msg.content ?? msg.text);
         if (!extracted) continue;
-        if (role === "user") lastUser = extracted.slice(0, 2000);
-        else if (role === "assistant") lastAssistant = extracted.slice(0, 4000);
+        if (role === "user") {
+          const cleaned = stripSessionScaffolding(extracted);
+          if (cleaned) lastUser = cleaned.slice(0, 2000);
+        } else if (role === "assistant") {
+          lastAssistant = extracted.slice(0, 5000);
+        }
       } catch {}
     }
-    return { lastUserMessage: lastUser, lastAssistantMessage: lastAssistant };
+    return {
+      sessionPrompt,
+      lastUserMessage: lastUser || sessionPrompt,
+      lastAssistantMessage: lastAssistant,
+    };
   } catch {
-    return { lastUserMessage: "", lastAssistantMessage: "" };
+    return { sessionPrompt, lastUserMessage: sessionPrompt, lastAssistantMessage: "" };
   } finally {
     if (fd !== undefined) {
       try { closeSync(fd); } catch {}
@@ -484,6 +510,8 @@ export function installFridayQuestionBridge(
       cwd: meta.cwd,
       required: request.required === true,
       timeout_ms: request.timeoutMs,
+      session_prompt: recent.sessionPrompt,
+      last_user_message: recent.lastUserMessage,
       context_excerpt: recent.lastAssistantMessage.slice(0, 600),
       questions: request.questions.map((q) => ({
         id: q.id,
@@ -649,6 +677,7 @@ export default function fridayConnector(pi: any): void {
       session_id: currentMeta.sessionId,
       title: currentMeta.title,
       cwd: currentMeta.cwd,
+      session_prompt: recent.sessionPrompt,
       last_user_message: recent.lastUserMessage,
       last_assistant_message: recent.lastAssistantMessage,
       transcript_path: currentMeta.transcriptPath ?? "",

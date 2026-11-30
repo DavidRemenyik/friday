@@ -49,24 +49,31 @@ describe("TurnTracker (herdr-compatible turn finish)", () => {
 });
 
 describe("readRecentTurnContext", () => {
-  test("extracts latest user and assistant text from JSONL transcript", () => {
+  test("extracts clean sessionPrompt, latest real user prompt, and assistant text stripping XML wrappers and skipping tool-heavy tails", () => {
     const dir = mkdtempSync(join(tmpdir(), "friday-conn-test-"));
     try {
       const file = join(dir, "session.jsonl");
+      const bigToolPad = "x".repeat(80_000);
       writeFileSync(
         file,
         [
-          JSON.stringify({ role: "user", content: "First ask" }),
+          JSON.stringify({
+            role: "user",
+            content: "<ultrawork-mode>LONG PROMPT</ultrawork-mode><environment_context>cwd</environment_context>Fix the login timeout bug",
+          }),
           JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: "First reply" }] } }),
-          JSON.stringify({ message: { role: "user", content: "Ship the connector" } }),
-          JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: "Connector ready and green." }] } }),
+          JSON.stringify({ message: { role: "user", content: "<system-reminder>bg finished</system-reminder>Also check the iOS build" } }),
+          JSON.stringify({ message: { role: "toolResult", content: [{ type: "text", text: bigToolPad }] } }),
+          JSON.stringify({ message: { role: "user", content: "<system-reminder>Only a reminder, no human text</system-reminder>" } }),
+          JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: "Login timeout fixed and iOS build 266 uploaded." }] } }),
         ].join("\n") + "\n",
       );
       expect(readRecentTurnContext(file)).toEqual({
-        lastUserMessage: "Ship the connector",
-        lastAssistantMessage: "Connector ready and green.",
+        sessionPrompt: "Fix the login timeout bug",
+        lastUserMessage: "Also check the iOS build",
+        lastAssistantMessage: "Login timeout fixed and iOS build 266 uploaded.",
       });
-      expect(readFirstUserTitle(file)).toBe("First ask");
+      expect(readFirstUserTitle(file)).toBe("Fix the login timeout bug");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
