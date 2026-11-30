@@ -30,6 +30,7 @@ final class Onboarding {
     private var isSignedIn: () -> Bool = { false }
     private var endConversation: () -> Void = {}
     private var phaseWatch: AnyCancellable?
+    private var permissionWatch: AnyCancellable?
     private var lastPhase: AgentPhase = .idle
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
@@ -79,6 +80,9 @@ final class Onboarding {
         self.state = state
         state.onboardingAction = { [weak self] in self?.act($0) }
         phaseWatch = state.$phase.sink { [weak self] in self?.phaseChanged($0) }
+        permissionWatch = Permissions.shared.$states.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.refresh()
+        }
     }
 
     func allows(_ actions: [TalkKey.Action]) -> Bool {
@@ -167,18 +171,22 @@ final class Onboarding {
     private func watch() {
         polling?.cancel()
         guard isNeeded, state != nil else { dismiss(); return }
+        Permissions.shared.keepPolling = true
+        Task { await Permissions.shared.refresh() }
         refresh()
         guard isNeeded else { return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self, self.state != nil else { return }
+                await Permissions.shared.refresh()
                 self.refresh()
             }
         }
     }
 
     private func dismiss() {
+        Permissions.shared.keepPolling = false
         polling?.cancel()
         polling = nil
         state?.onboarding = []
@@ -223,8 +231,10 @@ final class Onboarding {
     }
 
     private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) -> OnboardingItem {
-        OnboardingItem(id: kind.rawValue, title: kind.title, detail: "", done: state == .granted,
-                       actionTitle: state == .granted ? nil : state == .restart ? "Restart" : "Allow")
+        OnboardingItem(id: kind.rawValue, title: kind.title,
+                       detail: state == .restart ? "Allowed — restart Friday to apply" : "",
+                       done: state == .granted,
+                       actionTitle: state == .granted ? nil : state == .restart ? "Restart Friday" : "Allow")
     }
 
     private func act(_ id: String) {
@@ -237,6 +247,7 @@ final class Onboarding {
             case .restart: if let url = URL(string: "friday://restart") { NSWorkspace.shared.open(url) }
             case .missing: Permissions.shared.request(kind)
             }
+            Task { await Permissions.shared.refresh() }
         case "account":
             if !Provider.shared.usesLocal { isSignedIn() ? Account.shared.checkAccess() : signIn() }
         case "own-key":
@@ -333,7 +344,8 @@ final class Onboarding {
         localOnboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: false, local: true, canTalk: true)
         guard localState.onboarding.isEmpty, localState.onboardingLesson == "tap" else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, signedIn: true)
-        guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
+        guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart Friday",
+              state.onboarding.first?.detail == "Allowed — restart Friday to apply",
               state.onboardingLesson == nil else { return false }
         onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
         guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing,

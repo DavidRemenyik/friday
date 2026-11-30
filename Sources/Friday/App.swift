@@ -289,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch kind {
         case .microphone: lead = "I can't hear you: Microphone is off for Friday."
         case .screen: lead = "I can't see your screen: Screen Recording is off for Friday."
-        case .accessibility: lead = "I need Accessibility to tell the right ⌥ key from shortcuts and to use your apps, so the key is off."
+        case .accessibility: lead = "I need Accessibility to tell the Right Option (⌥) key from shortcuts and to use your apps, so the key is off."
         }
         return "\(lead) If Friday is already switched on there, remove her with − and add her again. [Open \(kind.title) settings](\(kind.settings.absoluteString))"
     }
@@ -302,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .granted:
             if [Self.warning(kind), Self.restartNote].contains(agent.state.nudge) { agent.state.nudge = "" }
         case .restart:
+            guard !Onboarding.shared.isNeeded else { return }
             if agent.isActive { agent.state.nudge = Self.restartNote } else { restart() }
         case .missing:
             guard !Onboarding.shared.isNeeded else { return }
