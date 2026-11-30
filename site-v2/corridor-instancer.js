@@ -48,7 +48,7 @@ export function makeFactoryFloorTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(7, 38);
+  tex.repeat.set(7, 56);
   tex.anisotropy = 4;
   return tex;
 }
@@ -76,7 +76,7 @@ export function makeConveyorBeltTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 36);
+  tex.repeat.set(1, 50);
   tex.anisotropy = 4;
   return tex;
 }

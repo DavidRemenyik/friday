@@ -7,11 +7,11 @@ import { createCorridorScreens } from "./corridor-screens.js";
 
 const ROWS = 28;
 const STATION_COUNT = ROWS * 2;
-const BAY_COUNT = 34;
-const BAY_SPACING = 3.00;
-const BAY_Z_START = 11.1;
+const BAY_COUNT = 33;
+const BAY_SPACING = 4.80;
+const BAY_Z_START = 10.5;
 const ROW_Z_START = 10.5;
-const ROW_SPACING = 3.00;
+const ROW_SPACING = 4.80;
 const RACK_ROWS = 14;
 const RACK_COUNT = RACK_ROWS * 2;
 const FLOOR_Y = -3.20;
@@ -77,7 +77,7 @@ export function buildCorridorSection(renderer, disposables, onReady) {
 
     let rk = 0;
     for (let r = 0; r < RACK_ROWS; r++) {
-      const z = ROW_Z_START - 1.5 - r * (ROW_SPACING * 2);
+      const z = ROW_Z_START - ROW_SPACING * 0.5 - r * (ROW_SPACING * 2);
       for (const side of [-1, 1]) {
         dummy.position.set(side * cfg.rackX, FLOOR_Y, z);
         dummy.rotation.set(0, -side * Math.PI * 0.5, 0);

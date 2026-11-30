@@ -152,7 +152,7 @@ def build_telemetry_rack(mats: dict[str, bpy.types.Material], col: bpy.types.Col
 
 
 def build_corridor_gantry_bay(mats: dict[str, bpy.types.Material], col: bpy.types.Collection) -> bpy.types.Object:
-    bay_d = 3.04
+    bay_d = 4.86
     monorail = rounded_rect_prism("CorridorGantryBay", 0.34, bay_d, 0.28, 0.04, col, corner_segs=2)
     monorail.location = (0.0, 0.0, 7.52)
     assign_material(monorail, mats["FactoryColumnSteel"])
@@ -187,7 +187,7 @@ def build_corridor_gantry_bay(mats: dict[str, bpy.types.Material], col: bpy.type
         tray.location = (side * 5.02, 0.0, 6.84)
         assign_material(tray, mats["DarkAnodized"])
 
-        light = rounded_rect_prism("TrofferLight", 0.32, 2.35, 0.06, 0.02, col, corner_segs=2)
+        light = rounded_rect_prism("TrofferLight", 0.32, 3.40, 0.06, 0.02, col, corner_segs=2)
         light.location = (side * 2.75, 0.0, 7.42)
         assign_material(light, mats["StudioStripLight"])
 

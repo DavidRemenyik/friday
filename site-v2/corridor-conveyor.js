@@ -1,17 +1,17 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { makeConveyorBeltTexture, makeFactoryFloorTexture } from "./corridor-instancer.js";
 
-export const HALL_Z_START = 12.6;
-export const HALL_Z_END = -90.6;
+export const HALL_Z_START = 12.9;
+export const HALL_Z_END = -145.5;
 export const HALL_LEN = HALL_Z_START - HALL_Z_END;
 export const HALL_CENTER_Z = (HALL_Z_START + HALL_Z_END) * 0.5;
 
 const BELT_TOP = 0.68;
 const LANE_X = 0.74;
 const BELT_SPEED = 2.25;
-const BELT_REPEAT_Y = 32;
-const GATE_ZS = [6.5, -6.5, -24.5, -37.5, -50.5, -63.5, -76.5, -86.0];
-const UNITS_PER_LANE = 20;
+const BELT_REPEAT_Y = 50;
+const GATE_ZS = [6.5, -12.7, -33.5, -52.7, -71.9, -91.1, -110.3, -129.5, -140.5];
+const UNITS_PER_LANE = 28;
 
 export function buildFactoryConveyorSystem({ group, floorY, envMap, disposables }) {
   const floorTex = makeFactoryFloorTexture();
@@ -63,14 +63,14 @@ export function buildFactoryConveyorSystem({ group, floorY, envMap, disposables 
   midStrip.position.set(0, floorY + BELT_TOP + 0.08, HALL_CENTER_Z);
   group.add(midStrip);
 
-  const legPairs = 34;
+  const legPairs = 33;
   const legGeo = new THREE.BoxGeometry(0.16, BELT_TOP - 0.16, 0.22);
   const legInst = new THREE.InstancedMesh(legGeo, bedMat, legPairs * 2);
   legInst.frustumCulled = false;
   const dummy = new THREE.Object3D();
   let li = 0;
   for (let i = 0; i < legPairs; i++) {
-    const z = HALL_Z_START - 1.2 - i * 3.0;
+    const z = HALL_Z_START - 1.5 - i * 4.8;
     for (const lx of [-1.18, 1.18]) {
       dummy.position.set(lx, floorY + (BELT_TOP - 0.16) * 0.5, z);
       dummy.updateMatrix();

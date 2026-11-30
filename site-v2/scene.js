@@ -841,9 +841,11 @@ function buildWorkSection(screens, screenTextures, disposables) {
   return { group, layoutCarousel, entries, floorMesh, backMesh };
 }
 
+const CANYON_Z = -203.0;
+
 function buildCanyonSection(lastCardTexture, disposables) {
   const group = new THREE.Group();
-  group.position.set(0, 0, -148);
+  group.position.set(0, 0, CANYON_Z);
 
   const texA = makeTowerWindowTexture(11);
   const texB = makeTowerWindowTexture(29);
@@ -882,7 +884,7 @@ function buildCanyonSection(lastCardTexture, disposables) {
         .replace("void main() {", `uniform float uTwist;
       uniform float uTwistOriginY;
       vec3 mirrorWarp(vec3 p) {
-        float r = clamp((-148.0 - p.z) / 130.0, 0.0, 1.0) * uTwist;
+        float r = clamp((${CANYON_Z.toFixed(1)} - p.z) / 130.0, 0.0, 1.0) * uTwist;
         float c = cos(r * -3.14159265), s = sin(r * -3.14159265);
         vec2 m = vec2(p.y - uTwistOriginY, p.x * (1.0 - r * 0.35));
         vec2 t = vec2(c * m.x - s * m.y, s * m.x + c * m.y);
@@ -1608,7 +1610,7 @@ export function mountScene(canvas, options = {}) {
   post.postMat.uniforms.uReduced.value = reducedMotion ? 1 : 0;
   post.postMat.uniforms.uPageDim.value = mode === "page" ? 1 : 0;
 
-  const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 220);
+  const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 240);
 
   let homeScene = null;
   let intro = null;
@@ -1724,10 +1726,10 @@ export function mountScene(canvas, options = {}) {
 
     const introZ = isPortrait ? 13.8 : 11.4;
     const workZ = isPortrait ? -13.0 : -13.6;
-    const aboutZ = -72.0;
-    const whoZ = -180.0;
-    const cardFloatZ = -212.5;
-    const cardWorldZ = -148.0 - 75.0;
+    const aboutZ = -78.0;
+    const whoZ = CANYON_Z - 32.0;
+    const cardFloatZ = CANYON_Z - 64.5;
+    const cardWorldZ = CANYON_Z - 75.0;
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     const fillDist = Math.min(3.5 / (2 * tanHalfFov), 5.6 / (2 * tanHalfFov * Math.max(aspect, 0.4))) * 0.94;
     const lastZ = cardWorldZ + fillDist;
