@@ -133,6 +133,9 @@ final class TakeOver {
             state.actionText = ""
             state.phase = phaseBefore
         }
+        guard Provider.shared.canUseComputerUse else {
+            return ["error": "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
+        }
         guard var shot = await desk.capture(1440, 0.7) else { return ["error": "I can't see the screen right now."] }
         var contents: [JSON] = [["role": "user", "parts": [["text": "Goal: \(goal)"], Self.image(shot)]]]
         let began = Date()

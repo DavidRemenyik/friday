@@ -2,6 +2,28 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+CONFIG="release"
+RELAUNCH=0
+for arg in "$@"; do
+    case "$arg" in
+        --debug) CONFIG="debug" ;;
+        --release) CONFIG="release" ;;
+        --relaunch) RELAUNCH=1 ;;
+        -h|--help)
+            echo "Usage: scripts/bundle.sh [--debug|--release] [--relaunch]"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+cert_authority() {
+    codesign -dvv "$1" 2>&1 | awk -F= '/^Authority=/{print $2; exit}'
+}
+
 identity() {
     if [ -n "${FRIDAY_SIGN_IDENTITY:-}" ]; then echo "$FRIDAY_SIGN_IDENTITY"; return; fi
     local valid kind dir
@@ -29,13 +51,15 @@ identity() {
 IDENTITY="$(identity)"
 TIMESTAMP="--timestamp=none"
 [[ "$IDENTITY" == "Developer ID Application:"* ]] && TIMESTAMP="--timestamp"
-echo "Signing with $IDENTITY"
+echo "Building ($CONFIG) and signing with $IDENTITY"
 APP=".build/Friday.app"
 INSTALL="/Applications/Friday.app"
-BUILD="$(git rev-list --count HEAD)"
+BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+PREV_AUTHORITY=""
+[ -d "$INSTALL" ] && PREV_AUTHORITY="$(cert_authority "$INSTALL" || true)"
 
-swift build -c release --product Friday
-BIN="$(swift build -c release --show-bin-path)/Friday"
+swift build -c "$CONFIG" --product Friday
+BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -90,7 +114,32 @@ PLIST
 codesign --force --options runtime "$TIMESTAMP" --entitlements scripts/Friday.entitlements \
     --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
 codesign --verify --deep --strict "$APP"
+NEW_AUTHORITY="$(cert_authority "$APP" || true)"
+
+if [ "$RELAUNCH" = "1" ]; then
+    pkill -x Friday 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -x Friday >/dev/null 2>&1 || break
+        sleep 0.2
+    done
+fi
+
 rm -rf "$INSTALL"
 ditto "$APP" "$INSTALL"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
 echo "INSTALLED $INSTALL"
+
+if [ -n "$PREV_AUTHORITY" ] && [ -n "$NEW_AUTHORITY" ] && [ "$PREV_AUTHORITY" != "$NEW_AUTHORITY" ]; then
+    echo ""
+    echo "Signing certificate changed:"
+    echo "  before: $PREV_AUTHORITY"
+    echo "  now:    $NEW_AUTHORITY"
+    echo "macOS ties Accessibility and Screen Recording to the signing certificate."
+    echo "If permissions stop working, remove Friday in System Settings -> Privacy & Security"
+    echo "or run once:"
+    echo "  tccutil reset Accessibility com.kristianvastveit.friday && tccutil reset ScreenCapture com.kristianvastveit.friday"
+fi
+
+if [ "$RELAUNCH" = "1" ]; then
+    open "$INSTALL"
+fi

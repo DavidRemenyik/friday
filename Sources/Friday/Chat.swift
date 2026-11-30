@@ -22,10 +22,18 @@ struct MacTurns: TurnTransport {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    guard await Config.signedIn, let account = await MacAccount.current else {
-                        throw FridayError("Sign in to Friday first")
+                    let snapshot = await Provider.shared.snapshot()
+                    if snapshot.backend == .cloud {
+                        guard await Config.signedIn, let account = await MacAccount.current else {
+                            throw FridayError("Sign in to Friday or add your own API key in Account.")
+                        }
+                        for try await event in TurnStream(account: account).events(model: model, body: body) { continuation.yield(event) }
+                    } else {
+                        guard let parsed = decodeJSON(body) else { throw FridayError("Invalid chat request") }
+                        for try await event in Provider.streamEvents(snapshot: snapshot, model: model, body: parsed) {
+                            continuation.yield(event)
+                        }
                     }
-                    for try await event in TurnStream(account: account).events(model: model, body: body) { continuation.yield(event) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

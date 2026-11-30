@@ -16,7 +16,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Feature settings files | `Capture.swift` (`capture.json`), `Extensive.swift` (`extensive.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
-| Model calls | `Google.swift` `enum Vertex` (`generate`, `structured`, `stream`) | all through the gateway's `/v1/generate`; `Config.signedIn` gates everything |
+| Model calls | `Google.swift` `enum Vertex` (`generate`, `structured`, `stream`) + `Provider.swift` | routes to Friday Cloud / custom gateway, direct Gemini API key, OpenAI, OpenRouter, Anthropic, or custom OpenAI-compatible endpoint (`provider.json` 0600); `Config.ready` / `Provider.shared.canTalk` gate features |
 | Gateway / sign-in | `Account.swift` | Firebase refresh token in `account.json` (0600) under `Config.home`; see `server/AGENTS.md` |
 | Cloud context | `CloudContext.swift` | off by default (`cloudContext`); seals records with `vault.key`, pushes changes per `cloud-sync.json` to `Config.contextURL` through `Account.contextRequest`, releases the key only after verifying the attestation JWT (digests from `scripts/context-digests.txt`); contract in `.omo/plans/cloud-context.md`. `chat:<uuid>` records are written by the user's devices through the service, never by this sync, so it never seeds them into its state and never deletes them |
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |

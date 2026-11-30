@@ -219,8 +219,10 @@ final class Agent {
 
     func start() {
         guard session == nil else { return }
-        guard Config.signedIn else {
-            fail("Sign in to Friday first")
+        guard Provider.shared.canTalk else {
+            fail(Provider.shared.usesCloud
+                 ? "Sign in to Friday or add an API key in Account"
+                 : "Voice needs Friday Cloud or a Gemini API key in Account")
             return
         }
         state.caption = ""

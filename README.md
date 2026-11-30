@@ -131,9 +131,9 @@ open /Applications/Friday.app
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 
-### Sign in
+### Sign in or bring your own key
 
-Sign in from the app. The gateway in [`server/`](server/) verifies a Firebase ID token, meters a daily quota and calls Gemini with a server-held key, so no key ever ships in the app. See [`server/README.md`](server/README.md) to run your own.
+Sign in to **Friday Cloud** from the app — or click **Use your own key** in onboarding / **Dashboard → Account** to use your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session carries over automatically.
 
 ---
 

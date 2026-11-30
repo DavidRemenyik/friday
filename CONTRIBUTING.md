@@ -38,27 +38,22 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | You need | Why |
 | :-- | :-- |
-| macOS 26 + Xcode 26 (Swift 6.1) | Builds everything; Liquid Glass and Apple speech need macOS 26 |
-| `gcloud` with Vertex AI on a project | Live voice and the worker (or a gateway account) |
+| macOS 14+ (26 for Liquid Glass) + Xcode 26 (Swift 6.1) | Builds everything; Liquid Glass and Apple speech need macOS 26 |
+| Friday Cloud sign-in **or** your own API key | Friday Cloud (invite), a Gemini API key, OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible API, or a self-hosted gateway |
 | [Bun](https://bun.sh) | Only for `server/` |
 
 ```bash
 git clone https://github.com/kristianvast/friday.git && cd friday
-swift build --product Friday
-gcloud auth application-default login
-gcloud config set project <project-id>
+scripts/bundle.sh --debug --relaunch
 ```
 
-To build, sign and install the app in `/Applications`:
+- **Already signed in from the DMG?** Your Friday Cloud session (`~/Library/Application Support/Friday/account.json`), memory, and chats carry over automatically to your source build (including bare `swift build && .build/debug/Friday`).
+- **No Friday Cloud invite?** Pick **Use your own key** during onboarding (or open **Dashboard → Account**) to paste a **Gemini API key** (voice, chat, writing, screen control), an **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** key (chat, writing, memory; add a Gemini key for voice), or point at your own self-hosted gateway. Env vars (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`) also work out of the box when not signed in.
 
-```bash
-scripts/bundle.sh
-```
-
-It signs with the first Developer ID or Apple Development certificate on your Mac (sign in to Xcode with any Apple ID to get a free one). With neither, it creates a self-signed "Friday Local" certificate in your login keychain once and uses that. `FRIDAY_SIGN_IDENTITY` picks one by name. macOS may ask once whether `codesign` can use the key; choose **Always Allow**.
+`scripts/bundle.sh` builds a release app by default (`--debug` for fast edit-compile loops, `--relaunch` to restart Friday). It signs with the first Developer ID or Apple Development certificate on your Mac (sign in to Xcode with any Apple ID to get a free one). With neither, it creates a self-signed "Friday Local" certificate in your login keychain once and uses that. `FRIDAY_SIGN_IDENTITY` picks one by name. macOS may ask once whether `codesign` can use the key; choose **Always Allow**.
 
 > [!IMPORTANT]
-> macOS ties Accessibility and Screen Recording grants to the certificate. Grant them once when Friday asks; they survive your rebuilds. They reset when the certificate changes: switching between the downloaded app and your own build, or getting an Apple certificate after building with "Friday Local". If you built ad hoc (`FRIDAY_SIGN_IDENTITY="-"`) before, reset once too; ad hoc signing resets them on every build. To reset, remove Friday from **System Settings → Privacy & Security** and let her ask again.
+> macOS ties Accessibility and Screen Recording grants to the certificate. Grant them once when Friday asks; they survive your rebuilds. They reset once when the certificate changes (for example switching from the downloaded DMG to your own build); `scripts/bundle.sh` detects this and prints the one-time reset command. To reset manually, remove Friday from **System Settings → Privacy & Security** and let her ask again.
 
 ---
 

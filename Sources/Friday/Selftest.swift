@@ -27,6 +27,7 @@ final class Selftest {
         let passed: Bool
         switch name {
         case "onboarding": passed = Onboarding.selftest()
+        case "provider": passed = await Provider.selftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
@@ -114,7 +115,7 @@ final class Selftest {
     }
 
     private func doctor(_ arguments: [String]) async -> Bool {
-        print("friday cloud: \(Account.shared.email ?? (Config.signedIn ? "signed in" : "signed out"))")
+        print("provider: \(Provider.shared.statusTitle) — \(Provider.shared.statusSubtitle)")
         if let seen = Capture.front() {
             print("capture: \(seen.app) | \(seen.title) | \(seen.url) | focus \(seen.focusRole) | \(seen.content.count) characters")
         } else {
@@ -139,10 +140,15 @@ final class Selftest {
             print("screen capture failed: \(error.localizedDescription)")
         }
         do {
-            _ = try await Account.shared.idToken()
-            print("friday cloud token: ok")
+            if Provider.shared.usesCloud {
+                _ = try await Account.shared.idToken()
+                print("friday cloud token: ok")
+            } else {
+                let status = try await Provider.shared.testConnection()
+                print("provider check: \(status)")
+            }
         } catch {
-            print("friday cloud token failed: \(error.localizedDescription)")
+            print("provider check failed: \(error.localizedDescription)")
             return false
         }
         return true

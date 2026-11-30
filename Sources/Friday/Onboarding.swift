@@ -19,9 +19,11 @@ final class Onboarding {
     }
 
     static let gestures = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"]
+    private static let voiceGestures: Set<String> = ["hold", "wake", "stop", "circle", "draw", "drive"]
 
     private let file: URL
     private let ink: Bool
+    private var canTalk = true
     private var progress: Progress
     private weak var state: AppState?
     private var signIn: () -> Void = {}
@@ -40,7 +42,13 @@ final class Onboarding {
 
     var isNeeded: Bool { progress.completedAt == nil }
     var practicing: Bool { isNeeded && state?.lessonNeedsField == true }
-    private var nextGesture: String? { Self.gestures.first { !(progress.learned ?? []).contains($0) && ($0 != "draw" || ink) } }
+    private var nextGesture: String? {
+        Self.gestures.first { gesture in
+            !(progress.learned ?? []).contains(gesture)
+            && (gesture != "draw" || ink)
+            && (canTalk || !Self.voiceGestures.contains(gesture))
+        }
+    }
 
     func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool, endConversation: @escaping () -> Void) {
         bind(state)
@@ -173,22 +181,30 @@ final class Onboarding {
     private func refresh() {
         let permissions = Permissions.shared
         refresh(mic: permissions[.microphone], screen: permissions[.screen],
-                accessibility: permissions[.accessibility], signedIn: isSignedIn())
+                accessibility: permissions[.accessibility],
+                signedIn: isSignedIn(), waitlisted: Account.shared.waitlisted,
+                ownKey: Provider.shared.usesOwnKeyReady, canTalk: Provider.shared.canTalk)
     }
 
-    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State, signedIn: Bool) {
+    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State,
+                         signedIn: Bool, waitlisted: Bool = false, ownKey: Bool = false, canTalk: Bool = true) {
         guard let state, isNeeded else { return }
-        let waiting = signedIn && Account.shared.waitlisted
-        let account = signedIn && !waiting
+        self.canTalk = canTalk
+        let waiting = signedIn && waitlisted && !ownKey
+        let account = (signedIn && !waitlisted) || ownKey
         let ready = mic == .granted && screen == .granted && accessibility == .granted && account
-        let rows = [
+        var rows = [
             permission(.microphone, mic),
             permission(.screen, screen),
             permission(.accessibility, accessibility),
             OnboardingItem(id: "account", title: waiting ? "On the Friday Cloud list" : "Account", detail: "",
-                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in")
+                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in"),
         ]
-        let steps = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.done) })
+        if !account {
+            rows.append(OnboardingItem(id: "own-key", title: "Use your own key", detail: "",
+                                       done: false, actionTitle: "Set up"))
+        }
+        let steps = Dictionary(uniqueKeysWithValues: rows.filter { $0.id != "own-key" }.map { ($0.id, $0.done) })
         if progress.steps != steps {
             progress.steps = steps
             save()
@@ -216,6 +232,9 @@ final class Onboarding {
             }
         case "account":
             isSignedIn() ? Account.shared.checkAccess() : signIn()
+        case "own-key":
+            DashboardWindow.shared.show(page: .account)
+            return
         case "open-appearance":
             DashboardWindow.shared.show(page: .appearance)
             return
@@ -278,9 +297,24 @@ final class Onboarding {
         func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
         onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, signedIn: false)
         onboarding.noteGesture("tap")
-        guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
+        guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account", "own-key"],
               state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing,
               !onboarding.allows([.press]), state.lessonMisses == 0 else { return false }
+        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true, waitlisted: true)
+        guard state.onboarding.map(\.id) == ["account", "own-key"],
+              state.onboarding.first?.actionTitle == "Check again",
+              state.onboardingLesson == nil else { return false }
+        let byokFile = Config.home.appendingPathComponent("onboarding-byok-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: byokFile) }
+        let byok = Onboarding(file: byokFile, ink: true)
+        let byokState = AppState()
+        byok.bind(byokState)
+        byok.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: false, ownKey: true, canTalk: false)
+        guard byokState.onboarding.isEmpty, byokState.onboardingLesson == "tap" else { return false }
+        byok.noteGesture("tap")
+        byok.noteGesture("twice")
+        byok.noteGesture("dictate")
+        guard byokState.onboardingLesson == "appearance" else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, signedIn: true)
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
               state.onboardingLesson == nil else { return false }

@@ -21,12 +21,45 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
+    static let defaultGatewayURL = "https://friday-gateway-620690384067.europe-west1.run.app"
+    static let defaultContextURL = "https://context.friday.vastveit.dev"
+    static let defaultFirebaseAPIKey = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54"
+
     static var gatewayURL: URL? {
-        serviceURL("gatewayURL", plist: "FridayGatewayURL")
+        serviceURL("gatewayURL", plist: "FridayGatewayURL", fallback: defaultGatewayURL)
     }
 
     static var contextURL: URL? {
-        serviceURL("contextURL", plist: "FridayContextURL", fallback: "https://context.friday.vastveit.dev")
+        serviceURL("contextURL", plist: "FridayContextURL", fallback: defaultContextURL)
+    }
+
+    static var customGatewayURL: String {
+        get { UserDefaults.standard.string(forKey: "gatewayURL") ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { UserDefaults.standard.removeObject(forKey: "gatewayURL") }
+            else { UserDefaults.standard.set(trimmed, forKey: "gatewayURL") }
+        }
+    }
+
+    static var customFirebaseAPIKey: String {
+        get { UserDefaults.standard.string(forKey: "firebaseAPIKey") ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { UserDefaults.standard.removeObject(forKey: "firebaseAPIKey") }
+            else { UserDefaults.standard.set(trimmed, forKey: "firebaseAPIKey") }
+        }
+    }
+
+    static var usingCustomGateway: Bool { !customGatewayURL.isEmpty }
+
+    static func validServiceURL(_ value: String) -> URL? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: trimmed), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+        else { return nil }
+        return parts.url
     }
 
     #if DEBUG
@@ -48,22 +81,21 @@ enum Config {
     }
 
     private static func serviceURL(_ key: String, plist: String, fallback: String? = nil) -> URL? {
-        guard let value = UserDefaults.standard.string(forKey: key)
-                ?? Bundle.main.object(forInfoDictionaryKey: plist) as? String ?? fallback,
-              let parts = URLComponents(string: value), let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.scheme == "https" || (parts.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
-        else { return nil }
-        return parts.url
+        let candidate = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (Bundle.main.object(forInfoDictionaryKey: plist) as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? fallback
+        return candidate.flatMap(validServiceURL)
     }
 
     static var firebaseAPIKey: String? {
-        let key = UserDefaults.standard.string(forKey: "firebaseAPIKey")
-            ?? Bundle.main.object(forInfoDictionaryKey: "FirebaseAPIKey") as? String
-        return key.flatMap { $0.isEmpty ? nil : $0 }
+        let key = UserDefaults.standard.string(forKey: "firebaseAPIKey").flatMap { $0.isEmpty ? nil : $0 }
+            ?? (Bundle.main.object(forInfoDictionaryKey: "FirebaseAPIKey") as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? defaultFirebaseAPIKey
+        return key.isEmpty ? nil : key
     }
 
     @MainActor static var signedIn: Bool { gatewayURL != nil && Account.shared.isSignedIn }
+    @MainActor static var ready: Bool { Provider.shared.isReady }
 
     static let home: URL = {
         let base: URL

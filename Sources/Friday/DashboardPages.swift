@@ -6,6 +6,7 @@ struct HomePage: View {
     let navigate: (DashboardPage) -> Void
     @ObservedObject private var appState = AppState.shared
     @ObservedObject private var account = Account.shared
+    @ObservedObject private var provider = Provider.shared
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var newTodo = ""
@@ -233,15 +234,15 @@ struct HomePage: View {
     }
 
     private var modeTitle: String {
-        Config.signedIn ? "Friday Account" : "Not Signed In"
+        provider.statusTitle
     }
 
     private var modeSubtitle: String {
-        Config.signedIn ? account.email ?? "Signed in to Friday’s free tier" : "Sign in for free to talk with Friday."
+        provider.statusSubtitle
     }
 
     private var modeColor: Color {
-        Config.signedIn ? FridayStyle.statusOK : FridayStyle.statusWarn
+        provider.isReady ? FridayStyle.statusOK : FridayStyle.statusWarn
     }
 
     private func addTodo() {
@@ -857,43 +858,67 @@ struct CloudContextSection: View {
 
 struct AccountPage: View {
     @ObservedObject private var account = Account.shared
+    @ObservedObject private var provider = Provider.shared
+    @State private var gatewayInput = Config.customGatewayURL
+    @State private var firebaseInput = Config.customFirebaseAPIKey
+    @State private var gatewayExpanded = Config.usingCustomGateway
+    @State private var modelsExpanded = false
+    @State private var gatewayStatus: String?
+    @State private var testing = false
+    @State private var testStatus: (ok: Bool, text: String)?
+
+    private var gatewayDirty: Bool {
+        gatewayInput.trimmingCharacters(in: .whitespacesAndNewlines) != Config.customGatewayURL ||
+        firebaseInput.trimmingCharacters(in: .whitespacesAndNewlines) != Config.customFirebaseAPIKey
+    }
 
     var body: some View {
         DashboardScroll {
-            DashboardSection("Friday Account") {
-                if account.isSignedIn {
-                    HStack(spacing: FridayStyle.Space.md) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(FridayStyle.accent)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(account.email ?? "Signed in")
-                                .font(.headline)
-                            Text(account.usageText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+            DashboardSection("Model Provider") {
+                HStack(spacing: FridayStyle.Space.md) {
+                    Picker("Provider", selection: $provider.settings.backend) {
+                        ForEach(Provider.Backend.allCases) { backend in
+                            Text(backend.title).tag(backend)
                         }
-                        Spacer()
-                        Button("Sign Out") { account.signOut() }
-                            .buttonStyle(.bordered)
                     }
-                } else if Config.gatewayURL != nil {
-                    HStack(spacing: FridayStyle.Space.md) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Friday Free Tier")
-                                .font(.headline)
-                            Text(account.usageText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                    .onChange(of: provider.settings.backend) { _, _ in testStatus = nil }
+
+                    Spacer()
+
+                    Button {
+                        runTest()
+                    } label: {
+                        if testing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Test")
                         }
-                        Spacer()
-                        Button("Sign in for free") { account.signIn() }
-                            .buttonStyle(.borderedProminent)
                     }
-                } else {
-                    Text(account.usageText)
-                        .font(.callout)
+                    .buttonStyle(.bordered)
+                    .disabled(testing || !provider.isReady)
+                }
+
+                HStack(spacing: 6) {
+                    StatusDot(color: provider.isReady ? FridayStyle.statusOK : FridayStyle.statusWarn)
+                    Text(provider.statusSubtitle)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                if let testStatus {
+                    Text(testStatus.text)
+                        .font(.caption)
+                        .foregroundStyle(testStatus.ok ? FridayStyle.statusOK : FridayStyle.statusError)
+                }
+
+                DashboardDivider()
+
+                if provider.backend == .cloud {
+                    cloudControls
+                } else {
+                    byokControls
                 }
             }
 
@@ -901,6 +926,202 @@ struct AccountPage: View {
                 InvitesSection()
                 CloudContextSection()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var cloudControls: some View {
+        if account.isSignedIn {
+            HStack(spacing: FridayStyle.Space.md) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(FridayStyle.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(account.email ?? "Signed in")
+                        .font(.headline)
+                    Text(account.usageText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if account.waitlisted {
+                    Button("Use own key") { provider.settings.backend = .gemini }
+                        .buttonStyle(.borderedProminent)
+                    Button("Check again") { account.checkAccess() }
+                        .buttonStyle(.bordered)
+                }
+                Button("Sign Out") { account.signOut() }
+                    .buttonStyle(.bordered)
+            }
+        } else {
+            HStack(spacing: FridayStyle.Space.md) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Config.usingCustomGateway ? "Custom Friday Gateway" : "Friday Cloud")
+                        .font(.headline)
+                    Text(account.usageText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Sign in") { account.signIn() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+
+        DashboardDivider()
+
+        DisclosureGroup("Self-hosted Gateway", isExpanded: $gatewayExpanded) {
+            VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                Text("Point Friday at your own gateway deployment, or leave blank for Friday Cloud.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                TextField(Config.defaultGatewayURL, text: $gatewayInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+
+                TextField("Firebase API key (optional)", text: $firebaseInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Button("Save Gateway") { saveGateway() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!gatewayDirty)
+
+                    if Config.usingCustomGateway || !Config.customFirebaseAPIKey.isEmpty {
+                        Button("Reset to Friday Cloud") {
+                            gatewayInput = ""
+                            firebaseInput = ""
+                            Config.customGatewayURL = ""
+                            Config.customFirebaseAPIKey = ""
+                            gatewayStatus = "Reset to Friday Cloud."
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let gatewayStatus {
+                        Text(gatewayStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.top, FridayStyle.Space.xs)
+        }
+        .font(.callout.weight(.medium))
+    }
+
+    @ViewBuilder
+    private var byokControls: some View {
+        VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+            Text(provider.backend.keyHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if provider.backend == .gemini {
+                labeledField("Gemini API Key") {
+                    SecureField(provider.backend.keyPlaceholder, text: $provider.settings.geminiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                }
+            } else {
+                if provider.backend == .custom {
+                    labeledField("Base URL") {
+                        TextField("https://api.example.com/v1", text: $provider.settings.baseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.body.monospaced())
+                    }
+                }
+
+                labeledField("\(provider.backend.title) API Key") {
+                    SecureField(provider.backend.keyPlaceholder, text: $provider.settings.textKey)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                }
+
+                HStack(spacing: FridayStyle.Space.md) {
+                    labeledField("Chat Model") {
+                        TextField(provider.backend.defaultChatModel.isEmpty ? "model-id" : provider.backend.defaultChatModel,
+                                  text: $provider.settings.chatModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.body.monospaced())
+                    }
+                    labeledField("Fast Model") {
+                        TextField(provider.backend.defaultFastModel.isEmpty ? "Optional" : provider.backend.defaultFastModel,
+                                  text: $provider.settings.fastModel)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.body.monospaced())
+                    }
+                }
+
+                DashboardDivider()
+
+                labeledField("Gemini API Key (optional — voice & screen control)") {
+                    SecureField("AIza...", text: $provider.settings.geminiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                }
+            }
+
+            if provider.backend == .gemini {
+                DisclosureGroup("Model Overrides", isExpanded: $modelsExpanded) {
+                    VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                        labeledField("Chat / Worker Model") {
+                            TextField(Config.workerModel, text: $provider.settings.chatModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                        labeledField("Fast / Writer / Memory Model") {
+                            TextField(Config.memoryModel, text: $provider.settings.fastModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                        labeledField("Live Voice Model") {
+                            TextField(Config.liveModel, text: $provider.settings.liveModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                    }
+                    .padding(.top, FridayStyle.Space.xs)
+                }
+                .font(.callout.weight(.medium))
+            }
+        }
+    }
+
+    private func labeledField<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            field()
+        }
+    }
+
+    private func saveGateway() {
+        let trimmed = gatewayInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, Config.validServiceURL(trimmed) == nil {
+            gatewayStatus = "Enter an https:// URL (or http://localhost / 127.0.0.1)."
+            return
+        }
+        Config.customGatewayURL = trimmed
+        Config.customFirebaseAPIKey = firebaseInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        gatewayStatus = trimmed.isEmpty ? "Using Friday Cloud." : "Gateway saved."
+        testStatus = nil
+    }
+
+    private func runTest() {
+        testing = true
+        testStatus = nil
+        Task {
+            do {
+                let message = try await provider.testConnection()
+                testStatus = (true, message)
+            } catch {
+                testStatus = (false, error.localizedDescription)
+            }
+            testing = false
         }
     }
 }

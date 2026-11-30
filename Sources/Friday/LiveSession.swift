@@ -89,7 +89,7 @@ final class LiveSession {
     private func setup() -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
         var setup: JSON = [
-            "model": "models/\(Config.liveModel)",
+            "model": "models/\(Provider.shared.liveModelName)",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
@@ -113,7 +113,7 @@ final class LiveSession {
             guard let self else { return }
             var opened: URLSessionWebSocketTask?
             do {
-                let request = try await Account.shared.liveRequest()
+                let request = try await Provider.shared.liveRequest()
                 guard mine == self.epoch, self.wanted else { return }
                 let socket = URLSession.shared.webSocketTask(with: request)
                 socket.maximumMessageSize = 32 * 1024 * 1024
@@ -137,14 +137,15 @@ final class LiveSession {
                     return
                 }
                 let status = (opened.response as? HTTPURLResponse)?.statusCode ?? 0
+                let service = Provider.shared.usesCloud ? "Friday Cloud" : "Gemini"
                 guard opened.closeCode == .policyViolation || (400..<500).contains(status) else {
-                    self.lost("Friday Cloud Live connection closed (\(opened.closeCode.rawValue))")
+                    self.lost("\(service) Live connection closed (\(opened.closeCode.rawValue))")
                     return
                 }
                 let reason = opened.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 self.wanted = false
-                self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 ? Account.usageSpent
-                    : "Friday Cloud refused the Live connection (\(status))."))
+                self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 && Provider.shared.usesCloud ? Account.usageSpent
+                    : "\(service) refused the Live connection (\(status))."))
             }
         }
     }

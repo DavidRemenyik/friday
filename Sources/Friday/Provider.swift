@@ -1,0 +1,1041 @@
+import Foundation
+
+@MainActor
+final class Provider: ObservableObject {
+    static let shared = Provider()
+
+    enum Backend: String, Codable, CaseIterable, Identifiable, Sendable {
+        case cloud
+        case gemini
+        case openai
+        case openrouter
+        case anthropic
+        case custom
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .cloud: return "Friday Cloud"
+            case .gemini: return "Gemini API"
+            case .openai: return "OpenAI"
+            case .openrouter: return "OpenRouter"
+            case .anthropic: return "Anthropic"
+            case .custom: return "Custom API"
+            }
+        }
+
+        var defaultChatModel: String {
+            switch self {
+            case .cloud, .gemini: return Config.workerModel
+            case .openai: return "gpt-4.1"
+            case .openrouter: return "google/gemini-2.5-pro"
+            case .anthropic: return "claude-sonnet-4-5"
+            case .custom: return ""
+            }
+        }
+
+        var defaultFastModel: String {
+            switch self {
+            case .cloud, .gemini: return Config.memoryModel
+            case .openai: return "gpt-4.1-mini"
+            case .openrouter: return "google/gemini-2.5-flash"
+            case .anthropic: return "claude-haiku-4-5"
+            case .custom: return ""
+            }
+        }
+
+        var keyPlaceholder: String {
+            switch self {
+            case .cloud: return ""
+            case .gemini: return "AIza..."
+            case .openai: return "sk-..."
+            case .openrouter: return "sk-or-..."
+            case .anthropic: return "sk-ant-..."
+            case .custom: return "API key (optional for localhost)"
+            }
+        }
+
+        var keyHint: String {
+            switch self {
+            case .cloud: return ""
+            case .gemini: return "Google AI Studio key — supports voice, chat, screen control, and writing."
+            case .openai: return "OpenAI API key — powers chat, writing, and memory. Add a Gemini key below for voice."
+            case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Add a Gemini key below for voice."
+            case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Add a Gemini key below for voice."
+            case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Add a Gemini key below for voice."
+            }
+        }
+    }
+
+    struct Settings: Codable, Equatable, Sendable {
+        var backend: Backend = .cloud
+        var geminiKey: String = ""
+        var textKey: String = ""
+        var baseURL: String = ""
+        var chatModel: String = ""
+        var fastModel: String = ""
+        var liveModel: String = ""
+    }
+
+    struct Snapshot: Sendable {
+        let backend: Backend
+        let geminiKey: String
+        let textKey: String
+        let baseURL: String
+        let chatModel: String
+        let fastModel: String
+        let liveModel: String
+        let geminiBase: String
+        let geminiLiveBase: String
+        let openaiBase: String
+        let openrouterBase: String
+        let anthropicBase: String
+    }
+
+    @Published var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            save()
+        }
+    }
+
+    private let file: URL
+    private let env: [String: String]
+    var geminiBase = "https://generativelanguage.googleapis.com"
+    var geminiLiveBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    var openaiBase = "https://api.openai.com/v1"
+    var openrouterBase = "https://openrouter.ai/api/v1"
+    var anthropicBase = "https://api.anthropic.com/v1"
+
+    init(file: URL = Config.home.appendingPathComponent("provider.json"),
+         env: [String: String] = ProcessInfo.processInfo.environment) {
+        self.file = file
+        self.env = env
+        if let data = try? Data(contentsOf: file),
+           let decoded = try? JSONDecoder().decode(Settings.self, from: data) {
+            self.settings = decoded
+        } else {
+            self.settings = Self.defaultFromEnv(env)
+        }
+    }
+
+    private static func defaultFromEnv(_ env: [String: String]) -> Settings {
+        guard !Account.shared.isSignedIn else { return Settings() }
+        if let key = env["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            return Settings(backend: .gemini, geminiKey: "")
+        }
+        if let key = env["OPENROUTER_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            return Settings(backend: .openrouter)
+        }
+        if let key = env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            return Settings(backend: .openai)
+        }
+        if let key = env["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            return Settings(backend: .anthropic)
+        }
+        return Settings()
+    }
+
+    var backend: Backend { settings.backend }
+    var usesCloud: Bool { settings.backend == .cloud }
+
+    var effectiveGeminiKey: String {
+        let saved = settings.geminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !saved.isEmpty { return saved }
+        return env["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    var effectiveTextKey: String {
+        let saved = settings.textKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !saved.isEmpty { return saved }
+        switch settings.backend {
+        case .openai: return env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        case .openrouter: return env["OPENROUTER_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        case .anthropic: return env["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        case .custom: return env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        case .cloud, .gemini: return ""
+        }
+    }
+
+    var liveModelName: String {
+        let custom = settings.liveModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? Config.liveModel : custom
+    }
+
+    var usesOwnKeyReady: Bool {
+        switch settings.backend {
+        case .cloud:
+            return false
+        case .gemini:
+            return !effectiveGeminiKey.isEmpty
+        case .openai, .openrouter, .anthropic:
+            return !effectiveTextKey.isEmpty
+        case .custom:
+            guard let url = Self.normalizedChatURL(settings.baseURL),
+                  !settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            let local = url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")
+            return local || !effectiveTextKey.isEmpty
+        }
+    }
+
+    var isReady: Bool {
+        if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
+        return usesOwnKeyReady
+    }
+
+    var canTalk: Bool {
+        if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
+        return !effectiveGeminiKey.isEmpty
+    }
+
+    var canUseComputerUse: Bool { canTalk }
+
+    var statusTitle: String {
+        switch settings.backend {
+        case .cloud:
+            if Config.signedIn {
+                return Config.usingCustomGateway ? "Custom Gateway" : "Friday Account"
+            }
+            return "Not Signed In"
+        default:
+            return settings.backend.title
+        }
+    }
+
+    var statusSubtitle: String {
+        switch settings.backend {
+        case .cloud:
+            if Config.signedIn {
+                if Account.shared.waitlisted { return "On the Friday Cloud waitlist — or add your own API key in Account." }
+                return Account.shared.email ?? "Signed in to Friday Cloud"
+            }
+            return "Sign in to Friday Cloud or add your own API key."
+        case .gemini:
+            return usesOwnKeyReady ? "Using your Gemini API key directly" : "Add your Gemini API key in Account."
+        case .openai, .openrouter, .anthropic, .custom:
+            if !usesOwnKeyReady { return "Finish \(settings.backend.title) setup in Account." }
+            let model = Self.resolveModel(Config.workerModel, snapshot: snapshot())
+            return canTalk ? "\(model) · Voice via Gemini key" : "\(model) · Chat & writing (add Gemini key for voice)"
+        }
+    }
+
+    func snapshot() -> Snapshot {
+        Snapshot(
+            backend: settings.backend,
+            geminiKey: effectiveGeminiKey,
+            textKey: effectiveTextKey,
+            baseURL: settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            chatModel: settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            fastModel: settings.fastModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            liveModel: liveModelName,
+            geminiBase: geminiBase,
+            geminiLiveBase: geminiLiveBase,
+            openaiBase: openaiBase,
+            openrouterBase: openrouterBase,
+            anthropicBase: anthropicBase
+        )
+    }
+
+    func liveRequest() async throws -> URLRequest {
+        if usesCloud { return try await Account.shared.liveRequest() }
+        let key = effectiveGeminiKey
+        guard !key.isEmpty else {
+            throw FridayError("Voice needs Friday Cloud or a Gemini API key in Account settings.")
+        }
+        guard var components = URLComponents(string: geminiLiveBase) else {
+            throw FridayError("Invalid Gemini Live endpoint")
+        }
+        components.queryItems = [URLQueryItem(name: "key", value: key)]
+        guard let url = components.url else { throw FridayError("Invalid Gemini Live endpoint") }
+        return URLRequest(url: url)
+    }
+
+    func testConnection() async throws -> String {
+        let snap = snapshot()
+        if snap.backend == .cloud {
+            _ = try await Account.shared.idToken()
+            let data = try await Account.shared.request("access", timeout: 20)
+            let access = decodeJSON(data)?["access"] as? String ?? "unknown"
+            return access == "approved" ? "Connected to \(Config.gatewayURL?.host ?? "gateway")" : "Signed in (waitlisted)"
+        }
+        let body: JSON = [
+            "contents": [["role": "user", "parts": [["text": "Reply with OK"]]]],
+            "generationConfig": ["maxOutputTokens": 16],
+        ]
+        let reply = try await Self.generate(snapshot: snap, model: Config.memoryModel, body: body, timeout: 30)
+        let text = Vertex.text(of: Vertex.content(of: reply)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw FridayError("Connected, but received an empty reply.") }
+        return "Connected (\(Self.resolveModel(Config.memoryModel, snapshot: snap)))"
+    }
+
+    private func save() {
+        do {
+            let data = try JSONEncoder().encode(settings)
+            guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+                Log.write("provider: could not write \(file.lastPathComponent)")
+                return
+            }
+        } catch {
+            Log.write("provider: save failed: \(error.localizedDescription)")
+        }
+    }
+
+    nonisolated static func isFastModel(_ logical: String) -> Bool {
+        logical == Config.memoryModel || logical == Config.writerModel || logical == "gemini-3.8-flash"
+    }
+
+    nonisolated static func resolveModel(_ logical: String, snapshot: Snapshot) -> String {
+        switch snapshot.backend {
+        case .cloud, .gemini:
+            if isFastModel(logical) { return snapshot.fastModel.isEmpty ? logical : snapshot.fastModel }
+            if logical == "gemini-3.1-flash-image" { return logical }
+            return snapshot.chatModel.isEmpty ? logical : snapshot.chatModel
+        case .openai, .openrouter, .anthropic:
+            if isFastModel(logical) {
+                return snapshot.fastModel.isEmpty ? snapshot.backend.defaultFastModel : snapshot.fastModel
+            }
+            return snapshot.chatModel.isEmpty ? snapshot.backend.defaultChatModel : snapshot.chatModel
+        case .custom:
+            if isFastModel(logical), !snapshot.fastModel.isEmpty { return snapshot.fastModel }
+            return snapshot.chatModel
+        }
+    }
+
+    nonisolated static func needsGeminiOnly(_ logical: String, body: JSON) -> Bool {
+        if logical == "gemini-3.1-flash-image" { return true }
+        if let tools = body["tools"] as? [JSON], tools.contains(where: { $0["computerUse"] != nil }) { return true }
+        return false
+    }
+
+    nonisolated static func normalizedChatURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = Config.validServiceURL(trimmed) else { return nil }
+        var text = url.absoluteString
+        while text.hasSuffix("/") { text.removeLast() }
+        if text.hasSuffix("/chat/completions") { return URL(string: text) }
+        return URL(string: text + "/chat/completions")
+    }
+
+    nonisolated static func generate(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
+                                     session: URLSession = .shared) async throws -> JSON {
+        if needsGeminiOnly(model, body: body), snapshot.backend != .gemini {
+            guard !snapshot.geminiKey.isEmpty else {
+                throw FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings.")
+            }
+            return try await geminiGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        }
+        switch snapshot.backend {
+        case .cloud:
+            let data = try await Account.shared.request("generate", body: encodeJSON(["model": model, "body": body]), timeout: timeout)
+            guard let reply = decodeJSON(data) else { throw FridayError("Friday gateway returned an unreadable reply") }
+            return reply
+        case .gemini:
+            return try await geminiGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .openai, .openrouter, .custom:
+            return try await openAIGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .anthropic:
+            return try await anthropicGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        }
+    }
+
+    nonisolated static func streamEvents(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
+                                         session: URLSession = .shared) -> AsyncThrowingStream<Data, Error> {
+        if needsGeminiOnly(model, body: body), snapshot.backend != .gemini {
+            if snapshot.geminiKey.isEmpty {
+                return failingStream(FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings."))
+            }
+            return geminiStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        }
+        switch snapshot.backend {
+        case .cloud:
+            return failingStream(FridayError("Use Account/TurnStream for Friday Cloud"))
+        case .gemini:
+            return geminiStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .openai, .openrouter, .custom:
+            return openAIStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .anthropic:
+            return anthropicStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        }
+    }
+
+    private nonisolated static func failingStream(_ error: Error) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { $0.finish(throwing: error) }
+    }
+
+    private nonisolated static func geminiRequest(snapshot: Snapshot, model: String, method: String, body: JSON,
+                                                  timeout: Double) throws -> URLRequest {
+        guard !snapshot.geminiKey.isEmpty else { throw FridayError("Add a Gemini API key in Account settings.") }
+        let resolved = resolveModel(model, snapshot: snapshot)
+        guard let url = URL(string: "\(snapshot.geminiBase)/v1beta/models/\(resolved):\(method)") else {
+            throw FridayError("Invalid Gemini endpoint")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue(snapshot.geminiKey, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = encodeJSON(body)
+        return request
+    }
+
+    private nonisolated static func geminiGenerate(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                   session: URLSession) async throws -> JSON {
+        let request = try geminiRequest(snapshot: snapshot, model: model, method: "generateContent", body: body, timeout: timeout)
+        let (data, response) = try await session.data(for: request)
+        try checkHTTP(response, data, service: "Gemini")
+        guard let reply = decodeJSON(data) else { throw FridayError("Gemini returned an unreadable reply") }
+        if let err = reply["error"] as? JSON {
+            throw FridayError(err["message"] as? String ?? "Gemini request failed")
+        }
+        return reply
+    }
+
+    private nonisolated static func geminiStream(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                 session: URLSession) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try geminiRequest(snapshot: snapshot, model: model, method: "streamGenerateContent?alt=sse",
+                                                    body: body, timeout: timeout)
+                    let (bytes, response) = try await session.bytes(for: request)
+                    if (response as? HTTPURLResponse)?.statusCode != 200 {
+                        var data = Data()
+                        for try await byte in bytes { data.append(byte) }
+                        try checkHTTP(response, data, service: "Gemini")
+                    }
+                    for try await line in bytes.lines where line.hasPrefix("data:") {
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        if !payload.isEmpty { continuation.yield(Data(payload.utf8)) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    nonisolated static func normalizeSchema(_ value: Any) -> Any {
+        if let dict = value as? JSON {
+            var out: JSON = [:]
+            for (k, v) in dict {
+                if k == "type", let s = v as? String {
+                    out[k] = s.lowercased()
+                } else {
+                    out[k] = normalizeSchema(v)
+                }
+            }
+            return out
+        }
+        if let array = value as? [Any] {
+            return array.map(normalizeSchema)
+        }
+        return value
+    }
+
+    nonisolated static func openAIRequestBody(model: String, gemini: JSON, stream: Bool) -> JSON {
+        var messages: [JSON] = []
+        if let sysParts = (gemini["systemInstruction"] as? JSON)?["parts"] as? [JSON] {
+            let sys = sysParts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+            if !sys.isEmpty { messages.append(["role": "system", "content": sys]) }
+        }
+        var callSeq = 0
+        for content in (gemini["contents"] as? [JSON]) ?? [] {
+            let role = (content["role"] as? String) ?? "user"
+            let parts = (content["parts"] as? [JSON]) ?? []
+            if role == "model" {
+                let text = parts.filter { ($0["thought"] as? Bool) != true }
+                    .compactMap { $0["text"] as? String }.joined()
+                let calls = parts.compactMap { $0["functionCall"] as? JSON }
+                var msg: JSON = ["role": "assistant"]
+                if !text.isEmpty { msg["content"] = text }
+                else if calls.isEmpty { msg["content"] = "" }
+                if !calls.isEmpty {
+                    msg["tool_calls"] = calls.map { call -> JSON in
+                        callSeq += 1
+                        let name = (call["name"] as? String) ?? ""
+                        let id = (call["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "call_\(callSeq)_\(name)"
+                        let args = call["args"] ?? JSON()
+                        let argsStr = String(decoding: encodeJSON(args), as: UTF8.self)
+                        return ["id": id, "type": "function", "function": ["name": name, "arguments": argsStr]]
+                    }
+                }
+                messages.append(msg)
+            } else {
+                let responses = parts.compactMap { $0["functionResponse"] as? JSON }
+                if !responses.isEmpty {
+                    for resp in responses {
+                        let name = (resp["name"] as? String) ?? ""
+                        let id = (resp["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "call_\(name)"
+                        let payload = resp["response"] ?? JSON()
+                        let text = String(decoding: encodeJSON(payload), as: UTF8.self)
+                        messages.append(["role": "tool", "tool_call_id": id, "content": text])
+                    }
+                    continue
+                }
+                var items: [JSON] = []
+                var hasMedia = false
+                for part in parts {
+                    if let text = part["text"] as? String, !text.isEmpty {
+                        items.append(["type": "text", "text": text])
+                    } else if let inline = part["inlineData"] as? JSON,
+                              let mime = inline["mimeType"] as? String,
+                              let data = inline["data"] as? String {
+                        if mime.hasPrefix("image/") {
+                            hasMedia = true
+                            items.append(["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(data)"]])
+                        } else {
+                            items.append(["type": "text", "text": "[Attached \(mime) file]"])
+                        }
+                    }
+                }
+                if !hasMedia, items.count == 1, let single = items[0]["text"] as? String {
+                    messages.append(["role": "user", "content": single])
+                } else if !items.isEmpty {
+                    messages.append(["role": "user", "content": items])
+                }
+            }
+        }
+        var req: JSON = ["model": model, "messages": messages]
+        if stream { req["stream"] = true }
+        let declarations = ((gemini["tools"] as? [JSON]) ?? [])
+            .flatMap { ($0["functionDeclarations"] as? [JSON]) ?? [] }
+        if !declarations.isEmpty {
+            req["tools"] = declarations.map { decl -> JSON in
+                var fn: JSON = ["name": decl["name"] ?? ""]
+                if let desc = decl["description"] as? String { fn["description"] = desc }
+                if let params = decl["parameters"] { fn["parameters"] = normalizeSchema(params) }
+                else { fn["parameters"] = ["type": "object", "properties": JSON()] }
+                return ["type": "function", "function": fn]
+            }
+        }
+        if let gen = gemini["generationConfig"] as? JSON {
+            if gen["responseMimeType"] as? String == "application/json" {
+                req["response_format"] = ["type": "json_object"]
+            }
+            if let max = gen["maxOutputTokens"] as? Int { req["max_tokens"] = max }
+        }
+        return req
+    }
+
+    nonisolated static func openAIResponseToGemini(_ reply: JSON) throws -> JSON {
+        if let err = reply["error"] as? JSON {
+            throw FridayError(err["message"] as? String ?? "API request failed")
+        }
+        let message = ((reply["choices"] as? [JSON])?.first?["message"] as? JSON) ?? [:]
+        var parts: [JSON] = []
+        if let reasoning = (message["reasoning_content"] as? String) ?? (message["reasoning"] as? String), !reasoning.isEmpty {
+            parts.append(["text": reasoning, "thought": true])
+        }
+        if let text = message["content"] as? String, !text.isEmpty {
+            parts.append(["text": text])
+        }
+        for call in (message["tool_calls"] as? [JSON]) ?? [] {
+            let fn = (call["function"] as? JSON) ?? [:]
+            let name = (fn["name"] as? String) ?? ""
+            let id = (call["id"] as? String) ?? UUID().uuidString
+            let rawArgs = (fn["arguments"] as? String) ?? "{}"
+            let args = decodeJSON(Data(rawArgs.utf8)) ?? [:]
+            parts.append(["functionCall": ["id": id, "name": name, "args": args]])
+        }
+        return ["candidates": [["content": ["role": "model", "parts": parts]]]]
+    }
+
+    private nonisolated static func openAIRequest(snapshot: Snapshot, model: String, body: JSON, stream: Bool,
+                                                  timeout: Double) throws -> URLRequest {
+        let resolved = resolveModel(model, snapshot: snapshot)
+        guard !resolved.isEmpty else { throw FridayError("Set a model name in Account settings.") }
+        let url: URL
+        switch snapshot.backend {
+        case .openai:
+            guard let u = normalizedChatURL(snapshot.openaiBase) else { throw FridayError("Invalid OpenAI URL") }
+            url = u
+        case .openrouter:
+            guard let u = normalizedChatURL(snapshot.openrouterBase) else { throw FridayError("Invalid OpenRouter URL") }
+            url = u
+        case .custom:
+            guard let u = normalizedChatURL(snapshot.baseURL) else { throw FridayError("Set a valid base URL in Account settings.") }
+            url = u
+        default:
+            throw FridayError("Unsupported OpenAI backend")
+        }
+        let local = url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")
+        guard local || !snapshot.textKey.isEmpty else {
+            throw FridayError("Add your \(snapshot.backend.title) API key in Account settings.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !snapshot.textKey.isEmpty {
+            request.setValue("Bearer \(snapshot.textKey)", forHTTPHeaderField: "Authorization")
+        }
+        if snapshot.backend == .openrouter {
+            request.setValue("https://friday.vastveit.dev", forHTTPHeaderField: "HTTP-Referer")
+            request.setValue("Friday", forHTTPHeaderField: "X-Title")
+        }
+        request.httpBody = encodeJSON(openAIRequestBody(model: resolved, gemini: body, stream: stream))
+        return request
+    }
+
+    private nonisolated static func openAIGenerate(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                   session: URLSession) async throws -> JSON {
+        let request = try openAIRequest(snapshot: snapshot, model: model, body: body, stream: false, timeout: timeout)
+        let (data, response) = try await session.data(for: request)
+        try checkHTTP(response, data, service: snapshot.backend.title)
+        guard let reply = decodeJSON(data) else { throw FridayError("\(snapshot.backend.title) returned an unreadable reply") }
+        return try openAIResponseToGemini(reply)
+    }
+
+    private nonisolated static func openAIStream(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                 session: URLSession) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try openAIRequest(snapshot: snapshot, model: model, body: body, stream: true, timeout: timeout)
+                    let (bytes, response) = try await session.bytes(for: request)
+                    if (response as? HTTPURLResponse)?.statusCode != 200 {
+                        var data = Data()
+                        for try await byte in bytes { data.append(byte) }
+                        try checkHTTP(response, data, service: snapshot.backend.title)
+                    }
+                    var toolBuffers: [Int: (id: String, name: String, args: String)] = [:]
+                    for try await line in bytes.lines {
+                        guard line.hasPrefix("data:") else { continue }
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        if payload == "[DONE]" { break }
+                        guard let chunk = decodeJSON(Data(payload.utf8)) else { continue }
+                        if let err = chunk["error"] as? JSON {
+                            throw FridayError(err["message"] as? String ?? "\(snapshot.backend.title) stream failed")
+                        }
+                        guard let choice = (chunk["choices"] as? [JSON])?.first,
+                              let delta = choice["delta"] as? JSON else { continue }
+                        var parts: [JSON] = []
+                        if let reasoning = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String),
+                           !reasoning.isEmpty {
+                            parts.append(["text": reasoning, "thought": true])
+                        }
+                        if let text = delta["content"] as? String, !text.isEmpty {
+                            parts.append(["text": text])
+                        }
+                        for tc in (delta["tool_calls"] as? [JSON]) ?? [] {
+                            let idx = (tc["index"] as? Int) ?? 0
+                            var entry = toolBuffers[idx] ?? (id: "", name: "", args: "")
+                            if let id = tc["id"] as? String, !id.isEmpty { entry.id = id }
+                            if let fn = tc["function"] as? JSON {
+                                if let name = fn["name"] as? String, !name.isEmpty { entry.name += name }
+                                if let args = fn["arguments"] as? String { entry.args += args }
+                            }
+                            toolBuffers[idx] = entry
+                        }
+                        if !parts.isEmpty {
+                            continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": parts]]]]))
+                        }
+                    }
+                    if !toolBuffers.isEmpty {
+                        let parts: [JSON] = toolBuffers.keys.sorted().compactMap { idx in
+                            guard let entry = toolBuffers[idx], !entry.name.isEmpty else { return nil }
+                            let id = entry.id.isEmpty ? "call_\(idx)_\(entry.name)" : entry.id
+                            let args = decodeJSON(Data(entry.args.utf8)) ?? [:]
+                            return ["functionCall": ["id": id, "name": entry.name, "args": args]]
+                        }
+                        if !parts.isEmpty {
+                            continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": parts]]]]))
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    nonisolated static func anthropicRequestBody(model: String, gemini: JSON, stream: Bool) -> JSON {
+        var systemText = ((gemini["systemInstruction"] as? JSON)?["parts"] as? [JSON] ?? [])
+            .compactMap { $0["text"] as? String }.joined(separator: "\n")
+        if (gemini["generationConfig"] as? JSON)?["responseMimeType"] as? String == "application/json" {
+            let hint = "Respond with valid JSON only, with no markdown code fences or extra text."
+            systemText = systemText.isEmpty ? hint : systemText + "\n\n" + hint
+        }
+        var messages: [JSON] = []
+        var callSeq = 0
+        func appendMessage(role: String, blocks: [JSON]) {
+            guard !blocks.isEmpty else { return }
+            if var last = messages.last, (last["role"] as? String) == role,
+               var existing = last["content"] as? [JSON] {
+                existing += blocks
+                last["content"] = existing
+                messages[messages.count - 1] = last
+            } else {
+                messages.append(["role": role, "content": blocks])
+            }
+        }
+        for content in (gemini["contents"] as? [JSON]) ?? [] {
+            let role = (content["role"] as? String) ?? "user"
+            let parts = (content["parts"] as? [JSON]) ?? []
+            if role == "model" {
+                var blocks: [JSON] = []
+                for part in parts {
+                    if let text = part["text"] as? String, !text.isEmpty, (part["thought"] as? Bool) != true {
+                        blocks.append(["type": "text", "text": text])
+                    } else if let call = part["functionCall"] as? JSON {
+                        callSeq += 1
+                        let name = (call["name"] as? String) ?? ""
+                        let id = (call["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "toolu_\(callSeq)_\(name)"
+                        let input = (call["args"] as? JSON) ?? [:]
+                        blocks.append(["type": "tool_use", "id": id, "name": name, "input": input])
+                    }
+                }
+                appendMessage(role: "assistant", blocks: blocks)
+            } else {
+                var blocks: [JSON] = []
+                for part in parts {
+                    if let resp = part["functionResponse"] as? JSON {
+                        let name = (resp["name"] as? String) ?? ""
+                        let id = (resp["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "toolu_\(name)"
+                        let text = String(decoding: encodeJSON(resp["response"] ?? JSON()), as: UTF8.self)
+                        blocks.append(["type": "tool_result", "tool_use_id": id, "content": text])
+                    } else if let text = part["text"] as? String, !text.isEmpty {
+                        blocks.append(["type": "text", "text": text])
+                    } else if let inline = part["inlineData"] as? JSON,
+                              let mime = inline["mimeType"] as? String,
+                              let data = inline["data"] as? String {
+                        if mime.hasPrefix("image/") {
+                            blocks.append(["type": "image", "source": ["type": "base64", "media_type": mime, "data": data]])
+                        } else {
+                            blocks.append(["type": "text", "text": "[Attached \(mime) file]"])
+                        }
+                    }
+                }
+                appendMessage(role: "user", blocks: blocks)
+            }
+        }
+        let maxTokens = ((gemini["generationConfig"] as? JSON)?["maxOutputTokens"] as? Int) ?? 8192
+        var req: JSON = ["model": model, "max_tokens": maxTokens, "messages": messages]
+        if !systemText.isEmpty { req["system"] = systemText }
+        if stream { req["stream"] = true }
+        let declarations = ((gemini["tools"] as? [JSON]) ?? [])
+            .flatMap { ($0["functionDeclarations"] as? [JSON]) ?? [] }
+        if !declarations.isEmpty {
+            req["tools"] = declarations.map { decl -> JSON in
+                var tool: JSON = ["name": decl["name"] ?? ""]
+                if let desc = decl["description"] as? String { tool["description"] = desc }
+                if let params = decl["parameters"] { tool["input_schema"] = normalizeSchema(params) }
+                else { tool["input_schema"] = ["type": "object", "properties": JSON()] }
+                return tool
+            }
+        }
+        return req
+    }
+
+    nonisolated static func anthropicResponseToGemini(_ reply: JSON) throws -> JSON {
+        if let err = reply["error"] as? JSON {
+            throw FridayError(err["message"] as? String ?? "Anthropic request failed")
+        }
+        var parts: [JSON] = []
+        for block in (reply["content"] as? [JSON]) ?? [] {
+            switch block["type"] as? String {
+            case "thinking":
+                if let text = block["thinking"] as? String, !text.isEmpty { parts.append(["text": text, "thought": true]) }
+            case "text":
+                if let text = block["text"] as? String, !text.isEmpty { parts.append(["text": text]) }
+            case "tool_use":
+                let id = (block["id"] as? String) ?? UUID().uuidString
+                let name = (block["name"] as? String) ?? ""
+                let args = (block["input"] as? JSON) ?? [:]
+                parts.append(["functionCall": ["id": id, "name": name, "args": args]])
+            default:
+                break
+            }
+        }
+        return ["candidates": [["content": ["role": "model", "parts": parts]]]]
+    }
+
+    private nonisolated static func anthropicRequest(snapshot: Snapshot, model: String, body: JSON, stream: Bool,
+                                                     timeout: Double) throws -> URLRequest {
+        guard !snapshot.textKey.isEmpty else { throw FridayError("Add your Anthropic API key in Account settings.") }
+        let resolved = resolveModel(model, snapshot: snapshot)
+        var base = snapshot.anthropicBase
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: "\(base)/messages") else { throw FridayError("Invalid Anthropic endpoint") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue(snapshot.textKey, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = encodeJSON(anthropicRequestBody(model: resolved, gemini: body, stream: stream))
+        return request
+    }
+
+    private nonisolated static func anthropicGenerate(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                      session: URLSession) async throws -> JSON {
+        let request = try anthropicRequest(snapshot: snapshot, model: model, body: body, stream: false, timeout: timeout)
+        let (data, response) = try await session.data(for: request)
+        try checkHTTP(response, data, service: "Anthropic")
+        guard let reply = decodeJSON(data) else { throw FridayError("Anthropic returned an unreadable reply") }
+        return try anthropicResponseToGemini(reply)
+    }
+
+    private nonisolated static func anthropicStream(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                    session: URLSession) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try anthropicRequest(snapshot: snapshot, model: model, body: body, stream: true, timeout: timeout)
+                    let (bytes, response) = try await session.bytes(for: request)
+                    if (response as? HTTPURLResponse)?.statusCode != 200 {
+                        var data = Data()
+                        for try await byte in bytes { data.append(byte) }
+                        try checkHTTP(response, data, service: "Anthropic")
+                    }
+                    var toolBuffers: [Int: (id: String, name: String, json: String)] = [:]
+                    for try await line in bytes.lines {
+                        guard line.hasPrefix("data:") else { continue }
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        guard let event = decodeJSON(Data(payload.utf8)) else { continue }
+                        switch event["type"] as? String {
+                        case "error":
+                            let msg = (event["error"] as? JSON)?["message"] as? String ?? "Anthropic stream failed"
+                            throw FridayError(msg)
+                        case "content_block_start":
+                            if let idx = event["index"] as? Int,
+                               let block = event["content_block"] as? JSON,
+                               block["type"] as? String == "tool_use" {
+                                toolBuffers[idx] = (
+                                    id: (block["id"] as? String) ?? UUID().uuidString,
+                                    name: (block["name"] as? String) ?? "",
+                                    json: ""
+                                )
+                            }
+                        case "content_block_delta":
+                            guard let delta = event["delta"] as? JSON else { continue }
+                            switch delta["type"] as? String {
+                            case "text_delta":
+                                if let text = delta["text"] as? String, !text.isEmpty {
+                                    continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": [["text": text]]]]]]))
+                                }
+                            case "thinking_delta":
+                                if let text = delta["thinking"] as? String, !text.isEmpty {
+                                    continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": [["text": text, "thought": true]]]]]]))
+                                }
+                            case "input_json_delta":
+                                if let idx = event["index"] as? Int, let piece = delta["partial_json"] as? String, var entry = toolBuffers[idx] {
+                                    entry.json += piece
+                                    toolBuffers[idx] = entry
+                                }
+                            default:
+                                break
+                            }
+                        case "content_block_stop":
+                            if let idx = event["index"] as? Int, let entry = toolBuffers.removeValue(forKey: idx), !entry.name.isEmpty {
+                                let args = decodeJSON(Data(entry.json.utf8)) ?? [:]
+                                let part: JSON = ["functionCall": ["id": entry.id, "name": entry.name, "args": args]]
+                                continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": [part]]]]]))
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private nonisolated static func checkHTTP(_ response: URLResponse, _ data: Data, service: String) throws {
+        guard let status = (response as? HTTPURLResponse)?.statusCode else {
+            throw FridayError("\(service) returned an unreadable response")
+        }
+        guard (200..<300).contains(status) else {
+            let parsed = decodeJSON(data)
+            let message = (parsed?["error"] as? JSON)?["message"] as? String
+                ?? (parsed?["error"] as? String)
+                ?? (parsed?["message"] as? String)
+            throw FridayError(message ?? "\(service) request failed (\(status))", status: status)
+        }
+    }
+
+    static func selftest() async -> Bool {
+        let savedGateway = Config.customGatewayURL
+        let savedFirebase = Config.customFirebaseAPIKey
+        defer {
+            Config.customGatewayURL = savedGateway
+            Config.customFirebaseAPIKey = savedFirebase
+        }
+        Config.customGatewayURL = ""
+        Config.customFirebaseAPIKey = ""
+        guard Config.gatewayURL?.absoluteString == Config.defaultGatewayURL,
+              Config.firebaseAPIKey == Config.defaultFirebaseAPIKey,
+              !Config.usingCustomGateway else {
+            print("provider selftest: default gateway/firebase fallback failed")
+            return false
+        }
+        Config.customGatewayURL = "http://127.0.0.1:8787"
+        Config.customFirebaseAPIKey = "test-fb-key"
+        guard Config.gatewayURL?.absoluteString == "http://127.0.0.1:8787",
+              Config.firebaseAPIKey == "test-fb-key",
+              Config.usingCustomGateway else {
+            print("provider selftest: custom gateway override failed")
+            return false
+        }
+        Config.customGatewayURL = ""
+        Config.customFirebaseAPIKey = ""
+
+        let file = Config.home.appendingPathComponent("provider-selftest-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = Provider(file: file, env: [:])
+        guard store.backend == .cloud, !store.usesOwnKeyReady else { return false }
+        store.settings = Settings(backend: .openai, geminiKey: "", textKey: "sk-test", baseURL: "", chatModel: "", fastModel: "", liveModel: "")
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        let reloaded = Provider(file: file, env: [:])
+        guard mode == 0o600, reloaded.backend == .openai, reloaded.usesOwnKeyReady, !reloaded.canTalk else {
+            print("provider selftest: storage or capability check failed")
+            return false
+        }
+        reloaded.settings.geminiKey = "AIza-test"
+        guard reloaded.canTalk,
+              (try? await reloaded.liveRequest().url?.absoluteString.contains("key=AIza-test")) == true else {
+            print("provider selftest: gemini voice key check failed")
+            return false
+        }
+
+        let geminiReq: JSON = [
+            "systemInstruction": ["parts": [["text": "Be brief."]]],
+            "contents": [
+                ["role": "user", "parts": [["text": "Open Safari"], ["inlineData": ["mimeType": "image/jpeg", "data": "AA=="]]]],
+                ["role": "model", "parts": [["functionCall": ["id": "c1", "name": "open_app", "args": ["name": "Safari"]]]]],
+                ["role": "user", "parts": [["functionResponse": ["id": "c1", "name": "open_app", "response": ["status": "ok"]]]]],
+            ],
+            "tools": [[
+                "functionDeclarations": [[
+                    "name": "open_app",
+                    "description": "Open an app",
+                    "parameters": [
+                        "type": "OBJECT",
+                        "properties": ["name": ["type": "STRING"]],
+                        "required": ["name"],
+                    ],
+                ]],
+            ]],
+            "generationConfig": ["responseMimeType": "application/json"],
+        ]
+        let oaBody = openAIRequestBody(model: "gpt-4.1", gemini: geminiReq, stream: false)
+        let oaTools = (oaBody["tools"] as? [JSON]) ?? []
+        let oaParamType = ((oaTools.first?["function"] as? JSON)?["parameters"] as? JSON)?["type"] as? String
+        let oaMsgs = (oaBody["messages"] as? [JSON]) ?? []
+        guard oaParamType == "object",
+              oaMsgs.map({ $0["role"] as? String ?? "" }) == ["system", "user", "assistant", "tool"],
+              (oaBody["response_format"] as? JSON)?["type"] as? String == "json_object" else {
+            print("provider selftest: OpenAI request translation failed")
+            return false
+        }
+
+        let anBody = anthropicRequestBody(model: "claude-sonnet-4-5", gemini: geminiReq, stream: false)
+        let anTools = (anBody["tools"] as? [JSON]) ?? []
+        let anParamType = (anTools.first?["input_schema"] as? JSON)?["type"] as? String
+        let anMsgs = (anBody["messages"] as? [JSON]) ?? []
+        guard anParamType == "object",
+              (anBody["system"] as? String)?.contains("Be brief.") == true,
+              anMsgs.map({ $0["role"] as? String ?? "" }) == ["user", "assistant", "user"] else {
+            print("provider selftest: Anthropic request translation failed")
+            return false
+        }
+
+        let oaReply: JSON = [
+            "choices": [[
+                "message": [
+                    "reasoning_content": "checking",
+                    "content": "Done.",
+                    "tool_calls": [["id": "call_1", "type": "function", "function": ["name": "open_app", "arguments": "{\"name\":\"Safari\"}"]]],
+                ],
+            ]],
+        ]
+        guard let oaConverted = try? openAIResponseToGemini(oaReply),
+              let oaParts = Vertex.content(of: oaConverted)?["parts"] as? [JSON],
+              oaParts.count == 3,
+              (oaParts[0]["thought"] as? Bool) == true,
+              (oaParts[1]["text"] as? String) == "Done.",
+              ((oaParts[2]["functionCall"] as? JSON)?["name"] as? String) == "open_app" else {
+            print("provider selftest: OpenAI response translation failed")
+            return false
+        }
+
+        let anReply: JSON = [
+            "content": [
+                ["type": "thinking", "thinking": "ponder"],
+                ["type": "text", "text": "Ready."],
+                ["type": "tool_use", "id": "tu_1", "name": "open_app", "input": ["name": "Safari"]],
+            ],
+        ]
+        guard let anConverted = try? anthropicResponseToGemini(anReply),
+              let anParts = Vertex.content(of: anConverted)?["parts"] as? [JSON],
+              anParts.count == 3,
+              (anParts[0]["thought"] as? Bool) == true,
+              (anParts[1]["text"] as? String) == "Ready.",
+              ((anParts[2]["functionCall"] as? JSON)?["name"] as? String) == "open_app" else {
+            print("provider selftest: Anthropic response translation failed")
+            return false
+        }
+
+        guard Vertex.extractJSON("```json\n{\"ok\":true,\"n\":42}\n```")?["n"] as? Int == 42 else {
+            print("provider selftest: JSON fence extraction failed")
+            return false
+        }
+
+        if let mockBase = ProcessInfo.processInfo.environment["FRIDAY_PROVIDER_MOCK_URL"], !mockBase.isEmpty {
+            let base = mockBase.hasSuffix("/") ? String(mockBase.dropLast()) : mockBase
+            let testPrompt: JSON = ["contents": [["role": "user", "parts": [["text": "hi"]]]]]
+            let gSnap = Snapshot(backend: .gemini, geminiKey: "k-gem", textKey: "", baseURL: "", chatModel: "", fastModel: "", liveModel: Config.liveModel,
+                                 geminiBase: "\(base)/gemini", geminiLiveBase: "ws://127.0.0.1/live", openaiBase: "", openrouterBase: "", anthropicBase: "")
+            let oSnap = Snapshot(backend: .openai, geminiKey: "", textKey: "k-oa", baseURL: "", chatModel: "", fastModel: "", liveModel: Config.liveModel,
+                                 geminiBase: "", geminiLiveBase: "", openaiBase: "\(base)/openai/v1", openrouterBase: "", anthropicBase: "")
+            let aSnap = Snapshot(backend: .anthropic, geminiKey: "", textKey: "k-an", baseURL: "", chatModel: "", fastModel: "", liveModel: Config.liveModel,
+                                 geminiBase: "", geminiLiveBase: "", openaiBase: "", openrouterBase: "", anthropicBase: "\(base)/anthropic/v1")
+            do {
+                let gGen = try await generate(snapshot: gSnap, model: Config.memoryModel, body: testPrompt)
+                let oGen = try await generate(snapshot: oSnap, model: Config.memoryModel, body: testPrompt)
+                let aGen = try await generate(snapshot: aSnap, model: Config.memoryModel, body: testPrompt)
+                guard Vertex.text(of: Vertex.content(of: gGen)) == "gemini-ok",
+                      Vertex.text(of: Vertex.content(of: oGen)) == "openai-ok",
+                      Vertex.text(of: Vertex.content(of: aGen)) == "anthropic-ok" else {
+                    print("provider selftest: mock generate mismatch")
+                    return false
+                }
+                func collect(_ snap: Snapshot) async throws -> (text: String, tool: String) {
+                    var out = "", tool = ""
+                    for try await data in streamEvents(snapshot: snap, model: Config.workerModel, body: testPrompt) {
+                        guard let chunk = decodeJSON(data) else { continue }
+                        let parts = (Vertex.content(of: chunk)?["parts"] as? [JSON]) ?? []
+                        for p in parts {
+                            if let t = p["text"] as? String, (p["thought"] as? Bool) != true { out += t }
+                            if let fc = p["functionCall"] as? JSON, let n = fc["name"] as? String { tool = n }
+                        }
+                    }
+                    return (out, tool)
+                }
+                let gStr = try await collect(gSnap)
+                let oStr = try await collect(oSnap)
+                let aStr = try await collect(aSnap)
+                guard gStr.text == "gemini-stream",
+                      oStr.text == "openai-stream", oStr.tool == "open_app",
+                      aStr.text == "anthropic-stream", aStr.tool == "open_app" else {
+                    print("provider selftest: mock stream mismatch: g=\(gStr) o=\(oStr) a=\(aStr)")
+                    return false
+                }
+                print("provider selftest: live mock HTTP round-trips PASS (Gemini, OpenAI, Anthropic generate + SSE stream + tool calls)")
+            } catch {
+                print("provider selftest: mock HTTP failed: \(error.localizedDescription)")
+                return false
+            }
+        }
+        return true
+    }
+}
