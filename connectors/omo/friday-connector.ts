@@ -86,23 +86,49 @@ export function defaultSocketPath(env: NodeJS.ProcessEnv = process.env): string 
   return join(homedir(), "Library", "Application Support", "Friday", "agent-bridge.sock");
 }
 
+export function isDesktopHostEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  execPath: string = process.execPath,
+): boolean {
+  return (
+    env.OMO_NATIVE_SURFACE === "desktop" ||
+    env.SENPI_DESKTOP_HOST_APP === "OmO" ||
+    env.OMO_DESKTOP === "1" ||
+    env.OMO_DESKTOP_SURFACE === "1" ||
+    execPath.includes("OmO.app")
+  );
+}
+
 export function detectSurface(
-  ctx: { readonly mode?: string; readonly hasUI?: boolean; readonly isSubagent?: boolean } | undefined,
+  ctx:
+    | {
+        readonly mode?: string;
+        readonly hasUI?: boolean;
+        readonly isSubagent?: boolean;
+        readonly sessionManager?: {
+          readonly getHeader?: () => { readonly parentSession?: string } | undefined;
+        };
+      }
+    | undefined,
   env: NodeJS.ProcessEnv = process.env,
   execPath: string = process.execPath,
 ): AgentSurface | null {
   if (env.SENPI_SUBAGENT === "1" || env.OMO_SUBAGENT === "1" || ctx?.isSubagent === true) return null;
+  try {
+    if (ctx?.sessionManager?.getHeader?.()?.parentSession) return null;
+  } catch {}
   const mode = ctx?.mode;
+  const desktopHost = isDesktopHostEnv(env, execPath);
   if (mode === "tui") return "tui";
   if (mode === "desktop") return "desktop";
-  if (mode === "rpc" || mode === "print" || mode === "json") {
-    const isDesktopUI =
-      ctx?.hasUI === true &&
-      (env.OMO_DESKTOP === "1" || env.OMO_DESKTOP_SURFACE === "1" || execPath.includes("OmO.app"));
-    return isDesktopUI ? "desktop" : null;
+  if (mode === "rpc") {
+    return desktopHost && ctx?.hasUI === true ? "desktop" : null;
+  }
+  if (mode === "print" || mode === "json") {
+    return null;
   }
   if (ctx?.hasUI === true) {
-    if (env.OMO_DESKTOP === "1" || execPath.includes("OmO.app")) return "desktop";
+    if (desktopHost) return "desktop";
     if (process.stdin?.isTTY || process.stdout?.isTTY || env.HERDR_ENV === "1" || env.TERM_PROGRAM) return "tui";
   }
   return null;
@@ -366,7 +392,8 @@ interface ActiveConnectorState {
   getMeta: () => SessionMeta | null;
 }
 
-const activeState: ActiveConnectorState = {
+const uiStateMap = new WeakMap<QuestionUI, ActiveConnectorState>();
+let fallbackSingleSessionState: ActiveConnectorState = {
   client: null,
   getMeta: () => null,
 };
@@ -413,13 +440,17 @@ function buildFridayQuestionResponse(
 
 export function installFridayQuestionBridge(
   ui: QuestionUI,
-  state: ActiveConnectorState = activeState,
+  explicitState?: ActiveConnectorState,
 ): void {
+  if (explicitState) {
+    uiStateMap.set(ui, explicitState);
+  }
   if (!ui.question || wrappedUIs.has(ui)) return;
   wrappedUIs.add(ui);
   const originalQuestion = ui.question.bind(ui);
 
   ui.question = async (request, opts) => {
+    const state = uiStateMap.get(ui) ?? fallbackSingleSessionState;
     const client = state.client;
     const meta = state.getMeta();
     if (!client || !meta || request.waitForAnswer === false) {
@@ -515,7 +546,7 @@ export function installRunnerBridge(prototype: RunnerLike): void {
   const originalSetUIContext = prototype.setUIContext;
   prototype.setUIContext = function (ui, mode) {
     originalSetUIContext.call(this, ui, mode);
-    if (mode === "tui" || mode === "desktop") {
+    if (mode === "tui" || mode === "desktop" || (mode === "rpc" && isDesktopHostEnv())) {
       const current = this.getUIContext();
       if (current) installFridayQuestionBridge(current);
     }
@@ -548,6 +579,15 @@ export default function fridayConnector(pi: any): void {
   let client: FridayBridgeClient | null = null;
   let currentMeta: SessionMeta | null = null;
   let unsubClient: (() => void) | null = null;
+  const sessionState: ActiveConnectorState = {
+    get client() {
+      return client;
+    },
+    set client(v) {
+      client = v;
+    },
+    getMeta: () => currentMeta,
+  };
 
   function buildMeta(ctx: any, surface: AgentSurface): SessionMeta {
     const sessionId =
@@ -631,8 +671,9 @@ export default function fridayConnector(pi: any): void {
 
     if (!client) {
       client = new FridayBridgeClient(defaultSocketPath());
-      activeState.client = client;
-      activeState.getMeta = () => currentMeta;
+      if (!isDesktopHostEnv()) {
+        fallbackSingleSessionState = sessionState;
+      }
       unsubClient = client.onMessage((msg) => {
         if (msg.type !== "send_prompt" || !msg.text?.trim()) return;
         try {
@@ -656,7 +697,9 @@ export default function fridayConnector(pi: any): void {
       client.send(hello);
     }
 
-    if (ctx?.ui) installFridayQuestionBridge(ctx.ui);
+    if (ctx?.ui) {
+      installFridayQuestionBridge(ctx.ui, sessionState);
+    }
   });
 
   pi.on("session_info_changed", async (_event: any, ctx: any) => {
@@ -720,6 +763,8 @@ export default function fridayConnector(pi: any): void {
     unsubClient = null;
     client?.close();
     client = null;
-    activeState.client = null;
+    if (fallbackSingleSessionState === sessionState) {
+      fallbackSingleSessionState = { client: null, getMeta: () => null };
+    }
   });
 }

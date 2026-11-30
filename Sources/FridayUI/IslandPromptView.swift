@@ -76,6 +76,20 @@ private struct PromptBodyHeightKey: PreferenceKey {
     }
 }
 
+private struct PromptTopChromeHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct PromptBottomChromeHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct IslandPromptCardView: View {
     let item: IslandPromptItem
     let totalCount: Int
@@ -96,8 +110,9 @@ struct IslandPromptCardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    @State private var activeQuestionIndex: Int = 0
+    @State private var activeStepIndex: Int = 0
     @State private var answersByQuestion: [String: PromptAnswer] = [:]
+    @State private var overallNoteText: String = ""
     @State private var finishedReplyText: String = ""
     @State private var replyMode: PromptReplyMode = .direct
     @State private var hoveredOptionID: String? = nil
@@ -105,6 +120,8 @@ struct IslandPromptCardView: View {
     @State private var highlightedOptionIndex: Int = 0
     @State private var keyboardNavigating: Bool = false
     @State private var measuredScrollBodyHeight: CGFloat = 0
+    @State private var measuredTopChromeHeight: CGFloat = 84
+    @State private var measuredBottomChromeHeight: CGFloat = 92
     @FocusState private var inputFocused: Bool
 
     private var isDark: Bool { colorScheme == .dark }
@@ -121,18 +138,25 @@ struct IslandPromptCardView: View {
         RoundedRectangle(cornerRadius: IslandTheme.Radius.card, style: .continuous)
     }
 
+    private var hasQuestions: Bool {
+        item.isQuestion && !item.questions.isEmpty
+    }
+
+    private var totalSteps: Int {
+        hasQuestions ? item.questions.count + 1 : 1
+    }
+
+    private var isNoteStep: Bool {
+        hasQuestions && activeStepIndex >= item.questions.count
+    }
+
+    private var isFinalStep: Bool {
+        !hasQuestions || isNoteStep
+    }
+
     private var activeQuestion: PromptQuestion? {
-        guard !item.questions.isEmpty else { return nil }
-        let idx = min(max(0, activeQuestionIndex), item.questions.count - 1)
-        return item.questions[idx]
-    }
-
-    private var isMultiQuestion: Bool {
-        item.isQuestion && item.questions.count > 1
-    }
-
-    private var isFinalQuestion: Bool {
-        !isMultiQuestion || activeQuestionIndex >= item.questions.count - 1
+        guard hasQuestions, activeStepIndex >= 0, activeStepIndex < item.questions.count else { return nil }
+        return item.questions[activeStepIndex]
     }
 
     private var activeQuestionAnswered: Bool {
@@ -141,7 +165,10 @@ struct IslandPromptCardView: View {
     }
 
     private var activeAnswerTextBinding: Binding<String> {
-        if item.isQuestion, let question = activeQuestion {
+        if isNoteStep {
+            return $overallNoteText
+        }
+        if let question = activeQuestion {
             return Binding(
                 get: { answersByQuestion[question.id]?.text ?? "" },
                 set: { newValue in
@@ -155,71 +182,104 @@ struct IslandPromptCardView: View {
     }
 
     private var activeInputText: String {
-        if item.isQuestion, let question = activeQuestion {
+        if isNoteStep { return overallNoteText }
+        if let question = activeQuestion {
             return answersByQuestion[question.id]?.text ?? ""
         }
         return finishedReplyText
     }
 
     private var inputPlaceholder: String {
-        if item.isQuestion {
-            if replyMode == .askFriday && item.allowsAskFridayToggle {
-                return "Ask Friday about this…"
-            }
-            return "Or type an answer…"
-        }
         if replyMode == .askFriday && item.allowsAskFridayToggle {
             return "Ask Friday about this…"
+        }
+        if isNoteStep {
+            return "Add an optional note…"
+        }
+        if hasQuestions {
+            return "Or type a custom answer…"
         }
         return "Reply to \(item.agent)…"
     }
 
     private var canSubmit: Bool {
-        if item.isQuestion {
-            if !item.questions.isEmpty {
-                return item.questions.contains { isQuestionAnswered($0.id) }
-            }
-            return !finishedReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if replyMode == .askFriday && item.allowsAskFridayToggle {
+            return true
+        }
+        if hasQuestions {
+            let hasAnswer = item.questions.contains { isQuestionAnswered($0.id) }
+            let hasNote = !overallNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return hasAnswer || hasNote
         }
         return !finishedReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var scrollRegionMaxHeight: CGFloat {
-        let chromeEstimate: CGFloat = item.allowsAskFridayToggle ? 156 : 120
-        let questionHeaderExtra: CGFloat = item.isQuestion ? (item.questions.count > 1 ? 104 : 72) : 0
-        return max(108, maxHeight - chromeEstimate - questionHeaderExtra)
+    private var availableMiddleHeight: CGFloat {
+        let chrome = measuredTopChromeHeight + measuredBottomChromeHeight + 2
+        return max(120, maxHeight - chrome)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headerBar
-                .padding(.horizontal, IslandTheme.Spacing.md)
-                .padding(.top, 10)
-                .padding(.bottom, IslandTheme.Spacing.sm)
+            VStack(alignment: .leading, spacing: 0) {
+                headerBar
+                    .padding(.horizontal, IslandTheme.Spacing.md)
+                    .padding(.top, 10)
+                    .padding(.bottom, IslandTheme.Spacing.sm)
 
-            Rectangle()
-                .fill(PromptVisualTokens.divider(isDark: isDark))
-                .frame(height: 0.75)
+                Rectangle()
+                    .fill(PromptVisualTokens.divider(isDark: isDark))
+                    .frame(height: 0.75)
 
-            if item.isQuestion {
-                questionContent
-            } else {
-                finishedContent
+                if hasQuestions {
+                    stepTabsBar
+                        .padding(.horizontal, IslandTheme.Spacing.md)
+                        .padding(.top, IslandTheme.Spacing.sm)
+                        .padding(.bottom, 6)
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: PromptTopChromeHeightKey.self, value: ceil(geo.size.height))
+                }
+            )
+            .onPreferenceChange(PromptTopChromeHeightKey.self) { h in
+                if h > 20 && abs(measuredTopChromeHeight - h) > 1 {
+                    measuredTopChromeHeight = h
+                }
             }
 
-            inputBar
-                .padding(.horizontal, IslandTheme.Spacing.md)
-                .padding(.top, IslandTheme.Spacing.sm)
-                .padding(.bottom, item.allowsAskFridayToggle ? IslandTheme.Spacing.sm : 10)
+            scrollableMiddleContent
 
-            if item.allowsAskFridayToggle {
-                footerModeBar
+            VStack(alignment: .leading, spacing: 0) {
+                Rectangle()
+                    .fill(PromptVisualTokens.divider(isDark: isDark))
+                    .frame(height: 0.75)
+
+                inputBar
                     .padding(.horizontal, IslandTheme.Spacing.md)
-                    .padding(.bottom, 10)
+                    .padding(.top, IslandTheme.Spacing.sm)
+                    .padding(.bottom, item.allowsAskFridayToggle ? IslandTheme.Spacing.sm : 10)
+
+                if item.allowsAskFridayToggle {
+                    footerModeBar
+                        .padding(.horizontal, IslandTheme.Spacing.md)
+                        .padding(.bottom, 10)
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: PromptBottomChromeHeightKey.self, value: ceil(geo.size.height))
+                }
+            )
+            .onPreferenceChange(PromptBottomChromeHeightKey.self) { h in
+                if h > 20 && abs(measuredBottomChromeHeight - h) > 1 {
+                    measuredBottomChromeHeight = h
+                }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
         .frame(width: columnWidth, alignment: .leading)
+        .frame(maxHeight: maxHeight)
         .background(
             DropGlassFill(
                 shape: cardShape,
@@ -238,7 +298,7 @@ struct IslandPromptCardView: View {
         .onChange(of: item.id) { _, _ in
             resetLocalDrafts()
         }
-        .onChange(of: activeQuestionIndex) { _, _ in
+        .onChange(of: activeStepIndex) { _, _ in
             measuredScrollBodyHeight = 0
             highlightedOptionIndex = 0
             keyboardNavigating = false
@@ -366,89 +426,41 @@ struct IslandPromptCardView: View {
         .help(label)
     }
 
-    @ViewBuilder
-    private var questionContent: some View {
-        VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
-            if item.questions.count > 1 {
+    private var stepTabsBar: some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(item.questions.enumerated()), id: \.element.id) { idx, question in
-                                questionTabPill(question: question, index: idx)
-                            }
-                        }
+                    ForEach(Array(item.questions.enumerated()), id: \.element.id) { idx, question in
+                        questionTabPill(question: question, index: idx)
                     }
-
-                    Text("\(activeQuestionIndex + 1) of \(item.questions.count)")
-                        .font(IslandTheme.Typography.badge.monospacedDigit())
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(accent.opacity(isDark ? 0.16 : 0.12))
-                        )
-                        .fixedSize()
+                    noteTabPill
                 }
-                .padding(.horizontal, IslandTheme.Spacing.md)
-                .padding(.top, IslandTheme.Spacing.sm)
             }
 
-            if let question = activeQuestion {
-                let trimmedSummary = item.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-                let trimmedQuestion = question.question.trimmingCharacters(in: .whitespacesAndNewlines)
-
-                VStack(alignment: .leading, spacing: IslandTheme.Spacing.xs) {
-                    Text(question.question)
-                        .font(IslandTheme.Typography.panelTitle)
-                        .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
-                        .lineSpacing(2.5)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-
-                    if question.multiSelect {
-                        Text("Select one or more")
-                            .font(IslandTheme.Typography.badge)
-                            .foregroundStyle(PromptVisualTokens.mutedText(isDark: isDark))
-                    } else if !trimmedSummary.isEmpty && trimmedSummary != trimmedQuestion {
-                        Text(trimmedSummary)
-                            .font(IslandTheme.Typography.rowDetail)
-                            .foregroundStyle(PromptVisualTokens.secondaryText(isDark: isDark))
-                            .lineSpacing(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.horizontal, IslandTheme.Spacing.md)
-                .padding(.top, item.questions.count > 1 ? 0 : 10)
-
-                if !question.options.isEmpty {
-                    boundedScrollRegion {
-                        VStack(spacing: 6) {
-                            ForEach(Array(question.options.enumerated()), id: \.element.id) { optIdx, option in
-                                optionButton(option: option, index: optIdx, question: question)
-                            }
-                        }
-                        .padding(.horizontal, IslandTheme.Spacing.md)
-                        .padding(.vertical, 2)
-                    }
-                }
-            } else {
-                finishedContent
-            }
+            Text("\(min(activeStepIndex + 1, totalSteps)) of \(totalSteps)")
+                .font(IslandTheme.Typography.badge.monospacedDigit())
+                .foregroundStyle(accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(accent.opacity(isDark ? 0.16 : 0.12))
+                )
+                .fixedSize()
         }
     }
 
     private func questionTabPill(question: PromptQuestion, index: Int) -> some View {
-        let isSelected = index == activeQuestionIndex
+        let isSelected = index == activeStepIndex
         let answered = isQuestionAnswered(question.id)
         let title = question.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Question \(index + 1)"
+            ? "Q\(index + 1)"
             : question.header
 
         return Button {
             onFocusInput()
             withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-                activeQuestionIndex = index
+                activeStepIndex = index
             }
         } label: {
             HStack(spacing: 4) {
@@ -489,6 +501,225 @@ struct IslandPromptCardView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    private var noteTabPill: some View {
+        let isSelected = isNoteStep
+        let hasNote = !overallNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button {
+            onFocusInput()
+            withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+                activeStepIndex = item.questions.count
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: hasNote ? "checkmark" : "note.text")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(isSelected || hasNote ? accent : PromptVisualTokens.mutedText(isDark: isDark))
+                Text("Note")
+                    .font(IslandTheme.Typography.actionButton)
+                    .foregroundStyle(
+                        isSelected
+                            ? PromptVisualTokens.primaryText(isDark: isDark)
+                            : PromptVisualTokens.secondaryText(isDark: isDark)
+                    )
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(
+                        isSelected
+                            ? accent.opacity(isDark ? 0.22 : 0.16)
+                            : PromptVisualTokens.surfaceRow(isDark: isDark)
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                isSelected ? accent.opacity(0.65) : PromptVisualTokens.rimSubtle(isDark: isDark),
+                                lineWidth: isSelected ? 1.0 : 0.75
+                            )
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var scrollableMiddleContent: some View {
+        let overflows = measuredScrollBodyHeight > availableMiddleHeight + 1
+        let targetHeight: CGFloat? = measuredScrollBodyHeight > 0
+            ? min(measuredScrollBodyHeight, availableMiddleHeight)
+            : nil
+
+        return ScrollViewReader { proxy in
+            let scroll = ScrollView(.vertical) {
+                middleBody
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: PromptBodyHeightKey.self, value: ceil(geo.size.height))
+                        }
+                    )
+            }
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(overflows ? .visible : .hidden)
+
+            Group {
+                if #available(macOS 26, *) {
+                    scroll.scrollEdgeEffectHidden(true, for: .all)
+                } else {
+                    scroll
+                }
+            }
+            .frame(height: targetHeight)
+            .frame(maxHeight: availableMiddleHeight)
+            .onPreferenceChange(PromptBodyHeightKey.self) { height in
+                if height > 0 && abs(measuredScrollBodyHeight - height) > 0.5 {
+                    measuredScrollBodyHeight = height
+                }
+            }
+            .onChange(of: highlightedOptionIndex) { _, newIdx in
+                guard keyboardNavigating, let q = activeQuestion, newIdx >= 0, newIdx < q.options.count else { return }
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo("opt-\(q.id)-\(newIdx)", anchor: .center)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var middleBody: some View {
+        if isNoteStep {
+            noteReviewBody
+        } else if let question = activeQuestion {
+            questionBody(question)
+        } else {
+            finishedBody
+        }
+    }
+
+    private func questionBody(_ question: PromptQuestion) -> some View {
+        let trimmedSummary = item.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuestion = question.question.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: IslandTheme.Spacing.xs) {
+                Text(question.question)
+                    .font(IslandTheme.Typography.panelTitle)
+                    .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
+                    .lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+
+                if question.multiSelect {
+                    Text("Select one or more")
+                        .font(IslandTheme.Typography.badge)
+                        .foregroundStyle(PromptVisualTokens.mutedText(isDark: isDark))
+                } else if !trimmedSummary.isEmpty && trimmedSummary != trimmedQuestion {
+                    Text(trimmedSummary)
+                        .font(IslandTheme.Typography.rowDetail)
+                        .foregroundStyle(PromptVisualTokens.secondaryText(isDark: isDark))
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+
+            if !question.options.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(Array(question.options.enumerated()), id: \.element.id) { optIdx, option in
+                        optionButton(option: option, index: optIdx, question: question)
+                            .id("opt-\(question.id)-\(optIdx)")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, IslandTheme.Spacing.md)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+    }
+
+    private var noteReviewBody: some View {
+        VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
+            Text("Review & optional note")
+                .font(IslandTheme.Typography.panelTitle)
+                .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
+
+            VStack(spacing: 6) {
+                ForEach(Array(item.questions.enumerated()), id: \.element.id) { idx, question in
+                    let answerText = formattedAnswerSummary(for: question)
+                    let answered = isQuestionAnswered(question.id)
+                    Button {
+                        onFocusInput()
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+                            activeStepIndex = idx
+                        }
+                    } label: {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: answered ? "checkmark.circle.fill" : "circle.dashed")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(answered ? accent : PromptVisualTokens.mutedText(isDark: isDark))
+                                .padding(.top, 1.5)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(question.header.isEmpty ? question.question : question.header)
+                                    .font(IslandTheme.Typography.badge)
+                                    .foregroundStyle(PromptVisualTokens.secondaryText(isDark: isDark))
+                                    .lineLimit(1)
+
+                                Text(answerText)
+                                    .font(IslandTheme.Typography.rowTitle)
+                                    .foregroundStyle(
+                                        answered
+                                            ? PromptVisualTokens.primaryText(isDark: isDark)
+                                            : PromptVisualTokens.mutedText(isDark: isDark)
+                                    )
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Text("Edit")
+                                .font(IslandTheme.Typography.badge)
+                                .foregroundStyle(PromptVisualTokens.mutedText(isDark: isDark))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
+                                .fill(PromptVisualTokens.surfaceRow(isDark: isDark))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
+                                        .strokeBorder(PromptVisualTokens.rimSubtle(isDark: isDark), lineWidth: 0.75)
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, IslandTheme.Spacing.md)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+    }
+
+    private var finishedBody: some View {
+        let bodyText = item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? item.preview
+            : item.summary
+
+        return Text(bodyText)
+            .font(IslandTheme.Typography.bubbleText)
+            .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, IslandTheme.Spacing.md)
+            .padding(.top, 10)
+            .padding(.bottom, 10)
     }
 
     private func optionButton(option: PromptOption, index: Int, question: PromptQuestion) -> some View {
@@ -598,76 +829,6 @@ struct IslandPromptCardView: View {
         }
     }
 
-    private var finishedContent: some View {
-        let bodyText = item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? item.preview
-            : item.summary
-
-        return boundedScrollRegion {
-            Text(bodyText)
-                .font(IslandTheme.Typography.bubbleText)
-                .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, IslandTheme.Spacing.md)
-                .padding(.top, 10)
-                .padding(.bottom, 2)
-        }
-    }
-
-    @ViewBuilder
-    private func boundedScrollRegion<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let overflows = measuredScrollBodyHeight > scrollRegionMaxHeight + 1
-        let targetHeight: CGFloat? = measuredScrollBodyHeight > 0
-            ? min(measuredScrollBodyHeight, scrollRegionMaxHeight)
-            : nil
-
-        let scroll = ScrollView(.vertical) {
-            content()
-                .fixedSize(horizontal: false, vertical: true)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear.preference(key: PromptBodyHeightKey.self, value: ceil(geo.size.height))
-                    }
-                )
-        }
-        .scrollContentBackground(.hidden)
-        .scrollIndicators(.hidden)
-        .scrollDisabled(!overflows)
-
-        Group {
-            if #available(macOS 26, *) {
-                scroll.scrollEdgeEffectHidden(true, for: .all)
-            } else {
-                scroll
-            }
-        }
-        .frame(height: targetHeight)
-        .frame(maxHeight: scrollRegionMaxHeight)
-        .mask {
-            if overflows {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.88),
-                        .init(color: .black.opacity(0.25), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else {
-                Rectangle()
-            }
-        }
-        .onPreferenceChange(PromptBodyHeightKey.self) { height in
-            if height > 0 && abs(measuredScrollBodyHeight - height) > 0.5 {
-                measuredScrollBodyHeight = height
-            }
-        }
-    }
-
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 6) {
             ZStack(alignment: .leading) {
@@ -685,7 +846,7 @@ struct IslandPromptCardView: View {
                     .textFieldStyle(.plain)
                     .font(IslandTheme.Typography.bubbleText)
                     .lineSpacing(3)
-                    .lineLimit(1...4)
+                    .lineLimit(1...3)
                     .foregroundStyle(PromptVisualTokens.primaryText(isDark: isDark))
                     .tint(PromptVisualTokens.sendReadyFill(isDark: isDark))
                     .focused($inputFocused)
@@ -693,8 +854,8 @@ struct IslandPromptCardView: View {
                     .padding(.horizontal, 10)
                     .onKeyPress(.return) {
                         guard !NSEvent.modifierFlags.contains(.shift) else { return .ignored }
-                        if !isFinalQuestion {
-                            goToNextQuestion()
+                        if !isFinalStep {
+                            goToNextStep()
                         } else {
                             submitIfPossible()
                         }
@@ -718,8 +879,8 @@ struct IslandPromptCardView: View {
             )
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if isMultiQuestion && activeQuestionIndex > 0 {
-                Button(action: goToPreviousQuestion) {
+            if hasQuestions && activeStepIndex > 0 {
+                Button(action: goToPreviousStep) {
                     Circle()
                         .fill(PromptVisualTokens.surfaceButton(isDark: isDark))
                         .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
@@ -730,13 +891,13 @@ struct IslandPromptCardView: View {
                         )
                 }
                 .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
-                .help("Previous question")
+                .help("Back")
             }
 
-            if !isFinalQuestion {
-                Button(action: goToNextQuestion) {
+            if !isFinalStep {
+                Button(action: goToNextStep) {
                     HStack(spacing: 4) {
-                        Text("Next")
+                        Text(activeStepIndex == item.questions.count - 1 ? "Review" : "Next")
                             .font(IslandTheme.Typography.actionButton)
                         Image(systemName: "arrow.right")
                             .font(.system(size: 10.5, weight: .bold))
@@ -761,26 +922,31 @@ struct IslandPromptCardView: View {
                     )
                 }
                 .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
-                .help("Next question")
+                .help("Next")
             } else {
                 Button(action: submitIfPossible) {
-                    Circle()
-                        .fill(
-                            canSubmit
-                                ? PromptVisualTokens.sendReadyFill(isDark: isDark)
-                                : PromptVisualTokens.surfaceButton(isDark: isDark)
-                        )
-                        .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
-                        .overlay(
-                            DropIcon(kind: .sendArrow, size: 13, lineWidth: 2.0)
-                                .foregroundStyle(
-                                    canSubmit
-                                        ? PromptVisualTokens.sendReadyInk(isDark: isDark)
-                                        : PromptVisualTokens.mutedText(isDark: isDark)
-                                )
-                        )
+                    HStack(spacing: 5) {
+                        Text(replyMode == .askFriday && item.allowsAskFridayToggle ? "Ask Friday" : "Send")
+                            .font(IslandTheme.Typography.actionButton)
+                        DropIcon(kind: .sendArrow, size: 11, lineWidth: 2.0)
+                    }
+                    .foregroundStyle(
+                        canSubmit
+                            ? PromptVisualTokens.sendReadyInk(isDark: isDark)
+                            : PromptVisualTokens.mutedText(isDark: isDark)
+                    )
+                    .padding(.horizontal, 12)
+                    .frame(height: IslandTheme.Size.composerButton)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(
+                                canSubmit
+                                    ? PromptVisualTokens.sendReadyFill(isDark: isDark)
+                                    : PromptVisualTokens.surfaceButton(isDark: isDark)
+                            )
+                    )
                 }
-                .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
+                .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
                 .disabled(!canSubmit)
                 .help("Send")
             }
@@ -844,6 +1010,14 @@ struct IslandPromptCardView: View {
         .buttonStyle(.plain)
     }
 
+    private func formattedAnswerSummary(for question: PromptQuestion) -> String {
+        guard let ans = answersByQuestion[question.id] else { return "Unanswered" }
+        var parts = ans.selected
+        let note = ans.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty { parts.append(note) }
+        return parts.isEmpty ? "Unanswered" : parts.joined(separator: ", ")
+    }
+
     private func isQuestionAnswered(_ questionID: String) -> Bool {
         guard let answer = answersByQuestion[questionID] else { return false }
         return !answer.selected.isEmpty || !answer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -865,28 +1039,37 @@ struct IslandPromptCardView: View {
         } else {
             current.selected = [label]
             answersByQuestion[question.id] = current
-            if !isFinalQuestion {
-                goToNextQuestion()
-            }
+            goToNextStep()
         }
     }
 
-    private func goToNextQuestion() {
-        guard isMultiQuestion, activeQuestionIndex < item.questions.count - 1 else { return }
+    private func goToNextStep() {
+        guard hasQuestions, activeStepIndex < item.questions.count else { return }
         withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-            activeQuestionIndex += 1
+            activeStepIndex += 1
         }
     }
 
-    private func goToPreviousQuestion() {
-        guard isMultiQuestion, activeQuestionIndex > 0 else { return }
+    private func goToPreviousStep() {
+        guard hasQuestions, activeStepIndex > 0 else { return }
         withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-            activeQuestionIndex -= 1
+            activeStepIndex -= 1
         }
     }
 
     private func handleKeyEvent(_ event: PromptKeyEvent) {
-        guard item.isQuestion, let question = activeQuestion else {
+        if isNoteStep {
+            switch event.action {
+            case .left:
+                goToPreviousStep()
+            case .confirm:
+                submitIfPossible()
+            default:
+                break
+            }
+            return
+        }
+        guard let question = activeQuestion else {
             if event.action == .confirm {
                 submitIfPossible()
             }
@@ -911,9 +1094,9 @@ struct IslandPromptCardView: View {
                 keyboardNavigating = true
             }
         case .left:
-            goToPreviousQuestion()
+            goToPreviousStep()
         case .right:
-            goToNextQuestion()
+            goToNextStep()
         case .toggle:
             guard optionCount > 0 else { return }
             let idx = min(max(0, highlightedOptionIndex), optionCount - 1)
@@ -922,20 +1105,9 @@ struct IslandPromptCardView: View {
         case .confirm:
             if keyboardNavigating && optionCount > 0 {
                 let idx = min(max(0, highlightedOptionIndex), optionCount - 1)
-                let option = question.options[idx]
-                if question.multiSelect {
-                    toggleOption(option.label, in: question)
-                } else if !isFinalQuestion {
-                    toggleOption(option.label, in: question)
-                } else if isOptionSelected(option.label, in: question.id) && canSubmit {
-                    submitIfPossible()
-                } else {
-                    toggleOption(option.label, in: question)
-                }
-            } else if !isFinalQuestion {
-                goToNextQuestion()
+                toggleOption(question.options[idx].label, in: question)
             } else {
-                submitIfPossible()
+                goToNextStep()
             }
         }
     }
@@ -943,7 +1115,7 @@ struct IslandPromptCardView: View {
     private func submitIfPossible() {
         guard canSubmit else { return }
         let submission: PromptSubmission
-        if item.isQuestion && !item.questions.isEmpty {
+        if hasQuestions {
             var cleaned: [String: PromptAnswer] = [:]
             for question in item.questions {
                 if let ans = answersByQuestion[question.id] {
@@ -953,12 +1125,13 @@ struct IslandPromptCardView: View {
                     }
                 }
             }
-            let activeText = (activeQuestion.flatMap { cleaned[$0.id]?.text } ?? "")
+            let note = overallNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackText = item.questions.count == 1 ? (cleaned[item.questions[0].id]?.text ?? "") : ""
             submission = PromptSubmission(
                 itemID: item.id,
                 mode: item.allowsAskFridayToggle ? replyMode : .direct,
                 answers: cleaned,
-                text: activeText
+                text: note.isEmpty ? fallbackText : note
             )
         } else {
             let trimmed = finishedReplyText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -974,8 +1147,9 @@ struct IslandPromptCardView: View {
     }
 
     private func resetLocalDrafts() {
-        activeQuestionIndex = 0
+        activeStepIndex = 0
         answersByQuestion = [:]
+        overallNoteText = ""
         finishedReplyText = ""
         replyMode = .direct
         hoveredOptionID = nil

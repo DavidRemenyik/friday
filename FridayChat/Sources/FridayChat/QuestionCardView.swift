@@ -11,6 +11,7 @@ public struct QuestionCardView: View {
     @State private var activeIndex = 0
     @State private var selections: [String: [String]] = [:]
     @State private var freeText: [String: String] = [:]
+    @State private var overallNote = ""
     @State private var mode = "direct"
 
     public init(
@@ -29,25 +30,27 @@ public struct QuestionCardView: View {
         self.onCancel = onCancel
     }
 
+    private var totalSteps: Int {
+        questions.isEmpty ? 1 : questions.count + 1
+    }
+
+    private var isNoteStep: Bool {
+        !questions.isEmpty && activeIndex >= questions.count
+    }
+
     private var activeQuestion: ChatQuestion? {
-        guard !questions.isEmpty else { return nil }
-        return questions[min(max(activeIndex, 0), questions.count - 1)]
-    }
-
-    private var isMultiQuestion: Bool {
-        questions.count > 1
-    }
-
-    private var isFinalQuestion: Bool {
-        !isMultiQuestion || activeIndex >= questions.count - 1
+        guard !questions.isEmpty, activeIndex >= 0, activeIndex < questions.count else { return nil }
+        return questions[activeIndex]
     }
 
     private var hasAnyAnswer: Bool {
-        questions.contains { q in
+        let answeredQ = questions.contains { q in
             let picked = selections[q.id] ?? []
             let note = (freeText[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return !picked.isEmpty || !note.isEmpty
         }
+        let hasOverall = !overallNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return answeredQ || hasOverall
     }
 
     private var canSubmit: Bool {
@@ -63,7 +66,7 @@ public struct QuestionCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if questions.count > 1 {
+            if !questions.isEmpty {
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -100,10 +103,34 @@ public struct QuestionCardView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+
+                            let noteSelected = isNoteStep
+                            Button {
+                                ChatHaptics.tap()
+                                activeIndex = questions.count
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "note.text")
+                                        .font(.caption2.weight(.semibold))
+                                    Text("Note")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(noteSelected ? ChatTheme.onMint : ChatTheme.inkPrimary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(
+                                    noteSelected ? ChatTheme.mint : ChatTheme.surfaceSubtle,
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(noteSelected ? ChatTheme.mint : ChatTheme.hairline, lineWidth: 0.85)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
 
-                    Text("\(activeIndex + 1) of \(questions.count)")
+                    Text("\(min(activeIndex + 1, totalSteps)) of \(totalSteps)")
                         .font(.caption2.weight(.bold).monospacedDigit())
                         .foregroundStyle(ChatTheme.mint)
                         .padding(.horizontal, 8)
@@ -113,14 +140,67 @@ public struct QuestionCardView: View {
                 }
             }
 
-            if let current = activeQuestion {
+            if isNoteStep {
                 VStack(alignment: .leading, spacing: 10) {
-                    if questions.count == 1 && !current.header.isEmpty {
-                        Text(current.header.uppercased())
-                            .font(ChatTheme.doto(size: 11, weight: 700))
-                            .foregroundStyle(ChatTheme.mint)
+                    Text("Review & optional note")
+                        .font(.headline)
+                        .foregroundStyle(ChatTheme.inkPrimary)
+
+                    VStack(spacing: 8) {
+                        ForEach(Array(questions.enumerated()), id: \.element.id) { idx, q in
+                            let summaryText = formattedAnswer(for: q)
+                            let answered = isAnswered(q)
+                            Button {
+                                ChatHaptics.tap()
+                                activeIndex = idx
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: answered ? "checkmark.circle.fill" : "circle.dashed")
+                                        .foregroundStyle(answered ? ChatTheme.mint : ChatTheme.inkMuted)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(q.header.isEmpty ? q.question : q.header)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(ChatTheme.inkSecondary)
+                                        Text(summaryText)
+                                            .font(.subheadline)
+                                            .foregroundStyle(answered ? ChatTheme.inkPrimary : ChatTheme.inkMuted)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(
+                                    ChatTheme.surfaceSubtle,
+                                    in: RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                                        .strokeBorder(ChatTheme.hairline, lineWidth: 0.85)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
+                    TextField("Add an optional note…", text: $overallNote, axis: .vertical)
+                        .lineLimit(1...4)
+                        .font(.subheadline)
+                        .foregroundStyle(ChatTheme.inkPrimary)
+                        .tint(ChatTheme.mint)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            ChatTheme.surfaceSubtle,
+                            in: RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: ChatTheme.Radius.chip, style: .continuous)
+                                .strokeBorder(ChatTheme.hairline, lineWidth: 0.85)
+                        )
+                }
+            } else if let current = activeQuestion {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(current.question)
                         .font(.headline)
                         .foregroundStyle(ChatTheme.inkPrimary)
@@ -140,7 +220,7 @@ public struct QuestionCardView: View {
                         }
                     }
 
-                    TextField("Or type an answer…", text: textBinding(for: current.id), axis: .vertical)
+                    TextField("Or type a custom answer…", text: textBinding(for: current.id), axis: .vertical)
                         .lineLimit(1...4)
                         .font(.subheadline)
                         .foregroundStyle(ChatTheme.inkPrimary)
@@ -188,7 +268,7 @@ public struct QuestionCardView: View {
 
                 Spacer()
 
-                if isMultiQuestion && activeIndex > 0 {
+                if activeIndex > 0 {
                     Button {
                         ChatHaptics.tap()
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -216,16 +296,16 @@ public struct QuestionCardView: View {
                     .buttonStyle(.plain)
                 }
 
-                if !isFinalQuestion {
+                if !isNoteStep && !questions.isEmpty {
                     let currentAnswered = activeQuestion.map(isAnswered) ?? false
                     Button {
                         ChatHaptics.tap()
                         withAnimation(.easeOut(duration: 0.16)) {
-                            activeIndex = min(questions.count - 1, activeIndex + 1)
+                            activeIndex = min(questions.count, activeIndex + 1)
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Text("Next")
+                            Text(activeIndex == questions.count - 1 ? "Review" : "Next")
                                 .font(.subheadline.weight(.semibold))
                             Image(systemName: "arrow.right")
                                 .font(.caption.weight(.bold))
@@ -284,11 +364,13 @@ public struct QuestionCardView: View {
                     Text(option.label)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(ChatTheme.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     if !option.description.isEmpty {
                         Text(option.description)
                             .font(.caption)
                             .foregroundStyle(ChatTheme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -327,12 +409,17 @@ public struct QuestionCardView: View {
             selections[question.id] = current
         } else {
             selections[question.id] = [label]
-            if !isFinalQuestion {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    activeIndex = min(questions.count - 1, activeIndex + 1)
-                }
+            withAnimation(.easeOut(duration: 0.16)) {
+                activeIndex = min(questions.count, activeIndex + 1)
             }
         }
+    }
+
+    private func formattedAnswer(for question: ChatQuestion) -> String {
+        var parts = selections[question.id] ?? []
+        let note = (freeText[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty { parts.append(note) }
+        return parts.isEmpty ? "Unanswered" : parts.joined(separator: ", ")
     }
 
     private func isAnswered(_ question: ChatQuestion) -> Bool {
@@ -349,16 +436,18 @@ public struct QuestionCardView: View {
     }
 
     private func submit() {
-        ChatHaptics.send()
-        var answers: [String: ChatQuestionAnswer] = [:]
+        var result: [String: ChatQuestionAnswer] = [:]
         var notes: [String] = []
         for q in questions {
             let picked = selections[q.id] ?? []
             let note = (freeText[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            answers[q.id] = ChatQuestionAnswer(selected: picked, text: note)
-            if !note.isEmpty { notes.append(note) }
+            if !picked.isEmpty || !note.isEmpty {
+                result[q.id] = ChatQuestionAnswer(selected: picked, text: note)
+                if !note.isEmpty { notes.append(note) }
+            }
         }
-        let combined = notes.joined(separator: "\n")
-        onSubmit(allowsAskFridayToggle ? mode : "direct", answers, combined)
+        let finalNote = overallNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let combinedText = !finalNote.isEmpty ? finalNote : notes.joined(separator: "\n")
+        onSubmit(allowsAskFridayToggle ? mode : "direct", result, combinedText)
     }
 }

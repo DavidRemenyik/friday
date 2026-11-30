@@ -17,7 +17,16 @@ describe("detectSurface", () => {
   test("accepts any terminal tui and OmO desktop app, rejects headless rpc and subagents", () => {
     expect(detectSurface({ mode: "tui", hasUI: true }, {})).toBe("tui");
     expect(detectSurface({ mode: "desktop", hasUI: true }, {})).toBe("desktop");
+    expect(detectSurface({ mode: "rpc", hasUI: true }, { OMO_NATIVE_SURFACE: "desktop" })).toBe("desktop");
+    expect(detectSurface({ mode: "rpc", hasUI: true }, { SENPI_DESKTOP_HOST_APP: "OmO" })).toBe("desktop");
     expect(detectSurface({ mode: "rpc", hasUI: true }, { OMO_DESKTOP: "1" })).toBe("desktop");
+    expect(detectSurface({ mode: "rpc", hasUI: false }, { OMO_NATIVE_SURFACE: "desktop" })).toBeNull();
+    expect(
+      detectSurface(
+        { mode: "rpc", hasUI: true, sessionManager: { getHeader: () => ({ parentSession: "parent-1" }) } },
+        { OMO_NATIVE_SURFACE: "desktop" },
+      ),
+    ).toBeNull();
     expect(detectSurface({ mode: "rpc", hasUI: false }, {})).toBeNull();
     expect(detectSurface({ mode: "print", hasUI: false }, {})).toBeNull();
     expect(detectSurface({ mode: "tui", hasUI: true }, { SENPI_SUBAGENT: "1" })).toBeNull();
@@ -182,6 +191,37 @@ describe("FridayBridgeClient + question bridge round-trip", () => {
       expect(localResp.status).toBe("answered");
       await Bun.sleep(40);
       expect(received.some((m) => m.type === "question_resolved" && m.request_id === "req-local")).toBe(true);
+
+      // Multi-session OmO.app isolation: two concurrent UI instances route to their own sessions
+      const uiA: QuestionUI = {
+        question: async () => ({ status: "answered", answers: { q1: { selected: ["A"] } }, unanswered: [] }),
+      };
+      const uiB: QuestionUI = {
+        question: async () => ({ status: "answered", answers: { q1: { selected: ["B"] } }, unanswered: [] }),
+      };
+      installFridayQuestionBridge(uiA, {
+        client,
+        getMeta: () => ({ sessionId: "desktop-A", title: "Thread A", cwd: "/tmp/a", surface: "desktop" }),
+      });
+      installFridayQuestionBridge(uiB, {
+        client,
+        getMeta: () => ({ sessionId: "desktop-B", title: "Thread B", cwd: "/tmp/b", surface: "desktop" }),
+      });
+      await uiA.question!({
+        requestId: "req-desk-a",
+        waitForAnswer: true,
+        timeoutMs: 60_000,
+        questions: [{ id: "q1", header: "H", question: "Q A?", multiSelect: false, options: [{ label: "A" }] }],
+      });
+      await uiB.question!({
+        requestId: "req-desk-b",
+        waitForAnswer: true,
+        timeoutMs: 60_000,
+        questions: [{ id: "q1", header: "H", question: "Q B?", multiSelect: false, options: [{ label: "B" }] }],
+      });
+      await Bun.sleep(40);
+      expect(received.some((m) => m.type === "question_opened" && m.session_id === "desktop-A")).toBe(true);
+      expect(received.some((m) => m.type === "question_opened" && m.session_id === "desktop-B")).toBe(true);
     } finally {
       client.close();
       serverConn?.destroy();

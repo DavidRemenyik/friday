@@ -123,6 +123,7 @@ struct IslandSurfaceLayout: Equatable {
         let bubbleColW = isHardwareNotch
             ? max(IslandTheme.Size.composerWidth, screen.notchWidth + 84)
             : IslandTheme.Size.composerWidth
+        let promptColW = min(max(bubbleColW, 436), max(320, screen.visibleFrame.width - 48))
 
         if model.isOrb {
             let d: CGFloat = 44
@@ -293,18 +294,18 @@ struct IslandSurfaceLayout: Equatable {
 
         case .prompt:
             let maxCardH: CGFloat = isVerticalEdge
-                ? min(480, max(240, screen.visibleFrame.height * 0.64))
-                : min(480, max(240, screen.visibleFrame.height - dropH - 64))
+                ? min(560, max(280, screen.visibleFrame.height * 0.72))
+                : min(560, max(280, screen.visibleFrame.height - dropH - 64))
             bubbleMaxH = maxCardH
-            let contentH: CGFloat = min(maxCardH, max(160, model.measuredPromptHeight))
-            let stackReserve: CGFloat = contentH + IslandTheme.Spacing.bubbleStackOffset + 24
+            let contentH: CGFloat = min(maxCardH, max(180, model.measuredPromptHeight))
+            let stackReserve: CGFloat = contentH + IslandTheme.Spacing.bubbleStackOffset + 28
             if isVerticalEdge {
-                panelW = bubbleColW + 38
+                panelW = promptColW + 38
                 panelH = max(dropH, 66) + stackReserve + 8
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = stackUp ? (panelH - dropH - 4) : 4
             } else {
-                panelW = max(dropW, bubbleColW + 40)
+                panelW = max(dropW, promptColW + 40)
                 panelH = dropH + stackReserve
                 originX = (panelW - dropW) * 0.5
                 originY = edge == .bottom ? panelH - dropH : 0
@@ -343,7 +344,7 @@ struct IslandSurfaceLayout: Equatable {
             isFakeNotch: isFakeNotch,
             isVerticalEdge: isVerticalEdge,
             stackUp: stackUp,
-            bubbleColumnWidth: bubbleColW,
+            bubbleColumnWidth: model.canvasMode == .prompt ? promptColW : bubbleColW,
             bubbleMaxHeight: bubbleMaxH,
             showsExtraHoverInfo: showsExtra,
             hoverGrowsUp: hoverGrowsUp

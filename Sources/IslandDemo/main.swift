@@ -35,6 +35,7 @@ private struct DemoOptions {
     var nudge = false
     var agentNotice = false
     var agentQuestion = false
+    var agentLongQuestion = false
     var agentFinished = false
     var localLoading = false
     var micClosed = false
@@ -58,7 +59,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -146,6 +147,8 @@ private struct DemoOptions {
                 opts.agentNotice = true
             case "--agent-question":
                 opts.agentQuestion = true
+            case "--agent-long-question":
+                opts.agentLongQuestion = true
             case "--agent-finished":
                 opts.agentFinished = true
             case "--local-loading":
@@ -454,8 +457,58 @@ MainActor.assumeIsolated {
         summary: "Built the prompt preview bubble and expandable interactive card in FridayUI. All three IslandDemo flags compile with zero warnings and preserve notch wing alignment across light and dark glass."
     )
 
+    let longQuestionItem = IslandPromptItem(
+        id: "demo-long-q-1",
+        kind: .agentQuestion,
+        agent: "omo",
+        sessionID: "sess-long-test",
+        sessionTitle: "Refactor auth & offline sync",
+        cwd: "/Users/kristianvastveit/projects/FRIDAY",
+        surface: "desktop",
+        preview: "How should we structure the multi-device session sync and conflict resolution?",
+        summary: "When both Mac and iPhone edit the same thread offline before reconnecting, we need a clear conflict policy so messages and tool results are never lost or duplicated.",
+        questions: [
+            PromptQuestion(
+                id: "sync",
+                header: "Conflict Policy",
+                question: "How should we handle conflicting offline edits across Mac and iPhone when both devices reconnect to Cloud Context after working independently for several hours with interleaved tool calls?",
+                options: [
+                    PromptOption(
+                        label: "Timestamp-ordered merge with per-message UUID deduplication",
+                        description: "Preserves every user turn and assistant reply from both devices by merging arrays by stable message UUID and sorting chronologically, while flagging divergent branches cleanly."
+                    ),
+                    PromptOption(
+                        label: "Fork into a second branch chat automatically on 409 conflict",
+                        description: "Keeps the primary thread linear and untouched while creating a sibling chat holding the offline device's local turns so nothing is silently overwritten or interleaved out of order."
+                    ),
+                    PromptOption(
+                        label: "Last-writer-wins with local backup snapshot before overwrite",
+                        description: "Simplest protocol semantics; saves a recoverable local JSON snapshot of the overwritten draft before accepting the remote version from Cloud Context."
+                    ),
+                    PromptOption(
+                        label: "Prompt the user to pick local vs remote per conflicting thread",
+                        description: "Blocks background sync for that specific thread until you explicitly choose which version to keep in the chat header banner."
+                    )
+                ],
+                multiSelect: false
+            ),
+            PromptQuestion(
+                id: "notify",
+                header: "Notifications",
+                question: "Which events should also notify your phone?",
+                options: [
+                    PromptOption(label: "Agent questions", description: "Always push when waiting on your choice."),
+                    PromptOption(label: "Task finishes", description: "Push when a long turn completes.")
+                ],
+                multiSelect: true
+            )
+        ]
+    )
+
     if options.agentQuestion {
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
+    } else if options.agentLongQuestion {
+        state.prompts = [longQuestionItem]
     } else if options.agentFinished {
         state.prompts = [sampleFinishedItem]
     } else if options.agentNotice {
@@ -613,7 +666,7 @@ MainActor.assumeIsolated {
             fflush(stdout)
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
-        } else if options.agentQuestion || options.agentFinished {
+        } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished {
             IslandController.shared.setForcedPromptExpanded(true)
         } else if options.agentNotice {
             IslandController.shared.setForcedPromptExpanded(false)
