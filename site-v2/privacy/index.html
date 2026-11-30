@@ -16,28 +16,29 @@
 <main id="content" tabindex="-1">
 <div class="prose">
   <h1>Privacy policy</h1>
-  <p>This page says what Friday the app keeps, what leaves your Mac, and what this website collects.</p>
+  <p>This page explains what Friday keeps on your Mac, how optional encrypted Cloud Context works, what leaves your device, and what this website collects.</p>
   <h2>What stays on your Mac</h2>
   <ul>
-    <li>Everything Friday remembers is in ~/Library/Application Support/Friday: core.md, memory.sqlite, activity.sqlite, profile.md, proactive.json and friday.log.</li>
-    <li>The wake word runs on the Mac. No audio leaves it until she wakes.</li>
-    <li>Extensive capture (screenshots and on-screen text) is off by default. When you turn it on, it is kept on this Mac for 14 days.</li>
+    <li>Everything Friday remembers lives in ~/Library/Application Support/Friday: Markdown memory (core.md, notes, people, sessions), activity.sqlite, proactive.json, lessons, and friday.log.</li>
+    <li>The wake word and dictation run locally on your Mac. No audio leaves it until you press the talk key or wake her.</li>
+    <li>Your Mac stays the source of truth for your context layer.</li>
   </ul>
   <h2>What is never captured</h2>
   <ul>
     <li>Password managers, private windows, sign-in pages, and banking or payment sites.</li>
-    <li>Password fields: she never reads or writes them. Secrets in captured text are masked.</li>
-    <li>You can pause capture or manage your ignore list in Dashboard, Privacy.</li>
+    <li>Password fields: she never reads or writes them. Secrets in captured text are masked before storage.</li>
+    <li>You can pause capture or edit your ignore list any time in Dashboard, Privacy.</li>
   </ul>
-  <h2>What leaves your Mac</h2>
+  <h2>Optional Cloud Context &amp; what leaves your Mac</h2>
   <ul>
-    <li>During a conversation, your voice and the screen frames she needs go to the model, through your own model account or through Friday Cloud.</li>
-    <li>Friday Cloud needs a sign-in and applies a daily allowance.</li>
+    <li>During a voice call, chat, or on-screen drawing lesson, your prompt and the screen frames needed go to the model through your own model key or Friday Cloud.</li>
+    <li>Cloud Context is off by default. When you turn it on, records are encrypted on your Mac with a key you generate so your iPhone and authorized agents share your context without exposing plain data. Turning it off deletes the cloud copy.</li>
+    <li>Friday Cloud requires an invited account and applies a daily allowance.</li>
   </ul>
   <h2>What this website collects</h2>
   <ul>
-    <li>The invite form sends your email address and, if you add it, your GitHub name. They are stored to send your invite and for nothing else.</li>
-    <li>This site sets no cookies and loads no analytics or third-party scripts.</li>
+    <li>Signing in at /account stores your email address to manage Friday Cloud access and the waitlist, and for nothing else.</li>
+    <li>This site sets no cookies and loads no analytics or third-party tracking scripts.</li>
   </ul>
   <h2>Questions</h2>
   <p>Open an issue at <a href="https://github.com/kristianvast/friday/issues">the Friday repository</a>.</p>

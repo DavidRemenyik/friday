@@ -12,10 +12,10 @@ const el = (markup) => {
   return template.content.firstElementChild;
 };
 
+const href = (path) => `${root}/${path}`;
 const REPO = "https://github.com/kristianvast/friday";
 const NAV = [["home", "", "Home"], ["about", "about/", "About"], ["contact", "contact/", "Contact"], ["guide", "guide/", "Guide"], ["tools", "tools/", "Tools"], ["credits", "credits/", "Credits"], ["account", "account", "Account"]];
-const LINKS = [["Download", `${REPO}/releases/latest`], ["Source", REPO], ["Issues", `${REPO}/issues`]];
-const href = (path) => `${root}/${path}`;
+const LINKS = [["Download", href("download/Friday.dmg")], ["Source", REPO], ["Issues", `${REPO}/issues`]];
 
 const footer = () => el(`
   <footer class="footer">
@@ -138,7 +138,7 @@ function buildHome() {
 
   const intro = el(`
     <div class="ov intro" aria-hidden="true">
-      <div class="intro-name"><strong>Friday</strong><p><span>// The voice computer</span><span>©2026</span></p></div>
+      <div class="intro-name"><strong>Friday</strong><p><span>// Open-source context</span><span>©2026</span></p></div>
       <p class="intro-tag">${$("#tagline").textContent}</p>
       <div class="scroll-cue"><span>Scroll</span><i></i><small>0${items.length} features below</small></div>
     </div>`);
@@ -148,20 +148,20 @@ function buildHome() {
       <ul>${items.map((item, i) => `<li><button type="button" aria-label="Open ${item.title}">[0${i + 1}] ${item.title}</button></li>`).join("")}</ul>
     </nav>`);
   const stories = blocks.map((block, i) => el(`
-    <div class="ov story" data-block="${i}" aria-hidden="true">
+    <div class="ov story" data-block="${i}" inert>
       <span class="story-rail"></span>
-      <div>${block.innerHTML}<a class="arrow" href="${href("about/")}" tabindex="-1">Learn more</a></div>
+      <div>${block.innerHTML}<a class="arrow" href="${href("about/")}">Learn more</a></div>
     </div>`));
   const last = el(`
-    <div class="ov last">
+    <div class="ov last" inert>
       <button type="button">Scroll back</button>
-      <a class="last-cta" href="${href("account")}" tabindex="-1" aria-hidden="true">
+      <a class="last-cta" href="${href("account")}">
         <i></i><i></i><i></i><i></i>
         <svg viewBox="0 0 29 29" fill="none" stroke="currentColor"><circle cx="14.5" cy="14.5" r="13.5" stroke-dasharray="2 2"/><ellipse cx="10.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/><ellipse cx="18.5" cy="13.5" rx="2" ry="3" fill="currentColor" stroke="none"/></svg>
         <strong>${$("#contact p").textContent}</strong>
         <span>Sign up to join the waitlist</span>
       </a>
-      <ul class="links" aria-hidden="true">${LINKS.filter(([label]) => label !== "Download").map(([label, url]) => `<li><a class="arrow" href="${url}" tabindex="-1">${label}</a></li>`).join("")}</ul>
+      <ul class="links">${LINKS.filter(([label]) => label !== "Download").map(([label, url]) => `<li><a class="arrow" href="${url}">${label}</a></li>`).join("")}</ul>
     </div>`);
   last.append(footer());
   const project = el(`
@@ -178,7 +178,6 @@ function buildHome() {
   document.body.append(...scenes, project);
 
   const PATH = [[0, 0], [0.2, 0.25], [0.45, 0.25], [1, 1]];
-  const KEY_STOPS = [0, 0.23, 0.29, 0.36, 0.42, 0.633, 0.817, 1];
   const toScene = (v) => {
     const i = PATH.findIndex(([at]) => v <= at);
     if (i <= 0) return PATH[0][1];
@@ -188,14 +187,26 @@ function buildHome() {
   const sceneName = (v) => v < 0.16 ? "intro" : v > 0.19 && v < 0.46 ? "work" : v > 0.58 && v < 0.7 ? "about" : v > 0.78 && v < 0.9 ? "who" : v > 0.96 ? "last" : "between";
   const activeAt = (v) => Math.max(0, Math.min(items.length - 1, Math.floor((v - 0.2) / 0.25 * items.length)));
   const centre = (i) => 0.2 + (i + 0.5) * 0.25 / items.length;
+  const KEY_STOPS = [0, ...items.map((_, i) => centre(i)), 0.633, 0.817, 1];
   const carouselAt = (v) => Math.max(0, Math.min(items.length - 1, (v - 0.2) / 0.25 * items.length - 0.5));
 
   let target = 0, current = 0, active = -1, open = null, running = false;
   const buttons = $$("button", work);
 
+  const syncInert = (name) => {
+    const locked = open !== null;
+    work.inert = locked || name !== "work";
+    stories[0].inert = locked || name !== "about";
+    stories[1].inert = locked || name !== "who";
+    last.inert = locked || name !== "last";
+  };
+
   const paint = () => {
     const name = sceneName(current);
-    if (document.body.dataset.scene !== name) document.body.dataset.scene = name;
+    if (document.body.dataset.scene !== name) {
+      document.body.dataset.scene = name;
+      syncInert(name);
+    }
     const next = activeAt(current);
     if (next !== active) {
       active = next;
@@ -259,7 +270,7 @@ function buildHome() {
     const from = buttons[open];
     open = null;
     delete html.dataset.open;
-    scenes.forEach((overlay) => { overlay.inert = false; });
+    syncInert(sceneName(current));
     project.inert = true;
     scene?.setOpenScreen(null);
     from.focus();
@@ -299,7 +310,7 @@ function buildHome() {
   addEventListener("touchend", settleSoon, { passive: true });
 
   addEventListener("keydown", (event) => {
-    if (blocked() || event.target.closest("a, button, input")) return;
+    if (blocked() || event.target.closest("input, textarea, select") || (event.key === " " && event.target.closest("a, button"))) return;
     const forward = ["ArrowDown", "PageDown", " "].includes(event.key), back = ["ArrowUp", "PageUp"].includes(event.key);
     if (forward) go(KEY_STOPS.find((stop) => stop > target + 0.005) ?? 1);
     else if (back) go(KEY_STOPS.findLast((stop) => stop < target - 0.005) ?? 0);

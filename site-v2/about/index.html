@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>About Friday | The voice computer for your Mac</title>
-<meta name="description" content="What Friday is, the two ways to run her, how a conversation works, and how to request a cloud invite.">
+<title>About Friday | Your context, every device, every agent.</title>
+<meta name="description" content="Friday is an open-source context layer across your apps and devices, a companion that teaches and acts on screen, and a Context API for every agent you use.">
 <link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../styles.css">
@@ -16,38 +16,33 @@
 <main id="content" tabindex="-1">
 <div class="col">
   <span class="eyes"><canvas data-face data-phase="awake"></canvas></span>
-  <h1>Talk to your Mac</h1>
-  <p>I'm Friday. I live in your menu bar. Tap one key and I listen, look at your screen, and do the clicking and typing for you.</p>
-  <p>I'm free and open source, and what I learn about you stays in a folder on your Mac.</p>
+  <h1>Meet Friday</h1>
+  <p>Friday is an open-source context layer between all your apps and devices — and a companion agent that lives in your Mac menu bar and on your iPhone.</p>
+  <p>She sees your screen, teaches you with live 2D drawings and 3D shapes, writes in any text field, does any task you can do, and plugs into every other agent you use through the Context API.</p>
 
-  <h2>How do you want to run her?</h2>
+  <h2>What she does</h2>
   <div class="pairs">
-    <div><h3>Your own account</h3><p>Free. Friday talks to your own model account. Only the model is off your Mac.</p></div>
-    <div><h3>Friday Cloud</h3><p>By invite. Sign in and talk, with no keys and no setup. Contributors get an invite.</p></div>
+    <div><h3>01 / One context layer</h3><p>Facts, preferences, Today, and what you worked on live in one local folder on your Mac, with optional end-to-end encrypted sync to your iPhone and outside agents.</p></div>
+    <div><h3>02 / Teach &amp; show on screen</h3><p>Circle anything to ask, or have Friday draw directly over your apps with 2D callouts and live 3D shapes while she explains.</p></div>
+    <div><h3>03 / Do any task you can</h3><p>Hold right Option to talk, tap in any text field to write, or let her take over mouse and keyboard with your permission. Move the mouse or press Esc to take back control.</p></div>
+    <div><h3>04 / Plug into any agent</h3><p>Share your memory, activity, and Today list with your coding agents and tools locally over MCP or remotely through the encrypted Context API.</p></div>
   </div>
 
-  <h2>How it works</h2>
+  <h2>How to run Friday</h2>
   <div class="pairs">
-    <div><h3>01 / Tap right Option</h3><p>A conversation opens with the microphone on. Hold the key instead to talk only while it is down.</p></div>
-    <div><h3>02 / Say it</h3><p>Say it the way you'd say it to a person. She takes a frame of your screen when it matters.</p></div>
-    <div><h3>03 / She does it</h3><p>She reads the app's controls, then presses, types, clicks and scrolls. Risky actions wait for a yes out loud.</p></div>
-    <div><h3>04 / She remembers</h3><p>Facts, preferences and procedures go into local memory, so you only explain it once. Right Option and Esc stops everything.</p></div>
+    <div><h3>Open source + your own key</h3><p>Download Friday or build from source and plug in your own model key or self-hosted gateway. Your context stays yours.</p></div>
+    <div><h3>Friday Cloud</h3><p>Invite only. Sign in with one account for live voice, full-screen chat, iPhone sync, and the encrypted Context API with zero setup.</p></div>
   </div>
 
-  <h2>Request a cloud invite</h2>
-  <form id="invite-form" novalidate>
-    <fieldset class="form">
-      <legend>Request an invite</legend>
-      <div class="form-grid">
-        <label>Email<input type="email" name="email" autocomplete="email" inputmode="email" required placeholder="you@example.com"></label>
-        <label>GitHub name, optional<input type="text" name="github" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="yourname"></label>
-      </div>
-      <p class="form-note" id="invite-status" role="status">Contributors: add your GitHub name.</p>
-      <button type="submit">Submit</button>
-    </fieldset>
-  </form>
+  <h2>Get Friday</h2>
+  <section class="form get" aria-label="Get Friday">
+    <ol>
+      <li><a href="../account">Sign in with Google</a><span>Invited accounts get Friday Cloud and iPhone sync. Everyone else joins the waitlist.</span></li>
+      <li><a href="../download/Friday.dmg" download>Download for Mac</a><span>macOS 14 or later. Run with Friday Cloud or bring your own model key.</span></li>
+    </ol>
+  </section>
   <ul class="links">
-    <li><a class="arrow" href="https://github.com/kristianvast/friday/releases/latest">Download</a></li>
+    <li><a class="arrow" href="../tools/">Context API &amp; Tools</a></li>
     <li><a class="arrow" href="https://github.com/kristianvast/friday">Source</a></li>
     <li><a class="arrow" href="https://github.com/kristianvast/friday/issues">Issues</a></li>
   </ul>
@@ -55,7 +50,6 @@
 </main>
 </div>
 <div class="preloader" aria-hidden="true"><p>Loading</p><i></i></div>
-<script src="../face.js" defer></script>
 <script type="module" src="../app.js"></script>
 </body>
 </html>

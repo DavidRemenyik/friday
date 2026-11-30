@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tools | What Friday gives your other agents</title>
-<meta name="description" content="Friday's local MCP server, her selftests and the demo that shows one island state.">
+<title>Tools | Context API, MCP, and developer tools</title>
+<meta name="description" content="Plug Friday's open-source context layer into any agent through local MCP or the encrypted Context API, plus selftests and UI demos.">
 <link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../styles.css">
@@ -15,12 +15,12 @@
 <div class="page-scroll">
 <main id="content" tabindex="-1">
 <div class="split">
-  <div class="split-head"><span class="tile" aria-hidden="true">&lt;/&gt;</span><div><h1>( Tools )</h1><p>What she hands to your other agents</p></div></div>
+  <div class="split-head"><span class="tile" aria-hidden="true">&lt;/&gt;</span><div><h1>( Tools )</h1><p>Plug your context into any agent you use</p></div></div>
   <div class="split-body notes">
-    <div><h2>Friday MCP - her memory in your coding agents</h2><p>She registers herself as a local MCP server in your coding agents and editors. They can call <code>friday_recall</code>, <code>friday_remember</code>, <code>friday_today</code>, <code>friday_task</code>, <code>friday_search_activity</code>, <code>friday_chronicle</code>, <code>friday_time_report</code>, <code>friday_wiki</code> and <code>friday_about_me</code>.</p></div>
-    <div><h2>Selftests - checks against the real service</h2><p>Each check prints <code>SELFTEST PASS</code> or <code>SELFTEST FAIL</code>. Run one with <code>FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor</code> so your real memory is untouched.</p></div>
-    <div><h2>Island demo - one state at a time</h2><p><code>swift run IslandDemo --phase listening</code> shows a single state of the notch island without the agent.</p></div>
-    <div><h2>Friday.log - what she did</h2><p>Every exchange with its actions, how long she took to start answering, how long each tool took and why each conversation ended.</p></div>
+    <div><h2>Context API - encrypted sync across devices &amp; agents</h2><p>Turn on Cloud Context in Dashboard to sync memory, Today, chats, and recent activity across your Mac, your iPhone, and outside agents. Records seal on your Mac with your own vault key, released only to an attested Friday build — and scoped tokens let remote agents read or queue updates.</p></div>
+    <div><h2>Local MCP server - plug into coding agents</h2><p>Friday registers herself locally with your coding agents and editors so they can call <code>friday_core_memory</code>, <code>friday_recall</code>, <code>friday_remember</code>, <code>friday_today</code>, <code>friday_snapshots</code>, and <code>friday_chronicle</code>.</p></div>
+    <div><h2>Open source &amp; your own key</h2><p>Run Friday through Friday Cloud or point her at your own model key or self-hosted gateway. Every local tool, MCP route, and selftest is in the public repository.</p></div>
+    <div><h2>Selftests &amp; IslandDemo - verify the real app</h2><p>Run <code>FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor</code> for real-service checks without touching your memory, or <code>swift run IslandDemo --phase listening</code> to inspect any island or ink state. Every run logs to <code>friday.log</code>.</p></div>
   </div>
 </div>
 </main>
