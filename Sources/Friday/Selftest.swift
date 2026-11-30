@@ -46,6 +46,7 @@ final class Selftest {
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
         case "live": passed = await test.live()
+        case "web-search": passed = await test.webSearch()
         case "end-mid-turn": passed = await test.endMidTurn()
         case "push-to-talk": passed = await test.pushToTalk()
         case "open-talk": passed = await test.openTalk()
@@ -213,6 +214,19 @@ final class Selftest {
         guard let reply = await exchange(40) else { return false }
         print("audio bytes: \(agent.audioBytesReceived)")
         return agent.audioBytesReceived > 0 && !reply.assistant.isEmpty
+    }
+
+    private func webSearch() async -> Bool {
+        guard await connect() else { return false }
+        agent.say("Search the web right now for the latest released version of Bun and answer in one short sentence.")
+        guard let searched = await exchange(45) else { return false }
+        let queries = agent.webSearchQueries
+        print("web search queries: \(queries)")
+        agent.say("Check Friday's guide for how the talk key works and answer in one short sentence.")
+        guard let guided = await exchange(45) else { return false }
+        print("tools run: \(agent.toolsRun), audio bytes: \(agent.audioBytesReceived)")
+        return agent.audioBytesReceived > 0 && !searched.assistant.isEmpty && !queries.isEmpty
+            && !guided.assistant.isEmpty && agent.toolsRun.contains(Guide.name)
     }
 
     private func endMidTurn() async -> Bool {

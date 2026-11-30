@@ -12,6 +12,7 @@ final class LiveSession {
         case turnComplete
         case toolCalls([JSON])
         case toolCallsCancelled([String])
+        case searched([String])
         case reconnecting
         case closed(String)
     }
@@ -93,6 +94,8 @@ final class LiveSession {
 
     private func setup() -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
+        var tools: [JSON] = [["googleSearch": JSON()]]
+        if !declarations.isEmpty { tools.append(["functionDeclarations": declarations]) }
         var setup: JSON = [
             "model": "models/\(Provider.shared.liveModelName)",
             "generationConfig": [
@@ -100,7 +103,7 @@ final class LiveSession {
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
             ],
             "systemInstruction": ["parts": [["text": instruction]]],
-            "tools": [["functionDeclarations": declarations]],
+            "tools": tools,
             "inputAudioTranscription": JSON(),
             "outputAudioTranscription": JSON(),
             "contextWindowCompression": ["slidingWindow": JSON()],
@@ -211,6 +214,10 @@ final class LiveSession {
         if (content["interrupted"] as? Bool) == true { onEvent(.interrupted) }
         if let heard = (content["inputTranscription"] as? JSON)?["text"] as? String { onEvent(.inputText(heard)) }
         if let said = (content["outputTranscription"] as? JSON)?["text"] as? String { onEvent(.outputText(said)) }
+        if let meta = content["groundingMetadata"] as? JSON,
+           let queries = meta["webSearchQueries"] as? [String], !queries.isEmpty {
+            onEvent(.searched(queries))
+        }
         for part in ((content["modelTurn"] as? JSON)?["parts"] as? [JSON]) ?? [] {
             if let encoded = (part["inlineData"] as? JSON)?["data"] as? String, let audio = Data(base64Encoded: encoded) {
                 onEvent(.audio(audio))

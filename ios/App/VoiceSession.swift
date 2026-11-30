@@ -255,17 +255,19 @@ final class VoiceSession: ObservableObject {
         self.socket = socket
         socket.resume()
         let selectedVoice = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
-        var setup: [String: Any] = [
+        var tools: [[String: Any]] = [["googleSearch": [String: Any]()]]
+        if !declarations.isEmpty { tools.append(["functionDeclarations": declarations]) }
+        let setup: [String: Any] = [
             "model": "models/gemini-3.8-live",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": selectedVoice]]],
             ],
             "systemInstruction": ["parts": [["text": Self.instruction()]]],
+            "tools": tools,
             "inputAudioTranscription": [String: Any](),
             "outputAudioTranscription": [String: Any](),
         ]
-        if !declarations.isEmpty { setup["tools"] = [["functionDeclarations": declarations]] }
         send(["setup": setup])
         do {
             while true {
@@ -307,6 +309,10 @@ final class VoiceSession: ObservableObject {
             if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String {
                 said += text
                 line = said.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let meta = content["groundingMetadata"] as? [String: Any],
+               let queries = meta["webSearchQueries"] as? [String], !queries.isEmpty {
+                NSLog("voice: searched \(queries.joined(separator: ", "))")
             }
             for part in (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? [] {
                 if let encoded = (part["inlineData"] as? [String: Any])?["data"] as? String, let pcm = Data(base64Encoded: encoded) {

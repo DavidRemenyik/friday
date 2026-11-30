@@ -17,6 +17,8 @@ final class Agent {
     private(set) var session: LiveSession?
     private(set) var audioBytesReceived = 0
     private(set) var framesSent = 0
+    private(set) var webSearchQueries: [String] = []
+    private(set) var toolsRun: [String] = []
 
     private let headless: Bool
     private let audio = AudioIO()
@@ -242,6 +244,8 @@ final class Agent {
         recentAudio = Data()
         noiseTurns = 0
         noiseEnd = false
+        webSearchQueries = []
+        toolsRun = []
         lastActivityAt = Date()
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIdle() }
@@ -421,6 +425,11 @@ final class Agent {
             toolWork = nil
             state.actionText = ""
             state.phase = .listening
+        case .searched(let queries):
+            lastActivityAt = Date()
+            webSearchQueries.append(contentsOf: queries)
+            if !actions.contains("Searched the web") { actions.append("Searched the web") }
+            Log.write("live: searched \(queries.joined(separator: ", "))")
         case .reconnecting:
             state.phase = .connecting
         case .closed(let reason):
@@ -482,7 +491,7 @@ final class Agent {
     }
 
     private func turnComplete() {
-        let awaitingReplyAfterTool = said.isEmpty && !actions.isEmpty
+        let awaitingReplyAfterTool = said.isEmpty && actions.contains { $0 != "Searched the web" }
         guard toolWork == nil, !awaitingReplyAfterTool else { return }
         recordExchange(ending: false)
         if headless || !audio.isPlaying { playbackFinished() }
@@ -557,6 +566,7 @@ final class Agent {
                 guard let self, !Task.isCancelled else { return }
                 let name = (call["name"] as? String) ?? ""
                 let arguments = (call["args"] as? JSON) ?? [:]
+                self.toolsRun.append(name)
                 let description = Tools.describe(name, arguments)
                 self.state.phase = .acting
                 self.state.actionText = description
