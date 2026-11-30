@@ -6,15 +6,23 @@ import SwiftUI
 
 @MainActor final class WriterOverlay: NSObject {
     private final class EditPanel: NSPanel { override var canBecomeKey: Bool { true } }
-    private static let idleHint = "This draft · Hold right ⌥ to dictate"
+    private static let idleHint = "This draft · Hold Right Option (⌥) to dictate"
+    private static let clarifyHint = "Enter to apply · Hold Right Option (⌥) to dictate"
     private var editor: NSPanel?, indicator: NSPanel?
     private var submit: ((String, Bool) -> Void)?, close: (() -> Void)?, stop: (() -> Void)?
     private let input = NSTextField()
     private let hint = NSTextField(labelWithString: "")
+    private var activeHint = idleHint
     private var monitors: [Any] = []
     private var recorder: AVAudioRecorder?
     private var speech: Task<Void, Never>?
     var editing: Bool { editor != nil }
+    private(set) var clarifyQuestion: String?
+
+    struct ChatMessage {
+        let fromUser: Bool
+        let text: String
+    }
 
     private func panel(_ size: CGSize, at anchor: CGRect, key: Bool) -> NSPanel {
         let frame = NSScreen.screens.first { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }?.visibleFrame
@@ -31,11 +39,10 @@ import SwiftUI
         return panel
     }
 
-    func edit(at rect: CGRect, submit: @escaping (String, Bool) -> Void, close: @escaping () -> Void) {
-        dismissEditor()
-        let panel = panel(CGSize(width: 310, height: 62), at: rect, key: true)
+    private func glassPanel(_ size: CGSize, at anchor: CGRect, body: NSView) -> NSPanel {
+        let panel = panel(size, at: anchor, key: true)
         let bounds = CGRect(origin: .zero, size: panel.frame.size)
-        let body = NSView(frame: bounds)
+        body.frame = bounds
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: bounds)
             glass.cornerRadius = 16; glass.contentView = body; panel.contentView = glass
@@ -45,16 +52,62 @@ import SwiftUI
             blur.layer?.cornerRadius = 16; blur.layer?.masksToBounds = true
             blur.addSubview(body); panel.contentView = blur
         }
-        input.frame = CGRect(x: 14, y: 29, width: 282, height: 23)
-        input.placeholderString = "Tell Friday what to change…"; input.setAccessibilityLabel("Edit instruction")
+        return panel
+    }
+
+    private func configureInput(width: CGFloat, placeholder: String, accessibility: String, hintText: String) {
+        input.removeFromSuperview()
+        hint.removeFromSuperview()
+        input.frame = CGRect(x: 14, y: 29, width: width - 28, height: 23)
+        input.placeholderString = placeholder; input.setAccessibilityLabel(accessibility)
         input.isBordered = false; input.drawsBackground = false
         input.font = .systemFont(ofSize: 15); input.focusRingType = .none
         input.target = self; input.action = #selector(applyTyped)
         (input.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-        hint.frame = CGRect(x: 14, y: 9, width: 282, height: 16)
+        activeHint = hintText
+        hint.frame = CGRect(x: 14, y: 9, width: width - 28, height: 16)
         hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor
-        hint.stringValue = Self.idleHint
+        hint.stringValue = hintText
+    }
+
+    func edit(at rect: CGRect, submit: @escaping (String, Bool) -> Void, close: @escaping () -> Void) {
+        dismissEditor()
+        let width: CGFloat = 320
+        let body = NSView()
+        let panel = glassPanel(CGSize(width: width, height: 62), at: rect, body: body)
+        configureInput(width: width, placeholder: "Tell Friday what to change…", accessibility: "Edit instruction", hintText: Self.idleHint)
         body.addSubview(input); body.addSubview(hint)
+        editor = panel; self.submit = submit; self.close = close
+        watch(); resumeEditor()
+    }
+
+    func clarify(at rect: CGRect, messages: [ChatMessage], question: String, submit: @escaping (String, Bool) -> Void, close: @escaping () -> Void) {
+        dismissEditor()
+        let width: CGFloat = 340
+        let all = messages + [ChatMessage(fromUser: false, text: question)]
+        let avatar = EyeAvatar(rawValue: UserDefaults.standard.string(forKey: FaceSettings.avatarKey) ?? "") ?? .classic
+        let color = EyeColor(rawValue: UserDefaults.standard.string(forKey: FaceSettings.colorKey) ?? "") ?? .white
+        let chatView = ClarifyThreadView(messages: all, avatar: avatar, color: color)
+        let host = NSHostingView(rootView: chatView)
+        host.frame = CGRect(x: 0, y: 0, width: width, height: 400)
+        let fitting = host.fittingSize
+        let chatHeight = min(max(fitting.height, 44), 190)
+        let inputArea: CGFloat = 60
+        let totalHeight = chatHeight + inputArea
+        let body = NSView()
+        let panel = glassPanel(CGSize(width: width, height: totalHeight), at: rect, body: body)
+
+        host.frame = CGRect(x: 0, y: inputArea, width: width, height: chatHeight)
+        body.addSubview(host)
+
+        let divider = NSBox(frame: CGRect(x: 14, y: inputArea - 1, width: width - 28, height: 1))
+        divider.boxType = .separator
+        body.addSubview(divider)
+
+        configureInput(width: width, placeholder: "Reply to Friday…", accessibility: "Clarification reply", hintText: Self.clarifyHint)
+        body.addSubview(input); body.addSubview(hint)
+
+        clarifyQuestion = question
         editor = panel; self.submit = submit; self.close = close
         watch(); resumeEditor()
     }
@@ -83,6 +136,7 @@ import SwiftUI
 
     func dismissEditor() {
         dictateCancel()
+        clarifyQuestion = nil
         editor?.orderOut(nil); editor = nil; submit = nil; close = nil
         unwatchIfIdle()
     }
@@ -165,7 +219,7 @@ import SwiftUI
                 AVLinearPCMIsFloatKey: false,
             ])
             guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
-            recorder = mic; hint.stringValue = "Listening · Release right ⌥ to apply"
+            recorder = mic; hint.stringValue = "Listening · Release Right Option (⌥) to apply"
             Log.write("writer: dictate recording")
         } catch {
             try? FileManager.default.removeItem(at: url)
@@ -176,7 +230,7 @@ import SwiftUI
     func dictateCancel() {
         if let recorder { recorder.stop(); recorder.deleteRecording() }
         recorder = nil; speech?.cancel(); speech = nil
-        hint.stringValue = Self.idleHint
+        hint.stringValue = activeHint
     }
     func dictateUp() {
         guard let mic = recorder else { return }
@@ -191,7 +245,7 @@ import SwiftUI
                 guard !result.isEmpty else { throw FridayError("No words heard. Try again.") }
                 Log.write("writer: dictate transcribed \(result.count) chars")
                 input.stringValue = [input.stringValue, result].filter { !$0.isEmpty }.joined(separator: " ")
-                speech = nil; hint.stringValue = Self.idleHint; apply(dictated: true)
+                speech = nil; hint.stringValue = activeHint; apply(dictated: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 let message = (error as? FridayError)?.message ?? "Couldn’t transcribe. Type an instruction."
@@ -219,5 +273,53 @@ import SwiftUI
             for try await item in module.results where item.isFinal { segments.append(String(item.text.characters)) }
             return segments.joined(separator: " ")
         } onCancel: { Task { await analyzer.cancelAndFinishNow() } }
+    }
+}
+
+private struct ClarifyThreadView: View {
+    let messages: [WriterOverlay.ChatMessage]
+    let avatar: EyeAvatar
+    let color: EyeColor
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(messages.enumerated()), id: \.offset) { _, message in
+                    HStack(alignment: .top, spacing: 7) {
+                        if message.fromUser {
+                            Spacer(minLength: 32)
+                            Text(message.text)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(FridayChatColors.accent(scheme))
+                                )
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            FridayFacePreview(avatar: avatar, color: color)
+                                .frame(width: 24, height: 20)
+                                .padding(.top, 2)
+                            Text(message.text)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(Color.primary.opacity(scheme == .dark ? 0.1 : 0.07))
+                                )
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 16)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
     }
 }
