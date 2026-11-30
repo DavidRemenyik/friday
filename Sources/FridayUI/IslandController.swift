@@ -35,7 +35,6 @@ final class IslandModel: ObservableObject {
     @Published var bounceNormal: CGVector = .zero
     @Published var throwCheer: Bool = false
     @Published var travel: CGPoint? = nil
-    @Published var isHoveringNotchTarget: Bool = false
 
     var isOrb: Bool { isDragging || isFlying }
     @Published var showsBriefError: Bool = false
@@ -1390,7 +1389,6 @@ public final class IslandController {
         let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
         panel.setFrame(dragFrame, display: true)
         updateVisibility()
-        updateNotchTargetState(at: point)
     }
 
     private func catchBall(at point: CGPoint) {
@@ -1415,14 +1413,12 @@ public final class IslandController {
         let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
         panel.setFrame(dragFrame, display: true)
         updateVisibility()
-        updateNotchTargetState(at: point)
     }
 
     private func updateDrag(to point: CGPoint) {
         guard let panel, let model, model.isDragging else { return }
         let panelD: CGFloat = 68
         panel.setFrameOrigin(CGPoint(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5)))
-        updateNotchTargetState(at: point)
 
         let now = ProcessInfo.processInfo.systemUptime
         if dragTracker.record(point, at: now), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -1435,12 +1431,6 @@ public final class IslandController {
                 flashThrowCheer(duration: 0.45)
             }
         }
-    }
-
-    private func updateNotchTargetState(at point: CGPoint) {
-        guard let model else { return }
-        let screen = ScreenMetrics.screenContaining(point: point)
-        model.isHoveringNotchTarget = BallPhysics.isInNotchCaptureZone(point: point, screen: screen)
     }
 
     private func endDrag(at point: CGPoint) {
@@ -1465,7 +1455,6 @@ public final class IslandController {
 
         model.isDragging = false
         model.isFlying = false
-        model.isHoveringNotchTarget = false
         model.isPointerOver = false
         model.travel = nil
         model.flightVelocity = .zero
@@ -1510,7 +1499,6 @@ public final class IslandController {
         model.bubblesExiting = false
         model.isDragging = false
         model.isFlying = true
-        model.isHoveringNotchTarget = false
         model.isPointerOver = false
         model.bounceSquash = 0
         model.flightVelocity = velocity
@@ -1610,7 +1598,6 @@ public final class IslandController {
 
         model.isFlying = false
         model.isDragging = false
-        model.isHoveringNotchTarget = false
         model.isPointerOver = false
         model.travel = nil
         model.flightVelocity = .zero

@@ -125,9 +125,6 @@ struct IslandRootView: View {
     }
 
     private var accentColor: Color {
-        if model.isDragging && model.isHoveringNotchTarget {
-            return palette.accentSystem
-        }
         if state.phase != .idle {
             return palette.accent(for: state.phase, micClosed: state.micClosed)
         }
@@ -314,16 +311,14 @@ struct IslandRootView: View {
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            model.isHoveringNotchTarget
-                                ? AnyShapeStyle(palette.accentSystem)
-                                : (model.throwCheer
-                                    ? AnyShapeStyle(palette.accentSuccess)
-                                    : AnyShapeStyle(LinearGradient(
-                                        colors: [Color.white.opacity(0.34), Color.white.opacity(0.12)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ))),
-                            lineWidth: (model.isHoveringNotchTarget || model.throwCheer) ? 1.5 : 1.0
+                            model.throwCheer
+                                ? AnyShapeStyle(palette.accentSuccess)
+                                : AnyShapeStyle(LinearGradient(
+                                    colors: [Color.white.opacity(0.34), Color.white.opacity(0.12)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )),
+                            lineWidth: model.throwCheer ? 1.5 : 1.0
                         )
                 )
         } else {
@@ -351,9 +346,7 @@ struct IslandRootView: View {
                     )
                 }
 
-                if model.isHoveringNotchTarget {
-                    contour.stroke(palette.accentSystem, lineWidth: 1.4)
-                } else if model.isComposing || layout.isHardwareNotch || state.showsOnboarding {
+                if model.isComposing || layout.isHardwareNotch || state.showsOnboarding {
                     contour.stroke(
                         LinearGradient(
                             stops: [

@@ -307,8 +307,8 @@ final class IslandPhysicsTests: XCTestCase {
         XCTAssertFalse(BallPhysics.shouldLockToNotchOnRelease(point: farFromNotch, screen: notched))
 
         var tossed = BallPhysics(
-            position: CGPoint(x: notched.notchCenterX - 180, y: notched.screenFrame.maxY - 260),
-            velocity: CGVector(dx: 480, dy: 960)
+            position: CGPoint(x: notched.notchCenterX - 180, y: notched.screenFrame.maxY - 220),
+            velocity: CGVector(dx: 540, dy: 1120)
         )
         var landed: DropPlacement?
         for _ in 0..<240 {

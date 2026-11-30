@@ -355,12 +355,6 @@ struct BallPhysics {
             }
 
             let screen = Self.screenContaining(point: position, screens: screens)
-            if hoop == nil && flightTime >= 0.08 && screen.hasNotch
-                && Self.isInNotchCatchCore(point: position, screen: screen)
-                && velocity.dy > -500 && hypot(velocity.dx, velocity.dy) < 1500 {
-                events.append(.landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen))
-                return events
-            }
             if let edgeEvent = collideScreenBounds(screen: screen, screens: screens, hoop: hoop) {
                 events.append(edgeEvent)
                 if case .landed = edgeEvent {
@@ -507,22 +501,9 @@ struct BallPhysics {
     }
 
     static func isInNotchCaptureZone(point: CGPoint, screen: ScreenMetrics) -> Bool {
-        if screen.hasNotch {
-            let halfW = screen.notchWidth * 0.5 + 68
-            let minY = screen.screenFrame.maxY - screen.notchHeight - 68
-            return abs(point.x - screen.notchCenterX) <= halfW && point.y >= minY
-        } else {
-            let halfW: CGFloat = 92
-            let minY = screen.screenFrame.maxY - 68
-            return abs(point.x - screen.screenFrame.midX) <= halfW && point.y >= minY
-        }
-    }
-
-    static func isInNotchCatchCore(point: CGPoint, screen: ScreenMetrics) -> Bool {
         guard screen.hasNotch else { return false }
-        let halfW = screen.notchWidth * 0.5 + 28
-        let minY = screen.screenFrame.maxY - screen.notchHeight - 28
-        return abs(point.x - screen.notchCenterX) <= halfW && point.y >= minY
+        let minY = screen.screenFrame.maxY - screen.notchHeight - 36
+        return overlapsHardwareNotch(x: point.x, screen: screen) && point.y >= minY
     }
 
     static func shouldLockToNotchOnRelease(point: CGPoint, screen: ScreenMetrics) -> Bool {
