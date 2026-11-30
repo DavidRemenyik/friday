@@ -63,24 +63,25 @@ struct LessonChat: View {
     }
 
     private var current: String { state.onboardingLesson ?? "" }
+    private var stepIndex: Int { (Self.order.firstIndex(of: current) ?? 0) + 1 }
 
     private func instruction(_ id: String) -> String {
         switch id {
-        case "tap": return "Click the message field, then tap right ⌥ once. I’ll write your reply to Alex."
-        case "twice": return "Double tap right ⌥ to open the edit bar and tell me how to rewrite the draft (e.g. “warmer” or “shorter”)."
-        case "dictate": return "Double tap right ⌥ to open the edit bar, then hold right ⌥ and say what to write."
-        case "hold": return "Hold right ⌥ anywhere and say hello. That’s push to talk: I hear you only while you hold."
+        case "tap": return "Click the demo message field below, then tap Right Option (⌥) once. I’ll write your reply to Alex."
+        case "twice": return "Double tap Right Option (⌥) to open the edit bar and tell me how to rewrite the draft (e.g. “warmer” or “shorter”)."
+        case "dictate": return "Double tap Right Option (⌥) to open the edit bar, then hold Right Option (⌥) and say what to write."
+        case "hold": return "Hold Right Option (⌥) anywhere and say hello. That’s push to talk: I hear you only while you hold."
         case "wake": return "Now say “\(state.wakePhrase)” and just talk. That’s free talk, no key needed."
-        case "stop": return "Tap right ⌥ once to stop me."
-        case "circle": return "Hold right ⌥, draw on anything on screen with the pointer, and ask “what is this?”"
-        case "drive": return "Hold right ⌥ and say “do it for me: write hello in the message field”. I’ll ask first, then take the mouse while you watch. Esc stops me."
-        case "draw": return "Hold right ⌥ and ask “where is the message field?” I’ll draw on your screen to show you."
+        case "stop": return "Tap Right Option (⌥) once to stop me."
+        case "circle": return "Hold Right Option (⌥), draw on anything on screen with the pointer, and ask “what is this?”"
+        case "drive": return "Hold Right Option (⌥) and say “do it for me: write hello in the message field”. I’ll ask first, then take the mouse while you watch. Esc stops me."
+        case "draw": return "Hold Right Option (⌥) and ask “where is the message field?” I’ll draw on your screen to show you."
         default: return "Last one: open the dashboard and make me yours."
         }
     }
 
     private var items: [Item] {
-        var items = [Item(id: "intro", sender: .friday, text: "Hi, I’m Friday. Everything runs on the right ⌥ Option key, to the right of the space bar, lit below. Not the left one.")]
+        var items = [Item(id: "intro", sender: .friday, text: "Hi, I’m Friday. This is a practice demo chat — nothing you write here is sent anywhere. Everything runs on the Right Option (⌥) key, to the right of the space bar, highlighted below (not the left one).")]
         for lesson in Self.order.prefix((Self.order.firstIndex(of: current) ?? 0) + 1) {
             if lesson == "tap" { items.append(Item(id: "alex", sender: .alex, text: practiceMessage)) }
             items.append(Item(id: lesson, sender: .friday, text: instruction(lesson), lesson: lesson))
@@ -125,18 +126,30 @@ struct LessonChat: View {
     }
 
     private var header: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Text("DEMO · PRACTICE CHAT")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(FridayChatColors.accent(scheme))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(FridayChatColors.accent(scheme).opacity(0.14)))
+                Text("Step \(stepIndex) of \(Self.order.count)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
             FridayFace(inputs: FaceInputs(phase: state.phase.facePhase), reduceMotion: reduceMotion)
                 .frame(width: 34, height: 26)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 8)
                 .background(Circle().fill(Color.black))
-            Text("Friday")
-                .font(.system(size: 12, weight: .medium))
+            Text("Friday Onboarding · Simulated messages, nothing is sent")
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 30)
+        .padding(.top, 26)
         .padding(.bottom, 10)
         .overlay(alignment: .topTrailing) {
             Button("Skip onboarding") { state.onboardingAction("skip-onboarding") }
@@ -157,7 +170,7 @@ struct LessonChat: View {
         let active = item.lesson == current
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             if first && !mine {
-                Text(item.sender == .alex ? "Alex" : "Friday")
+                Text(item.sender == .alex ? "Alex (Demo)" : "Friday")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 46)
@@ -224,7 +237,7 @@ struct LessonChat: View {
         VStack(spacing: 12) {
             KeyRow(left: state.leftOptionDown, right: state.rightOptionDown)
             HStack(spacing: 8) {
-                TextField(state.lessonNeedsField && !fieldFocused ? "Click here first" : "iMessage", text: $draft)
+                TextField(state.lessonNeedsField && !fieldFocused ? "Click here to try the demo" : "Demo message — nothing is sent", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .focused($fieldFocused)
@@ -284,9 +297,9 @@ struct KeyRow: View {
             key("⌃", width: 30)
             key("⌥", width: 38, caption: left ? "not this one" : nil, wrong: left)
             key("⌘", width: 46)
-            key("", width: 150)
+            key("", width: 144)
             key("⌘", width: 46)
-            key("⌥", width: 38, caption: "right ⌥", target: true, down: right)
+            key("⌥", width: 44, caption: "Right Option (⌥)", target: true, down: right)
             VStack(spacing: 2) {
                 key("▲", width: 26, height: 14)
                 HStack(spacing: 2) { key("◀", width: 26, height: 14); key("▼", width: 26, height: 14); key("▶", width: 26, height: 14) }
