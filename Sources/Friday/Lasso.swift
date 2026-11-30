@@ -5,9 +5,11 @@ import FridayUI
 final class Lasso {
     static let shared = Lasso()
 
-    private var monitor: Any?
+    private var tap: CFMachPort?
+    private var tapSource: CFRunLoopSource?
+    private var monitors: [Any] = []
     private var path: [CGPoint] = []
-    private var trail: (window: NSWindow, line: CAShapeLayer)?
+    private var trail: (window: NSPanel, line: CAShapeLayer)?
     private var edge: CAShapeLayer?
 
     func begin() {
@@ -15,24 +17,72 @@ final class Lasso {
         clear()
         guard let point = CGEvent(source: nil)?.location else { return }
         open(at: point)
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+        if !startTap() { startMonitors() }
+    }
+
+    private func startTap() -> Bool {
+        let kinds: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        let mask = kinds.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
+        let callback: CGEventTapCallBack = { _, type, event, info in
+            guard let info else { return Unmanaged.passUnretained(event) }
+            let lasso = Unmanaged<Lasso>.fromOpaque(info).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                MainActor.assumeIsolated {
+                    if let tap = lasso.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+                }
+                return Unmanaged.passUnretained(event)
+            }
+            let location = event.location
+            MainActor.assumeIsolated { lasso.add(location) }
+            return Unmanaged.passUnretained(event)
+        }
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+                                           eventsOfInterest: mask, callback: callback,
+                                           userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        tap = port
+        tapSource = source
+        return true
+    }
+
+    private func startMonitors() {
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        let record: (NSEvent) -> Void = { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let point = CGEvent(source: nil)?.location else { return }
                 self?.add(point)
             }
         }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: record) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { record($0); return $0 }) { monitors.append(local) }
+    }
+
+    private func stopMonitoring() {
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
+        tap = nil
+        tapSource = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
     }
 
     func open(at point: CGPoint) {
         guard let screen = Self.screen(at: point) else { return }
-        let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.isReleasedWhenClosed = false
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.setAccessibilityElement(false)
         let eye = EyeColor.current.rgb, ink = CGColor(red: eye.red, green: eye.green, blue: eye.blue, alpha: 1)
         let line = CAShapeLayer(), edge = CAShapeLayer()
         for (layer, colour, width) in [(edge, CGColor(red: 0.03, green: 0.05, blue: 0.12, alpha: 0.4), 8.0), (line, ink, 4.5)] {
@@ -47,13 +97,15 @@ final class Lasso {
         line.shadowOpacity = 0.65
         line.shadowRadius = 12
         line.shadowOffset = .zero
-        window.contentView?.wantsLayer = true
-        window.contentView?.layer?.addSublayer(edge)
-        window.contentView?.layer?.addSublayer(line)
+        let content = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        content.wantsLayer = true
+        panel.contentView = content
+        content.layer?.addSublayer(edge)
+        content.layer?.addSublayer(line)
         self.edge = edge
-        window.setFrame(screen.frame, display: false)
-        window.orderFrontRegardless()
-        trail = (window, line)
+        panel.setFrame(screen.frame, display: true)
+        panel.orderFrontRegardless()
+        trail = (panel, line)
         path = [point]
     }
 
@@ -64,8 +116,7 @@ final class Lasso {
     }
 
     func end() -> [CGPoint]? {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        stopMonitoring()
         let drawn = path
         path = []
         guard Self.isLoop(drawn), let window = trail?.window else {
@@ -85,8 +136,10 @@ final class Lasso {
     }
 
     func clear() {
+        stopMonitoring()
         trail?.window.close()
         trail = nil
+        edge = nil
     }
 
     private func stroke(closed: Bool) {
@@ -182,7 +235,8 @@ final class Lasso {
             global(loop).dropFirst().forEach(shared.add)
             let top = NSScreen.screens.first?.frame.height ?? 0
             let expected = CGRect(x: display.frame.minX, y: top - display.frame.maxY, width: display.frame.width, height: display.frame.height)
-            let onScreen = shared.trail?.window.frame == expected && shared.trail?.window.isVisible == true && shared.trail?.window.ignoresMouseEvents == true
+            let onScreen = shared.trail?.window.frame == expected && shared.trail?.window.isVisible == true
+                && shared.trail?.window.ignoresMouseEvents == true && shared.trail?.window.hidesOnDeactivate == false
             let drawing = shared.picture()
             let drawn = (drawing?.colorAt(x: 750, y: 400)?.alphaComponent ?? 0) > 0.8 && (drawing?.colorAt(x: 600, y: 400)?.alphaComponent ?? 1) < 0.1
             if let shot, display.number == 1, let png = drawing?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: shot)) }
@@ -194,9 +248,14 @@ final class Lasso {
             placed = placed && onScreen; live = live && drawn; kept = kept && stays; dropped = dropped && gone
             screens.append("\(display.summary): window on it \(onScreen), trail drawn \(drawn), loop stays after release \(stays), plain line removed \(gone)")
         }
+        shared.begin()
+        let listening = shared.tap != nil || !shared.monitors.isEmpty
+        let tapActive = shared.tap != nil
+        _ = shared.end()
+        let cleaned = shared.tap == nil && shared.monitors.isEmpty
         shared.clear()
-        print("lasso: loop \(isLoop(loop)) line \(isLoop(line)) wiggle \(isLoop(wiggle)) open arc \(isLoop(open)); stroke blue \(blue), inside white \(white)")
+        print("lasso: loop \(isLoop(loop)) line \(isLoop(line)) wiggle \(isLoop(wiggle)) open arc \(isLoop(open)); stroke blue \(blue), inside white \(white); listening \(listening) (tap \(tapActive)), cleaned \(cleaned)")
         screens.forEach { print("lasso: \($0)") }
-        return isLoop(loop) && !isLoop(line) && !isLoop(wiggle) && !isLoop(open) && blue && white && !screens.isEmpty && placed && live && kept && dropped
+        return isLoop(loop) && !isLoop(line) && !isLoop(wiggle) && !isLoop(open) && blue && white && !screens.isEmpty && placed && live && kept && dropped && listening && cleaned
     }
 }

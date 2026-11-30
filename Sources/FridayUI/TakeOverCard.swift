@@ -26,6 +26,7 @@ public final class TakeOverCard {
             made.isOpaque = false
             made.backgroundColor = .clear
             made.hasShadow = true
+            made.hidesOnDeactivate = false
             made.level = .statusBar
             made.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             self.panel = made
