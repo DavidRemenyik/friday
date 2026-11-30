@@ -13,3 +13,5 @@ __pycache__/
 *.pyc
 film-v2/renders/
 film-v2/.hyperframes/
+ink-reference/
+reference-chat/
