@@ -468,13 +468,15 @@ struct BallPhysics {
             if !Self.hasAdjacentScreen(from: screen, edge: .top, at: position, screens: screens) {
                 let impact = abs(velocity.dy)
                 let inNotch = Self.isInNotchCaptureZone(point: position, screen: screen)
+                    || Self.overlapsHardwareNotch(x: position.x, screen: screen)
                 if (inNotch && impact < 1350) || impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces {
                     position.y = sf.maxY - r
                     if inNotch {
                         return .landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen)
                     }
                     let frac = Self.horizontalFraction(x: position.x, visible: vis)
-                    return .landed(placement: DropPlacement(edge: .top, fraction: frac, screenID: screen.screenID), screen: screen)
+                    let raw = DropPlacement(edge: .top, fraction: frac, screenID: screen.screenID)
+                    return .landed(placement: Self.normalizePlacement(raw, on: screen), screen: screen)
                 }
                 position.y = sf.maxY - r
                 velocity.dy = -impact * Self.restitution
@@ -525,6 +527,21 @@ struct BallPhysics {
 
     static func shouldLockToNotchOnRelease(point: CGPoint, screen: ScreenMetrics) -> Bool {
         isInNotchCaptureZone(point: point, screen: screen)
+    }
+
+    static func overlapsHardwareNotch(x: CGFloat, screen: ScreenMetrics, halfItemWidth: CGFloat = 38) -> Bool {
+        guard screen.hasNotch else { return false }
+        let exclusionHalf = screen.notchWidth * 0.5 + halfItemWidth + 16
+        return abs(x - screen.notchCenterX) <= exclusionHalf
+    }
+
+    static func normalizePlacement(_ placement: DropPlacement, on screen: ScreenMetrics) -> DropPlacement {
+        guard placement.edge == .top, screen.hasNotch else { return placement }
+        let centerX = screen.visibleFrame.minX + placement.fraction * screen.visibleFrame.width
+        if overlapsHardwareNotch(x: centerX, screen: screen) {
+            return DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID)
+        }
+        return placement
     }
 
     static func verticalFraction(y: CGFloat, visible: CGRect) -> CGFloat {

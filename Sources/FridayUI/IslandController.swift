@@ -459,6 +459,10 @@ public final class IslandController {
         let resolvedScreen = ScreenMetrics.resolve(screenID: saved.screenID)
         var initialPlacement = saved
         initialPlacement.screenID = resolvedScreen.screenID
+        initialPlacement = BallPhysics.normalizePlacement(initialPlacement, on: resolvedScreen)
+        if initialPlacement != saved {
+            Self.savePlacement(initialPlacement)
+        }
 
         let model = IslandModel(placement: initialPlacement, screen: resolvedScreen)
         self.model = model
@@ -555,6 +559,7 @@ public final class IslandController {
         let targetScreen = ScreenMetrics.resolve(screenID: placement.screenID.isEmpty ? model.screen.screenID : placement.screenID)
         var resolved = placement
         resolved.screenID = targetScreen.screenID
+        resolved = BallPhysics.normalizePlacement(resolved, on: targetScreen)
         model.screen = targetScreen
         model.placement = resolved
         if persist {
@@ -958,6 +963,7 @@ public final class IslandController {
         if model.placement.screenID != updated.screenID {
             model.placement.screenID = updated.screenID
         }
+        model.placement = BallPhysics.normalizePlacement(model.placement, on: updated)
         relayout(animated: false)
         panel?.orderFrontRegardless()
     }
@@ -969,8 +975,10 @@ public final class IslandController {
         stopSpring()
         let from = dropScreenRect(panelFrame: panel.frame, layout: IslandSurfaceLayout.resolve(state: state, model: model))
         let fromScreen = model.screen
-        model.screen = ScreenMetrics.from(screen: target)
-        model.placement.screenID = model.screen.screenID
+        let targetScreen = ScreenMetrics.from(screen: target)
+        model.screen = targetScreen
+        model.placement.screenID = targetScreen.screenID
+        model.placement = BallPhysics.normalizePlacement(model.placement, on: targetScreen)
         panel.orderFrontRegardless()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             relayout(animated: false)
@@ -1672,7 +1680,8 @@ public final class IslandController {
         if fraction < 0.08 { fraction = 0.08 }
         else if fraction > 0.92 { fraction = 0.92 }
 
-        return DropPlacement(edge: edge, fraction: fraction, screenID: screen.screenID)
+        let raw = DropPlacement(edge: edge, fraction: fraction, screenID: screen.screenID)
+        return BallPhysics.normalizePlacement(raw, on: screen)
     }
 
     private func relayout(animated: Bool) {

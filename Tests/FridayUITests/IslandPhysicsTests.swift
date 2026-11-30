@@ -320,4 +320,20 @@ final class IslandPhysicsTests: XCTestCase {
         XCTAssertEqual(landed?.edge, .notch)
         XCTAssertEqual(landed?.screenID, "built-in")
     }
+
+    func testTopPlacementBehindHardwareNotchPromotesToNotchWrap() {
+        let notched = makeScreen(id: "built-in", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), hasNotch: true)
+
+        let behindNotch = DropPlacement(edge: .top, fraction: 0.4855, screenID: notched.screenID)
+        let normalized = BallPhysics.normalizePlacement(behindNotch, on: notched)
+        XCTAssertEqual(normalized.edge, .notch)
+        XCTAssertEqual(normalized.fraction, 0.5)
+
+        let farLeftTop = DropPlacement(edge: .top, fraction: 0.15, screenID: notched.screenID)
+        XCTAssertEqual(BallPhysics.normalizePlacement(farLeftTop, on: notched).edge, .top)
+
+        let external = makeScreen(id: "external", frame: CGRect(x: 1728, y: 48, width: 1600, height: 1000), hasNotch: false)
+        let centerExternal = DropPlacement(edge: .top, fraction: 0.4855, screenID: external.screenID)
+        XCTAssertEqual(BallPhysics.normalizePlacement(centerExternal, on: external).edge, .top)
+    }
 }
