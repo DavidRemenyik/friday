@@ -1035,8 +1035,8 @@ public final class IslandController {
     private func cancelNoticeGlance() {
         noticeGlanceTask?.cancel()
         noticeGlanceTask = nil
-        if model?.noticeGlanceStage != .none {
-            model?.noticeGlanceStage = .none
+        if let model, model.noticeGlanceStage != NoticeGlanceStage.none {
+            model.noticeGlanceStage = .none
         }
     }
 
@@ -1216,7 +1216,7 @@ public final class IslandController {
                     case 49 where editingView == nil:
                         model.promptKeyEvent = PromptKeyEvent(action: .toggle)
                         return nil
-                    case 36, 76 where !hasTypedText:
+                    case 36 where !hasTypedText, 76 where !hasTypedText:
                         model.promptKeyEvent = PromptKeyEvent(action: .confirm)
                         return nil
                     default:
