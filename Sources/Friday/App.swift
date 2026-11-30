@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
                                 isSignedIn: { Account.shared.isSignedIn },
                                 endConversation: { [weak self] in self?.agent.end(because: "the onboarding step finished") })
-        Log.write("app: launched\(launchedAtLogin ? " at login" : ""), project \(Config.project)")
+        Log.write("app: launched\(launchedAtLogin ? " at login" : "")\(Config.signedIn ? "" : ", signed out")")
         Permissions.shared.changed = { [weak self] in self?.permission($0, $1) }
         Task { await Permissions.shared.refresh() }
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { _ in

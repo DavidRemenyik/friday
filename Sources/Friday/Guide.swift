@@ -55,8 +55,7 @@ enum Guide {
             while you watch, and your own input is held: press Esc or start talking to stop her, and if you move the mouse she waits \
             until it rests. \
             Ask her to show you where something is or how something works and she draws on the screen: rings, arrows, labels, notes \
-            and small 3D models, each tied to a spoken line. Every drawing is saved as a lesson; ask her to replay one. Drawing needs \
-            Friday's drawing engine installed on this Mac.
+            and small 3D models, each tied to a spoken line. Every drawing is saved as a lesson; ask her to replay one.
             """,
         "today": """
             Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
@@ -131,7 +130,7 @@ enum Guide {
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \
-            has a daily limit. Developers can instead use their own Google Cloud project through the gcloud login. \
+            has a daily limit. \
             Cloud context on the Account page, off by default, keeps an encrypted copy of memory, Today and the last \
             week of activity for agents off this Mac. Create an agent token there (read, or read and write), and turning \
             it off deletes the copy.

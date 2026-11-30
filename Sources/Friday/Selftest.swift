@@ -114,7 +114,7 @@ final class Selftest {
     }
 
     private func doctor(_ arguments: [String]) async -> Bool {
-        print("project: \(Config.project)")
+        print("friday cloud: \(Account.shared.email ?? (Config.signedIn ? "signed in" : "signed out"))")
         if let seen = Capture.front() {
             print("capture: \(seen.app) | \(seen.title) | \(seen.url) | focus \(seen.focusRole) | \(seen.content.count) characters")
         } else {
@@ -139,10 +139,10 @@ final class Selftest {
             print("screen capture failed: \(error.localizedDescription)")
         }
         do {
-            _ = try await GoogleAuth.shared.token()
-            print("google token: ok")
+            _ = try await Account.shared.idToken()
+            print("friday cloud token: ok")
         } catch {
-            print("google token failed: \(error.localizedDescription)")
+            print("friday cloud token failed: \(error.localizedDescription)")
             return false
         }
         return true

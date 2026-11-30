@@ -446,15 +446,25 @@ public enum EyeColor: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var label: String { rawValue.capitalized }
 
-    public var color: Color {
+    public var rgb: (red: Double, green: Double, blue: Double) {
         switch self {
-        case .white: return .white
-        case .mint: return Color(red: 0.45, green: 0.95, blue: 0.78)
-        case .sky: return Color(red: 0.45, green: 0.75, blue: 1.0)
-        case .lavender: return Color(red: 0.74, green: 0.62, blue: 1.0)
-        case .pink: return Color(red: 1.0, green: 0.55, blue: 0.72)
-        case .amber: return Color(red: 1.0, green: 0.76, blue: 0.32)
+        case .white: return (1, 1, 1)
+        case .mint: return (0.45, 0.95, 0.78)
+        case .sky: return (0.45, 0.75, 1.0)
+        case .lavender: return (0.74, 0.62, 1.0)
+        case .pink: return (1.0, 0.55, 0.72)
+        case .amber: return (1.0, 0.76, 0.32)
         }
+    }
+
+    public var color: Color { Color(red: rgb.red, green: rgb.green, blue: rgb.blue) }
+
+    public var hex: String {
+        String(format: "#%02X%02X%02X", Int((rgb.red * 255).rounded()), Int((rgb.green * 255).rounded()), Int((rgb.blue * 255).rounded()))
+    }
+
+    public static var current: EyeColor {
+        EyeColor(rawValue: UserDefaults.standard.string(forKey: FaceSettings.colorKey) ?? "") ?? .white
     }
 }
 

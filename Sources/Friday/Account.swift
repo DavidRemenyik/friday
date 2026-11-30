@@ -193,6 +193,16 @@ final class Account: ObservableObject {
         return request
     }
 
+    func stream(_ path: String, body: Data, timeout: Double = 120) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await URLSession.shared.bytes(for: gatewayRequest(path, body, timeout))
+        if (response as? HTTPURLResponse)?.statusCode != 200 {
+            var data = Data()
+            for try await byte in bytes { data.append(byte) }
+            try check(response, data)
+        }
+        return bytes
+    }
+
     private func check(_ response: URLResponse, _ data: Data, service: String = "Friday gateway") throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode else {
             throw FridayError("\(service) returned an unreadable response")

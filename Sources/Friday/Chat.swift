@@ -22,10 +22,10 @@ struct MacTurns: TurnTransport {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let account = await Config.mode == .account ? await MacAccount.current : nil
-                    let source = account.map { TurnStream(account: $0).events(model: model, body: body) }
-                        ?? Vertex.events(model: model, body: body)
-                    for try await event in source { continuation.yield(event) }
+                    guard await Config.signedIn, let account = await MacAccount.current else {
+                        throw FridayError("Sign in to Friday first")
+                    }
+                    for try await event in TurnStream(account: account).events(model: model, body: body) { continuation.yield(event) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

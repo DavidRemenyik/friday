@@ -173,14 +173,13 @@ final class Onboarding {
     private func refresh() {
         let permissions = Permissions.shared
         refresh(mic: permissions[.microphone], screen: permissions[.screen],
-                accessibility: permissions[.accessibility], project: Config.project)
+                accessibility: permissions[.accessibility], signedIn: isSignedIn())
     }
 
-    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State, project: String) {
+    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State, signedIn: Bool) {
         guard let state, isNeeded else { return }
-        let signedIn = isSignedIn()
-        let waiting = signedIn && project.isEmpty && Account.shared.waitlisted
-        let account = (signedIn && !waiting) || !project.isEmpty
+        let waiting = signedIn && Account.shared.waitlisted
+        let account = signedIn && !waiting
         let ready = mic == .granted && screen == .granted && accessibility == .granted && account
         let rows = [
             permission(.microphone, mic),
@@ -216,7 +215,7 @@ final class Onboarding {
             case .missing: Permissions.shared.request(kind)
             }
         case "account":
-            if Config.project.isEmpty { isSignedIn() ? Account.shared.checkAccess() : signIn() }
+            isSignedIn() ? Account.shared.checkAccess() : signIn()
         case "open-appearance":
             DashboardWindow.shared.show(page: .appearance)
             return
@@ -277,15 +276,15 @@ final class Onboarding {
         onboarding.bind(state)
         let field = AXUIElementCreateSystemWide()
         func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
-        onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, project: "")
+        onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, signedIn: false)
         onboarding.noteGesture("tap")
         guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account"],
               state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing,
               !onboarding.allows([.press]), state.lessonMisses == 0 else { return false }
-        onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, project: "test-project")
+        onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, signedIn: true)
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
               state.onboardingLesson == nil else { return false }
-        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
+        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
         guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing,
               !onboarding.allows([.press]), state.lessonMisses == 1, !onboarding.allows([.edit(field)]),
               onboarding.allows([.write(field)]), onboarding.allows([.release(true)]) else { return false }
@@ -326,7 +325,7 @@ final class Onboarding {
         let plainState = AppState()
         plain.bind(plainState)
         plain.progress.learned = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle"]
-        plain.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
+        plain.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
         guard plainState.onboardingLesson == "drive" else { return false }
         let reloaded = Onboarding(file: file, ink: true)
         guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty, onboarding.allows([.press]),
@@ -334,7 +333,7 @@ final class Onboarding {
         reloaded.reset()
         let replayed = AppState()
         reloaded.bind(replayed)
-        reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
+        reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
         return reloaded.isNeeded && !reloaded.progress.activated
             && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap"
     }

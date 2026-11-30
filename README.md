@@ -117,7 +117,7 @@ Screen frames go to Live only when a conversation opens, when speech starts afte
 
 ## 🚀 Quick start
 
-**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and either a Google Cloud project or a Friday gateway account.
+**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and a Friday account (sign in from the app).
 
 ```bash
 git clone https://github.com/kristianvast/friday.git
@@ -131,26 +131,9 @@ open /Applications/Friday.app
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 
-### Pick a brain
-
-<details>
-<summary><b>☁️ Your own Google Cloud project</b> (no API key)</summary>
-
-```bash
-gcloud auth application-default login
-gcloud config set project <project-id>
-```
-
-The project needs Vertex AI enabled. The voice model `gemini-3.8-live` runs in `us-central1`; the chat and memory models (`gemini-3.8-flash`) run on location `global`.
-
-</details>
-
-<details>
-<summary><b>🛡️ Friday gateway</b> (sign in, no Cloud project)</summary>
+### Sign in
 
 Sign in from the app. The gateway in [`server/`](server/) verifies a Firebase ID token, meters a daily quota and calls Gemini with a server-held key, so no key ever ships in the app. See [`server/README.md`](server/README.md) to run your own.
-
-</details>
 
 ---
 

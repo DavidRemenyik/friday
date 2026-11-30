@@ -21,8 +21,6 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
-    enum Mode { case account, developer }
-
     static var gatewayURL: URL? {
         serviceURL("gatewayURL", plist: "FridayGatewayURL")
     }
@@ -65,10 +63,7 @@ enum Config {
         return key.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    @MainActor static var mode: Mode? {
-        if gatewayURL != nil, Account.shared.isSignedIn { return .account }
-        return project.isEmpty ? nil : .developer
-    }
+    @MainActor static var signedIn: Bool { gatewayURL != nil && Account.shared.isSignedIn }
 
     static let home: URL = {
         let base: URL
@@ -80,20 +75,6 @@ enum Config {
         }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
-    }()
-
-    static let gcloudDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/gcloud")
-
-    static let project: String = {
-        if let saved = UserDefaults.standard.string(forKey: "project"), !saved.isEmpty { return saved }
-        let configFile = gcloudDirectory.appendingPathComponent("configurations/config_default")
-        if let text = try? String(contentsOf: configFile, encoding: .utf8) {
-            for line in text.split(separator: "\n") {
-                let pair = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                if pair.count == 2, pair[0] == "project" { return pair[1] }
-            }
-        }
-        return ""
     }()
 
     static var voice: String {
@@ -140,7 +121,6 @@ enum Config {
         }
     }
 
-    static let liveLocation = "us-central1"
     static let liveModel = "gemini-3.8-live"
     static let workerModel = "gemini-4-hydrogen"
     static let memoryModel = "gemini-3.5-flash-lite"

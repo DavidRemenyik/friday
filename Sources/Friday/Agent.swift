@@ -215,8 +215,8 @@ final class Agent {
 
     func start() {
         guard session == nil else { return }
-        guard Config.mode != nil else {
-            fail("Sign in to Friday or set a gcloud project: gcloud config set project <id>")
+        guard Config.signedIn else {
+            fail("Sign in to Friday first")
             return
         }
         state.caption = ""

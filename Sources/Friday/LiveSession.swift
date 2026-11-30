@@ -28,7 +28,6 @@ final class LiveSession {
     private var wanted = false
     private var epoch = 0
     private var failures = 0
-    private var accountMode = false
     private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
 
     init(instruction: String, declarations: [JSON]) {
@@ -37,7 +36,6 @@ final class LiveSession {
     }
 
     func open() {
-        accountMode = Config.mode == .account
         wanted = true
         connect()
     }
@@ -48,7 +46,7 @@ final class LiveSession {
         isReady = false
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
-        if accountMode { handle = nil }
+        handle = nil
     }
 
     func dropConnection() {
@@ -72,11 +70,7 @@ final class LiveSession {
 
     func sendText(_ text: String) {
         guard isReady else { return }
-        if accountMode {
-            send(["realtimeInput": ["text": text]])
-            return
-        }
-        send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true]])
+        send(["realtimeInput": ["text": text]])
     }
 
     func sendToolResponses(_ responses: [JSON], screenshot: Data? = nil) {
@@ -101,8 +95,7 @@ final class LiveSession {
     private func setup() -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
         var setup: JSON = [
-            "model": accountMode ? "models/\(Config.liveModel)"
-                : "projects/\(Config.project)/locations/\(Config.liveLocation)/publishers/google/models/\(Config.liveModel)",
+            "model": "models/\(Config.liveModel)",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
@@ -125,20 +118,8 @@ final class LiveSession {
         Task { [weak self] in
             guard let self else { return }
             var opened: URLSessionWebSocketTask?
-            let accountMode = self.accountMode
             do {
-                let request: URLRequest
-                if accountMode {
-                    request = try await Account.shared.liveRequest()
-                } else {
-                    let token = try await GoogleAuth.shared.token()
-                    guard mine == self.epoch, self.wanted else { return }
-                    let address = "wss://\(Config.liveLocation)-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent"
-                    var vertex = URLRequest(url: URL(string: address)!)
-                    vertex.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                    vertex.setValue(Config.project, forHTTPHeaderField: "x-goog-user-project")
-                    request = vertex
-                }
+                let request = try await Account.shared.liveRequest()
                 guard mine == self.epoch, self.wanted else { return }
                 let socket = URLSession.shared.webSocketTask(with: request)
                 socket.maximumMessageSize = 32 * 1024 * 1024
@@ -157,20 +138,19 @@ final class LiveSession {
                 }
             } catch {
                 guard mine == self.epoch, self.wanted else { return }
-                if accountMode, let opened {
-                    let status = (opened.response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard opened.closeCode == .policyViolation || (400..<500).contains(status) else {
-                        self.lost("Friday Cloud Live connection closed (\(opened.closeCode.rawValue))")
-                        return
-                    }
-                    let reason = opened.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                    self.wanted = false
-                    self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 ? Account.usageSpent
-                        : "Friday Cloud refused the Live connection (\(status))."))
-                } else {
-                    let reason = opened?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                    self.lost(reason.isEmpty ? error.localizedDescription : reason)
+                guard let opened else {
+                    self.lost(error.localizedDescription)
+                    return
                 }
+                let status = (opened.response as? HTTPURLResponse)?.statusCode ?? 0
+                guard opened.closeCode == .policyViolation || (400..<500).contains(status) else {
+                    self.lost("Friday Cloud Live connection closed (\(opened.closeCode.rawValue))")
+                    return
+                }
+                let reason = opened.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                self.wanted = false
+                self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 ? Account.usageSpent
+                    : "Friday Cloud refused the Live connection (\(status))."))
             }
         }
     }
@@ -245,11 +225,8 @@ final class LiveSession {
             let inner = (message.values.first as? JSON)?.keys.sorted().joined(separator: ",") ?? ""
             Log.write("live trace: send \(message.keys.first ?? "") [\(inner)] \(text.count) chars")
         }
-        let isAccount = accountMode
         socket.send(.string(text)) { failure in
-            if let failure {
-                Log.write(isAccount ? "live: Gemini send failed" : "live: send failed: \(failure.localizedDescription)")
-            }
+            if failure != nil { Log.write("live: Gemini send failed") }
         }
     }
 }

@@ -12,13 +12,16 @@ let package = Package(
         .target(
             name: "FridayUI",
             dependencies: [.product(name: "FridayChat", package: "FridayChat")],
-            path: "Sources/FridayUI"
+            path: "Sources/FridayUI",
+            exclude: ["AGENTS.md"],
+            resources: [.copy("InkEngine")]
         ),
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(
             name: "Friday",
             dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "FridayChat", package: "FridayChat")],
             path: "Sources/Friday",
+            exclude: ["AGENTS.md"],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
     ],

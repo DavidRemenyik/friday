@@ -233,23 +233,15 @@ struct HomePage: View {
     }
 
     private var modeTitle: String {
-        switch Config.mode {
-        case .account: return "Friday Account"
-        case .developer: return "Developer Mode"
-        case nil: return "Not Configured"
-        }
+        Config.signedIn ? "Friday Account" : "Not Signed In"
     }
 
     private var modeSubtitle: String {
-        switch Config.mode {
-        case .account: return account.email ?? "Signed in to Friday’s free tier"
-        case .developer: return "Google Cloud project: \(Config.project)"
-        case nil: return "Sign in for free or set a gcloud project to talk with Friday."
-        }
+        Config.signedIn ? account.email ?? "Signed in to Friday’s free tier" : "Sign in for free to talk with Friday."
     }
 
     private var modeColor: Color {
-        Config.mode == nil ? FridayStyle.statusWarn : FridayStyle.statusOK
+        Config.signedIn ? FridayStyle.statusOK : FridayStyle.statusWarn
     }
 
     private func addTodo() {
@@ -908,44 +900,6 @@ struct AccountPage: View {
             if account.isSignedIn && !account.waitlisted {
                 InvitesSection()
                 CloudContextSection()
-            }
-
-            DashboardSection("Developer Mode") {
-                if !Config.project.isEmpty {
-                    HStack {
-                        Text("Status")
-                        Spacer()
-                        HStack(spacing: 6) {
-                            StatusDot(color: Config.mode == .developer ? FridayStyle.statusOK : FridayStyle.statusMuted)
-                            Text(Config.mode == .developer ? "Active" : "Standby (using Friday Account)")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    DashboardDivider()
-                    HStack {
-                        Text("Google Cloud Project")
-                        Spacer()
-                        Text(Config.project)
-                            .font(.body.monospaced())
-                            .textSelection(.enabled)
-                    }
-                    DashboardDivider()
-                    HStack {
-                        Text("Models")
-                        Spacer()
-                        Text("\(Config.liveModel) · \(Config.workerModel)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
-                        Text("No Google Cloud project configured")
-                            .font(.body.weight(.medium))
-                        Text("Run `gcloud config set project <project-id>` in Terminal to use Friday with your own Vertex AI project.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
             }
         }
     }
