@@ -213,6 +213,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
       }
 
       function mesh(stage, part) {
+        if (part.kind === 'group') return null;
         const key = part.kind + part.recipe;
         if (stage.meshes.has(key)) return stage.meshes.get(key);
         let built = null;
@@ -266,7 +267,11 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
             while (i < lengths.length - 1 && d > lengths[i]) d -= lengths[i++];
             const f = lengths[i] ? d / lengths[i] : 0;
             at = pts[i].map((v, j) => v + (pts[i + 1][j] - v) * f);
-          } else if (op.kind === 'spin') spin = [op.axis === 'x' ? 0 : op.axis === 'z' ? 2 : 1, u * 360];
+          } else if (op.kind === 'spin') {
+            const ax = Array.isArray(op.axis) ? (Math.abs(op.axis[0]) > 0.5 ? 0 : Math.abs(op.axis[2]) > 0.5 ? 2 : 1)
+              : (op.axis === 'x' ? 0 : op.axis === 'z' ? 2 : 1);
+            spin = [ax, u * 360];
+          }
           else if (op.kind === 'bob') at = [at[0], at[1] + (op.amount || 0.1) * Math.sin(u * 2 * Math.PI), at[2]];
           else if (op.kind === 'pulse') size = (Array.isArray(size) ? size : [size, size, size]).map(v => v * (1 + (op.amount || 0.1) * Math.sin(u * 2 * Math.PI)));
         }

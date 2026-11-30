@@ -256,21 +256,30 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         The screenshot is a square, 1000 x 1000. The screen fills its top \(Int(canvas.width)) x \(Int(canvas.height)); below it is black padding. Coordinates are pixels of that image, x to the right and y down, so they run from 0 to \(Int(canvas.width)) across and 0 to \(Int(canvas.height)) down the screen.
 
         say("one short sentence") starts a beat. The marks written after it are drawn while it is spoken. step(n) numbers the beats.
-        Marks on the screen:
+        2D marks for pointing at specific UI on the screen:
         ring(x, y, w, h, "name") loops around one control and names it. point(x, y, "name") marks an exact spot.
         frame(x, y, w, h, "name") is a dashed area. underline(x, y, w) goes under text whose baseline is y. num(x, y, n) is a numbered badge.
         label(x, y, "text") is a name pill. ink([[x, y], [x, y]], {arrow: true}) is a free arrow. connect([x, y], [x, y]) is a curved arrow.
         check(x, y), cross(x, y), highlight(x, y, w, h), write(x, y, "a few words").
-        A 3D model, when the user asks for 3D or the question is how something works, placed on an empty area:
+
+        3D hologram — prefer this generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes, placed on a calm area of the screen:
         const f = figure(x, y, w, h, {title: "Name", tilt: 18}); then one part per statement:
-        f.box({size: [w, h, d], at: [x, y, z], mat: "alu"}), f.cyl({r, h, at, mat}) or f.cyl({r, from: [x, y, z], to: [x, y, z], mat}),
-        f.sphere({r, at, mat}), f.capsule({r, h, at, mat}). Model units are about 1, y is up.
+        f.box({size: [w, h, d], at: [x, y, z], r, rot, mat}),
+        f.cyl({r, top, h, at, rot, axis, mat}) or f.cyl({r, from: [x, y, z], to: [x, y, z], mat}),
+        f.cone({r, h, at, rot, axis, mat}), f.sphere({r, at, dome, mat}), f.capsule({r, h, at, rot, axis, mat}),
+        f.torus({r, tube, arc, at, rot, axis, mat}), f.tube({r, inner, h, at, rot, axis, mat}),
+        f.arrow([[x, y, z], [x, y, z]], {r, mat}), f.pipe({points: [[x, y, z], ...], r, closed, mat}),
+        f.spring({r, h, coils, wire, at, rot, axis, mat}), f.gear({r, teeth, w, hole, at, rot, axis, mat}),
+        f.poly({r, faces, at, rot, mat}), f.extrude({shape: [[x, y], ...], depth, at, rot, mat}),
+        f.lathe({profile: [[r, y], ...], at, rot, axis, mat}), f.blob({balls: [[x, y, z, r], ...], sticks: [[x1, y1, z1, x2, y2, z2, r], ...], blend, at, mat}).
+        Model units are about 1, y is up. Optional placement keys on any part: rot: [rx, ry, rz] (degrees), scale, parent, mirror: "x", copies: {count, step, turn}, around: {count, axis, center}.
         mat is steel, alu, copper, brass, black, rubber, glass, wood, ceramic, "paint:#RRGGBB" or "glow:#RRGGBB".
-        f.label(part, "text") names a part. part.path([[x, y, z], [x, y, z]], {period: 4}) moves it along a line.
+        f.label(part, "text") puts a crisp label on a part. Subtle motion: part.path([[x, y, z], [x, y, z]], {period: 4}), part.spin({axis: "y", period: 6}), part.bob({amount: 0.08, period: 3}), part.pulse({amount: 0.08, period: 2}).
+        Style: clean, minimal geometric builds with crisp labels and subtle motion; keep scenes uncluttered. For abstract ideas, software architecture or flows, build clear labeled 3D blocks/nodes connected by 3D arrows or pipes. Always try your best to make the subject recognizable.
         End with lessonTitle("three to five words").
 
-        Rules: two to five say() lines, each under fourteen words, in the user's language. Mark only what is visible in the screenshot, at its real position.
-        Every statement ends with a semicolon. At most twelve 3D parts. No other functions, no loops over the screen, no comments.
+        Rules: two to five say() lines, each under fourteen words, in the user's language. Mark only what is visible in the screenshot when using 2D UI marks, at its real position.
+        Every statement ends with a semicolon. Aim for up to ~35 3D parts (use copies, around and mirror for repeated details). No other functions, no loops over the screen, no comments.
         """
     }
 

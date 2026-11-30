@@ -55,7 +55,7 @@ enum Guide {
             while you watch, and your own input is held: press Esc or start talking to stop her, and if you move the mouse she waits \
             until it rests. \
             Ask her to show you where something is or how something works and she draws on the screen: rings, arrows, labels, notes \
-            and small 3D models, each tied to a spoken line. Every drawing is saved as a lesson; ask her to replay one.
+            and clean 3D holograms and diagrams, each tied to a spoken line. Every drawing is saved as a lesson; ask her to replay one.
             """,
         "today": """
             Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
