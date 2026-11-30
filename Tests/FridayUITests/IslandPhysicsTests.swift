@@ -252,4 +252,48 @@ final class IslandPhysicsTests: XCTestCase {
         XCTAssertGreaterThan(hoop.rimCenterX, secondary.screenFrame.minX)
         XCTAssertLessThan(hoop.rimCenterX, secondary.screenFrame.maxX)
     }
+
+    func testDockFloorHiddenVsExtendedAndBottomLanding() {
+        let sf = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let vis = CGRect(x: 0, y: 64, width: 1728, height: 1020)
+
+        let hiddenDock = CGRect(x: 37, y: 1117, width: 1654, height: 58)
+        XCTAssertEqual(
+            DockFloor.bottomFloorY(screenFrame: sf, visibleFrame: vis, primaryMaxY: 1117, dockRectCG: hiddenDock),
+            0
+        )
+
+        let partialDock = CGRect(x: 37, y: 1085, width: 1654, height: 58)
+        XCTAssertEqual(
+            DockFloor.bottomFloorY(screenFrame: sf, visibleFrame: vis, primaryMaxY: 1117, dockRectCG: partialDock),
+            32
+        )
+
+        let extendedDock = CGRect(x: 37, y: 1053, width: 1654, height: 58)
+        XCTAssertEqual(
+            DockFloor.bottomFloorY(screenFrame: sf, visibleFrame: vis, primaryMaxY: 1117, dockRectCG: extendedDock),
+            64
+        )
+
+        let hiddenScreen = ScreenMetrics(
+            screenID: "main",
+            hasNotch: true,
+            notchWidth: 185,
+            notchHeight: 32,
+            screenFrame: sf,
+            visibleFrame: vis,
+            notchCenterX: sf.midX,
+            bottomFloorY: 0
+        )
+        var ball = BallPhysics(position: CGPoint(x: 800, y: 60), velocity: CGVector(dx: 0, dy: -200))
+        var landed: DropPlacement?
+        for _ in 0..<120 {
+            for event in ball.step(dt: 1.0 / 120.0, screens: [hiddenScreen]) {
+                if case .landed(let p, _) = event { landed = p }
+            }
+            if landed != nil { break }
+        }
+        XCTAssertEqual(landed?.edge, .bottom)
+        XCTAssertLessThanOrEqual(ball.position.y, BallPhysics.ballRadius + 1)
+    }
 }

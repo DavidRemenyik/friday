@@ -474,6 +474,40 @@ struct ScreenMetrics: Equatable {
     let screenFrame: CGRect
     let visibleFrame: CGRect
     let notchCenterX: CGFloat
+    let bottomFloorY: CGFloat
+
+    init(
+        screenID: String,
+        hasNotch: Bool,
+        notchWidth: CGFloat,
+        notchHeight: CGFloat,
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        notchCenterX: CGFloat,
+        bottomFloorY: CGFloat? = nil
+    ) {
+        self.screenID = screenID
+        self.hasNotch = hasNotch
+        self.notchWidth = notchWidth
+        self.notchHeight = notchHeight
+        self.screenFrame = screenFrame
+        self.visibleFrame = visibleFrame
+        self.notchCenterX = notchCenterX
+        self.bottomFloorY = bottomFloorY ?? visibleFrame.minY
+    }
+
+    func withBottomFloorY(_ y: CGFloat) -> ScreenMetrics {
+        ScreenMetrics(
+            screenID: screenID,
+            hasNotch: hasNotch,
+            notchWidth: notchWidth,
+            notchHeight: notchHeight,
+            screenFrame: screenFrame,
+            visibleFrame: visibleFrame,
+            notchCenterX: notchCenterX,
+            bottomFloorY: y
+        )
+    }
 
     static let fallback = ScreenMetrics(
         screenID: "",
@@ -482,7 +516,8 @@ struct ScreenMetrics: Equatable {
         notchHeight: 0,
         screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
         visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875),
-        notchCenterX: 720
+        notchCenterX: 720,
+        bottomFloorY: 0
     )
 
     static func identifier(for screen: NSScreen) -> String {
@@ -498,8 +533,19 @@ struct ScreenMetrics: Equatable {
     }
 
     static func from(screen: NSScreen) -> ScreenMetrics {
+        from(screen: screen, dockRectCG: DockFloor.cachedRectCG(), primaryMaxY: nil)
+    }
+
+    static func from(screen: NSScreen, dockRectCG: CGRect?, primaryMaxY: CGFloat?) -> ScreenMetrics {
         let safeTop = screen.safeAreaInsets.top
         let id = identifier(for: screen)
+        let refMaxY = primaryMaxY ?? NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+        let floorY = DockFloor.bottomFloorY(
+            screenFrame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            primaryMaxY: refMaxY,
+            dockRectCG: dockRectCG
+        )
         if safeTop > 0 {
             let width: CGFloat
             let centerX: CGFloat
@@ -518,7 +564,8 @@ struct ScreenMetrics: Equatable {
                 notchHeight: safeTop,
                 screenFrame: screen.frame,
                 visibleFrame: screen.visibleFrame,
-                notchCenterX: centerX
+                notchCenterX: centerX,
+                bottomFloorY: floorY
             )
         }
         return ScreenMetrics(
@@ -528,7 +575,8 @@ struct ScreenMetrics: Equatable {
             notchHeight: 0,
             screenFrame: screen.frame,
             visibleFrame: screen.visibleFrame,
-            notchCenterX: screen.frame.midX
+            notchCenterX: screen.frame.midX,
+            bottomFloorY: floorY
         )
     }
 

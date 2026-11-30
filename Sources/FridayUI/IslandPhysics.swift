@@ -1,5 +1,105 @@
+import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
+
+enum DockFloor {
+    private static var cachedDockList: AXUIElement?
+    private static var cachedDockPID: pid_t = 0
+    private static var lastRect: CGRect?
+    private static var lastSampleTime: TimeInterval = 0
+
+    static func cachedRectCG(maxAge: TimeInterval = 0.08) -> CGRect? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastSampleTime <= maxAge {
+            return lastRect
+        }
+        return refreshRectCG()
+    }
+
+    @discardableResult
+    static func refreshRectCG() -> CGRect? {
+        lastSampleTime = ProcessInfo.processInfo.systemUptime
+        guard let list = resolveDockList() else {
+            lastRect = nil
+            return nil
+        }
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(list, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(list, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posVal = posRef,
+              let sizeVal = sizeRef else {
+            cachedDockList = nil
+            lastRect = nil
+            return nil
+        }
+        var pos = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &pos),
+              AXValueGetValue(sizeVal as! AXValue, .cgSize, &size),
+              size.width > 0, size.height > 0 else {
+            lastRect = nil
+            return nil
+        }
+        let rect = CGRect(origin: pos, size: size)
+        lastRect = rect
+        return rect
+    }
+
+    static func bottomFloorY(
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        primaryMaxY: CGFloat,
+        dockRectCG: CGRect?
+    ) -> CGFloat {
+        guard let dock = dockRectCG else {
+            return visibleFrame.minY
+        }
+        guard dock.width > dock.height else {
+            return screenFrame.minY
+        }
+        let dockMidX = dock.midX
+        guard dockMidX >= screenFrame.minX && dockMidX <= screenFrame.maxX else {
+            return screenFrame.minY
+        }
+        let cgBottom = primaryMaxY - screenFrame.minY
+        let intrusion = cgBottom - dock.minY
+        if intrusion <= 1 {
+            return screenFrame.minY
+        }
+        let maxReasonable = max(visibleFrame.minY - screenFrame.minY + 32, dock.height + 24)
+        return screenFrame.minY + min(intrusion, maxReasonable)
+    }
+
+    private static func resolveDockList() -> AXUIElement? {
+        guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+            cachedDockList = nil
+            cachedDockPID = 0
+            return nil
+        }
+        let pid = dockApp.processIdentifier
+        if let existing = cachedDockList, cachedDockPID == pid {
+            return existing
+        }
+        let appEl = AXUIElementCreateApplication(pid)
+        var childrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appEl, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+              let children = childrenRef as? [AXUIElement] else {
+            return nil
+        }
+        for child in children {
+            var roleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleRef) == .success,
+               (roleRef as? String) == (kAXListRole as String) {
+                cachedDockList = child
+                cachedDockPID = pid
+                return child
+            }
+        }
+        return nil
+    }
+}
 
 struct DragTracker {
     private struct Sample {
@@ -375,15 +475,16 @@ struct BallPhysics {
             }
         }
 
-        if position.y - r <= vis.minY && velocity.dy < 0 {
+        let floorY = screen.bottomFloorY
+        if position.y - r <= floorY && velocity.dy < 0 {
             if !Self.hasAdjacentScreen(from: screen, edge: .bottom, at: position, screens: screens) {
                 let impact = abs(velocity.dy)
                 if impact < Self.floorBounceMinSpeed || bounces >= Self.maxBounces {
-                    position.y = vis.minY + r
+                    position.y = floorY + r
                     let frac = Self.horizontalFraction(x: position.x, visible: vis)
                     return .landed(placement: DropPlacement(edge: .bottom, fraction: frac, screenID: screen.screenID), screen: screen)
                 }
-                position.y = vis.minY + r
+                position.y = floorY + r
                 velocity.dy = impact * Self.restitution
                 velocity.dx *= 0.84
                 bounces += 1

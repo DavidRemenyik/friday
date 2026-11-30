@@ -416,6 +416,8 @@ public final class IslandController {
     private var springTimer: Timer?
     private var flightTimer: Timer?
     private var cheerTimer: Timer?
+    private var dockTimer: Timer?
+    private var dockActiveUntil: TimeInterval = 0
     private var dragTracker = DragTracker()
     private let hoop = HoopOverlay()
     private var lastBounceHaptic: TimeInterval = 0
@@ -538,6 +540,7 @@ public final class IslandController {
 
         bindState(state, model: model)
         installMonitors()
+        startDockTracking()
     }
 
     public func setPlacement(_ placement: DropPlacement, animated: Bool = false, persist: Bool = true) {
@@ -1049,7 +1052,7 @@ public final class IslandController {
         switch edge {
         case .left: return CGRect(origin: CGPoint(x: f.minX, y: y), size: size)
         case .right: return CGRect(origin: CGPoint(x: f.maxX - size.width, y: y), size: size)
-        case .bottom: return CGRect(origin: CGPoint(x: x, y: screen.visibleFrame.minY), size: size)
+        case .bottom: return CGRect(origin: CGPoint(x: x, y: screen.bottomFloorY), size: size)
         case .top, .notch: return CGRect(origin: CGPoint(x: x, y: f.maxY - size.height), size: size)
         }
     }
@@ -1167,9 +1170,15 @@ public final class IslandController {
     }
 
     private func handlePointerMoved() {
-        followPointerScreen(NSEvent.mouseLocation)
-        guard let panel, let model, let state, !model.isOrb, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
+        followPointerScreen(mouse)
+        if let model, model.placement.edge == .bottom,
+           mouse.y <= model.screen.screenFrame.minY + 120,
+           mouse.x >= model.screen.screenFrame.minX && mouse.x <= model.screen.screenFrame.maxX {
+            dockActiveUntil = max(dockActiveUntil, ProcessInfo.processInfo.systemUptime + 1.2)
+            refreshDockFloor()
+        }
+        guard let panel, let model, let state, !model.isOrb, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
@@ -1293,12 +1302,55 @@ public final class IslandController {
         openHover()
     }
 
+    private func startDockTracking() {
+        dockTimer?.invalidate()
+        var lastIdleCheck: TimeInterval = 0
+        dockTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let model = self.model else { return }
+                guard model.placement.edge == .bottom, !model.isOrb, model.travel == nil else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let mouse = NSEvent.mouseLocation
+                let nearBottom = mouse.x >= model.screen.screenFrame.minX
+                    && mouse.x <= model.screen.screenFrame.maxX
+                    && mouse.y <= model.screen.screenFrame.minY + 120
+                if nearBottom {
+                    self.dockActiveUntil = max(self.dockActiveUntil, now + 1.2)
+                }
+                let fast = now <= self.dockActiveUntil
+                if !fast && now - lastIdleCheck < 0.30 {
+                    return
+                }
+                lastIdleCheck = now
+                self.refreshDockFloor()
+            }
+        }
+    }
+
+    private func refreshDockFloor() {
+        guard let model, model.placement.edge == .bottom, !model.isOrb, model.travel == nil else { return }
+        let dockRect = DockFloor.refreshRectCG()
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? model.screen.screenFrame.maxY
+        let newFloor = DockFloor.bottomFloorY(
+            screenFrame: model.screen.screenFrame,
+            visibleFrame: model.screen.visibleFrame,
+            primaryMaxY: primaryMaxY,
+            dockRectCG: dockRect
+        )
+        if abs(newFloor - model.screen.bottomFloorY) >= 0.5 {
+            dockActiveUntil = max(dockActiveUntil, ProcessInfo.processInfo.systemUptime + 0.8)
+            model.screen = model.screen.withBottomFloorY(newFloor)
+            relayout(animated: false)
+        }
+    }
+
     private func beginDrag(at point: CGPoint) {
         guard let panel, let model else { return }
         stopSpring()
         stopFlight()
         cancelTimers()
         hoop.touchInteraction()
+        _ = DockFloor.refreshRectCG()
         model.isHovered = false
         model.hoverIconsShown = false
         model.hoveredAction = nil
@@ -1450,6 +1502,7 @@ public final class IslandController {
         panel.setFrame(CGRect(x: round(origin.x - panelD * 0.5), y: round(origin.y - panelD * 0.5), width: panelD, height: panelD), display: true)
         panel.orderFrontRegardless()
         updateVisibility()
+        _ = DockFloor.refreshRectCG()
 
         var physics = BallPhysics(position: origin, velocity: velocity)
         var lastTick = ProcessInfo.processInfo.systemUptime
@@ -1465,7 +1518,9 @@ public final class IslandController {
                     model.bounceSquash = max(0, model.bounceSquash - dt * 5.2)
                 }
 
-                let screens = NSScreen.screens.map(ScreenMetrics.from(screen:))
+                let dockRect = DockFloor.cachedRectCG(maxAge: 0.12)
+                let primaryMaxY = NSScreen.screens.first?.frame.maxY
+                let screens = NSScreen.screens.map { ScreenMetrics.from(screen: $0, dockRectCG: dockRect, primaryMaxY: primaryMaxY) }
                 let events = physics.step(dt: dt, screens: screens, hoop: self.hoop.geometry)
 
                 model.flightVelocity = physics.velocity
@@ -1583,7 +1638,7 @@ public final class IslandController {
         let dLeft = abs(point.x - screen.screenFrame.minX)
         let dRight = abs(screen.screenFrame.maxX - point.x)
         let dTop = abs(screen.screenFrame.maxY - point.y)
-        let dBottom = abs(point.y - usable.minY)
+        let dBottom = abs(point.y - screen.bottomFloorY)
         let minDist = min(dLeft, dRight, dTop, dBottom)
 
         let edge: DropEdge
@@ -1661,7 +1716,7 @@ public final class IslandController {
         case .top, .bottom:
             let centerX = visible.minX + frac * visible.width
             x = min(max(centerX - w * 0.5, visible.minX + 4), max(visible.minX + 4, visible.maxX - w - 4))
-            y = placement.edge == .top ? screen.screenFrame.maxY - h : visible.minY
+            y = placement.edge == .top ? screen.screenFrame.maxY - h : round(screen.bottomFloorY)
         case .notch:
             x = screen.screenFrame.midX - w * 0.5
             y = screen.screenFrame.maxY - h
