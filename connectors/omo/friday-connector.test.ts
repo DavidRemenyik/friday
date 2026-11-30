@@ -1,0 +1,162 @@
+import { describe, expect, test } from "bun:test";
+import { createServer, type Socket } from "node:net";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  FridayBridgeClient,
+  TurnTracker,
+  detectSurface,
+  installFridayQuestionBridge,
+  readRecentTurnContext,
+  type QuestionUI,
+} from "./friday-connector";
+
+describe("detectSurface", () => {
+  test("accepts any terminal tui and OmO desktop app, rejects headless rpc and subagents", () => {
+    expect(detectSurface({ mode: "tui", hasUI: true }, {})).toBe("tui");
+    expect(detectSurface({ mode: "desktop", hasUI: true }, {})).toBe("desktop");
+    expect(detectSurface({ mode: "rpc", hasUI: true }, { OMO_DESKTOP: "1" })).toBe("desktop");
+    expect(detectSurface({ mode: "rpc", hasUI: false }, {})).toBeNull();
+    expect(detectSurface({ mode: "print", hasUI: false }, {})).toBeNull();
+    expect(detectSurface({ mode: "tui", hasUI: true }, { SENPI_SUBAGENT: "1" })).toBeNull();
+    expect(detectSurface({ mode: "tui", hasUI: true, isSubagent: true }, {})).toBeNull();
+  });
+});
+
+describe("TurnTracker (herdr-compatible turn finish)", () => {
+  test("waits for wake sources before emitting finished and ignores abort", () => {
+    const tracker = new TurnTracker();
+    expect(tracker.startTurn()).toBe("working");
+    expect(tracker.setWakeSource("omo.task", 2)).toEqual({ state: null, finished: false });
+    expect(tracker.settleTurn()).toEqual({ state: null, finished: false });
+    expect(tracker.setWakeSource("omo.task", 0)).toEqual({ state: "idle", finished: true });
+
+    expect(tracker.startTurn()).toBe("working");
+    expect(tracker.abortTurn()).toBe("idle");
+    expect(tracker.settleTurn()).toEqual({ state: null, finished: false });
+  });
+});
+
+describe("readRecentTurnContext", () => {
+  test("extracts latest user and assistant text from JSONL transcript", () => {
+    const dir = mkdtempSync(join(tmpdir(), "friday-conn-test-"));
+    try {
+      const file = join(dir, "session.jsonl");
+      writeFileSync(
+        file,
+        [
+          JSON.stringify({ role: "user", content: "First ask" }),
+          JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: "First reply" }] } }),
+          JSON.stringify({ message: { role: "user", content: "Ship the connector" } }),
+          JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: "Connector ready and green." }] } }),
+        ].join("\n") + "\n",
+      );
+      expect(readRecentTurnContext(file)).toEqual({
+        lastUserMessage: "Ship the connector",
+        lastAssistantMessage: "Connector ready and green.",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("FridayBridgeClient + question bridge round-trip", () => {
+  test("races terminal overlay against Friday answer and aborts local overlay when Friday wins", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "friday-sock-test-"));
+    const sockPath = join(dir, "agent-bridge.sock");
+    const received: Record<string, unknown>[] = [];
+    let serverConn: Socket | null = null;
+    const server = createServer((conn) => {
+      serverConn = conn;
+      let buf = "";
+      conn.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        while (buf.includes("\n")) {
+          const i = buf.indexOf("\n");
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line) as Record<string, unknown>;
+          received.push(msg);
+          if (msg.type === "question_opened") {
+            conn.write(
+              JSON.stringify({
+                type: "answer_question",
+                request_id: msg.request_id,
+                answers: { q1: { selected: ["Unix socket"], text: "" } },
+                comment: "",
+                cancelled: false,
+              }) + "\n",
+            );
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+    const client = new FridayBridgeClient(sockPath);
+    try {
+      client.start({
+        type: "hello",
+        version: 1,
+        agent: "omo",
+        session_id: "sess-1",
+        title: "Test",
+        cwd: "/tmp/proj",
+        surface: "tui",
+        interactive: true,
+        pid: process.pid,
+      });
+
+      let localAborted = false;
+      const ui: QuestionUI = {
+        question: (_req, opts) =>
+          new Promise((resolve) => {
+            opts?.signal?.addEventListener("abort", () => {
+              localAborted = true;
+              resolve({ status: "cancelled", answers: {}, unanswered: ["q1"] });
+            });
+          }),
+      };
+
+      installFridayQuestionBridge(ui, {
+        client,
+        getMeta: () => ({
+          sessionId: "sess-1",
+          title: "Test",
+          cwd: "/tmp/proj",
+          surface: "tui",
+        }),
+      });
+
+      const response = await ui.question!({
+        requestId: "req-42",
+        waitForAnswer: true,
+        timeoutMs: 60_000,
+        questions: [
+          {
+            id: "q1",
+            header: "Transport",
+            question: "Pick transport?",
+            multiSelect: false,
+            options: [{ label: "Unix socket" }, { label: "HTTP" }],
+          },
+        ],
+      });
+
+      expect(localAborted).toBe(true);
+      expect(response.status).toBe("answered");
+      expect(response.resolvedBy).toBe("friday");
+      expect(response.answers.q1?.selected).toEqual(["Unix socket"]);
+      expect(received.some((m) => m.type === "hello")).toBe(true);
+      expect(received.some((m) => m.type === "question_opened" && m.request_id === "req-42")).toBe(true);
+    } finally {
+      client.close();
+      serverConn?.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
