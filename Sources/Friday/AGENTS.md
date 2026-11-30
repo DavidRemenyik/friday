@@ -7,7 +7,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 |------|----------|-------|
 | Add or change a tool | `Tools.swift` | see "Adding a tool" below |
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
-| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
+| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `VoiceSession.sendToolResponses`: `LiveSession` (Gemini Live), `RealtimeSession` (OpenAI Realtime, when `Provider.shared.usesOpenAIVoice`: OpenAI backend with no Gemini key) or `LocalSession` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
 | Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` and `Today.noteExchange` run after replies; `Memory.consolidate` runs on new chat / idle / quit |
 | Chat window | `ChatWindow.swift` | `ChatWindow.shared.show(fullScreen:activate:)`, opened by the island's arrows button (full screen), the menu's Chat Window and the dashboard's Chat page; `chat-shots [dir]` is its visual review tool (it enters full screen for a few seconds and makes one model call) |

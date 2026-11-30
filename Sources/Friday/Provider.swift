@@ -61,7 +61,7 @@ final class Provider: ObservableObject {
             switch self {
             case .cloud: return ""
             case .gemini: return "Google AI Studio key — supports voice, chat, screen control, and writing."
-            case .openai: return "OpenAI API key — powers chat, writing, and memory. Add a Gemini key below for voice."
+            case .openai: return "OpenAI API key — powers voice, chat, writing, and memory. Add a Gemini key below for screen control."
             case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Add a Gemini key below for voice."
             case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Add a Gemini key below for voice."
             case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Add a Gemini key below for voice."
@@ -201,10 +201,15 @@ final class Provider: ObservableObject {
     var canTalk: Bool {
         if usesLocal { return true }
         if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
+        if usesOpenAIVoice { return true }
         return !effectiveGeminiKey.isEmpty
     }
 
-    var canUseComputerUse: Bool { usesLocal ? false : canTalk }
+    var usesOpenAIVoice: Bool {
+        !usesLocal && settings.backend == .openai && !effectiveTextKey.isEmpty && effectiveGeminiKey.isEmpty
+    }
+
+    var canUseComputerUse: Bool { usesLocal || usesOpenAIVoice ? false : canTalk }
 
     var statusTitle: String {
         if usesLocal { return "Local (Incognito)" }
@@ -233,6 +238,7 @@ final class Provider: ObservableObject {
         case .openai, .openrouter, .anthropic, .custom:
             if !usesOwnKeyReady { return "Finish \(settings.backend.title) setup in Account." }
             let model = Self.resolveModel(Config.workerModel, snapshot: snapshot())
+            if usesOpenAIVoice { return "\(model) · Voice via \(RealtimeSession.modelName(settings.liveModel))" }
             return canTalk ? "\(model) · Voice via Gemini key" : "\(model) · Chat & writing (add Gemini key for voice)"
         }
     }
@@ -267,6 +273,17 @@ final class Provider: ObservableObject {
         components.queryItems = [URLQueryItem(name: "key", value: key)]
         guard let url = components.url else { throw FridayError("Invalid Gemini Live endpoint") }
         return URLRequest(url: url)
+    }
+
+    func realtimeRequest(model: String) throws -> URLRequest {
+        let key = effectiveTextKey
+        guard !key.isEmpty else { throw FridayError("Voice needs your OpenAI API key in Account settings.") }
+        var components = URLComponents(string: openaiBase.replacingOccurrences(of: "https://", with: "wss://") + "/realtime")
+        components?.queryItems = [URLQueryItem(name: "model", value: model)]
+        guard let url = components?.url else { throw FridayError("Invalid OpenAI Realtime endpoint") }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     func testConnection() async throws -> String {
@@ -926,12 +943,17 @@ final class Provider: ObservableObject {
         store.settings = Settings(backend: .openai, geminiKey: "", textKey: "sk-test", baseURL: "", chatModel: "", fastModel: "", liveModel: "")
         let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
         let reloaded = Provider(file: file, env: [:])
-        guard mode == 0o600, reloaded.backend == .openai, reloaded.usesOwnKeyReady, !reloaded.canTalk else {
+        guard mode == 0o600, reloaded.backend == .openai, reloaded.usesOwnKeyReady, reloaded.canTalk,
+              reloaded.usesOpenAIVoice, !reloaded.canUseComputerUse,
+              let realtime = try? reloaded.realtimeRequest(model: RealtimeSession.modelName("")),
+              realtime.url?.absoluteString == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
+              realtime.value(forHTTPHeaderField: "Authorization") == "Bearer sk-test",
+              RealtimeSession.tools(Tools.declarations(live: true)).allSatisfy({ ($0["parameters"] as? JSON)?["type"] as? String == "object" }) else {
             print("provider selftest: storage or capability check failed")
             return false
         }
         reloaded.settings.geminiKey = "AIza-test"
-        guard reloaded.canTalk,
+        guard reloaded.canTalk, !reloaded.usesOpenAIVoice, reloaded.canUseComputerUse,
               (try? await reloaded.liveRequest().url?.absoluteString.contains("key=AIza-test")) == true else {
             print("provider selftest: gemini voice key check failed")
             return false
