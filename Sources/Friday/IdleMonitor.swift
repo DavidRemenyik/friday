@@ -10,7 +10,7 @@ final class IdleMonitor: ObservableObject {
     @Published private(set) var isScreenAsleep = false
 
     var inputIdleProvider: () -> TimeInterval = {
-        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
     }
 
     private var lockObserver: NSObjectProtocol?

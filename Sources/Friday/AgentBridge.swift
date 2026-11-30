@@ -1058,6 +1058,11 @@ final class AgentBridge: ObservableObject {
         var pushedIDs: [String] = []
         bridge.phoneDispatcher = { item in pushedIDs.append(item.id) }
         bridge.summarizer = { _, text in "Summary: \(text)" }
+        let realIdle = IdleMonitor.shared.secondsIdle
+        guard realIdle >= 0 && realIdle < 3600 * 24 else {
+            print("agent-bridge: IdleMonitor returned bogus idle seconds: \(realIdle)")
+            return false
+        }
         IdleMonitor.shared.inputIdleProvider = { 0 }
         IdleMonitor.shared.setLockedForTest(false)
         bridge.start(state: state, customSocketPath: testSock)
@@ -1065,7 +1070,7 @@ final class AgentBridge: ObservableObject {
             bridge.stop()
             unlink(testSock)
             IdleMonitor.shared.inputIdleProvider = {
-                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
             }
         }
 
