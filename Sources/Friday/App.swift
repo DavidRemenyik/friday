@@ -397,11 +397,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncLocalState() {
         let state = agent.state
         let localOn = Config.localEnabled
-        let available = Config.hasLocalModelsConfigured
         let loadingSince = localOn ? LocalServer.shared.loadingSince : nil
         let loadingStatus = localOn ? LocalServer.shared.loadingStatus : ""
         if state.localMode != localOn { state.localMode = localOn }
-        if state.localModelsAvailable != available { state.localModelsAvailable = available }
         if state.localLoadingSince != loadingSince { state.localLoadingSince = loadingSince }
         if state.localLoadingStatus != loadingStatus { state.localLoadingStatus = loadingStatus }
     }
@@ -417,8 +415,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .today:
             Today.shared.clearNudge()
             TodayPanelController.shared.toggle(state: state)
-        case .local:
-            toggleLocalMode()
         }
     }
 

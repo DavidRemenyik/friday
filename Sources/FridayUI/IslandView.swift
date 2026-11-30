@@ -16,15 +16,12 @@ private struct ComposerHeightKey: PreferenceKey {
 }
 
 private extension DropAction {
-    func tooltipTitle(localMode: Bool, localLoading: Bool) -> String {
+    var tooltipTitle: String {
         switch self {
         case .talk: return "Talk"
         case .chat: return "Chat"
         case .dashboard: return "Dashboard"
         case .today: return "Today"
-        case .local:
-            if localMode { return localLoading ? "Incognito: Loading" : "Incognito: Ready" }
-            return "Incognito: Off"
         }
     }
 }
@@ -548,7 +545,7 @@ struct IslandRootView: View {
                 Color.clear.frame(width: notchW)
 
                 HStack(spacing: 2) {
-                    ForEach(state.visibleDropActions, id: \.self) { action in
+                    ForEach(DropAction.allCases, id: \.self) { action in
                         hoverIconButton(for: action)
                     }
                 }
@@ -580,7 +577,7 @@ struct IslandRootView: View {
                 Spacer(minLength: 0)
             }
 
-            ForEach(state.visibleDropActions, id: \.self) { action in
+            ForEach(DropAction.allCases, id: \.self) { action in
                 hoverIconButton(for: action)
             }
 
@@ -609,7 +606,7 @@ struct IslandRootView: View {
                     .onTapGesture { onFaceClick() }
                     .padding(.trailing, 4)
 
-                ForEach(state.visibleDropActions, id: \.self) { action in
+                ForEach(DropAction.allCases, id: \.self) { action in
                     hoverIconButton(for: action)
                 }
             }
@@ -627,15 +624,8 @@ struct IslandRootView: View {
 
     private func hoverIconButton(for action: DropAction) -> some View {
         let isFocused = model.hoveredAction == action
-        let isLocalActive = action == .local && state.localMode
         let showNudgeBadge = action == .chat && hasNudge
         let iconVisible = model.hoverIconsShown
-        let fillColor: Color = isLocalActive
-            ? IslandTheme.Colors.accentNudge.opacity(isFocused ? 0.34 : 0.22)
-            : (isFocused ? IslandTheme.Colors.hoverIconFill : .clear)
-        let glyphColor: Color = isLocalActive
-            ? IslandTheme.Colors.accentNudge
-            : (isFocused ? Color.white : IslandTheme.Colors.hoverIcon)
 
         return Button {
             onHoverActionChanged(nil)
@@ -643,7 +633,7 @@ struct IslandRootView: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: IslandTheme.Radius.button, style: .continuous)
-                    .fill(fillColor)
+                    .fill(isFocused ? IslandTheme.Colors.hoverIconFill : .clear)
                     .frame(width: IslandTheme.Size.hoverButton, height: IslandTheme.Size.hoverButton)
                     .overlay(
                         DropIcon(
@@ -651,7 +641,7 @@ struct IslandRootView: View {
                             size: IslandTheme.Size.hoverIconGlyph,
                             lineWidth: 1.5
                         )
-                        .foregroundStyle(glyphColor)
+                        .foregroundStyle(isFocused ? Color.white : IslandTheme.Colors.hoverIcon)
                         .shadow(color: Color.black.opacity(0.55), radius: 1.5, x: 0, y: 0.5)
                     )
 
@@ -674,7 +664,6 @@ struct IslandRootView: View {
             value: iconVisible
         )
         .animation(.easeOut(duration: 0.12), value: isFocused)
-        .animation(.easeOut(duration: 0.14), value: isLocalActive)
         .onHover { inside in
             if inside {
                 onHoverActionChanged(action)
@@ -686,10 +675,8 @@ struct IslandRootView: View {
 
     @ViewBuilder
     private func tooltipOverlay(for action: DropAction) -> some View {
-        let actions = state.visibleDropActions
-        let idx = CGFloat(actions.firstIndex(of: action) ?? 0)
-        let count = CGFloat(actions.count)
-        let tip = DropTooltipBadge(text: action.tooltipTitle(localMode: state.localMode, localLoading: state.isLocalLoading))
+        let idx = CGFloat(DropAction.allCases.firstIndex(of: action) ?? 0)
+        let tip = DropTooltipBadge(text: action.tooltipTitle)
 
         if layout.isVerticalEdge {
             let iconBlockTop = layout.dropOriginInPanel.y + layout.earRadius + 6 + (layout.hoverGrowsUp ? 0 : 34)
@@ -710,7 +697,7 @@ struct IslandRootView: View {
         } else if layout.isHardwareNotch {
             let bodyW = layout.dropWidth - layout.earRadius * 2
             let wingW = max(0, (bodyW - model.screen.notchWidth) * 0.5)
-            let iconsTotalW: CGFloat = count * IslandTheme.Size.hoverButton + max(0, count - 1) * 2
+            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
             let rightWingStart = layout.dropOriginInPanel.x + layout.earRadius + wingW + model.screen.notchWidth
             let iconsStart = rightWingStart + (wingW - iconsTotalW) * 0.5
             let buttonCenterX = iconsStart + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
@@ -721,7 +708,7 @@ struct IslandRootView: View {
                 )
                 .allowsHitTesting(false)
         } else {
-            let iconsTotalW: CGFloat = count * IslandTheme.Size.hoverButton + max(0, count - 1) * 2
+            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
             let rowTotalW: CGFloat = 32 + 4 + 2 + iconsTotalW
             let rowStart = layout.dropOriginInPanel.x + (layout.dropWidth - rowTotalW) * 0.5
             let buttonCenterX = rowStart + 38 + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5

@@ -107,15 +107,6 @@ enum Config {
         return UserDefaults.standard.object(forKey: "localMode") as? Bool ?? false
     }
 
-    @MainActor static var hasLocalModelsConfigured: Bool {
-        if localEnabled { return true }
-        if LocalServer.shared.textUp || LocalServer.shared.visionUp { return true }
-        let env = ProcessInfo.processInfo.environment
-        if env["FRIDAY_LOCAL"] != nil || env["FRIDAY_LOCAL_URL"] != nil || env["FRIDAY_LOCAL_MODEL"] != nil { return true }
-        let defaults = UserDefaults.standard
-        return ["localMode", "localModel", "localURL", "localVisionModel", "localVisionURL"].contains { defaults.object(forKey: $0) != nil }
-    }
-
     static var localURL: URL {
         let text = ProcessInfo.processInfo.environment["FRIDAY_LOCAL_URL"]
             ?? UserDefaults.standard.string(forKey: "localURL") ?? "http://127.0.0.1:8080/v1"
