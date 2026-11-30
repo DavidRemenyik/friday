@@ -50,7 +50,13 @@ enum Guide {
             When she clicks, the pointer glides there with a ring and her face riding along, in her eye colour, and pulses on the click; she works one step at a time \
             and looks at the screen after each step before the next. \
             Friday asks before sending messages, spending money, deleting things, changing account/security settings, \
-            or doing something irreversible.
+            or doing something irreversible. \
+            For a job with several steps, she offers to take over on a small card. After your yes she drives the mouse and keyboard \
+            while you watch, and your own input is held: press Esc or start talking to stop her, and if you move the mouse she waits \
+            until it rests. \
+            Ask her to show you where something is or how something works and she draws on the screen: rings, arrows, labels, notes \
+            and small 3D models, each tied to a spoken line. Every drawing is saved as a lesson; ask her to replay one. Drawing needs \
+            Friday's drawing engine installed on this Mac.
             """,
         "today": """
             Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \

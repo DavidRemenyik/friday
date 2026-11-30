@@ -97,8 +97,7 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
 }
 [data-ready] .header { opacity: 1; }
 .header > * { pointer-events: auto; }
-.logo { display: inline-flex; align-items: center; gap: .5rem; font-weight: 900; font-size: 1rem; line-height: .72; padding: .35rem 0; white-space: nowrap; }
-.logo-mark { width: 1.75rem; height: 1.75rem; margin-block: -.5rem; filter: drop-shadow(0 0 .3rem rgb(173 250 167 / .45)); }
+.logo { font-weight: 900; font-size: 1rem; line-height: .72; padding: .35rem 0; white-space: nowrap; }
 .header-right { display: flex; gap: 1.6rem; align-items: center; font-size: .875rem; font-weight: 700; line-height: .72; }
 .talk, .menu-toggle { position: relative; display: flex; align-items: center; gap: .2rem; padding: .45rem 0; white-space: nowrap; }
 .talk::after, .menu-toggle::after { content: ""; position: absolute; inset: -.6rem -.5rem; }

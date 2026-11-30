@@ -26,7 +26,7 @@ const footer = () => el(`
 
 const header = el(`
   <header class="header">
-    <a class="logo" href="${href("")}"><img class="logo-mark" src="/favicon.svg" alt="">Friday</a>
+    <a class="logo" href="${href("")}">Friday</a>
     <div class="header-right">
       <a class="talk" href="${href("contact/")}">Get Friday<i></i></a>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu">

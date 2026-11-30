@@ -1,4 +1,5 @@
 import AppKit
+import FridayUI
 import ApplicationServices
 import AVFoundation
 
@@ -33,6 +34,8 @@ final class Selftest {
         case "capture": passed = await Capture.selftest()
         case "capture-live": passed = await Capture.liveSelftest()
         case "writer": passed = await Writer.selftest()
+        case "lessons": passed = await Lessons.selftest()
+        case "lasso": passed = Lasso.selftest(shot: arguments.dropFirst().first)
         case "personal": passed = await Personal.selftest()
         case "extensive": passed = await Extensive.selftest()
         case "reminders": passed = await Proactive.selftest()
@@ -52,6 +55,10 @@ final class Selftest {
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
         case "steps": passed = await test.steps()
+        case "takeover": passed = await test.takeOver() && Agent.refusalSelftest()
+        case "aim": passed = await TakeOver.aimSelftest(images: Array(arguments.dropFirst()))
+        case "ask-screen": passed = await test.askScreen()
+        case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
         case "memory-write": passed = await test.memoryWrite()
@@ -114,6 +121,10 @@ final class Selftest {
             print("capture: nothing (the front window is excluded, private or unreadable)")
         }
         print("list_open: \(String(data: encodeJSON(Computer.shared.listOpen()), encoding: .utf8) ?? "")")
+        print("front: \(Computer.shared.front())")
+        if arguments.count >= 3, let x = Double(arguments[1]), let y = Double(arguments[2]) {
+            print("at \(Int(x)), \(Int(y)): \(Computer.shared.describeElement(at: CGPoint(x: x, y: y)))")
+        }
         await Permissions.shared.refresh()
         for kind in Permissions.Kind.allCases { print("\(kind.title): \(Permissions.shared[kind].rawValue)") }
         do {
@@ -471,9 +482,22 @@ final class Selftest {
         let marker = ProcessInfo.processInfo.environment["FRIDAY_MARKER"] ?? "FRIDAY-QA"
         guard await connect() else { return false }
         agent.say("Open TextEdit, make a new empty document, and type exactly \(marker) into it.")
-        guard await exchange(150) != nil else { return false }
-        print("MARKER=\(marker)")
-        return true
+        func documents() -> String {
+            let reader = Process(), output = Pipe()
+            reader.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            reader.arguments = ["-e", "tell application \"TextEdit\" to get text of every document"]
+            reader.standardOutput = output
+            reader.standardError = Pipe()
+            try? reader.run()
+            reader.waitUntilExit()
+            return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        }
+        let deadline = Date().addingTimeInterval(150)
+        var turns = 0
+        while !documents().contains(marker), deadline.timeIntervalSinceNow > 0, await exchange(deadline.timeIntervalSinceNow) != nil { turns += 1 }
+        let found = documents()
+        print("MARKER=\(marker); \(turns) turns; TextEdit documents read back: \(found.prefix(200).replacingOccurrences(of: "\n", with: " "))")
+        return found.contains(marker)
     }
 
     private func steps() async -> Bool {
@@ -542,6 +566,112 @@ final class Selftest {
         print("fixture events: \(log.joined(separator: ", "))")
         print("steps passed \(log.filter { $0.hasPrefix("event step") }.count - 1) of 5, wrong presses \(misses.count), \(seconds) s; secret word \(word) in her reply: \(replies.uppercased().contains(word)), finished: \(finished)")
         return cappedSize <= Tools.resultLimit + 400 && glided && replies.uppercased().contains(word) && finished && misses.count <= 1
+    }
+
+    private func drawAloud(_ request: String) async -> Bool {
+        InkOverlay.shared.invisible = true
+        guard await connect() else { return false }
+        let asked = Date()
+        agent.say(request)
+        func plain(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+        var reply = ""
+        let deadline = Date().addingTimeInterval(75)
+        while Date() < deadline {
+            let lines = Lessons.shared.heard
+            if !lines.isEmpty, lines.allSatisfy({ plain(reply).contains(plain($0)) }) { break }
+            guard let exchange = await exchange(deadline.timeIntervalSinceNow) else { break }
+            reply += " " + exchange.assistant
+            print(String(format: "turn ended %.1f s after asking", Date().timeIntervalSince(asked)))
+        }
+        let lines = Lessons.shared.heard
+        let kept = lines.filter { plain(reply).contains(plain($0)) }.count
+        let extra = Double(plain(reply).count) / Double(max(1, lines.map(plain).joined().count)) - 1
+        print("drawing lines: \(lines)\nshe said: \(reply.trimmingCharacters(in: .whitespaces))\nsaid as written: \(kept) of \(lines.count), words of her own: \(Int((extra * 100).rounded())) percent")
+        return !lines.isEmpty && kept == lines.count && extra <= 0.25
+    }
+
+    private func askScreen() async -> Bool {
+        guard await connect() else { return false }
+        agent.say("Read me the exact text of the smallest print you can find on my screen right now, word for word.")
+        var reply = ""
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline, TakeOver.looks == 0 || reply.isEmpty {
+            guard let exchange = await exchange(deadline.timeIntervalSinceNow) else { break }
+            reply += " " + exchange.assistant
+        }
+        print("handed to the chat model \(TakeOver.looks) time(s); she said: \(reply.prefix(300))")
+        return TakeOver.looks >= 1 && !reply.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func takeOver() async -> Bool {
+        let hand = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: false), echo = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: true)
+        let hers = InputHold.verdict(type: .leftMouseDown, own: true, key: 0, still: false), escape = InputHold.verdict(type: .keyDown, own: false, key: 53, still: true)
+        let letter = InputHold.verdict(type: .keyDown, own: false, key: 0, still: true), click = InputHold.verdict(type: .leftMouseDown, own: false, key: 0, still: true)
+        guard hand == (false, false, true), echo == (false, false, false), hers == (true, false, false), escape == (false, true, false),
+              letter == (false, false, false), click == (false, false, false) else {
+            print("the input hold decides wrongly")
+            return false
+        }
+
+        let drive = TakeOver.shared
+        let practice = PracticeDesk()
+        var acts: [String] = []
+        drive.desk = TakeOver.Desk(capture: { width, _ in practice.capture(maxWidth: width) },
+                                   act: { name, arguments in
+                                       let result = practice.act(name, arguments)
+                                       await MainActor.run { acts.append(name) }
+                                       return result
+                                   },
+                                   settle: {}, real: false)
+        defer { drive.desk = TakeOver.Desk() }
+
+        _ = drive.offer("Selftest: do nothing")
+        drive.answered(false)
+        let declined = await drive.start(spokenYes: false)
+        let unoffered = await drive.start(spokenYes: true)
+        print("declined: \(declined["error"] ?? "no error"); without an offer: \(unoffered["error"] ?? "no error"); actions \(acts.count)")
+        guard declined["error"] != nil, unoffered["error"] != nil, acts.isEmpty, !drive.driving else { return false }
+
+        drive.acted = { count in
+            if count == 1 { drive.tapMoved() }
+            if count == 2 { drive.userMoved() }
+        }
+        _ = drive.offer("A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step. Put the secret phrase in your summary.")
+        drive.answered(true)
+        let began = Date()
+        let driven = await drive.start(spokenYes: false)
+        let summary = (driven["summary"] as? String) ?? ""
+        print("practice desk: \(practice.passed) of 6 steps, wrong presses \(practice.wrong), \(drive.actions) actions, \(drive.zooms) zooms, \(Int(Date().timeIntervalSince(began))) s, mouse pauses \(drive.pauses); secret \(practice.secret) in the summary: \(summary.uppercased().contains(practice.secret)); finished: \(practice.finished)")
+        print("summary: \(summary)")
+        guard practice.finished, practice.wrong <= 1, summary.uppercased().contains(practice.secret), drive.pauses == 1 else { return false }
+
+        let endless = "Click the Start button, wait two seconds, and repeat that twenty times."
+        let second = PracticeDesk()
+        drive.desk.capture = { width, _ in second.capture(maxWidth: width) }
+        drive.desk.act = { name, arguments in second.act(name, arguments) }
+        var pressedAt = 0
+        drive.acted = { count in
+            if count == 1 {
+                pressedAt = count
+                drive.escapePressed()
+            }
+        }
+        _ = drive.offer(endless)
+        drive.answered(true)
+        let escaped = await drive.start(spokenYes: false)
+        print("escape: pressed after action \(pressedAt), stopped after action \(drive.actions): \(escaped["note"] ?? "")")
+        guard ((escaped["note"] as? String) ?? "").contains("you pressed Escape"), drive.actions <= pressedAt + 1, !drive.driving else { return false }
+
+        let third = PracticeDesk()
+        drive.desk.capture = { width, _ in third.capture(maxWidth: width) }
+        drive.desk.act = { name, arguments in third.act(name, arguments) }
+        drive.acted = { count in if count == 1 { drive.stop("you started talking") } }
+        _ = drive.offer(endless)
+        drive.answered(true)
+        let talked = await drive.start(spokenYes: false)
+        drive.acted = { _ in }
+        print("talking: stopped after action \(drive.actions): \(talked["note"] ?? "")")
+        return ((talked["note"] as? String) ?? "").contains("you started talking") && drive.actions <= 2 && !drive.driving
     }
 
     private func waitForButton(_ title: String, in pid: pid_t, seconds: Double) async -> CGPoint? {

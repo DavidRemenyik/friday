@@ -18,9 +18,10 @@ final class Onboarding {
         var learned: [String]?
     }
 
-    static let gestures = ["tap", "twice", "dictate", "hold", "wake", "stop", "appearance"]
+    static let gestures = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"]
 
     private let file: URL
+    private let ink: Bool
     private var progress: Progress
     private weak var state: AppState?
     private var signIn: () -> Void = {}
@@ -31,14 +32,15 @@ final class Onboarding {
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
 
-    private init(file: URL) {
+    private init(file: URL, ink: Bool = InkEngine.available) {
         self.file = file
+        self.ink = ink
         progress = (try? JSONDecoder().decode(Progress.self, from: Data(contentsOf: file))) ?? Progress()
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
     var practicing: Bool { isNeeded && state?.lessonNeedsField == true }
-    private var nextGesture: String? { Self.gestures.first { !(progress.learned ?? []).contains($0) } }
+    private var nextGesture: String? { Self.gestures.first { !(progress.learned ?? []).contains($0) && ($0 != "draw" || ink) } }
 
     func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool, endConversation: @escaping () -> Void) {
         bind(state)
@@ -77,7 +79,7 @@ final class Onboarding {
         let allowed = actions.allSatisfy { action in
             switch action {
             case .release, .cancel, .submit, .discard: return true
-            case .press: return lesson == "hold" || lesson == "stop"
+            case .press: return lesson == "hold" || lesson == "stop" || lesson == "circle" || lesson == "draw" || lesson == "drive"
             case .write: return lesson == "tap"
             case .edit: return lesson == "twice" || lesson == "dictate"
             case .record: return lesson == "dictate"
@@ -271,7 +273,7 @@ final class Onboarding {
         let file = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
         let state = AppState()
-        let onboarding = Onboarding(file: file)
+        let onboarding = Onboarding(file: file, ink: true)
         onboarding.bind(state)
         let field = AXUIElementCreateSystemWide()
         func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
@@ -310,9 +312,23 @@ final class Onboarding {
         talk()
         onboarding.noteGesture("stop")
         state.phase = .idle
+        guard state.onboardingLesson == "circle", onboarding.allows([.press]) else { return false }
+        onboarding.noteGesture("circle")
+        guard state.onboardingLesson == "draw", onboarding.allows([.press]), !onboarding.allows([.record]) else { return false }
+        onboarding.noteGesture("draw")
+        guard state.onboardingLesson == "drive", onboarding.allows([.press]) else { return false }
+        onboarding.noteGesture("drive")
         guard state.onboardingLesson == "appearance", !onboarding.allows([.press]) else { return false }
         onboarding.noteGesture("appearance")
-        let reloaded = Onboarding(file: file)
+        let plainFile = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: plainFile) }
+        let plain = Onboarding(file: plainFile, ink: false)
+        let plainState = AppState()
+        plain.bind(plainState)
+        plain.progress.learned = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle"]
+        plain.refresh(mic: .granted, screen: .granted, accessibility: .granted, project: "test-project")
+        guard plainState.onboardingLesson == "drive" else { return false }
+        let reloaded = Onboarding(file: file, ink: true)
         guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty, onboarding.allows([.press]),
               state.onboardingLesson == nil, state.onboardingCheer, state.showsOnboarding else { return false }
         reloaded.reset()

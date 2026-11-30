@@ -2,6 +2,20 @@ import AppKit
 import Foundation
 import FridayUI
 
+private let inkSample = """
+step(1); say("First I circle the thing and name it.");
+ring(240, 160, 150, 60, "Save");
+underline(520, 300, 180);
+ink([[700, 420], [560, 320]], {arrow: true});
+step(2); say("Then a badge, a highlight and a note.");
+num(820, 180, 1);
+highlight(240, 520, 360, 34);
+label(900, 420, "Name pill");
+write(900, 560, "A note from Friday");
+line([[120, 700], [420, 690]], {tone: "orange", size: 4});
+circle(160, 420, 46, {tone: "sky", size: 4});
+"""
+
 private struct DemoOptions {
     var fixedPhase: AgentPhase?
     var edge: DropEdge?
@@ -21,6 +35,11 @@ private struct DemoOptions {
     var nudge = false
     var micClosed = false
     var cursor = false
+    var ink: String?
+    var inkShot: String?
+    var inkShotAfter: TimeInterval?
+    var inkHidden = false
+    var takeOverCard: String?
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -32,7 +51,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || micClosed || cursor
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || micClosed || cursor || ink != nil || takeOverCard != nil
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -102,7 +121,7 @@ private struct DemoOptions {
             case "--onboarding":
                 opts.onboarding = true
             case "--lesson":
-                if let step = next, ["tap", "twice", "dictate", "hold", "wake", "stop", "appearance"].contains(step) {
+                if let step = next, ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"].contains(step) {
                     opts.lesson = step
                     i += 1
                 } else {
@@ -120,6 +139,24 @@ private struct DemoOptions {
                 opts.micClosed = true
             case "--cursor":
                 opts.cursor = true
+            case "--ink":
+                if let path = next, !path.hasPrefix("--"), let program = try? String(contentsOfFile: path, encoding: .utf8) {
+                    opts.ink = program
+                    i += 1
+                } else {
+                    opts.ink = inkSample
+                }
+            case "--ink-shot":
+                opts.inkShot = next
+                i += 1
+            case "--takeover-card":
+                opts.takeOverCard = next == "driving" ? "driving" : "ask"
+                if next == "driving" || next == "ask" { i += 1 }
+            case "--ink-hidden":
+                opts.inkHidden = true
+            case "--ink-shot-after":
+                opts.inkShotAfter = next.flatMap(Double.init)
+                i += 1
             case "--glass":
                 if let name = next, let style = GlassStyle(rawValue: name.lowercased()) {
                     opts.glassStyle = style
@@ -396,6 +433,41 @@ MainActor.assumeIsolated {
     if options.holdsStaticState {
         let phase = options.fixedPhase ?? (options.cursor ? .acting : .idle)
         applyFixedPhase(phase)
+        if let card = options.takeOverCard {
+            let goal = "Trim the clip to five seconds and export it in 720p."
+            if card == "driving" { TakeOverCard.shared.driving(goal) } else { TakeOverCard.shared.ask(goal) { print("DEMO_TAKEOVER \($0)"); fflush(stdout) } }
+        }
+        if let program = options.ink, let screen = NSScreen.main ?? NSScreen.screens.first {
+            let overlay = InkOverlay.shared
+            overlay.invisible = options.inkHidden
+            let shoot = { (delay: TimeInterval) in
+                guard let shot = options.inkShot else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    MainActor.assumeIsolated {
+                        overlay.snapshot(to: URL(fileURLWithPath: shot)) { saved in
+                            print("INK_SHOT \(saved)")
+                            fflush(stdout)
+                            exit(saved ? 0 : 1)
+                        }
+                    }
+                }
+            }
+            overlay.log = { text in
+                print("INK_LOG \(text)")
+                fflush(stdout)
+            }
+            overlay.finished = { errors in
+                print("INK_DONE errors=\(errors)")
+                fflush(stdout)
+                if options.inkShotAfter == nil { shoot(0.5) }
+            }
+            if overlay.begin(on: screen) {
+                overlay.feed(program, done: true)
+                if let delay = options.inkShotAfter { shoot(delay) }
+            } else if options.inkShot != nil {
+                exit(3)
+            }
+        }
         if options.cursor {
             let bounds = NSScreen.screens.first?.frame ?? .zero
             Thread.detachNewThread {

@@ -5,11 +5,11 @@ enum Tools {
         let list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
             + Extensive.toolDeclarations + Proactive.toolDeclarations + Connections.shared.declarations()
         guard live else { return list + chatOnly }
-        return (list + liveOnly).map { $0.merging(["behavior": "BLOCKING"]) { $1 } }
+        return (list + liveOnly).map { $0.merging(["behavior": ($0["name"] as? String) == "draw" ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
     static let showsScreen: Set<String> = [
-        "look_at_screen", "click", "type_text", "press_keys", "scroll", "show_screen",
+        "look_at_screen", "click", "type_text", "press_keys", "scroll", "show_screen", "start_takeover",
     ]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
@@ -28,6 +28,11 @@ enum Tools {
         case "look_at_screen": return "Looking at the screen"
         case "ignore_audio": return "Ignoring background sound"
         case "run_shell": return "Running a command"
+        case "draw": return "Drawing on your screen"
+        case "offer_takeover", "take_over": return "Asking to take over"
+        case "start_takeover": return "Driving"
+        case "ask_screen": return "Reading the screen"
+        case "replay_lesson": return "Replaying a lesson"
         case "remember", "update_core_memory": return "Saving to memory"
         case "recall": return "Checking memory"
         case Guide.name: return "Checking Friday's guide"
@@ -87,6 +92,12 @@ enum Tools {
         case "switch_tab": return await input { computer.switchTab(text("id")) }
         case "show_screen": return Screen.show(Int(number("screen")))
         case "run_shell": return await offMain { computer.shell(text("command")) }
+        case "draw": return await Lessons.shared.draw(request: text("request"), speak: true)
+        case "offer_takeover": return await TakeOver.shared.offer(text("goal"))
+        case "start_takeover": return await TakeOver.shared.start(spokenYes: true)
+        case "take_over": return await TakeOver.shared.offerAndWait(text("goal"))
+        case "ask_screen": return await TakeOver.look(text("question"))
+        case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")
             let added = Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text("text"))
@@ -109,8 +120,9 @@ enum Tools {
     }
 
     private static func input(_ work: @escaping () -> JSON) async -> JSON {
-        let result = await offMain(work)
+        var result = await offMain(work)
         await Screen.settle()
+        if result["error"] == nil { result["front"] = await offMain { ["front": Computer.shared.front()] }["front"] }
         return result
     }
 
@@ -129,15 +141,20 @@ enum Tools {
     private static let shared: [JSON] = [
         declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
                     ["text": string("Text to type")], required: ["text"]),
-        declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it.",
+        declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
                     ["keys": string("Key combination")], required: ["keys"]),
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
+        declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: rings, arrows, name pills and notes on what is there, or a 3D model of any object or mechanism they ask for, built from boxes, cylinders, spheres and capsules with moving parts. Use it for show me, where is, how does this work, and make or show it in 3D. It looks at the screen itself, starts drawing at once and sends its lines one at a time in say. After calling it stay silent until a line arrives, then speak exactly that line and nothing else.",
+                    ["request": string("What to show or explain, in the user's words")], required: ["request"]),
+        declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
         declaration("recall", "Search long-term memory for facts, preferences and saved procedures.", ["query": string("What to look for")], required: ["query"]),
         declaration("remember", "Save something lasting to long-term memory.",
                     ["text": string("One self-contained sentence"), "kind": string("fact, preference or procedure")], required: ["text"]),
     ]
 
     private static let chatOnly: [JSON] = [
+        declaration("take_over", "Do a job with several steps on the user's screen for them. A card asks the user first; after their yes a driver works the mouse and keyboard and reports back.",
+                    ["goal": string("The whole job in the user's words, with every detail they gave")], required: ["goal"]),
         declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
         declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
         declaration("list_tabs", "List every Google Chrome tab with its id, title and address."),
@@ -147,12 +164,17 @@ enum Tools {
     ]
 
     private static let liveOnly: [JSON] = [
+        declaration("offer_takeover", "Offer to do a job with several steps on screen for the user. Shows a card asking them. Does nothing else.",
+                    ["goal": string("The whole job in the user's words, with every detail they gave")], required: ["goal"]),
+        declaration("start_takeover", "Start the job you offered, only after the user said yes. A driver then works the mouse and keyboard until it is done or stopped, and the result comes back here."),
+        declaration("ask_screen", "Have the screen read carefully for you when the answer needs exact text, small print, a table, code or a long page. Returns the answer to say.",
+                    ["question": string("The user's question, complete")], required: ["question"]),
         declaration("update_core_memory", "Rewrite your core memory, the short notes about the user that are always in your instructions. Pass the complete new content.",
                     ["content": string("Full new core memory, short bullet lines")], required: ["content"]),
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
         declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
-        declaration("click", "Click a point on the latest screenshot. The pointer glides there visibly first. Coordinates are 0-1000: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point.",
-                    ["x": coordinate("0-1000 from left"), "y": coordinate("0-1000 from top"), "right": boolean("Right click"), "double": boolean("Double click")],
+        declaration("click", "Click a point on the latest screenshot. The pointer glides there visibly first. Coordinates are 0-1000: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point and its app, and in front the app and element that have focus afterwards.",
+                    ["x": coordinate("0-1000 from left"), "y": coordinate("0-1000 from top"), "right": boolean("Right click"), "double": boolean("Double click: opens a file or app icon in a Finder window or on the desktop")],
                     required: ["x", "y"]),
         declaration("scroll", "Scroll with the mouse wheel over a point on the latest screenshot: only the list, page or pane under that point scrolls, so aim at the thing to scroll (for \"here\", aim at the pointer). The result names what was under the point. Pass pages for a distance or to for an end.",
                     ["x": coordinate("0-1000 from left"), "y": coordinate("0-1000 from top"),

@@ -355,12 +355,12 @@ extension Writer {
             gesture("tap in field", [[], [], [], [.write(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.tick(0.34), $0.tick(0.36)] },
             gesture("double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.15), $0.release(0.2)] },
             gesture("hold in field", [[], [.press], [.release(true)]]) { [$0.press(.field(probe), 0), $0.tick(0.41), $0.release(1)] },
-            gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
+            gesture("chord", [[.press], [.cancel], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },
-            gesture("tap without field", [[], []]) { [$0.press(.voice, 0), $0.release(0.05)] },
+            gesture("tap without field", [[.press], [.cancel]]) { [$0.press(.voice, 0), $0.release(0.05)] },
             gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
-            gesture("voice hold", [[], [.press], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
-            gesture("slow chord", [[], [], [], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
+            gesture("voice hold", [[.press], [], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
+            gesture("slow chord", [[.press], [], [.cancel], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
         ].allSatisfy { $0 }
 
         func until(_ condition: () -> Bool) async -> Bool {

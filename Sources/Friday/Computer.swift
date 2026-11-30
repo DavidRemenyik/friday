@@ -85,6 +85,30 @@ final class Computer: @unchecked Sendable {
         return ["ok": true, "clicked": target, "at_screen": Screen.number(of: point) ?? 1]
     }
 
+    func move(x: Double, y: Double) -> JSON {
+        glide(to: screenPoint(x: x, y: y), source: CGEventSource(stateID: .hidSystemState))
+        return ["ok": true]
+    }
+
+    func drag(fromX: Double, fromY: Double, toX: Double, toY: Double) -> JSON {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let start = screenPoint(x: fromX, y: fromY), end = screenPoint(x: toX, y: toY)
+        let post = { (type: CGEventType, point: CGPoint) in
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        glide(to: start, source: source)
+        post(.leftMouseDown, start)
+        usleep(120_000)
+        for step in 1...24 {
+            let t = Double(step) / 24
+            post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+            usleep(12_000)
+        }
+        usleep(80_000)
+        post(.leftMouseUp, end)
+        return ["ok": true]
+    }
+
     func scroll(x: Double, y: Double, pages: Double, to edge: String, horizontal: Bool) -> JSON {
         let source = CGEventSource(stateID: .hidSystemState)
         let point = screenPoint(x: x, y: y)
@@ -116,7 +140,7 @@ final class Computer: @unchecked Sendable {
         return ["ok": true, "at_screen": Screen.number(of: point) ?? 1, "scrolled_over": describeElement(at: point)]
     }
 
-    private func describeElement(at point: CGPoint) -> String {
+    func describeElement(at point: CGPoint) -> String {
         var found: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               var element = found else { return "unknown" }
@@ -131,7 +155,14 @@ final class Computer: @unchecked Sendable {
             guard label.isEmpty, let parent = attribute(element, kAXParentAttribute) else { break }
             element = parent as! AXUIElement
         }
-        return label.isEmpty ? role : "\(role) \"\(label.prefix(60))\""
+        let owner = NSRunningApplication(processIdentifier: pid)?.localizedName.map { " in \($0)" } ?? ""
+        return (label.isEmpty ? role : "\(role) \"\(label.prefix(60))\"") + owner
+    }
+
+    func front() -> String {
+        let app = focusedApp()?.localizedName ?? "unknown"
+        let field = focusedField()
+        return field == "no focused field" ? app : "\(app), focus on \(field.components(separatedBy: " now ending").first ?? field)"
     }
 
     func listOpen() -> JSON {
@@ -274,7 +305,13 @@ final class Computer: @unchecked Sendable {
         }
         usleep(80_000)
         var result = keyboardResult()
-        result["typed_into"] = focusedField()
+        let empty = " now ending \"\""
+        var field = focusedField()
+        for _ in 0..<5 where field.hasSuffix(empty) && text.contains(where: { !$0.isNewline }) {
+            usleep(120_000)
+            field = focusedField()
+        }
+        result["typed_into"] = field.hasSuffix(empty) ? String(field.dropLast(empty.count)) + ", which does not report its text: look at the screen" : field
         return result
     }
 

@@ -464,6 +464,7 @@ public final class IslandController {
                 self?.openCompose(animated: true, focus: true)
             },
             onHoverActionChanged: { [weak self] action in
+                if action != nil { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
                 self?.handleHoveredActionChanged(action)
             },
             onCloseCompose: { [weak self] in
@@ -1125,6 +1126,7 @@ public final class IslandController {
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         canvasShrinkTimer?.invalidate()
         canvasShrinkTimer = nil
 

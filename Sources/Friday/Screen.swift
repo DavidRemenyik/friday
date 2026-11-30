@@ -28,6 +28,7 @@ enum Screen {
     }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6) async throws -> Data {
+        if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"], let picture = try? Data(contentsOf: URL(fileURLWithPath: file)) { return picture }
         guard hasPermission else { throw FridayError("Screen Recording is not granted") }
         return try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality) } }
     }
