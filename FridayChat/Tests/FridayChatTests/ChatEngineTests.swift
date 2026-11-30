@@ -101,7 +101,7 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     let tools = call.body["tools"] as? [[String: Any]] ?? []
     #expect(tools.first?["googleSearch"] != nil)
     let declared = (tools.last?["functionDeclarations"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
-    #expect(declared == ["create_image"])
+    #expect(declared == ["create_image", "ask_question"])
 }
 
 @MainActor
@@ -290,3 +290,182 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     #expect(annotations[3].sectionImages.map(\.site) == ["archdaily.com"])
     #expect(annotations[4].pillSources.map(\.site) == ["archdaily.com", "swift.org"])
 }
+
+@Test func chatQuestionAndAgentEventCodableRoundTrip() throws {
+    let snakeJSON = Data("""
+    {
+      "id": "evt-1",
+      "kind": "agent_question",
+      "agent": "omo",
+      "session_id": "sess-42",
+      "session_title": "FRIDAY",
+      "cwd": "/tmp/friday",
+      "surface": "ios",
+      "preview": "Pick a storage format",
+      "summary": "Need your call on storage",
+      "created_at": 1700000000,
+      "questions": [
+        {
+          "id": "q1",
+          "header": "Storage",
+          "question": "Which format?",
+          "multi_select": true,
+          "options": [
+            { "label": "JSON" },
+            { "label": "SQLite", "description": "Faster indexing" }
+          ]
+        }
+      ]
+    }
+    """.utf8)
+
+    let decoded = try JSONDecoder().decode(AgentEventItem.self, from: snakeJSON)
+    #expect(decoded.id == "evt-1")
+    #expect(decoded.sessionId == "sess-42")
+    #expect(decoded.sessionTitle == "FRIDAY")
+    #expect(decoded.createdAt == 1_700_000_000)
+    #expect(decoded.questions.count == 1)
+    #expect(decoded.questions[0].multiSelect == true)
+    #expect(decoded.questions[0].options == [
+        ChatQuestionOption(label: "JSON", description: ""),
+        ChatQuestionOption(label: "SQLite", description: "Faster indexing"),
+    ])
+
+    let reencoded = try JSONEncoder().encode(decoded)
+    let roundTripped = try JSONDecoder().decode(AgentEventItem.self, from: reencoded)
+    #expect(roundTripped == decoded)
+}
+
+@MainActor
+@Test func askQuestionResolvesWhenAnswered() async throws {
+    let turns = ScriptedTurns([
+        [chunk([[
+            "functionCall": [
+                "name": "ask_question",
+                "args": [
+                    "title": "Rollout",
+                    "questions": [[
+                        "id": "mode",
+                        "header": "Mode",
+                        "question": "How should we ship?",
+                        "multi_select": false,
+                        "options": [
+                            ["label": "Now", "description": "Ship immediately"],
+                            ["label": "Later"],
+                        ],
+                    ]],
+                ],
+            ],
+        ]])],
+        [chunk([["text": "Shipping now."]])],
+    ])
+    let chatEngine = engine(turns, mode: .fast)
+    var presented: PendingChatQuestion?
+    chatEngine.onQuestionPresented = { pending in
+        presented = pending
+        Task { @MainActor in
+            chatEngine.submitQuestionAnswer(
+                ["mode": ChatQuestionAnswer(selected: ["Now"], text: "go ahead")],
+                text: "go ahead"
+            )
+        }
+    }
+
+    chatEngine.send("Ship it")
+    try await settle(chatEngine)
+
+    #expect(presented?.title == "Rollout")
+    #expect(presented?.questions.first?.id == "mode")
+    #expect(chatEngine.pendingQuestion == nil)
+    #expect(chatEngine.chat.messages.last?.text == "Shipping now.")
+
+    let secondCall = try #require(turns.calls.dropFirst().first)
+    let contents = secondCall.body["contents"] as? [[String: Any]] ?? []
+    let lastParts = contents.last?["parts"] as? [[String: Any]] ?? []
+    let fnResponse = lastParts.first?["functionResponse"] as? [String: Any]
+    let response = fnResponse?["response"] as? [String: Any]
+    #expect(fnResponse?["name"] as? String == "ask_question")
+    #expect(response?["status"] as? String == "answered")
+    #expect(response?["text"] as? String == "go ahead")
+    let answers = response?["answers"] as? [String: [String: Any]]
+    #expect(answers?["mode"]?["selected"] as? [String] == ["Now"])
+}
+
+@MainActor
+@Test func askQuestionCancelsCleanlyOnCancelAndStop() async throws {
+    let cancelTurns = ScriptedTurns([
+        [chunk([[
+            "functionCall": [
+                "name": "ask_question",
+                "args": [
+                    "questions": [[
+                        "id": "q1",
+                        "question": "Continue?",
+                        "options": [["label": "Yes"]],
+                    ]],
+                ],
+            ],
+        ]])],
+        [chunk([["text": "Okay, skipped."]])],
+    ])
+    let cancelEngine = engine(cancelTurns, mode: .fast)
+    cancelEngine.onQuestionPresented = { _ in
+        Task { @MainActor in cancelEngine.cancelQuestion() }
+    }
+    cancelEngine.send("Ask me")
+    try await settle(cancelEngine)
+    #expect(cancelEngine.pendingQuestion == nil)
+    #expect(cancelEngine.chat.messages.last?.text == "Okay, skipped.")
+    let cancelParts = (cancelTurns.calls[1].body["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]]
+    let cancelResp = (cancelParts?.first?["functionResponse"] as? [String: Any])?["response"] as? [String: Any]
+    #expect(cancelResp?["status"] as? String == "cancelled")
+
+    let stopTurns = ScriptedTurns([
+        [chunk([[
+            "functionCall": [
+                "name": "ask_question",
+                "args": [
+                    "questions": [[
+                        "id": "q1",
+                        "question": "Continue?",
+                        "options": [["label": "Yes"]],
+                    ]],
+                ],
+            ],
+        ]])],
+    ])
+    let stopEngine = engine(stopTurns, mode: .fast)
+    stopEngine.onQuestionPresented = { _ in
+        Task { @MainActor in stopEngine.stop() }
+    }
+    stopEngine.send("Ask and stop")
+    try await settle(stopEngine)
+    #expect(stopEngine.pendingQuestion == nil)
+    #expect(!stopEngine.replying)
+}
+
+@Test func facePreferencesRoundTripAndLastWriteWins() throws {
+    let suite = "friday.test.face.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let initial = FaceSettings.current(defaults: defaults)
+    #expect(initial.avatar == .classic)
+    #expect(initial.color == .white)
+    #expect(initial.mood == .happy)
+    #expect(initial.updated == 0)
+
+    let saved = FaceSettings.recordLocalChange(avatar: .sparkle, color: .lavender, mood: .playful, now: 100, defaults: defaults)
+    let encoded = try JSONEncoder().encode(saved)
+    let decoded = try JSONDecoder().decode(FacePreferences.self, from: encoded)
+    #expect(decoded == saved)
+
+    let older = FacePreferences(avatar: .pixel, color: .amber, mood: .calm, updated: 50)
+    #expect(FaceSettings.applyRemote(older, defaults: defaults) == false)
+    #expect(FaceSettings.current(defaults: defaults) == saved)
+
+    let newer = FacePreferences(avatar: .glow, color: .sky, mood: .sassy, updated: 200)
+    #expect(FaceSettings.applyRemote(newer, defaults: defaults) == true)
+    #expect(FaceSettings.current(defaults: defaults) == newer)
+}
+

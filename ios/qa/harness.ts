@@ -30,12 +30,43 @@ const upstream = Bun.serve<{ inputs: number }>({
     const called = (last.parts ?? []).some((part: any) => part.functionResponse);
     return new Response(new ReadableStream({
       async start(controller) {
-        if (!called && asked.includes("on my mac")) {
+        if (!called && asked.includes("question")) {
+          controller.enqueue(sse({
+            candidates: [{
+              content: {
+                role: "model",
+                parts: [{
+                  functionCall: {
+                    name: "ask_question",
+                    args: {
+                      title: "Quick preference",
+                      questions: [{
+                        id: "approach",
+                        header: "Approach",
+                        question: "How should we roll out the change?",
+                        multi_select: false,
+                        options: [
+                          { label: "Ship now", description: "Deploy directly to TestFlight" },
+                          { label: "Stage first", description: "Run one more simulator pass first" },
+                        ],
+                      }],
+                    },
+                  },
+                }],
+              },
+            }],
+          }));
+        } else if (!called && asked.includes("on my mac")) {
           controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "friday_mac_task", args: { text: "Open the ferry timetable" } } }] } }] }));
         } else if (!called && asked.includes("today")) {
           controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "friday_today", args: {} } }] } }] }));
         } else {
-          const text = asked.includes("short") ? "Short answer: **yes**." : asked.includes("long") ? long : answer;
+          const questionReply = (last.parts ?? []).find((part: any) => part.functionResponse?.name === "ask_question")?.functionResponse?.response;
+          const text = questionReply
+            ? (questionReply.status === "cancelled"
+              ? "Okay, skipped the question."
+              : `Got it — recorded your answer: ${JSON.stringify(questionReply.answers ?? {})}${questionReply.text ? ` (${questionReply.text})` : ""}.`)
+            : asked.includes("short") ? "Short answer: **yes**." : asked.includes("long") ? long : answer;
           for (let at = 0; at < text.length; at += 24) {
             controller.enqueue(sse({ candidates: [{ content: { role: "model", parts: [{ text: text.slice(at, at + 24) }] } }] }));
             await Bun.sleep(Number(process.env.CHUNK_MS ?? 25));
@@ -77,15 +108,58 @@ const jwksURL = new URL("/jwks", upstream.url);
 const invites = new MemoryInvites();
 invites.approvals.add("qa@example.com");
 const firebase = { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId };
+const pushTokens: unknown[] = [];
+const agentEvents = new Map<string, Record<string, unknown>>();
+if (process.env.SEED_AGENT_EVENT === "1") {
+  agentEvents.set("qa-agent-q1", {
+    id: "qa-agent-q1",
+    kind: "agent_question",
+    agent: "omo",
+    sessionId: "sess-qa-1",
+    sessionTitle: "FRIDAY",
+    cwd: "/Users/kristianvastveit/projects/FRIDAY",
+    surface: "ios",
+    preview: "Which caching strategy should we use for offline chats?",
+    summary: "The agent paused before editing ChatStore and wants your call on offline persistence.",
+    questions: [{
+      id: "cache",
+      header: "Storage",
+      question: "Which caching strategy should we use for offline chats?",
+      multiSelect: false,
+      options: [
+        { label: "SQLite WAL", description: "Fast incremental queries and atomic writes" },
+        { label: "JSON per chat", description: "Simple files, easy to inspect and sync" },
+      ],
+    }],
+    createdAt: now,
+  });
+}
+
+const gw = gateway({
+  firebase, jwksURL, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 3, budget: 3_000_000,
+  limits: { invite: 5, email: 5, emailCaller: 20 }, apiKey: "test-value",
+  liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
+  upstream: Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
+    { preconnect: fetch.preconnect }),
+});
 Bun.serve({
   hostname: "127.0.0.1", port: port + 1, idleTimeout: 120,
-  ...gateway({
-    firebase, jwksURL, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 3, budget: 3_000_000,
-    limits: { invite: 5, email: 5, emailCaller: 20 }, apiKey: "test-value",
-    liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
-    upstream: Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
-      { preconnect: fetch.preconnect }),
-  }),
+  websocket: gw.websocket,
+  async fetch(request, server) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/v1/push/register" && request.method === "POST") {
+      const body = await request.json();
+      pushTokens.push(body);
+      console.log("push register", JSON.stringify(body));
+      return Response.json({ ok: true });
+    }
+    if (pathname === "/v1/push/send" && request.method === "POST") {
+      const body = await request.json();
+      console.log("push send", JSON.stringify(body));
+      return Response.json({ ok: true, sent: pushTokens.length });
+    }
+    return gw.fetch(request, server);
+  },
 });
 const base = `http://127.0.0.1:${port + 2}`;
 const kms = await localKMS();
@@ -94,7 +168,36 @@ const service = contextService({
   base, firebase, verify: firebaseVerifier(projectId, jwksURL), invites, owners: new Set(), vault: new MemoryVault(),
   grants: new MemoryGrants(), clients: new MemoryClients(), kms, attest: attestor.attest, tls: () => "",
 });
-Bun.serve({ hostname: "127.0.0.1", port: port + 2, idleTimeout: 120, fetch: service.fetch });
+Bun.serve({
+  hostname: "127.0.0.1", port: port + 2, idleTimeout: 120,
+  async fetch(request) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/v1/context/events" && request.method === "GET") {
+      return Response.json({ events: Array.from(agentEvents.values()) });
+    }
+    if (pathname === "/v1/context/events" && request.method === "POST") {
+      const event = await request.json() as Record<string, unknown>;
+      const id = String(event.id ?? crypto.randomUUID());
+      agentEvents.set(id, { ...event, id });
+      return Response.json({ ok: true, id });
+    }
+    const replyMatch = pathname.match(/^\/v1\/context\/events\/([^/]+)\/reply$/);
+    if (replyMatch && request.method === "POST") {
+      const id = decodeURIComponent(replyMatch[1]);
+      const reply = await request.json();
+      console.log("agent event reply", id, JSON.stringify(reply));
+      agentEvents.delete(id);
+      return Response.json({ ok: true });
+    }
+    const itemMatch = pathname.match(/^\/v1\/context\/events\/([^/]+)$/);
+    if (itemMatch && request.method === "DELETE") {
+      const id = decodeURIComponent(itemMatch[1]);
+      agentEvents.delete(id);
+      return Response.json({ ok: true });
+    }
+    return service.fetch(request);
+  },
+});
 
 const call = (method: string, path: string, body?: unknown) => fetch(base + path, {
   method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },

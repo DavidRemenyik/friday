@@ -133,6 +133,20 @@ public struct ContextClient: Sendable {
         _ = try await checked("task", method: "POST", body: JSONSerialization.data(withJSONObject: ["text": text]))
     }
 
+    public func preferences() async throws -> FacePreferences? {
+        let (data, response) = try await send("preferences")
+        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
+        if let error = failure(data, response, "Friday's context") { throw error }
+        return try JSONDecoder().decode(FacePreferences.self, from: data)
+    }
+
+    public func savePreferences(_ preferences: FacePreferences) async throws -> FacePreferences {
+        struct Reply: Decodable { let preferences: FacePreferences }
+        let body = try JSONEncoder().encode(preferences)
+        let data = try await checked("preferences", method: "PUT", body: body)
+        return try JSONDecoder().decode(Reply.self, from: data).preferences
+    }
+
     public func tools() async throws -> [[String: Any]] {
         let reply = try JSONSerialization.jsonObject(with: try await checked("tool")) as? [String: Any]
         return reply?["tools"] as? [[String: Any]] ?? []
@@ -141,6 +155,63 @@ public struct ContextClient: Sendable {
     public func tool(_ name: String, _ arguments: [String: String] = [:]) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: ["name": name, "arguments": arguments])
         return try JSONSerialization.jsonObject(with: try await checked("tool", method: "POST", body: body)) as? [String: Any] ?? [:]
+    }
+
+    public func events() async throws -> [AgentEventItem] {
+        let data = try await checked("events")
+        struct Reply: Decodable { let events: [AgentEventItem] }
+        if let wrapped = try? JSONDecoder().decode(Reply.self, from: data) {
+            return wrapped.events
+        }
+        return try JSONDecoder().decode([AgentEventItem].self, from: data)
+    }
+
+    public func postEvent(_ event: AgentEventItem) async throws {
+        _ = try await checked("events", method: "POST", body: try JSONEncoder().encode(event))
+    }
+
+    public func deleteEvent(_ id: String) async throws {
+        _ = try await checked("events/\(id)", method: "DELETE")
+    }
+
+    public func replyToEvent(_ id: String, mode: String, answers: [String: ChatQuestionAnswer], text: String) async throws {
+        struct Payload: Encodable {
+            let mode: String
+            let answers: [String: ChatQuestionAnswer]
+            let text: String
+        }
+        let body = try JSONEncoder().encode(Payload(mode: mode, answers: answers, text: text))
+        _ = try await checked("events/\(id)/reply", method: "POST", body: body)
+    }
+
+    public func registerPush(token: String, environment: String, deviceID: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "token": token,
+            "environment": environment,
+            "deviceId": deviceID,
+        ])
+        let request = try await account.request(account.gatewayURL, "push/register", method: "POST", body: body)
+        let (data, response) = try await session.data(for: request)
+        if let error = failure(data, response, "Friday") { throw error }
+    }
+
+    public func sendPush(
+        title: String,
+        body: String,
+        eventID: String?,
+        kind: String?,
+        agent: String?,
+        sessionID: String?
+    ) async throws {
+        var payload: [String: Any] = ["title": title, "body": body]
+        if let eventID { payload["eventId"] = eventID }
+        if let kind { payload["kind"] = kind }
+        if let agent { payload["agent"] = agent }
+        if let sessionID { payload["sessionId"] = sessionID }
+        let dataBody = try JSONSerialization.data(withJSONObject: payload)
+        let request = try await account.request(account.gatewayURL, "push/send", method: "POST", body: dataBody)
+        let (data, response) = try await session.data(for: request)
+        if let error = failure(data, response, "Friday") { throw error }
     }
 
     private static func decode(_ data: Data, id: String) throws -> Chat {
@@ -232,6 +303,19 @@ public final class ContextTools: ChatTools {
                     "required": ["text"],
                 ],
             ])
+            cached.append([
+                "name": "friday_agent_reply",
+                "description": "Send the user's answer or follow-up instruction back to a waiting coding agent session on the Mac.",
+                "parameters": [
+                    "type": "OBJECT",
+                    "properties": [
+                        "event_id": ["type": "STRING", "description": "The agent event id to reply to"],
+                        "text": ["type": "STRING", "description": "Free-text answer or follow-up instruction"],
+                        "answers_json": ["type": "STRING", "description": "Optional JSON object mapping question id to {selected: string[], text: string}"],
+                    ],
+                    "required": ["event_id"],
+                ],
+            ])
         }
         return cached
     }
@@ -246,6 +330,7 @@ public final class ContextTools: ChatTools {
         case "friday_snapshots": "Looking at what you did on the Mac"
         case "friday_chronicle": "Reading your days"
         case "friday_mac_task": "Sending to your Mac"
+        case "friday_agent_reply": "Replying to agent on your Mac"
         default: "Working"
         }
     }
@@ -255,6 +340,17 @@ public final class ContextTools: ChatTools {
             if name == "friday_mac_task" {
                 try await context.task(arguments["text"] as? String ?? "")
                 return ["status": "ok", "message": "Sent to the Mac. It runs once the user approves it there, unless they allowed automatic runs."]
+            }
+            if name == "friday_agent_reply" {
+                let eventID = (arguments["event_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !eventID.isEmpty else { return ["status": "error", "message": "Missing event_id"] }
+                let text = arguments["text"] as? String ?? ""
+                var answers: [String: ChatQuestionAnswer] = [:]
+                if let raw = arguments["answers_json"] as? String, !raw.isEmpty, let data = raw.data(using: .utf8) {
+                    answers = (try? JSONDecoder().decode([String: ChatQuestionAnswer].self, from: data)) ?? [:]
+                }
+                try await context.replyToEvent(eventID, mode: "ask_friday", answers: answers, text: text)
+                return ["status": "ok", "message": "Sent your reply to the agent session on your Mac."]
             }
             return try await context.tool(name, arguments.mapValues { "\($0)" })
         } catch {

@@ -72,14 +72,17 @@ public final class ChatEngine: ObservableObject {
     @Published public private(set) var chat = Chat()
     @Published public private(set) var replying = false
     @Published public private(set) var action = ""
+    @Published public private(set) var pendingQuestion: PendingChatQuestion?
     @Published public var failure: String?
     @Published public var mode: ChatMode = ChatMode(rawValue: UserDefaults.standard.string(forKey: "chatMode") ?? "") ?? .thinking {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "chatMode") }
     }
+    public var onQuestionPresented: ((PendingChatQuestion) -> Void)?
 
     static let imageModel = "gemini-3.1-flash-image"
     static let searching = "Searching the web"
     static let creatingImage = "Creating image"
+    static let askingQuestion = "Waiting for your answer"
     static let formats = """
     When it helps the answer, you may use a diagram in a ```mermaid block, math as $$...$$ or \\( ... \\), \
     or a chart as a ```chart block holding JSON like {"type":"bar|line|pie","title":"...","x":["..."],\
@@ -94,6 +97,47 @@ public final class ChatEngine: ObservableObject {
             "required": ["prompt"],
         ],
     ]
+    static let askQuestion: [String: Any] = [
+        "name": "ask_question",
+        "description": "Ask the user 1 to 4 concise structured questions with clickable options (single or multi-select) plus free-text answer. Pauses until the user answers.",
+        "parameters": [
+            "type": "OBJECT",
+            "properties": [
+                "title": ["type": "STRING", "description": "Optional short heading shown above the questions"],
+                "questions": [
+                    "type": "ARRAY",
+                    "description": "1 to 4 structured questions to present to the user",
+                    "items": [
+                        "type": "OBJECT",
+                        "properties": [
+                            "id": ["type": "STRING", "description": "Stable identifier for this question"],
+                            "header": ["type": "STRING", "description": "Short tab label (1-2 words)"],
+                            "question": ["type": "STRING", "description": "The question text"],
+                            "multi_select": ["type": "BOOLEAN", "description": "Allow selecting multiple options"],
+                            "options": [
+                                "type": "ARRAY",
+                                "items": [
+                                    "type": "OBJECT",
+                                    "properties": [
+                                        "label": ["type": "STRING", "description": "Short option label"],
+                                        "description": ["type": "STRING", "description": "Optional option explanation"],
+                                    ],
+                                    "required": ["label"],
+                                ],
+                            ],
+                        ],
+                        "required": ["id", "question", "options"],
+                    ],
+                ],
+            ],
+            "required": ["questions"],
+        ],
+    ]
+
+    private enum QuestionResolution {
+        case answered([String: ChatQuestionAnswer], String)
+        case cancelled
+    }
 
     private let turns: TurnTransport
     private let remote: () -> ContextClient?
@@ -103,6 +147,7 @@ public final class ChatEngine: ObservableObject {
     private let previews: PreviewClient?
     private var store: ChatStore
     private var work: Task<Void, Never>?
+    private var questionContinuation: CheckedContinuation<QuestionResolution, Never>?
     public private(set) var replyID: String?
     private var pending = ""
     private var pendingThought = ""
@@ -213,16 +258,34 @@ public final class ChatEngine: ObservableObject {
 
     public func stop() {
         queued = false
+        cancelQuestion()
         work?.cancel()
     }
 
     public func newChat() {
         failure = nil
+        cancelQuestion()
         if replying {
             fresh = true
             stop()
         } else {
             chat = Chat()
+        }
+    }
+
+    public func submitQuestionAnswer(_ answers: [String: ChatQuestionAnswer], text: String = "") {
+        finishQuestion(.answered(answers, text))
+    }
+
+    public func cancelQuestion() {
+        finishQuestion(.cancelled)
+    }
+
+    private func finishQuestion(_ resolution: QuestionResolution) {
+        pendingQuestion = nil
+        if let continuation = questionContinuation {
+            questionContinuation = nil
+            continuation.resume(returning: resolution)
         }
     }
 
@@ -433,11 +496,75 @@ public final class ChatEngine: ObservableObject {
         return ["status": "ok", "message": "Created \(made.count) image(s); the user sees them under your reply."]
     }
 
+    private func askQuestion(_ arguments: [String: Any]) async -> [String: Any] {
+        let rawQuestions = arguments["questions"] as? [[String: Any]] ?? []
+        let parsed: [ChatQuestion] = rawQuestions.enumerated().compactMap { index, item in
+            let text = (item["question"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let header = item["header"] as? String ?? ""
+            let multi = (item["multi_select"] as? Bool) ?? (item["multiSelect"] as? Bool) ?? false
+            let rawOptions = item["options"] as? [[String: Any]] ?? []
+            let options = rawOptions.compactMap { option -> ChatQuestionOption? in
+                let label = (option["label"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !label.isEmpty else { return nil }
+                return ChatQuestionOption(label: label, description: option["description"] as? String ?? "")
+            }
+            return ChatQuestion(
+                id: (id?.isEmpty == false) ? id! : "q\(index + 1)",
+                header: header,
+                question: text,
+                options: options,
+                multiSelect: multi
+            )
+        }
+        guard !parsed.isEmpty else {
+            return ["status": "error", "message": "No valid questions were provided."]
+        }
+        finishQuestion(.cancelled)
+        let pending = PendingChatQuestion(
+            title: arguments["title"] as? String ?? "",
+            questions: parsed
+        )
+        let resolution: QuestionResolution = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: .cancelled)
+                    return
+                }
+                self.pendingQuestion = pending
+                self.questionContinuation = continuation
+                self.onQuestionPresented?(pending)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finishQuestion(.cancelled)
+            }
+        }
+        switch resolution {
+        case .cancelled:
+            return ["status": "cancelled"]
+        case .answered(let answers, let text):
+            var encodedAnswers: [String: [String: Any]] = [:]
+            for (key, value) in answers {
+                encodedAnswers[key] = [
+                    "selected": value.selected,
+                    "text": value.text,
+                ]
+            }
+            return [
+                "status": "answered",
+                "answers": encodedAnswers,
+                "text": text,
+            ]
+        }
+    }
+
     private func reply(_ history: [[String: Any]], _ mode: ChatMode) async {
         var contents = history
         thinkingSince = nil
         do {
-            let declarations = await tools.declarations() + [Self.createImage]
+            let declarations = await tools.declarations() + [Self.createImage, Self.askQuestion]
             for _ in 0..<8 {
                 let body = try JSONSerialization.data(withJSONObject: request(contents, declarations, mode))
                 var parts: [[String: Any]] = []
@@ -469,10 +596,23 @@ public final class ChatEngine: ObservableObject {
                     try Task.checkCancellation()
                     let name = call["name"] as? String ?? ""
                     let arguments = call["args"] as? [String: Any] ?? [:]
-                    note(name == "create_image" ? Self.creatingImage : tools.label(name, arguments))
-                    let result = name == "create_image"
-                        ? try await createImage(arguments["prompt"] as? String ?? "")
-                        : await tools.run(name, arguments)
+                    let label = if name == "create_image" {
+                        Self.creatingImage
+                    } else if name == "ask_question" {
+                        Self.askingQuestion
+                    } else {
+                        tools.label(name, arguments)
+                    }
+                    note(label)
+                    let result: [String: Any]
+                    if name == "create_image" {
+                        result = try await createImage(arguments["prompt"] as? String ?? "")
+                    } else if name == "ask_question" {
+                        result = await askQuestion(arguments)
+                    } else {
+                        result = await tools.run(name, arguments)
+                    }
+                    try Task.checkCancellation()
                     var response: [String: Any] = ["name": name, "response": result]
                     if let id = call["id"] { response["id"] = id }
                     responses.append(["functionResponse": response])
@@ -486,6 +626,7 @@ public final class ChatEngine: ObservableObject {
         } catch {
             failure = error.localizedDescription
         }
+        finishQuestion(.cancelled)
         flush()
         let chatID = chat.id
         let messageID = replyID

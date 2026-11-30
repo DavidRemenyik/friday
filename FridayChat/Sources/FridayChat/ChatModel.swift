@@ -253,6 +253,178 @@ public struct ChatSummary: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct ChatQuestionOption: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { label }
+    public var label: String
+    public var description: String
+
+    public init(label: String, description: String = "") {
+        self.label = label
+        self.description = description
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+    }
+}
+
+public struct ChatQuestion: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var header: String
+    public var question: String
+    public var options: [ChatQuestionOption]
+    public var multiSelect: Bool
+
+    public init(
+        id: String,
+        header: String = "",
+        question: String,
+        options: [ChatQuestionOption] = [],
+        multiSelect: Bool = false
+    ) {
+        self.id = id
+        self.header = header
+        self.question = question
+        self.options = options
+        self.multiSelect = multiSelect
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, header, question, options, multiSelect
+        case multiSelectSnake = "multi_select"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString.lowercased()
+        header = try c.decodeIfPresent(String.self, forKey: .header) ?? ""
+        question = try c.decode(String.self, forKey: .question)
+        options = try c.decodeIfPresent([ChatQuestionOption].self, forKey: .options) ?? []
+        multiSelect = try c.decodeIfPresent(Bool.self, forKey: .multiSelect)
+            ?? c.decodeIfPresent(Bool.self, forKey: .multiSelectSnake)
+            ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(header, forKey: .header)
+        try c.encode(question, forKey: .question)
+        try c.encode(options, forKey: .options)
+        try c.encode(multiSelect, forKey: .multiSelect)
+    }
+}
+
+public struct ChatQuestionAnswer: Codable, Equatable, Sendable {
+    public var selected: [String]
+    public var text: String
+
+    public init(selected: [String] = [], text: String = "") {
+        self.selected = selected
+        self.text = text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        selected = try c.decodeIfPresent([String].self, forKey: .selected) ?? []
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+    }
+}
+
+public struct PendingChatQuestion: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var questions: [ChatQuestion]
+
+    public init(id: String = UUID().uuidString.lowercased(), title: String = "", questions: [ChatQuestion]) {
+        self.id = id
+        self.title = title
+        self.questions = questions
+    }
+}
+
+public struct AgentEventItem: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var kind: String
+    public var agent: String
+    public var sessionId: String
+    public var sessionTitle: String
+    public var cwd: String
+    public var surface: String
+    public var preview: String
+    public var summary: String
+    public var questions: [ChatQuestion]
+    public var createdAt: Double
+
+    public init(
+        id: String = UUID().uuidString.lowercased(),
+        kind: String,
+        agent: String,
+        sessionId: String = "",
+        sessionTitle: String = "",
+        cwd: String = "",
+        surface: String = "",
+        preview: String = "",
+        summary: String = "",
+        questions: [ChatQuestion] = [],
+        createdAt: Double = Date().timeIntervalSince1970
+    ) {
+        self.id = id
+        self.kind = kind
+        self.agent = agent
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
+        self.cwd = cwd
+        self.surface = surface
+        self.preview = preview
+        self.summary = summary
+        self.questions = questions
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, agent, sessionId, sessionTitle, cwd, surface, preview, summary, questions, createdAt
+        case sessionIdSnake = "session_id"
+        case sessionTitleSnake = "session_title"
+        case createdAtSnake = "created_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        agent = try c.decodeIfPresent(String.self, forKey: .agent) ?? ""
+        sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+            ?? c.decodeIfPresent(String.self, forKey: .sessionIdSnake) ?? ""
+        sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
+            ?? c.decodeIfPresent(String.self, forKey: .sessionTitleSnake) ?? ""
+        cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
+        surface = try c.decodeIfPresent(String.self, forKey: .surface) ?? ""
+        preview = try c.decodeIfPresent(String.self, forKey: .preview) ?? ""
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        questions = try c.decodeIfPresent([ChatQuestion].self, forKey: .questions) ?? []
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt)
+            ?? c.decodeIfPresent(Double.self, forKey: .createdAtSnake) ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(agent, forKey: .agent)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(sessionTitle, forKey: .sessionTitle)
+        try c.encode(cwd, forKey: .cwd)
+        try c.encode(surface, forKey: .surface)
+        try c.encode(preview, forKey: .preview)
+        try c.encode(summary, forKey: .summary)
+        try c.encode(questions, forKey: .questions)
+        try c.encode(createdAt, forKey: .createdAt)
+    }
+}
+
 public struct ChatSearchHit: Identifiable, Equatable, Sendable {
     public var id: String { chat + ":" + message }
     public var chat: String

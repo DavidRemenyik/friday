@@ -5,6 +5,7 @@ public struct ThreadView: View {
     let defaultThoughtExpanded: Bool
     let defaultSourcesOpen: Bool
     let streamingPreview: Bool
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @State private var scroll = ScrollState()
     @State private var editingMessage: ChatMessage?
 
@@ -61,6 +62,19 @@ public struct ThreadView: View {
                             .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.danger.opacity(0.35), lineWidth: 1))
                         }
                     }
+                    if let pending = engine.pendingQuestion {
+                        QuestionCardView(
+                            questions: pending.questions,
+                            summary: pending.title.isEmpty ? nil : pending.title,
+                            onSubmit: { _, answers, text in
+                                engine.submitQuestionAnswer(answers, text: text)
+                            },
+                            onCancel: {
+                                engine.cancelQuestion()
+                            }
+                        )
+                        .padding(.top, 14)
+                    }
                     Color.clear.frame(height: 1).id("end").modifier(BottomTracker(scroll: scroll))
                 }
                 .padding(.horizontal, 16)
@@ -73,6 +87,11 @@ public struct ThreadView: View {
                 JumpButton(scroll: scroll) { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .onChange(of: engine.chat.id) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: engine.pendingQuestion?.id) {
+                if engine.pendingQuestion != nil {
+                    withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) }
+                }
+            }
             .onChange(of: engine.chat.messages.last?.text.count) {
                 if engine.replying { ChatHaptics.streamTick() }
             }
@@ -297,6 +316,7 @@ public enum ChatHistoryGrouping {
 public struct ChatListView: View {
     @ObservedObject var engine: ChatEngine
     let onOpen: () -> Void
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @State private var search = ""
     @State private var renaming: ChatSummary?
     @State private var renameText = ""

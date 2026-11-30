@@ -6,8 +6,10 @@ import WidgetKit
 
 @main
 struct FridayApp: App {
+    @UIApplicationDelegateAdaptor(PushManager.self) private var push
     @StateObject private var session: Session
     @AppStorage("appearance") private var appearance = AppAppearance.system.rawValue
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
 
     init() {
         Settings.mirrorDebugOverrides()
@@ -47,13 +49,13 @@ struct FridayApp: App {
                 if Settings.debug("widgetPreview") == "YES" {
                     WidgetPreview()
                 } else if session.signedIn || SampleScreen.enabled {
-                    HomeView(session: session)
+                    HomeView(session: session, push: push)
                 } else {
                     SignInView(session: session)
                 }
                 #else
                 if session.signedIn {
-                    HomeView(session: session)
+                    HomeView(session: session, push: push)
                 } else {
                     SignInView(session: session)
                 }
@@ -68,10 +70,12 @@ struct FridayApp: App {
 
 struct SignInView: View {
     @ObservedObject var session: Session
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
         ZStack {
             FridayLivingBackdrop(active: true)
             VStack(spacing: 20) {
@@ -81,9 +85,7 @@ struct SignInView: View {
                     isLight: false,
                     reduceMotion: reduceMotion,
                     animated: true,
-                    avatarOverride: .classic,
-                    tintOverride: ChatTheme.brandMint,
-                    inkOverride: Color(red: 0.03, green: 0.06, blue: 0.045)
+                    inkOverride: Color(red: 0.03, green: 0.04, blue: 0.05)
                 )
                 .frame(width: 96, height: 60)
                 .padding(.horizontal, 16)
@@ -103,10 +105,10 @@ struct SignInView: View {
                 Button(action: session.signIn) {
                     Text("Sign in")
                         .font(.headline)
-                        .foregroundStyle(ChatTheme.onMint(colorScheme))
+                        .foregroundStyle(ChatTheme.onMint(colorScheme, color: eyeColor))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(ChatTheme.mint(colorScheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(ChatTheme.mint(colorScheme, color: eyeColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -117,7 +119,9 @@ struct SignInView: View {
 
 struct HomeView: View {
     @ObservedObject var session: Session
+    @ObservedObject var push: PushManager
     @StateObject private var engine: ChatEngine
+    @StateObject private var eventStore = AgentEventStore()
     @State private var drawerOpen: Bool
     @State private var contextPresented = ContextTab.launch != nil
     @State private var settingsPresented: Bool
@@ -126,8 +130,9 @@ struct HomeView: View {
     private let initialChatID: String?
     private let initialDrawerSearch: String
 
-    init(session: Session) {
+    init(session: Session, push: PushManager) {
         self.session = session
+        self.push = push
         #if DEBUG
         let screen = SampleScreen.current
         let isSample = SampleScreen.enabled
@@ -174,7 +179,13 @@ struct HomeView: View {
     var body: some View {
         DrawerContainer(isOpen: $drawerOpen) {
             NavigationStack {
-                ChatScreen(engine: engine, waitlisted: session.waitlisted, session: session, drawerOpen: drawerOpen) {
+                ChatScreen(
+                    engine: engine,
+                    eventStore: eventStore,
+                    waitlisted: session.waitlisted,
+                    session: session,
+                    drawerOpen: drawerOpen
+                ) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                         drawerOpen.toggle()
                     }
@@ -204,6 +215,14 @@ struct HomeView: View {
                 startOnArchived: settingsOnArchived
             )
         }
+        .sheet(item: $eventStore.activeEvent) { event in
+            AgentEventSheet(
+                event: event,
+                store: eventStore,
+                account: session.tokens,
+                onAskFriday: startAgentDiscussion
+            )
+        }
         .task {
             if let initialChatID {
                 await engine.open(initialChatID)
@@ -213,7 +232,11 @@ struct HomeView: View {
             if SampleScreen.enabled { return }
             #endif
             await session.checkAccess()
+            await session.syncPreferences()
             await engine.refresh()
+            push.requestAuthorizationAndRegister()
+            await push.syncTokenIfNeeded(account: session.tokens)
+            await eventStore.refresh(account: session.tokens)
         }
         .onChange(of: phase) {
             if phase == .active {
@@ -221,8 +244,20 @@ struct HomeView: View {
                 #if DEBUG
                 if SampleScreen.enabled { return }
                 #endif
-                Task { await engine.refresh() }
+                Task {
+                    await session.syncPreferences()
+                    await engine.refresh()
+                    await eventStore.refresh(account: session.tokens)
+                }
             }
+        }
+        .onChange(of: push.deviceToken) {
+            Task { await push.syncTokenIfNeeded(account: session.tokens) }
+        }
+        .onChange(of: push.pendingEventID, initial: true) {
+            guard let eventID = push.pendingEventID else { return }
+            push.pendingEventID = nil
+            Task { await eventStore.open(eventID: eventID, account: session.tokens) }
         }
         .onChange(of: engine.replying, initial: true) { sendShared() }
         .onChange(of: session.asked, initial: true) {
@@ -232,6 +267,42 @@ struct HomeView: View {
             engine.send(text)
             drawerOpen = false
         }
+    }
+
+    private func startAgentDiscussion(
+        event: AgentEventItem,
+        answers: [String: ChatQuestionAnswer],
+        text: String
+    ) {
+        drawerOpen = false
+        engine.newChat()
+        var lines: [String] = [
+            "Help me answer a waiting agent on my Mac. When we decide, call `friday_agent_reply` with `event_id: \"\(event.id)\"`.",
+            "Agent: \(event.agent.isEmpty ? "agent" : event.agent) (\(event.sessionTitle.isEmpty ? event.cwd : event.sessionTitle))",
+        ]
+        if !event.summary.isEmpty {
+            lines.append("Summary: \(event.summary)")
+        }
+        if !event.questions.isEmpty {
+            let formatted = event.questions.map { q -> String in
+                let opts = q.options.map(\.label).joined(separator: ", ")
+                return opts.isEmpty ? "- [\(q.id)] \(q.question)" : "- [\(q.id)] \(q.question) (Options: \(opts))"
+            }.joined(separator: "\n")
+            lines.append("Questions:\n\(formatted)")
+        }
+        let picked = answers.compactMap { key, val -> String? in
+            var parts: [String] = []
+            if !val.selected.isEmpty { parts.append(val.selected.joined(separator: ", ")) }
+            if !val.text.isEmpty { parts.append(val.text) }
+            return parts.isEmpty ? nil : "\(key): \(parts.joined(separator: " — "))"
+        }
+        if !picked.isEmpty {
+            lines.append("My draft selections: \(picked.joined(separator: "; "))")
+        }
+        if !text.isEmpty {
+            lines.append("My note: \(text)")
+        }
+        engine.send(lines.joined(separator: "\n\n"))
     }
 
     private func sendShared() {
@@ -244,11 +315,13 @@ struct HomeView: View {
 
 struct ChatScreen: View {
     @ObservedObject var engine: ChatEngine
+    @ObservedObject var eventStore: AgentEventStore
     let waitlisted: Bool
     let session: Session
     let drawerOpen: Bool
     let onToggleDrawer: () -> Void
 
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @State private var talking = Settings.debug("voice") == "YES"
     @State private var draft = ""
     @State private var composerFocused = false
@@ -312,15 +385,14 @@ struct ChatScreen: View {
             }
 
             VStack(spacing: 0) {
+                AgentEventBanner(store: eventStore)
+
                 if engine.chat.messages.isEmpty {
                     EmptySuggestionsView(
                         waitlisted: waitlisted,
                         draft: draft,
                         composerFocused: composerFocused
-                    ) { prompt in
-                        sendPulse += 1
-                        engine.send(prompt)
-                    }
+                    )
                 } else {
                     ThreadView(
                         engine: engine,
