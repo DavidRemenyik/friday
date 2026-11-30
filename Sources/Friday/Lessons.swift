@@ -113,8 +113,13 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
     func replay(_ name: String) async -> JSON {
         let wanted = name.lowercased()
         guard let folder = Self.saved().last(where: { wanted.isEmpty || $0.lastPathComponent.lowercased().contains(wanted) }),
-              let lesson = Self.read(folder), let program = try? String(contentsOf: folder.appendingPathComponent("program.js"), encoding: .utf8)
+              let lesson = Self.read(folder)
         else { return ["error": name.isEmpty ? "No lesson is saved yet." : "No saved lesson matches \(name)."] }
+        if FileManager.default.fileExists(atPath: folder.appendingPathComponent("animation.mov").path) {
+            return await Manim.shared.replay(folder, lesson: lesson)
+        }
+        guard let program = try? String(contentsOf: folder.appendingPathComponent("program.js"), encoding: .utf8)
+        else { return ["error": "No saved lesson matches \(name)."] }
         let lines = await show(program, question: lesson.question, picture: try? Data(contentsOf: folder.appendingPathComponent("screen.jpg")), speak: true, save: false, width: Double(lesson.canvasWidth))
         return ["ok": true, "lesson": lesson.title, "lines": lines]
     }
@@ -135,6 +140,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func open(on screen: NSScreen, speak: Bool, picture: Data?, width: Double) -> Bool {
+        Manim.shared.clear()
         voice.stopSpeaking(at: .immediate)
         spoken = [:]
         starts = []

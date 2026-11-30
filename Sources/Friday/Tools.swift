@@ -5,7 +5,7 @@ enum Tools {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
         let list = shared + [Guide.declaration] + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
-        return (list + liveOnly).map { $0.merging(["behavior": ($0["name"] as? String) == "draw" ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
+        return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
     static let showsScreen: Set<String> = [
@@ -29,6 +29,7 @@ enum Tools {
         case "ignore_audio": return "Ignoring background sound"
         case "run_shell": return "Running a command"
         case "draw": return "Drawing on your screen"
+        case "animate": return "Animating on your screen"
         case "offer_takeover", "take_over": return "Asking to take over"
         case "start_takeover": return "Driving"
         case "ask_screen": return "Reading the screen"
@@ -90,6 +91,7 @@ enum Tools {
         case "show_screen": return Screen.show(Int(number("screen")))
         case "run_shell": return await offMain { computer.shell(text("command")) }
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
+        case "animate": return await Manim.shared.animate(request: text("request"), speak: false)
         case "offer_takeover": return await TakeOver.shared.offer(text("goal"))
         case "start_takeover": return await TakeOver.shared.start(spokenYes: true)
         case "take_over":
@@ -154,6 +156,8 @@ enum Tools {
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
         declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself and starts drawing at once. In voice mode, stay silent until the explanation arrives, then speak it smoothly in one turn without calling other tools.",
                     ["request": string("What to show or explain, in the user's words")], required: ["request"]),
+        declaration("animate", "Render and play a smooth 3Blue1Brown-style Manim animation transparently over the user's desktop, with crisp math equations (Typst), graphs, vector transforms, algorithms, physics, or step-by-step visual proofs. Use animate when the user asks for a Manim animation or wants a mathematical, algorithmic, graphical, or animated visual explanation; keep draw for instant UI pointing and quick 3D holograms. Renders in a few seconds and plays transparently on screen. In voice mode, stay silent until the explanation arrives, then speak it smoothly in one turn without calling other tools.",
+                    ["request": string("What to animate and explain, in the user's words")], required: ["request"]),
         declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
         declaration("recall", "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Use scope 'all' (default), 'memory', 'activity', 'recent' (pass minutes in query or empty for 30), or 'summary' (pass today, yesterday, this week, last week, or YYYY-MM-DD in query).",
                     ["query": string("What to look for, a period for scope=summary, or minutes for scope=recent"),

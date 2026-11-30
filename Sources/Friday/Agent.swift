@@ -403,6 +403,8 @@ final class Agent {
 
     func stopEverything() {
         Log.write("agent: stop everything")
+        InkOverlay.shared.clear()
+        Manim.shared.clear()
         Computer.shared.stopShells()
         end(because: "stop everything")
     }
@@ -629,8 +631,8 @@ final class Agent {
                 self.state.actionText = description
                 self.actions.append(description)
                 Log.write("tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
-                if name == "draw" {
-                    self.drawAloud(id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
+                if name == "draw" || name == "animate" {
+                    self.visualAloud(tool: name, id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
                     continue
                 }
                 let started = Date()
@@ -674,23 +676,28 @@ final class Agent {
         }
     }
 
-    private func drawAloud(id: String, request: String) {
+    private func visualAloud(tool: String, id: String, request: String) {
         let began = Date()
         let deferred = session?.supportsDeferredToolReply ?? true
+        let isAnimate = tool == "animate"
         drawNarration = (id, false, false)
         if deferred {
-            let started: JSON = ["id": id, "name": "draw", "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
+            let working = isAnimate ? "Rendering the Manim animation now." : "Drawing now."
+            let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "\(working) Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
             session?.sendToolResponses([started])
         }
         Task { [weak self] in
-            let drawn = Tools.finished(await Lessons.shared.draw(request: request, speak: false))
+            let raw = isAnimate
+                ? await Manim.shared.animate(request: request, speak: false)
+                : await Lessons.shared.draw(request: request, speak: false)
+            let drawn = Tools.finished(raw)
             guard let self, self.drawNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
-            if !failed { Onboarding.shared.noteGesture("draw") }
-            Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): draw \(failed ? "failed" : "finished")")
+            if !failed, !isAnimate { Onboarding.shared.noteGesture("draw") }
+            Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): \(tool) \(failed ? "failed" : "finished")")
             if failed {
                 self.drawNarration = ("", false, false)
-                let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": drawn]
+                let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": drawn]
                 self.session?.sendToolResponses([reply], screenshot: nil)
                 return
             }
@@ -698,15 +705,16 @@ final class Agent {
             guard !script.isEmpty else {
                 self.drawNarration = ("", false, false)
                 if !deferred {
-                    let reply: JSON = ["id": id, "name": "draw", "response": ["status": "ok"] as JSON]
+                    let reply: JSON = ["id": id, "name": tool, "response": ["status": "ok"] as JSON]
                     self.session?.sendToolResponses([reply], screenshot: nil)
                 }
                 return
             }
             self.drawNarration.speaking = true
             self.drawNarration.spoke = false
-            Log.write("draw: script to Live: \(script)")
-            let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "The drawing is on screen now. Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
+            Log.write("\(tool): script to Live: \(script)")
+            let readyLine = isAnimate ? "The animation is playing on screen now." : "The drawing is on screen now."
+            let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
             self.session?.sendToolResponses([reply], screenshot: nil)
         }
     }
@@ -725,10 +733,11 @@ final class Agent {
         let blind = refusal("click", keyHeld: false, sharp: false) != nil, seen = refusal("click", keyHeld: false, sharp: true) == nil
         let typing = refusal("type_text", keyHeld: false, sharp: false) == nil
         let talking = ["click", "type_text", "press_keys", "scroll"].allSatisfy { refusal($0, keyHeld: true, sharp: true) != nil }
-        let looking = refusal("look_at_screen", keyHeld: true, sharp: false) == nil && refusal("draw", keyHeld: true, sharp: false) == nil
+        let looking = refusal("look_at_screen", keyHeld: true, sharp: false) == nil && refusal("draw", keyHeld: true, sharp: false) == nil && refusal("animate", keyHeld: true, sharp: false) == nil
         let narrating = refusal("look_at_screen", keyHeld: false, sharp: true, drawing: true) != nil
             && refusal("click", keyHeld: false, sharp: true, drawing: true) != nil
             && refusal("draw", keyHeld: false, sharp: true, drawing: true) == nil
+            && refusal("animate", keyHeld: false, sharp: true, drawing: true) == nil
             && refusal("end_conversation", keyHeld: false, sharp: true, drawing: true) == nil
         print("hands off: click without a sharp screenshot refused \(blind), with one allowed \(seen), typing allowed \(typing), every input refused while the user talks \(talking), looking still allowed \(looking), stray tools blocked while narrating \(narrating)")
         return blind && seen && typing && talking && looking && narrating
@@ -782,7 +791,7 @@ enum Persona {
             \(chat ? """
             - You do things on the Mac yourself with your tools: opening apps and links, typing, shortcuts, shell commands.
             - Before opening an app, a page or a tab, call list_open or list_tabs to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one.
-            - A job with several steps on screen: call take_over with the goal; a card asks the user, then a driver does it. To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing.
+            - A job with several steps on screen: call take_over with the goal; a card asks the user, then a driver does it. To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. For math, equations, graphs, algorithms, physics, or 3Blue1Brown-style animated explanations, call animate to render a transparent Manim animation on screen.
             """ : """
             - You do things on the Mac yourself with the mouse and keyboard, like a person: clicking, typing, shortcuts and scrolling.
             - Before opening an app, call list_open to see what is already open and on which screen. Bring an open app forward by clicking its window or Dock icon, or with cmd+space, its name and return; open a page by focusing the browser's address bar with cmd+l and typing it.
@@ -791,7 +800,7 @@ enum Persona {
             - If an action did not do what you meant, never repeat it on the same spot: try one different approach on the new screenshot, and if that fails too, stop and say what you see.
             - When a request needs more than two actions, first say in a few words what you are going to do, so the user is never left in silence while you work.
             - A job with several steps that the user wants done for them: call offer_takeover with the goal in their words and ask in one short line. After their yes, call start_takeover; a driver then works the screen while you stay quiet, and you tell them the result. Keep doing single quick actions yourself.
-            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw, wait silently until its explanation arrives, and speak it smoothly in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. A plain factual question gets a spoken answer, not a drawing.
+            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw, wait silently until its explanation arrives, and speak it smoothly in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. When they ask for a Manim animation, math visual, equation transform, graph, or animated algorithm/physics explainer, call animate instead and narrate it smoothly when playback begins. A plain factual question gets a spoken answer, not a drawing.
             - When the answer needs exact reading of the screen (long text, small print, a table, code), call ask_screen and answer from what it returns.
             """)
             - Messages to a person or to another agent (chat, email, a comment, an agent's terminal prompt): type the text into the field without sending it, tell the user it is there or read it back, and press send or return only after they have seen it and explicitly told you to send. Being asked to write, reply or tell someone something is not permission to send.

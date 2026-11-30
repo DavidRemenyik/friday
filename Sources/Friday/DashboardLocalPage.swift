@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LocalPage: View {
     @ObservedObject private var server = LocalServer.shared
+    @ObservedObject private var manim = Manim.shared
     @ObservedObject private var latency = LatencyTracker.shared
     @AppStorage("localMode") private var localMode = false
     @AppStorage("localModel") private var model = "mlx-community/Qwen3.5-9B-4bit"
@@ -13,6 +14,7 @@ struct LocalPage: View {
     @AppStorage("localVoice") private var voice = "af_heart"
     @State private var download: [String] = []
     @State private var confirmingDownload = false
+    @State private var confirmingManimInstall = false
     @State private var speechEngine = Config.speechEngine
     @State private var downloaded: [String] = []
     @State private var servedModel: String?
@@ -110,6 +112,41 @@ struct LocalPage: View {
                 }
             }
 
+            DashboardSection("Manim animations") {
+                HStack(spacing: FridayStyle.Space.md) {
+                    StatusDot(color: manim.isReady ? FridayStyle.statusOK : manim.installing ? FridayStyle.statusWarn : FridayStyle.statusMuted)
+                    Text("Engine")
+                        .font(.body.weight(.medium))
+                        .frame(width: 60, alignment: .leading)
+                    Text(manim.statusLabel)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Renders transparent 3Blue1Brown-style math and visual explainers directly over your desktop using Manim + Typst (no LaTeX required).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let error = manim.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(FridayStyle.statusError)
+                }
+                DashboardDivider()
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Button(manim.isReady ? "Reinstall" : "Install Manim") { confirmingManimInstall = true }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(manim.installing)
+                    Button("Refresh") { Task { await manim.refreshStatus() } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(manim.installing)
+                    Button("Show Log") { NSWorkspace.shared.open(Manim.logFile) }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    Spacer()
+                }
+            }
+
             DashboardSection("Each step") {
                 stepRow("Thinking and actions", detail: "Replies, tool calls and memory. Smaller models answer faster.") {
                     Picker("Model", selection: $model) {
@@ -179,12 +216,21 @@ struct LocalPage: View {
         } message: {
             Text("Friday downloads \(download.joined(separator: ", ")). This is several gigabytes from Hugging Face and PyPI, stored in ~/.friday-local and ~/.cache/huggingface.")
         }
+        .alert("Install Manim animation engine?", isPresented: $confirmingManimInstall) {
+            Button("Install") { Task { await manim.installRuntime() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Friday installs Manim Community with Typst math into ~/.friday-manim/.venv via uv (~200 MB, no LaTeX needed).")
+        }
         .onAppear {
             downloaded = LocalServer.downloadedModels()
             speechEngine = Config.speechEngine
             if servedModel == nil, server.owned { servedModel = model }
             if servedVisionModel == nil, server.owned { servedVisionModel = visionModel }
-            Task { await server.refresh() }
+            Task {
+                await server.refresh()
+                await manim.refreshStatus()
+            }
         }
     }
 
