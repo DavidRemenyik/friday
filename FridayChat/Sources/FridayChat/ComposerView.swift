@@ -17,6 +17,7 @@ public struct ComposerView: View {
     let onSend: () -> Void
     let onStop: () -> Void
     @FocusState private var focused: Bool
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -70,8 +71,9 @@ public struct ComposerView: View {
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: ChatTheme.Radius.composer, style: .continuous)
-        let mint = ChatTheme.mint(colorScheme)
-        let onMint = ChatTheme.onMint(colorScheme)
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
+        let mint = ChatTheme.mint(colorScheme, color: eyeColor)
+        let onMint = ChatTheme.onMint(colorScheme, color: eyeColor)
 
         VStack(spacing: 0) {
             if !images.isEmpty || !files.isEmpty {
@@ -325,53 +327,24 @@ private struct AttachmentChipsRow: View {
     }
 }
 
-public struct ChatSuggestion: Identifiable, Hashable {
-    public let id: String
-    public let title: String
-    public let subtitle: String
-    public let symbol: String
-    public let prompt: String
-
-    public init(title: String, subtitle: String, symbol: String, prompt: String) {
-        id = title
-        self.title = title
-        self.subtitle = subtitle
-        self.symbol = symbol
-        self.prompt = prompt
-    }
-
-    public static let defaults: [ChatSuggestion] = [
-        ChatSuggestion(title: "Catch me up", subtitle: "Summarize today's Mac activity", symbol: "clock", prompt: "What did I work on today?"),
-        ChatSuggestion(title: "Check Today", subtitle: "Review open tasks and notes", symbol: "checklist", prompt: "What is on my Today list?"),
-        ChatSuggestion(title: "Explain visually", subtitle: "Break down a topic with a diagram", symbol: "point.3.connected.trianglepath.dotted", prompt: "Explain how OAuth PKCE works with a Mermaid diagram."),
-        ChatSuggestion(title: "Search the web", subtitle: "Find current answers with sources", symbol: "globe", prompt: "Search the latest Swift 6 concurrency changes with sources."),
-    ]
-}
-
 public struct EmptySuggestionsView: View {
     let waitlisted: Bool
-    let suggestions: [ChatSuggestion]
     let draft: String
     let composerFocused: Bool
-    let onSelect: (String) -> Void
 
     @State private var awake = false
-    @State private var cheering = false
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         waitlisted: Bool = false,
-        suggestions: [ChatSuggestion] = ChatSuggestion.defaults,
         draft: String = "",
-        composerFocused: Bool = false,
-        onSelect: @escaping (String) -> Void
+        composerFocused: Bool = false
     ) {
         self.waitlisted = waitlisted
-        self.suggestions = suggestions
         self.draft = draft
         self.composerFocused = composerFocused
-        self.onSelect = onSelect
     }
 
     private var isTyping: Bool {
@@ -386,124 +359,80 @@ public struct EmptySuggestionsView: View {
     }
 
     public var body: some View {
-        let mint = ChatTheme.mint(colorScheme)
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
+        let accent = ChatTheme.mint(colorScheme, color: eyeColor)
         let inputs = FaceInputs(
             phase: .idle,
             awake: awake || isTyping,
-            cheer: cheering,
             startAwake: isTyping
         )
 
-        ScrollView {
-            VStack(spacing: 24) {
-                Spacer(minLength: 42)
+        VStack(spacing: 16) {
+            Spacer(minLength: 24)
 
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        mint.opacity(colorScheme == .dark ? 0.22 : 0.14),
-                                        mint.opacity(colorScheme == .dark ? 0.07 : 0.04),
-                                        .clear,
-                                    ],
-                                    center: .center,
-                                    startRadius: 12,
-                                    endRadius: 105
-                                )
-                            )
-                            .frame(width: 210, height: 210)
-
-                        FridayFace(
-                            inputs: inputs,
-                            isLight: false,
-                            reduceMotion: reduceMotion,
-                            animated: true,
-                            gaze: { _ in gazeVector },
-                            avatarOverride: .classic,
-                            tintOverride: ChatTheme.brandMint,
-                            inkOverride: Color(red: 0.03, green: 0.06, blue: 0.045)
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                accent.opacity(colorScheme == .dark ? 0.22 : 0.14),
+                                accent.opacity(colorScheme == .dark ? 0.07 : 0.04),
+                                .clear,
+                            ],
+                            center: .center,
+                            startRadius: 12,
+                            endRadius: 105
                         )
-                        .frame(width: 96, height: 60)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(ChatTheme.eyeHousing, in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(
-                                LinearGradient(
-                                    colors: [ChatTheme.brandMint.opacity(0.48), ChatTheme.hairline],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1.1
-                            )
-                        )
-                        .shadow(color: mint.opacity(colorScheme == .dark ? 0.26 : 0.14), radius: 16, y: 4)
-                    }
-                    .frame(height: 88)
+                    )
+                    .frame(width: 210, height: 210)
 
-                    VStack(spacing: 8) {
-                        Text(waitlisted ? "You're on the list" : "What can I help with?")
-                            .font(ChatTheme.doto(size: 26, weight: 800))
-                            .foregroundStyle(ChatTheme.inkPrimary)
-                            .multilineTextAlignment(.center)
-                            .shadow(color: colorScheme == .dark ? mint.opacity(0.22) : .clear, radius: 10)
-                            .padding(.horizontal, 20)
-
-                        if waitlisted {
-                            Text("We'll email you when Friday Cloud opens for your account.")
-                                .font(.subheadline)
-                                .foregroundStyle(ChatTheme.inkSecondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        }
-                    }
-                }
-
-                if !waitlisted {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(suggestions) { item in
-                            Button {
-                                ChatHaptics.tap()
-                                cheering = true
-                                Task {
-                                    try? await Task.sleep(for: .milliseconds(180))
-                                    onSelect(item.prompt)
-                                    cheering = false
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Image(systemName: item.symbol)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(mint)
-                                    Text(item.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(ChatTheme.inkPrimary)
-                                        .lineLimit(1)
-                                    Text(item.subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(ChatTheme.inkSecondary)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-                                .padding(13)
-                                .fridayGlass(
-                                    in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous),
-                                    interactive: true
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: 560)
-                }
-                Spacer(minLength: 24)
+                FridayFace(
+                    inputs: inputs,
+                    isLight: false,
+                    reduceMotion: reduceMotion,
+                    animated: true,
+                    gaze: { _ in gazeVector },
+                    inkOverride: Color(red: 0.03, green: 0.04, blue: 0.05)
+                )
+                .frame(width: 96, height: 60)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(ChatTheme.eyeHousing, in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [eyeColor.darkAccent.opacity(0.48), ChatTheme.hairline(colorScheme, color: eyeColor)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.1
+                    )
+                )
+                .shadow(color: accent.opacity(colorScheme == .dark ? 0.26 : 0.14), radius: 16, y: 4)
             }
-            .frame(maxWidth: .infinity)
+            .frame(height: 88)
+
+            VStack(spacing: 8) {
+                Text(waitlisted ? "You're on the list" : "What can I help with?")
+                    .font(ChatTheme.doto(size: 26, weight: 800))
+                    .foregroundStyle(ChatTheme.inkPrimary)
+                    .multilineTextAlignment(.center)
+                    .shadow(color: colorScheme == .dark ? accent.opacity(0.22) : .clear, radius: 10)
+                    .padding(.horizontal, 20)
+
+                if waitlisted {
+                    Text("We'll email you when Friday Cloud opens for your account.")
+                        .font(.subheadline)
+                        .foregroundStyle(ChatTheme.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
+            }
+
+            Spacer(minLength: 24)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
         .onAppear {
             if !awake {
                 Task {

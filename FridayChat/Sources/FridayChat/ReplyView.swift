@@ -610,7 +610,7 @@ private struct GeneratedImageLightbox: View {
                         } label: {
                             Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "square.and.arrow.down")
                         }
-                        .tint(ChatTheme.brandMint)
+                        .tint(ChatTheme.mint)
                         Spacer()
                         let img = Image(uiImage: uiImage)
                         ShareLink(item: img, preview: SharePreview("Friday Image", image: img)) {

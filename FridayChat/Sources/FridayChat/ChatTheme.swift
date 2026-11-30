@@ -25,6 +25,15 @@ public enum ChatTheme {
     public static let brandMint = Color(red: 173 / 255, green: 250 / 255, blue: 167 / 255)
     public static let lightMint = Color(red: 11 / 255, green: 110 / 255, blue: 58 / 255)
 
+    private static func blend(_ base: (Double, Double, Double), toward tint: (red: Double, green: Double, blue: Double), amount: Double, alpha: Double = 1) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        (
+            CGFloat(base.0 + (tint.red - base.0) * amount),
+            CGFloat(base.1 + (tint.green - base.1) * amount),
+            CGFloat(base.2 + (tint.blue - base.2) * amount),
+            CGFloat(alpha)
+        )
+    }
+
     private static func dynamic(dark: (CGFloat, CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
         #if canImport(UIKit)
         Color(UIColor { traits in
@@ -40,56 +49,105 @@ public enum ChatTheme {
         #endif
     }
 
+    private static func dynamic(_ provider: @escaping @Sendable (Bool, EyeColor) -> (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
+        #if canImport(UIKit)
+        Color(UIColor { traits in
+            let c = provider(traits.userInterfaceStyle == .dark, EyeColor.current)
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = provider(isDark, EyeColor.current)
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+        #endif
+    }
+
     public static var background: Color {
-        dynamic(dark: (0.027, 0.039, 0.035, 1), light: (0.957, 0.978, 0.961, 1))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.032, 0.034, 0.038), toward: eye.tintRGB, amount: 0.025)
+                : blend((0.966, 0.970, 0.974), toward: eye.tintRGB, amount: 0.035)
+        }
     }
 
     public static var canvasElevated: Color {
-        dynamic(dark: (0.047, 0.067, 0.059, 1), light: (0.922, 0.957, 0.931, 1))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.052, 0.055, 0.060), toward: eye.tintRGB, amount: 0.035)
+                : blend((0.934, 0.940, 0.946), toward: eye.tintRGB, amount: 0.045)
+        }
     }
 
     public static var surface: Color {
-        dynamic(dark: (0.067, 0.094, 0.082, 1), light: (0.985, 0.996, 0.988, 1))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.072, 0.076, 0.082), toward: eye.tintRGB, amount: 0.045)
+                : blend((0.988, 0.990, 0.992), toward: eye.tintRGB, amount: 0.020)
+        }
     }
 
     public static var surfaceSubtle: Color {
-        dynamic(dark: (0.075, 0.110, 0.094, 0.88), light: (0.902, 0.949, 0.916, 0.92))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.082, 0.088, 0.094), toward: eye.tintRGB, amount: 0.055, alpha: 0.88)
+                : blend((0.916, 0.922, 0.930), toward: eye.tintRGB, amount: 0.055, alpha: 0.92)
+        }
     }
 
     public static var userBubble: Color {
-        dynamic(dark: (0.082, 0.137, 0.110, 0.94), light: (0.855, 0.933, 0.880, 0.96))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.094, 0.100, 0.110), toward: eye.tintRGB, amount: 0.11, alpha: 0.94)
+                : blend((0.888, 0.896, 0.906), toward: eye.tintRGB, amount: 0.12, alpha: 0.96)
+        }
     }
 
+    public static var accent: Color { mint }
+
     public static var mint: Color {
-        dynamic(dark: (173 / 255, 250 / 255, 167 / 255, 1), light: (11 / 255, 110 / 255, 58 / 255, 1))
+        dynamic { isDark, eye in
+            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
+            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), 1)
+        }
     }
 
     public static var mintSoft: Color {
-        dynamic(dark: (173 / 255, 250 / 255, 167 / 255, 0.13), light: (11 / 255, 110 / 255, 58 / 255, 0.11))
+        dynamic { isDark, eye in
+            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
+            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.14 : 0.11)
+        }
     }
 
     public static var onMint: Color {
-        dynamic(dark: (0.024, 0.067, 0.039, 1), light: (1, 1, 1, 1))
+        dynamic(dark: (0.05, 0.06, 0.08, 1), light: (1, 1, 1, 1))
     }
 
     public static var hairline: Color {
-        dynamic(dark: (173 / 255, 250 / 255, 167 / 255, 0.18), light: (11 / 255, 110 / 255, 58 / 255, 0.20))
+        dynamic { isDark, eye in
+            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
+            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.18 : 0.20)
+        }
     }
 
     public static var hairlineStrong: Color {
-        dynamic(dark: (173 / 255, 250 / 255, 167 / 255, 0.36), light: (11 / 255, 110 / 255, 58 / 255, 0.38))
+        dynamic { isDark, eye in
+            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
+            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.36 : 0.38)
+        }
     }
 
     public static var inkPrimary: Color {
-        dynamic(dark: (0.949, 0.973, 0.953, 1), light: (0.047, 0.090, 0.063, 1))
+        dynamic(dark: (0.955, 0.962, 0.968, 1), light: (0.060, 0.070, 0.080, 1))
     }
 
     public static var inkSecondary: Color {
-        dynamic(dark: (0.678, 0.765, 0.710, 1), light: (0.200, 0.302, 0.243, 1))
+        dynamic(dark: (0.700, 0.725, 0.745, 1), light: (0.240, 0.265, 0.285, 1))
     }
 
     public static var inkMuted: Color {
-        dynamic(dark: (0.525, 0.616, 0.561, 1), light: (0.294, 0.400, 0.337, 1))
+        dynamic(dark: (0.545, 0.575, 0.600, 1), light: (0.350, 0.380, 0.405, 1))
     }
 
     public static var danger: Color {
@@ -97,25 +155,37 @@ public enum ChatTheme {
     }
 
     public static var eyeHousing: Color {
-        dynamic(dark: (0.039, 0.063, 0.051, 0.95), light: (0.051, 0.094, 0.071, 0.96))
+        dynamic { isDark, eye in
+            isDark
+                ? blend((0.044, 0.048, 0.054), toward: eye.tintRGB, amount: 0.04, alpha: 0.96)
+                : blend((0.060, 0.066, 0.074), toward: eye.tintRGB, amount: 0.05, alpha: 0.96)
+        }
     }
 
-    public static func canvas(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.027, green: 0.039, blue: 0.035)
-            : Color(red: 0.957, green: 0.978, blue: 0.961)
+    public static func canvas(_ scheme: ColorScheme, color: EyeColor = .current) -> Color {
+        let c = scheme == .dark
+            ? blend((0.032, 0.034, 0.038), toward: color.tintRGB, amount: 0.025)
+            : blend((0.966, 0.970, 0.974), toward: color.tintRGB, amount: 0.035)
+        return Color(red: c.0, green: c.1, blue: c.2)
     }
 
-    public static func mint(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? brandMint : lightMint
+    public static func mint(_ scheme: ColorScheme, color: EyeColor = .current) -> Color {
+        color.accent(for: scheme)
     }
 
-    public static func onMint(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.024, green: 0.067, blue: 0.039) : .white
+    public static func onMint(_ scheme: ColorScheme, color: EyeColor = .current) -> Color {
+        color.onAccent(for: scheme)
     }
 
-    public static func hairline(_ scheme: ColorScheme) -> Color {
-        mint(scheme).opacity(scheme == .dark ? 0.18 : 0.20)
+    public static func hairline(_ scheme: ColorScheme, color: EyeColor = .current) -> Color {
+        mint(scheme, color: color).opacity(scheme == .dark ? 0.18 : 0.20)
+    }
+
+    public static func glassTint(_ scheme: ColorScheme, color: EyeColor = .current) -> Color {
+        let c = scheme == .dark
+            ? blend((0.060, 0.064, 0.070), toward: color.tintRGB, amount: 0.055)
+            : blend((0.972, 0.976, 0.980), toward: color.tintRGB, amount: 0.045)
+        return Color(red: c.0, green: c.1, blue: c.2)
     }
 
     public static func doto(size: CGFloat, weight: Double = 700) -> Font {
@@ -160,6 +230,7 @@ public struct FridayGlassBackground<S: InsettableShape>: View {
     let borderColor: Color?
     let borderWidth: CGFloat
 
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -179,10 +250,9 @@ public struct FridayGlassBackground<S: InsettableShape>: View {
 
     public var body: some View {
         let isDark = colorScheme == .dark
-        let baseTint = isDark
-            ? Color(red: 0.055, green: 0.086, blue: 0.071)
-            : Color(red: 0.965, green: 0.992, blue: 0.973)
-        let stroke = borderColor ?? ChatTheme.hairline(colorScheme)
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
+        let baseTint = ChatTheme.glassTint(colorScheme, color: eyeColor)
+        let stroke = borderColor ?? ChatTheme.hairline(colorScheme, color: eyeColor)
 
         ZStack {
             if #available(iOS 26, macOS 26, *), !reduceTransparency {
@@ -197,7 +267,7 @@ public struct FridayGlassBackground<S: InsettableShape>: View {
                 shape.fill(.ultraThinMaterial)
                 shape.fill(baseTint.opacity(isDark ? (prominent ? 0.72 : 0.58) : (prominent ? 0.74 : 0.60)))
             } else {
-                shape.fill(isDark ? Color(red: 0.075, green: 0.106, blue: 0.090) : Color(red: 0.953, green: 0.980, blue: 0.961))
+                shape.fill(ChatTheme.glassTint(colorScheme, color: eyeColor))
             }
 
             if borderWidth > 0 {
@@ -245,6 +315,7 @@ public struct FridayEyeBadge: View {
     public var glow: Bool
     public var gaze: ((CGRect) -> CGPoint)?
 
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -266,10 +337,11 @@ public struct FridayEyeBadge: View {
 
     public var body: some View {
         let isError = inputs.phase == .error
-        let eyeTint = isError ? ChatTheme.danger : ChatTheme.brandMint
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
+        let accent = ChatTheme.mint(colorScheme, color: eyeColor)
         let rim = isError
             ? ChatTheme.danger.opacity(0.65)
-            : (glow ? ChatTheme.brandMint.opacity(0.65) : ChatTheme.hairlineStrong)
+            : (glow ? eyeColor.darkAccent.opacity(0.65) : accent.opacity(colorScheme == .dark ? 0.36 : 0.38))
 
         FridayFace(
             inputs: inputs,
@@ -277,9 +349,8 @@ public struct FridayEyeBadge: View {
             reduceMotion: reduceMotion,
             animated: animated,
             gaze: gaze,
-            avatarOverride: .classic,
-            tintOverride: eyeTint,
-            inkOverride: Color(red: 0.03, green: 0.06, blue: 0.045),
+            tintOverride: isError ? ChatTheme.danger : nil,
+            inkOverride: Color(red: 0.03, green: 0.04, blue: 0.05),
             moodOverride: inputs.phase == .searching ? .sassy : nil
         )
         .frame(width: width - 2, height: height - 2)
@@ -287,7 +358,7 @@ public struct FridayEyeBadge: View {
         .background(ChatTheme.eyeHousing, in: Capsule())
         .overlay(Capsule().strokeBorder(rim, lineWidth: glow ? 1.1 : 0.85))
         .shadow(
-            color: (isError ? ChatTheme.danger : ChatTheme.mint(colorScheme)).opacity(glow ? (colorScheme == .dark ? 0.36 : 0.22) : 0),
+            color: (isError ? ChatTheme.danger : accent).opacity(glow ? (colorScheme == .dark ? 0.36 : 0.22) : 0),
             radius: glow ? 8 : 0
         )
     }
@@ -298,6 +369,7 @@ public struct FridayLivingBackdrop: View {
     public var pulse: Int
     public var subtle: Bool
 
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulseTime: TimeInterval = -10
@@ -327,8 +399,11 @@ public struct FridayLivingBackdrop: View {
 
     private func draw(at t: TimeInterval) -> some View {
         let isDark = colorScheme == .dark
-        let base = ChatTheme.canvas(colorScheme)
-        let accent = isDark ? ChatTheme.brandMint : ChatTheme.lightMint
+        let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
+        let base = ChatTheme.canvas(colorScheme, color: eyeColor)
+        let accent = ChatTheme.mint(colorScheme, color: eyeColor)
+        let orbRGB = eyeColor.deepOrbRGB
+        let deepAccent = Color(red: orbRGB.red, green: orbRGB.green, blue: orbRGB.blue)
         let intensity = subtle ? 0.65 : 1.0
         let pulseElapsed = t > 0 ? t - pulseTime : 10
         let pulseProgress = (pulseElapsed >= 0 && pulseElapsed < 0.95) ? pulseElapsed / 0.95 : -1
@@ -365,11 +440,8 @@ public struct FridayLivingBackdrop: View {
             )
 
             let r2 = minDim * 0.72
-            let deepMint = isDark
-                ? Color(red: 0.16, green: 0.68, blue: 0.44)
-                : Color(red: 0.24, green: 0.74, blue: 0.45)
             let g2 = Gradient(colors: [
-                deepMint.opacity((isDark ? 0.12 : 0.10) * intensity),
+                deepAccent.opacity((isDark ? 0.12 : 0.10) * intensity),
                 .clear,
             ])
             context.fill(

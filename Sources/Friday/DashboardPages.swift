@@ -21,13 +21,6 @@ struct HomePage: View {
         )
     }
 
-    private let suggestions: [(symbol: String, prompt: String)] = [
-        ("sparkles.tv", "What’s on my screen right now?"),
-        ("safari", "Switch to my GitHub tab in Chrome."),
-        ("checklist", "Remind me to send the signed lease."),
-        ("terminal", "Check how much disk space is left."),
-    ]
-
     var body: some View {
         DashboardScroll {
             DashboardSection("Status") {
@@ -95,40 +88,6 @@ struct HomePage: View {
                         todoRow(item)
                     }
                 }
-            }
-
-            DashboardSection("Try saying") {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: FridayStyle.Space.sm), GridItem(.flexible(), spacing: FridayStyle.Space.sm)],
-                    spacing: FridayStyle.Space.sm
-                ) {
-                    ForEach(suggestions, id: \.prompt) { item in
-                        HStack(alignment: .top, spacing: FridayStyle.Space.sm) {
-                            Image(systemName: item.symbol)
-                                .foregroundStyle(FridayStyle.accent)
-                                .frame(width: 16)
-                                .padding(.top, 1)
-                            Text("“\(item.prompt)”")
-                                .font(.callout)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(FridayStyle.Space.sm + 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(DashboardTileBackground(selected: false))
-                    }
-                }
-
-                DashboardDivider()
-
-                HStack(spacing: FridayStyle.Space.sm) {
-                    Text("Hold")
-                        .foregroundStyle(.secondary)
-                    KeyCap(label: "Right ⌥")
-                    Text("to talk, or tap to toggle an open conversation.")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.caption)
             }
         }
         .onAppear {

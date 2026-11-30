@@ -6,6 +6,7 @@ import SwiftUI
 struct ChatPane: View {
     @ObservedObject var engine: ChatEngine
     @ObservedObject private var relay = Relay.shared
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @State private var draft = ""
     @State private var composerFocused = false
     @State private var sendPulse = 0
@@ -38,10 +39,7 @@ struct ChatPane: View {
                     .frame(maxWidth: 760)
                 }
                 if engine.chat.messages.isEmpty {
-                    EmptySuggestionsView(draft: draft, composerFocused: composerFocused) { prompt in
-                        sendPulse += 1
-                        Chat.shared.send(prompt)
-                    }
+                    EmptySuggestionsView(draft: draft, composerFocused: composerFocused)
                 } else {
                     ThreadView(engine: engine)
                 }
@@ -67,6 +65,7 @@ struct ChatPane: View {
 
 private struct ChatWindowView: View {
     @ObservedObject var engine: ChatEngine
+    @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
 
     var body: some View {
         NavigationSplitView {
