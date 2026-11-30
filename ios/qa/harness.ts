@@ -114,12 +114,10 @@ const seal = async (id: string, value: unknown) => {
 const records: Record<string, unknown> = {
   meta: { timeZone: "Europe/Oslo", weekStart: 2, synced: now },
   core: { text: "Kristian builds Friday, a voice assistant for the Mac, from Finnøy." },
-  profile: { text: "Kristian is a developer on Finnøy. He likes short answers and the Zed editor." },
   today: { items: [{ id: "t1", text: "Ship the iPhone app", done: false }, { id: "t2", text: "Book the ferry", done: true }] },
-  "memory:1": { id: 1, kind: "preference", text: "Kristian prefers the Zed editor", created: now - 3600 },
-  "memory:2": { id: 2, kind: "fact", text: "Kristian lives on Finnøy", created: now - 7200 },
-  "wiki:friday": { slug: "friday", name: "Friday", type: "project", summary: "The Mac voice assistant Kristian builds.",
-    facts: [{ date: "2026-11-29", text: "Getting an iPhone app" }], snapshot_ids: [], updated: now },
+  "note:notes/zed.md": { id: "notes/zed.md", kind: "preference", title: "Zed editor", text: "Kristian prefers the Zed editor", updated: now - 3600 },
+  "note:notes/finnoy.md": { id: "notes/finnoy.md", kind: "fact", title: "Finnøy", text: "Kristian lives on Finnøy", updated: now - 7200 },
+  "note:people/sara.md": { id: "people/sara.md", kind: "person", title: "Sara", text: "Product designer collaborating on the Friday iPhone app.", updated: now - 1800 },
   [`chronicle:day:${now}`]: { level: "day", period_key: now - (now % 86400) - 3600, summary_text: "Worked on Friday's iPhone app and the shared chat." },
 };
 console.log("sync", (await call("POST", "/v1/context/sync", { upserts: await Promise.all(Object.entries(records).map(([id, value]) => seal(id, value))), deletes: [] })).status);

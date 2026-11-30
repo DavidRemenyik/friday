@@ -238,14 +238,13 @@ public final class ContextTools: ChatTools {
 
     public func label(_ name: String, _ arguments: [String: Any]) -> String {
         switch name {
-        case "friday_recall", "friday_core_memory": "Checking memory"
+        case "friday_core_memory": "Checking memory"
+        case "friday_recall":
+            (arguments["scope"] as? String) == "activity" ? "Looking at what you did on the Mac" : "Searching memory"
         case "friday_remember": "Saving to memory"
         case "friday_today": "Reading Today"
-        case "friday_recent_activity", "friday_search_activity", "friday_snapshots": "Looking at what you did on the Mac"
+        case "friday_snapshots": "Looking at what you did on the Mac"
         case "friday_chronicle": "Reading your days"
-        case "friday_time_report": "Adding up your time"
-        case "friday_wiki": "Opening the wiki"
-        case "friday_about_me": "Reading your profile"
         case "friday_mac_task": "Sending to your Mac"
         default: "Working"
         }

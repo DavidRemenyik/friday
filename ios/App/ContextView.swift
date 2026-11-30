@@ -24,18 +24,6 @@ struct ContextView: View {
                         .toolbar { closeButton }
                 }
             }
-            Tab(ContextTab.wiki.title, systemImage: ContextTab.wiki.symbol, value: .wiki) {
-                NavigationStack {
-                    WikiContextView(service: service)
-                        .toolbar { closeButton }
-                }
-            }
-            Tab(ContextTab.profile.title, systemImage: ContextTab.profile.symbol, value: .profile) {
-                NavigationStack {
-                    ProfileContextView(service: service)
-                        .toolbar { closeButton }
-                }
-            }
             Tab(ContextTab.days.title, systemImage: ContextTab.days.symbol, value: .days) {
                 NavigationStack {
                     DaysContextView(service: service)

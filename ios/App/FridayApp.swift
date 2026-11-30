@@ -158,7 +158,7 @@ struct HomeView: View {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             var prompt = """
                 You are Friday, the user's assistant, on their iPhone. You share one memory with Friday on their Mac: use your tools to read \
-                what they saved, their Today list, what they did on the Mac, their days, their wiki and their profile, and to save new notes. \
+                what they saved, their Today list, what they did on the Mac and their days, and to save new notes. \
                 Look things up before you say you do not know something about them. You cannot control the Mac from here.
                 Answer in the language the user writes in. Be short and direct, and use markdown when it makes the answer easier to read.
                 It is \(date).

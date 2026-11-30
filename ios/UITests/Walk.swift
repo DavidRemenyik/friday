@@ -53,28 +53,19 @@ final class Walk: XCTestCase {
         app.buttons["Context"].tap()
         XCTAssertTrue(app.staticTexts["Ship the iPhone app"].waitForExistence(timeout: 15))
         shot("walk-08-context-today")
-        app.tabBars.buttons["Wiki"].tap()
-        XCTAssertTrue(app.staticTexts["The Mac voice assistant Kristian builds."].waitForExistence(timeout: 15))
-        app.staticTexts["The Mac voice assistant Kristian builds."].tap()
-        XCTAssertTrue(app.staticTexts["Getting an iPhone app"].waitForExistence(timeout: 15))
-        shot("walk-09-wiki-page")
-        app.navigationBars.buttons["Wiki"].firstMatch.tap()
         app.tabBars.buttons["Memory"].tap()
         XCTAssertTrue(app.staticTexts["Kristian prefers the Zed editor"].waitForExistence(timeout: 15))
         let search = app.searchFields["Search memories"].firstMatch
         search.tap()
         search.typeText("Finn")
         XCTAssertTrue(app.staticTexts["Kristian lives on Finnøy"].waitForExistence(timeout: 15))
-        shot("walk-10-memory-search")
+        shot("walk-09-memory-search")
         search.typeText("\n")
         let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Cancel', 'Lukk', 'Avbryt'}")).firstMatch
         if close.waitForExistence(timeout: 3) { close.tap() }
         app.tabBars.buttons["Days"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Worked on Friday'")).firstMatch.waitForExistence(timeout: 15))
         app.buttons["Yesterday"].tap()
-        shot("walk-11-days-yesterday")
-        app.tabBars.buttons["Profile"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'developer on Finnøy'")).firstMatch.waitForExistence(timeout: 15))
-        shot("walk-12-profile")
+        shot("walk-10-days-yesterday")
     }
 }

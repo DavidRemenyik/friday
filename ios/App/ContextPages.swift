@@ -101,8 +101,8 @@ struct MemoryContextView: View {
 
                     if !core.isEmpty {
                         Section("Core") {
-                            Text(core)
-                                .textSelection(.enabled)
+                            MarkdownView(core)
+                                .padding(.vertical, 4)
                         }
                     }
 
@@ -121,6 +121,10 @@ struct MemoryContextView: View {
                         } else {
                             ForEach(notes) { note in
                                 VStack(alignment: .leading, spacing: 6) {
+                                    if !note.title.isEmpty {
+                                        Text(note.title)
+                                            .font(.headline)
+                                    }
                                     Text(note.text)
                                         .textSelection(.enabled)
                                     ContextBadge(text: note.kind, tint: .contextTag(note.kind))
@@ -271,265 +275,12 @@ private struct AddMemorySheet: View {
     }
 }
 
-struct WikiContextView: View {
-    let service: ContextService
-    @State private var pages: [WikiSummary] = []
-    @State private var search = ""
-    @State private var filter = WikiType.all
-    @State private var loaded = false
-    @State private var failure: ContextFailure?
-
-    private struct QueryKey: Equatable {
-        let search: String
-        let filter: WikiType
-    }
-
-    var body: some View {
-        Group {
-            if !loaded, failure == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let failure, pages.isEmpty {
-                ContextErrorView(failure: failure) { Task { await load() } }
-            } else {
-                List {
-                    Section {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(WikiType.allCases) { kind in
-                                    let selected = filter == kind
-                                    Button {
-                                        filter = kind
-                                    } label: {
-                                        Text(kind.title)
-                                            .font(.footnote.weight(selected ? .semibold : .medium))
-                                            .foregroundStyle(selected ? .white : .primary)
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 6)
-                                            .background(
-                                                selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary),
-                                                in: Capsule()
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .scrollClipDisabled()
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                        .listRowBackground(Color.clear)
-                    }
-
-                    if pages.isEmpty {
-                        ContentUnavailableView(
-                            search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter == .all
-                                ? "No Wiki Pages Yet"
-                                : "No Matching Pages",
-                            systemImage: "book.closed",
-                            description: Text(
-                                search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter == .all
-                                    ? "Pages for people, projects, and tools you work with appear here."
-                                    : "Try another search or clear the filter."
-                            )
-                        )
-                        .listRowBackground(Color.clear)
-                    } else {
-                        Section {
-                            ForEach(pages) { page in
-                                NavigationLink(value: page.name) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack(spacing: 8) {
-                                            Text(page.name)
-                                                .font(.headline)
-                                                .lineLimit(1)
-                                            Spacer(minLength: 4)
-                                            ContextBadge(text: page.type, tint: .contextTag(page.type))
-                                        }
-                                        if !page.summary.isEmpty {
-                                            Text(page.summary)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(2)
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-            }
-        }
-        .navigationTitle("Wiki")
-        .searchable(text: $search, prompt: "Search wiki")
-        .navigationDestination(for: String.self) { name in
-            WikiDetailView(service: service, name: name)
-        }
-        .refreshable { await load() }
-        .task(id: QueryKey(search: search, filter: filter)) {
-            if loaded, !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                try? await Task.sleep(for: .milliseconds(200))
-                if Task.isCancelled { return }
-            }
-            await load()
-        }
-    }
-
-    private func load() async {
-        do {
-            pages = try await service.wikiPages(query: search, type: filter)
-            failure = nil
-            loaded = true
-        } catch {
-            if let mapped = ContextFailure.from(error) {
-                failure = mapped
-                loaded = true
-            }
-        }
-    }
-}
-
-private struct WikiDetailView: View {
-    let service: ContextService
-    let name: String
-    @State private var detail: WikiDetail?
-    @State private var loaded = false
-    @State private var failure: ContextFailure?
-
-    var body: some View {
-        Group {
-            if !loaded, failure == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let failure, detail == nil {
-                ContextErrorView(failure: failure) { Task { await load() } }
-            } else if let detail {
-                List {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ContextBadge(text: detail.type, tint: .contextTag(detail.type))
-                            if !detail.summary.isEmpty {
-                                Text(detail.summary)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-
-                    Section("Facts") {
-                        if detail.facts.isEmpty {
-                            Text("No dated facts recorded yet.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(detail.facts) { fact in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    if let dateLabel = fact.dateLabel {
-                                        Text(dateLabel)
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Text(fact.text)
-                                        .textSelection(.enabled)
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-            } else {
-                ContentUnavailableView(
-                    "Page Not Found",
-                    systemImage: "book.closed",
-                    description: Text("This wiki page is no longer available.")
-                )
-            }
-        }
-        .navigationTitle(detail?.name ?? name)
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
-        .task { await load() }
-    }
-
-    private func load() async {
-        do {
-            detail = try await service.wikiPage(name: name)
-            failure = nil
-            loaded = true
-        } catch {
-            if let mapped = ContextFailure.from(error) {
-                failure = mapped
-                loaded = true
-            }
-        }
-    }
-}
-
-struct ProfileContextView: View {
-    let service: ContextService
-    @State private var profile = ""
-    @State private var loaded = false
-    @State private var failure: ContextFailure?
-
-    var body: some View {
-        Group {
-            if !loaded, failure == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let failure, profile.isEmpty {
-                ContextErrorView(failure: failure) { Task { await load() } }
-            } else if profile.isEmpty {
-                List {
-                    ContentUnavailableView(
-                        "No Profile Yet",
-                        systemImage: "person.text.rectangle",
-                        description: Text("Friday writes your profile on your Mac as it learns how you work.")
-                    )
-                    .listRowBackground(Color.clear)
-                }
-                .listStyle(.insetGrouped)
-            } else {
-                List {
-                    Section {
-                        MarkdownView(profile)
-                            .padding(.vertical, 4)
-                    }
-                }
-                .listStyle(.insetGrouped)
-            }
-        }
-        .navigationTitle("Profile")
-        .refreshable { await load() }
-        .task { await load() }
-    }
-
-    private func load() async {
-        do {
-            profile = try await service.profile()
-            failure = nil
-            loaded = true
-        } catch {
-            if let mapped = ContextFailure.from(error) {
-                failure = mapped
-                loaded = true
-            }
-        }
-    }
-}
-
 struct DaysContextView: View {
     let service: ContextService
     @State private var period = ChroniclePeriod.today
     @State private var summaries: [ChronicleSummary] = []
-    @State private var times: [TimeBarItem] = []
     @State private var loaded = false
     @State private var failure: ContextFailure?
-
-    private var maxSeconds: Double {
-        max(times.map(\.seconds).max() ?? 1, 1)
-    }
 
     var body: some View {
         List {
@@ -554,60 +305,32 @@ struct DaysContextView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-            } else if let failure, summaries.isEmpty, times.isEmpty {
+            } else if let failure, summaries.isEmpty {
                 Section {
                     ContextErrorView(failure: failure) { Task { await load() } }
                         .listRowBackground(Color.clear)
                 }
-            } else if summaries.isEmpty, times.isEmpty {
+            } else if summaries.isEmpty {
                 Section {
                     ContentUnavailableView(
                         "Nothing Recorded",
                         systemImage: "calendar",
-                        description: Text("No summaries or tracked time for \(period.title.lowercased()) yet.")
+                        description: Text("No summaries for \(period.title.lowercased()) yet.")
                     )
                     .listRowBackground(Color.clear)
                 }
             } else {
                 Section("Summary") {
-                    if summaries.isEmpty {
-                        Text("No summary for \(period.title.lowercased()) yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(summaries) { entry in
-                            VStack(alignment: .leading, spacing: 6) {
-                                if let heading = summaryHeading(entry) {
-                                    Text(heading)
-                                        .font(.caption.monospacedDigit().weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                }
-                                MarkdownView(entry.text)
+                    ForEach(summaries) { entry in
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let heading = summaryHeading(entry) {
+                                Text(heading)
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
                             }
-                            .padding(.vertical, 2)
+                            MarkdownView(entry.text)
                         }
-                    }
-                }
-
-                Section("Time") {
-                    if times.isEmpty {
-                        Text("No foreground time recorded for \(period.title.lowercased()).")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(times) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(item.name)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    Text(ContextService.formatDuration(item.seconds))
-                                        .font(.callout.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                ProgressView(value: item.seconds, total: maxSeconds)
-                                    .tint(.accentColor)
-                            }
-                            .padding(.vertical, 2)
-                        }
+                        .padding(.vertical, 2)
                     }
                 }
             }
@@ -634,11 +357,7 @@ struct DaysContextView: View {
 
     private func load() async {
         do {
-            async let fetchedSummaries = service.chronicle(period: period)
-            async let fetchedTimes = service.timeReport(range: period)
-            let (summaryList, timeList) = try await (fetchedSummaries, fetchedTimes)
-            summaries = summaryList
-            times = timeList
+            summaries = try await service.chronicle(period: period)
             failure = nil
             loaded = true
         } catch {
