@@ -103,13 +103,18 @@ struct LessonChat: View {
                                 .id(item.id)
                                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                         }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("onboarding-bottom")
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 16)
                 }
-                .onAppear { proxy.scrollTo(items.last?.id, anchor: .bottom) }
-                .onChange(of: items.map(\.id)) { _, ids in
-                    withAnimation(.spring(duration: 0.4, bounce: 0.1)) { proxy.scrollTo(ids.last, anchor: .bottom) }
+                .onChange(of: items.map(\.id)) { _, _ in
+                    scrollToBottom(proxy)
+                }
+                .onChange(of: current) { _, _ in
+                    scrollToBottom(proxy)
                 }
             }
             Divider()
@@ -264,6 +269,16 @@ struct LessonChat: View {
         .padding(.horizontal, 18)
         .padding(.top, 12)
         .padding(.bottom, 16)
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        let anim: Animation? = reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.08)
+        Task { @MainActor in
+            await Task.yield()
+            withAnimation(anim) { proxy.scrollTo("onboarding-bottom", anchor: .bottom) }
+            try? await Task.sleep(for: .milliseconds(160))
+            withAnimation(anim) { proxy.scrollTo("onboarding-bottom", anchor: .bottom) }
+        }
     }
 
     private func send(_ lesson: String? = nil) {

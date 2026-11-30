@@ -23,6 +23,7 @@ final class Onboarding {
 
     private let file: URL
     private let ink: Bool
+    private let openAppearance: @MainActor () -> Void
     private var canTalk = true
     private var progress: Progress
     private weak var state: AppState?
@@ -35,9 +36,10 @@ final class Onboarding {
     private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
 
-    private init(file: URL, ink: Bool = InkEngine.available) {
+    private init(file: URL, ink: Bool = InkEngine.available, openAppearance: @escaping @MainActor () -> Void = { DashboardWindow.shared.show(page: .appearance) }) {
         self.file = file
         self.ink = ink
+        self.openAppearance = openAppearance
         progress = (try? JSONDecoder().decode(Progress.self, from: Data(contentsOf: file))) ?? Progress()
     }
 
@@ -254,7 +256,8 @@ final class Onboarding {
             DashboardWindow.shared.show(page: .account)
             return
         case "open-appearance":
-            DashboardWindow.shared.show(page: .appearance)
+            openAppearance()
+            noteGesture("appearance")
             return
         case "skip-onboarding":
             skip()
@@ -312,7 +315,8 @@ final class Onboarding {
         let file = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
         let state = AppState()
-        let onboarding = Onboarding(file: file, ink: true)
+        var openedAppearance = false
+        let onboarding = Onboarding(file: file, ink: true, openAppearance: { openedAppearance = true })
         onboarding.bind(state)
         let field = AXUIElementCreateSystemWide()
         func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
@@ -381,7 +385,8 @@ final class Onboarding {
         guard state.onboardingLesson == "drive", onboarding.allows([.press]) else { return false }
         onboarding.noteGesture("drive")
         guard state.onboardingLesson == "appearance", !onboarding.allows([.press]) else { return false }
-        onboarding.noteGesture("appearance")
+        onboarding.act("open-appearance")
+        guard openedAppearance else { return false }
         let plainFile = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: plainFile) }
         let plain = Onboarding(file: plainFile, ink: false)
