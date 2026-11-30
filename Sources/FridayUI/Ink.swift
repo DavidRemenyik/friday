@@ -38,14 +38,47 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
 
     public var log: (String) -> Void = { print($0) }
     public var invisible = false
+    public var dismissOnInput = true
+    public var dismissFadeDuration: TimeInterval = 0.2
     public var spokenLines: ([String]) -> Void = { _ in }
     public var finished: (_ errors: [String]) -> Void = { _ in }
+    public var dismissed: () -> Void = {}
 
     private var panel: NSPanel?
     private var web: WKWebView?
     private var ready = false
     private var pending: [String] = []
     private var warned = false
+    private var monitors: [Any] = []
+    private var active = false
+    private var session = 0
+
+    public var isActive: Bool { active }
+    var isMonitoringInput: Bool { !monitors.isEmpty }
+    var isPanelVisible: Bool { panel?.isVisible ?? false }
+    var fadeCompleted: (() -> Void)?
+
+    static func shouldDismiss(type: NSEvent.EventType, ownProcess: Bool, momentum: Bool, deltaX: CGFloat, deltaY: CGFloat) -> Bool {
+        guard !ownProcess else { return false }
+        switch type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return true
+        case .scrollWheel:
+            return !momentum && (abs(deltaX) > 0 || abs(deltaY) > 0)
+        default:
+            return false
+        }
+    }
+
+    static func shouldDismiss(_ event: NSEvent) -> Bool {
+        let own = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+        guard event.type == .scrollWheel else {
+            return shouldDismiss(type: event.type, ownProcess: own, momentum: false, deltaX: 0, deltaY: 0)
+        }
+        let dx = event.scrollingDeltaX != 0 ? event.scrollingDeltaX : event.deltaX
+        let dy = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
+        return shouldDismiss(type: event.type, ownProcess: own, momentum: !event.momentumPhase.isEmpty, deltaX: dx, deltaY: dy)
+    }
 
     @discardableResult
     public func begin(on screen: NSScreen, ink: String = EyeColor.current.hex, spoken: Bool = false, backdrop: CGImage? = nil, width: Double = 1280) -> Bool {
@@ -55,23 +88,96 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
             return false
         }
         if web == nil { open(engine: engine, pieces: pieces, names: names) }
-        panel?.setFrame(screen.frame, display: true)
-        panel?.alphaValue = invisible ? 0 : 1
-        panel?.orderFrontRegardless()
+        session += 1
+        active = true
+        if let panel {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().alphaValue = invisible ? 0 : 1
+            }
+            panel.setFrame(screen.frame, display: true)
+            panel.orderFrontRegardless()
+        }
+        if dismissOnInput && !invisible { startWatching() } else { stopWatching() }
         let canvas = InkEngine.canvas(for: screen, width: width)
         if let backdrop { run("fridayInk.setBrightness(\(Self.brightness(of: backdrop)))") }
         run("fridayInk.begin({w:\(Int(canvas.width)),h:\(Int(canvas.height)),ink:\(Self.literal(ink)),spoken:\(spoken)})")
         return true
     }
 
-    public func feed(_ program: String, done: Bool) { run("fridayInk.feed(\(Self.literal(program)),\(done))") }
-    public func lineStart(_ index: Int) { run("fridayInk.lineStart(\(index))") }
-    public func lineEnd(_ index: Int) { run("fridayInk.lineEnd(\(index))") }
-    public func finish() { run("fridayInk.finish()") }
+    public func feed(_ program: String, done: Bool) {
+        guard active else { return }
+        run("fridayInk.feed(\(Self.literal(program)),\(done))")
+    }
+
+    public func lineStart(_ index: Int) {
+        guard active else { return }
+        run("fridayInk.lineStart(\(index))")
+    }
+
+    public func lineEnd(_ index: Int) {
+        guard active else { return }
+        run("fridayInk.lineEnd(\(index))")
+    }
+
+    public func finish() {
+        guard active else { return }
+        run("fridayInk.finish()")
+    }
 
     public func clear() {
+        session += 1
+        active = false
+        stopWatching()
         run("fridayInk.clear()")
         panel?.orderOut(nil)
+    }
+
+    func handleInput(_ event: NSEvent) {
+        guard active, Self.shouldDismiss(event) else { return }
+        dismiss()
+    }
+
+    func dismiss() {
+        guard active else { return }
+        active = false
+        stopWatching()
+        let token = session
+        run("fridayInk.stop()")
+        dismissed()
+        if let panel, dismissFadeDuration > 0, !invisible {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = self.dismissFadeDuration
+                panel.animator().alphaValue = 0
+            }) {
+                MainActor.assumeIsolated {
+                    defer { self.fadeCompleted?() }
+                    guard self.session == token else { return }
+                    self.run("fridayInk.clear()")
+                    panel.orderOut(nil)
+                }
+            }
+        } else {
+            run("fridayInk.clear()")
+            panel?.orderOut(nil)
+        }
+    }
+
+    private func startWatching() {
+        guard monitors.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleInput(event) }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleInput(event) }
+            return event
+        }) { monitors.append(local) }
+    }
+
+    private func stopWatching() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
     }
 
     public func snapshot(to file: URL, done: @escaping (Bool) -> Void) {
@@ -134,8 +240,10 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
             pending = []
             queued.forEach(run)
         case "lines":
+            guard active else { return }
             spokenLines(body["lines"] as? [String] ?? [])
         case "done":
+            guard active else { return }
             finished(body["errors"] as? [String] ?? [])
         default:
             log(body["text"] as? String ?? "")
@@ -389,6 +497,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         lineStart(k) { if (live) live.lineStart(k) },
         lineEnd(k) { if (live) live.lineEnd(k) },
         finish() { if (live) live.finishNow() },
+        stop() { if (live) { live.stop(); live = null } },
         clear() { if (live) { live.stop(); live = null } stage.innerHTML = ''; if (window.fridayStage) fridayStage.clear() },
       };
       post({ type: 'ready' });

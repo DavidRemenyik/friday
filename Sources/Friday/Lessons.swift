@@ -53,6 +53,16 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
                 }
             }
         }
+        overlay.dismissed = { [weak self] in
+            guard let self else { return }
+            self.showing += 1
+            self.voice.stopSpeaking(at: .immediate)
+            self.spoken = [:]
+            self.linesWaiter?([])
+            self.linesWaiter = nil
+            self.finishWaiter?(self.errors ?? [])
+            self.finishWaiter = nil
+        }
     }
 
     func draw(request: String, speak: Bool, shot: Data? = nil) async -> JSON {
@@ -66,6 +76,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
         guard let picture, let square = Self.square(picture, canvas) else { return ["error": "I can't see the screen right now."] }
         guard open(on: screen, speak: speak, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
+        let shown = self.showing
         var program = "", fed = 0, first = 0.0
         let asked = Date()
         do {
@@ -74,6 +85,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
                 "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
                 "contents": [["role": "user", "parts": [["text": request], ["inlineData": ["mimeType": "image/jpeg", "data": square.base64EncodedString()]]]]],
             ]) { piece in
+                guard self.showing == shown else { return }
                 program += piece
                 let ready = Self.statements(program)
                 guard ready.count > fed else { return }
@@ -83,15 +95,17 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
             }
             program = Self.unfenced(program)
         } catch {
-            overlay.clear()
+            if self.showing == shown { overlay.clear() }
             return ["error": error.localizedDescription]
         }
+        guard self.showing == shown else { return ["ok": true, "lines": [], "note": "The user dismissed the drawing."] }
         Log.write("lessons: first mark after \(String(format: "%.1f", first)) s, program of \(program.count) characters in \(String(format: "%.1f", Date().timeIntervalSince(asked))) s\(program.contains("figure(") ? ", with a 3D figure" : "")")
         guard !program.isEmpty else {
             overlay.clear()
             return ["error": "No drawing came back."]
         }
-        let lines = await play(program, on: screen, question: request, picture: picture, speak: speak, save: true, width: Self.grid)
+        let lines = await play(program, on: screen, question: request, picture: picture, speak: speak, save: true, width: Self.grid, shown: shown)
+        guard self.showing == shown else { return ["ok": true, "lines": [], "note": "The user dismissed the drawing."] }
         guard !lines.isEmpty else { return ["error": "The drawing had nothing to say."] }
         return ["ok": true, "lines": lines, "note": "The drawing is on screen now."]
     }
@@ -117,7 +131,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
     @discardableResult
     private func show(_ program: String, question: String, picture: Data?, speak: Bool, save: Bool, width: Double = 1280) async -> [String] {
         guard let screen = Self.screenInView, open(on: screen, speak: speak, picture: picture, width: width) else { return [] }
-        return await play(program, on: screen, question: question, picture: picture, speak: speak, save: save, width: width)
+        return await play(program, on: screen, question: question, picture: picture, speak: speak, save: save, width: width, shown: showing)
     }
 
     private func open(on screen: NSScreen, speak: Bool, picture: Data?, width: Double) -> Bool {
@@ -136,7 +150,8 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         return String(code[..<end.upperBound])
     }
 
-    private func play(_ program: String, on screen: NSScreen, question: String, picture: Data?, speak: Bool, save: Bool, width: Double) async -> [String] {
+    private func play(_ program: String, on screen: NSScreen, question: String, picture: Data?, speak: Bool, save: Bool, width: Double, shown: Int) async -> [String] {
+        guard showing == shown else { return [] }
         let said = program.components(separatedBy: "say(").count - 1
         var lines = heard
         if lines.count == said, said > 0 {
@@ -147,6 +162,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
                 self.overlay.feed(program, done: true)
             } ?? heard
         }
+        guard showing == shown else { return [] }
         if save { Self.write(program, lines: lines, question: question, picture: picture, canvas: InkEngine.canvas(for: screen, width: width)) }
         if speak {
             for (index, line) in lines.enumerated() {

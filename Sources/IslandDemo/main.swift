@@ -635,6 +635,7 @@ MainActor.assumeIsolated {
         if let program = options.ink, let screen = NSScreen.main ?? NSScreen.screens.first {
             let overlay = InkOverlay.shared
             overlay.invisible = options.inkHidden
+            overlay.dismissOnInput = options.inkShot == nil
             let shoot = { (delay: TimeInterval) in
                 guard let shot = options.inkShot else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -649,6 +650,10 @@ MainActor.assumeIsolated {
             }
             overlay.log = { text in
                 print("INK_LOG \(text)")
+                fflush(stdout)
+            }
+            overlay.dismissed = {
+                print("INK_DISMISSED")
                 fflush(stdout)
             }
             overlay.finished = { errors in
