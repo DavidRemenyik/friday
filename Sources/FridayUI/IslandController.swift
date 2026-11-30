@@ -29,8 +29,15 @@ final class IslandModel: ObservableObject {
     @Published var shouldFocusComposeInput: Bool = true
     @Published var composeFocusTick: Int = 0
     @Published var isDragging: Bool = false
+    @Published var isFlying: Bool = false
+    @Published var flightVelocity: CGVector = .zero
+    @Published var bounceSquash: CGFloat = 0
+    @Published var bounceNormal: CGVector = .zero
+    @Published var throwCheer: Bool = false
     @Published var travel: CGPoint? = nil
     @Published var isHoveringNotchTarget: Bool = false
+
+    var isOrb: Bool { isDragging || isFlying }
     @Published var showsBriefError: Bool = false
     @Published var measuredOnboardingHeight: CGFloat = 220
     @Published var measuredComposerHeight: CGFloat = IslandTheme.Size.composerMinHeight
@@ -65,7 +72,7 @@ struct IslandSurfaceLayout: Equatable {
         let isNotchEdge = edge == .notch
         let isHardwareNotch = isNotchEdge && screen.hasNotch
         let isFakeNotch = isNotchEdge && !screen.hasNotch
-        let isVerticalEdge = (edge == .left || edge == .right) && !model.isDragging
+        let isVerticalEdge = (edge == .left || edge == .right) && !model.isOrb
         let hasOnboarding = state.showsOnboarding
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -89,15 +96,17 @@ struct IslandSurfaceLayout: Equatable {
             ? max(IslandTheme.Size.composerWidth, screen.notchWidth + 84)
             : IslandTheme.Size.composerWidth
 
-        if model.isDragging {
+        if model.isOrb {
             let d: CGFloat = 44
+            let panelD: CGFloat = 68
+            let inset = (panelD - d) * 0.5
             return IslandSurfaceLayout(
                 dropWidth: d,
                 dropHeight: d,
                 earRadius: 0,
                 outerCornerRadius: d * 0.5,
-                panelSize: CGSize(width: d, height: d),
-                dropOriginInPanel: .zero,
+                panelSize: CGSize(width: panelD, height: panelD),
+                dropOriginInPanel: CGPoint(x: inset, y: inset),
                 isHardwareNotch: false,
                 isFakeNotch: false,
                 isVerticalEdge: false,
@@ -294,6 +303,8 @@ private final class DropPanel: NSPanel {
     var onDragStart: ((CGPoint) -> Void)?
     var onDragMove: ((CGPoint) -> Void)?
     var onDragEnd: ((CGPoint) -> Void)?
+    var onCatch: ((CGPoint) -> Void)?
+    var isFlying: (() -> Bool)?
     var onCompactClick: (() -> Void)?
     var onEscape: (() -> Void)?
     var canStartDrag: (() -> Bool)?
@@ -320,9 +331,15 @@ private final class DropPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
-            mouseDownScreen = NSEvent.mouseLocation
-            dragActive = false
-            super.sendEvent(event)
+            let current = NSEvent.mouseLocation
+            mouseDownScreen = current
+            if isFlying?() == true {
+                dragActive = true
+                onCatch?(current)
+            } else {
+                dragActive = false
+                super.sendEvent(event)
+            }
 
         case .leftMouseDragged:
             guard let start = mouseDownScreen else {
@@ -384,6 +401,11 @@ public final class IslandController {
     private var canvasShrinkTimer: Timer?
     private var composeRevealTimer: Timer?
     private var springTimer: Timer?
+    private var flightTimer: Timer?
+    private var cheerTimer: Timer?
+    private var dragTracker = DragTracker()
+    private let hoop = HoopOverlay()
+    private var lastBounceHaptic: TimeInterval = 0
     private var travelHome: (placement: DropPlacement, screen: ScreenMetrics)?
     private var forcedHover = false
     private var forcedCompose = false
@@ -393,6 +415,22 @@ public final class IslandController {
 
     public var placement: DropPlacement {
         model?.placement ?? Self.loadPlacement()
+    }
+
+    public var isFlying: Bool {
+        model?.isFlying == true
+    }
+
+    public var hoopStreak: Int {
+        hoop.streak
+    }
+
+    public var screenFrame: CGRect {
+        model?.screen.screenFrame ?? ScreenMetrics.fallback.screenFrame
+    }
+
+    public var visibleFrame: CGRect {
+        model?.screen.visibleFrame ?? ScreenMetrics.fallback.visibleFrame
     }
 
     public var currentFrame: CGRect {
@@ -434,6 +472,12 @@ public final class IslandController {
         panel.canStartDrag = { [weak self] in
             guard let self, let state = self.state, let model = self.model else { return true }
             return !state.showsOnboarding && !model.isComposing
+        }
+        panel.isFlying = { [weak self] in
+            self?.model?.isFlying == true
+        }
+        panel.onCatch = { [weak self] pt in
+            self?.catchBall(at: pt)
         }
         panel.onDragStart = { [weak self] pt in
             self?.beginDrag(at: pt)
@@ -487,6 +531,12 @@ public final class IslandController {
         self.persistPlacement = persist
         guard let model else { return }
         stopSpring()
+        stopFlight()
+        model.isDragging = false
+        model.isFlying = false
+        model.travel = nil
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
         let targetScreen = ScreenMetrics.resolve(screenID: placement.screenID.isEmpty ? model.screen.screenID : placement.screenID)
         var resolved = placement
         resolved.screenID = targetScreen.screenID
@@ -614,8 +664,28 @@ public final class IslandController {
         }
     }
 
+    public func showDemoHoop(edge: DropEdge = .right) {
+        guard let model else { return }
+        _ = hoop.show(on: model.screen, edge: edge)
+        hoop.touchInteraction()
+    }
+
+    public func launchDemoThrow(from origin: CGPoint? = nil, velocity: CGVector, autoDismissHoop: Bool = false) {
+        guard let model else { return }
+        let start = origin ?? CGPoint(
+            x: model.screen.visibleFrame.midX,
+            y: model.screen.visibleFrame.midY
+        )
+        startFlight(from: start, velocity: velocity, allowAutoDismiss: autoDismissHoop)
+    }
+
+    public func simulateCatch(at point: CGPoint) {
+        catchBall(at: point)
+    }
+
     public func openCompose(animated: Bool = true, focus: Bool = true) {
-        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding else { return }
+        guard let panel, let model, let state, !model.isOrb, !state.showsOnboarding else { return }
+        hoop.hide(animated: true)
         hoverOpenTimer?.invalidate()
         hoverOpenTimer = nil
         hoverCloseTimer?.invalidate()
@@ -754,7 +824,10 @@ public final class IslandController {
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 guard let self, let model = self.model else { return }
-                if !model.isHovered && !model.isComposing && !model.isDragging && !self.forcedHover && !self.forcedCompose {
+                if self.state?.showsOnboarding == true && self.hoop.isActive {
+                    self.hoop.hide(animated: true)
+                }
+                if !model.isHovered && !model.isComposing && !model.isOrb && !self.forcedHover && !self.forcedCompose {
                     model.canvasMode = self.desiredRestCanvasMode()
                 }
                 self.relayout(animated: false)
@@ -824,9 +897,15 @@ public final class IslandController {
             return event
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, let self, let model = self.model, model.isComposing, !self.forcedCompose {
-                self.closeCompose()
-                return nil
+            if event.keyCode == 53, let self {
+                if let model = self.model, model.isComposing, !self.forcedCompose {
+                    self.closeCompose()
+                    return nil
+                }
+                if self.hoop.isActive {
+                    self.hoop.hide(animated: true)
+                    return nil
+                }
             }
             return event
         }
@@ -843,6 +922,17 @@ public final class IslandController {
     private func handleScreenChange() {
         guard let model else { return }
         stopSpring()
+        if model.isFlying {
+            stopFlight()
+            model.isFlying = false
+            model.travel = nil
+            model.flightVelocity = .zero
+            model.bounceSquash = 0
+            model.canvasMode = desiredRestCanvasMode()
+        }
+        if hoop.isActive {
+            hoop.hide(animated: false)
+        }
         if model.travel != nil {
             settleTravel()
         }
@@ -856,7 +946,7 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let panel, let state, let model, !model.isDragging, model.travel == nil, !model.isHovered, !model.isComposing,
+        guard let panel, let state, let model, !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !hoop.isActive,
               !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
@@ -1062,7 +1152,7 @@ public final class IslandController {
 
     private func handlePointerMoved() {
         followPointerScreen(NSEvent.mouseLocation)
-        guard let panel, let model, let state, !model.isDragging, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
+        guard let panel, let model, let state, !model.isOrb, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
         let mouse = NSEvent.mouseLocation
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
@@ -1122,7 +1212,7 @@ public final class IslandController {
 
     private func openHover() {
         hoverOpenTimer = nil
-        guard let panel, let model, let state, !model.isDragging, !state.showsOnboarding, !model.isComposing else { return }
+        guard let panel, let model, let state, !model.isOrb, !state.showsOnboarding, !model.isComposing else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
@@ -1190,7 +1280,9 @@ public final class IslandController {
     private func beginDrag(at point: CGPoint) {
         guard let panel, let model else { return }
         stopSpring()
+        stopFlight()
         cancelTimers()
+        hoop.touchInteraction()
         model.isHovered = false
         model.hoverIconsShown = false
         model.hoveredAction = nil
@@ -1203,64 +1295,257 @@ public final class IslandController {
         if model.travel != nil {
             settleTravel()
         }
+        model.isFlying = false
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
         model.isDragging = true
         model.canvasMode = .dragging
         panel.allowsKeyFocus = false
 
-        let d: CGFloat = 44
-        let dragFrame = CGRect(x: point.x - d * 0.5, y: point.y - d * 0.5, width: d, height: d)
+        dragTracker.reset(at: point, time: ProcessInfo.processInfo.systemUptime)
+
+        let panelD: CGFloat = 68
+        let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
+        panel.setFrame(dragFrame, display: true)
+        updateNotchTargetState(at: point)
+    }
+
+    private func catchBall(at point: CGPoint) {
+        guard let panel, let model else { return }
+        stopFlight()
+        stopSpring()
+        cancelTimers()
+        hoop.touchInteraction()
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        model.isFlying = false
+        model.isDragging = true
+        model.isPointerOver = true
+        model.travel = nil
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
+        model.canvasMode = .dragging
+        panel.allowsKeyFocus = false
+
+        dragTracker.reset(at: point, time: ProcessInfo.processInfo.systemUptime)
+
+        let panelD: CGFloat = 68
+        let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
         panel.setFrame(dragFrame, display: true)
         updateNotchTargetState(at: point)
     }
 
     private func updateDrag(to point: CGPoint) {
         guard let panel, let model, model.isDragging else { return }
-        let d: CGFloat = 44
-        panel.setFrameOrigin(CGPoint(x: point.x - d * 0.5, y: point.y - d * 0.5))
+        let panelD: CGFloat = 68
+        panel.setFrameOrigin(CGPoint(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5)))
         updateNotchTargetState(at: point)
+
+        let now = ProcessInfo.processInfo.systemUptime
+        if dragTracker.record(point, at: now), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let screen = ScreenMetrics.screenContaining(point: point)
+            let side: DropEdge = point.x < screen.screenFrame.midX ? .right : .left
+            if !hoop.isActive || hoop.geometry?.screenID != screen.screenID {
+                hoop.show(on: screen, edge: side)
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                flashThrowCheer(duration: 0.45)
+            }
+        }
     }
 
     private func updateNotchTargetState(at point: CGPoint) {
         guard let model else { return }
         let screen = ScreenMetrics.screenContaining(point: point)
-        model.isHoveringNotchTarget = isInNotchCaptureZone(point: point, screen: screen)
+        model.isHoveringNotchTarget = BallPhysics.isInNotchCaptureZone(point: point, screen: screen)
     }
 
     private func endDrag(at point: CGPoint) {
         guard let panel, let model, let state else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let velocity = dragTracker.releaseVelocity(at: now)
+        let speed = hypot(velocity.dx, velocity.dy)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+        if !reduceMotion && speed >= BallPhysics.throwMinSpeed {
+            startFlight(from: point, velocity: velocity)
+            return
+        }
+
         let latched = latchPlacement(for: point)
         let targetScreen = ScreenMetrics.resolve(screenID: latched.screenID)
 
         model.isDragging = false
+        model.isFlying = false
         model.isHoveringNotchTarget = false
         model.isPointerOver = false
+        model.travel = nil
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
         model.screen = targetScreen
         model.placement = latched
         model.canvasMode = desiredRestCanvasMode()
         if persistPlacement {
             Self.savePlacement(latched)
         }
+        if hoop.isActive {
+            hoop.scheduleAutoDismiss(after: 8.0)
+        }
 
+        let orbRect = CGRect(x: round(point.x - 22), y: round(point.y - 22), width: 44, height: 44)
+        panel.setFrame(orbRect, display: true)
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let targetFrame = computeFrame(layout: layout, placement: latched, screen: targetScreen)
         animatePanel(panel, to: targetFrame)
     }
 
-    private func isInNotchCaptureZone(point: CGPoint, screen: ScreenMetrics) -> Bool {
-        if screen.hasNotch {
-            let halfW = screen.notchWidth * 0.5 + 52
-            let minY = screen.screenFrame.maxY - screen.notchHeight - 54
-            return abs(point.x - screen.notchCenterX) <= halfW && point.y >= minY
-        } else {
-            let halfW: CGFloat = 86
-            let minY = screen.screenFrame.maxY - 64
-            return abs(point.x - screen.screenFrame.midX) <= halfW && point.y >= minY
+    private func startFlight(from origin: CGPoint, velocity: CGVector, allowAutoDismiss: Bool = true) {
+        guard let panel, let model else { return }
+        stopSpring()
+        stopFlight()
+        cancelTimers()
+        hoop.touchInteraction()
+
+        model.isHovered = false
+        model.hoverIconsShown = false
+        model.hoveredAction = nil
+        model.visibleTooltipAction = nil
+        model.isComposing = false
+        model.composeContentShown = false
+        model.bubblesVisible = false
+        model.bubblesExiting = false
+        model.isDragging = false
+        model.isFlying = true
+        model.isHoveringNotchTarget = false
+        model.isPointerOver = false
+        model.bounceSquash = 0
+        model.flightVelocity = velocity
+        model.canvasMode = .dragging
+        panel.allowsKeyFocus = false
+
+        let panelD: CGFloat = 68
+        panel.setFrame(CGRect(x: round(origin.x - panelD * 0.5), y: round(origin.y - panelD * 0.5), width: panelD, height: panelD), display: true)
+        panel.orderFrontRegardless()
+
+        var physics = BallPhysics(position: origin, velocity: velocity)
+        var lastTick = ProcessInfo.processInfo.systemUptime
+
+        flightTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, let model = self.model, model.isFlying else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let dt = CGFloat(now - lastTick)
+                lastTick = now
+
+                if model.bounceSquash > 0 {
+                    model.bounceSquash = max(0, model.bounceSquash - dt * 5.2)
+                }
+
+                let screens = NSScreen.screens.map(ScreenMetrics.from(screen:))
+                let events = physics.step(dt: dt, screens: screens, hoop: self.hoop.geometry)
+
+                model.flightVelocity = physics.velocity
+                let spd = hypot(physics.velocity.dx, physics.velocity.dy)
+                if spd > 12 {
+                    let reach = min(1, spd / 900)
+                    model.travel = CGPoint(
+                        x: physics.velocity.dx / spd * reach,
+                        y: -physics.velocity.dy / spd * reach
+                    )
+                }
+
+                for event in events {
+                    switch event {
+                    case .bounced(let normal, let intensity):
+                        model.bounceNormal = normal
+                        model.bounceSquash = min(1, max(model.bounceSquash, 0.35 + intensity * 0.65))
+                        if now - self.lastBounceHaptic > 0.06 {
+                            self.lastBounceHaptic = now
+                            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                        }
+                    case .scored:
+                        self.hoop.recordScore()
+                        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                        self.flashThrowCheer(duration: 0.75)
+                    case .landed(let placement, let screen):
+                        self.finishFlight(
+                            landing: placement,
+                            screen: screen,
+                            scored: physics.scoredThisThrow,
+                            at: physics.position,
+                            allowAutoDismiss: allowAutoDismiss
+                        )
+                        return
+                    }
+                }
+
+                panel.setFrameOrigin(CGPoint(
+                    x: round(physics.position.x - panelD * 0.5),
+                    y: round(physics.position.y - panelD * 0.5)
+                ))
+            }
         }
+    }
+
+    private func finishFlight(
+        landing placement: DropPlacement,
+        screen: ScreenMetrics,
+        scored: Bool,
+        at landingCenter: CGPoint,
+        allowAutoDismiss: Bool
+    ) {
+        stopFlight()
+        guard let panel, let model, let state else { return }
+
+        if hoop.isActive {
+            if !scored {
+                hoop.recordMiss()
+            }
+            if allowAutoDismiss {
+                hoop.scheduleAutoDismiss(after: 8.0)
+            }
+        }
+
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+
+        model.isFlying = false
+        model.isDragging = false
+        model.isHoveringNotchTarget = false
+        model.isPointerOver = false
+        model.travel = nil
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
+        model.screen = screen
+        model.placement = placement
+        model.canvasMode = desiredRestCanvasMode()
+        if persistPlacement {
+            Self.savePlacement(placement)
+        }
+
+        let orbRect = CGRect(x: round(landingCenter.x - 22), y: round(landingCenter.y - 22), width: 44, height: 44)
+        panel.setFrame(orbRect, display: true)
+        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
+        let targetFrame = computeFrame(layout: layout, placement: placement, screen: screen)
+        animatePanel(panel, to: targetFrame)
+    }
+
+    private func flashThrowCheer(duration: TimeInterval) {
+        cheerTimer?.invalidate()
+        model?.throwCheer = true
+        cheerTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.model?.throwCheer = false
+                self?.cheerTimer = nil
+            }
+        }
+    }
+
+    private func stopFlight() {
+        flightTimer?.invalidate()
+        flightTimer = nil
     }
 
     func latchPlacement(for point: CGPoint) -> DropPlacement {
         let screen = ScreenMetrics.screenContaining(point: point)
-        if isInNotchCaptureZone(point: point, screen: screen) {
+        if BallPhysics.isInNotchCaptureZone(point: point, screen: screen) {
             return DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID)
         }
 
@@ -1295,7 +1580,7 @@ public final class IslandController {
     }
 
     private func relayout(animated: Bool) {
-        guard let panel, let state, let model, !model.isDragging, model.travel == nil else { return }
+        guard let panel, let state, let model, !model.isOrb, model.travel == nil else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let target = computeFrame(layout: layout, placement: model.placement, screen: model.screen)
         if animated {
@@ -1310,7 +1595,7 @@ public final class IslandController {
     private func updateVisibility() {
         guard let panel, let state, let model else { return }
         let hidden = state.fullScreenVideo && state.phase == .idle && desiredRestCanvasMode() == .compact
-            && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isDragging
+            && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isOrb
         let alpha: CGFloat = hidden ? 0 : 1
         guard panel.alphaValue != alpha else { return }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = alpha }

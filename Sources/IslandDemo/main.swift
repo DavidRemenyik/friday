@@ -40,6 +40,8 @@ private struct DemoOptions {
     var inkShotAfter: TimeInterval?
     var inkHidden = false
     var takeOverCard: String?
+    var demoThrow = false
+    var demoHoop = false
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -51,7 +53,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || micClosed || cursor || ink != nil || takeOverCard != nil
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -152,6 +154,10 @@ private struct DemoOptions {
             case "--takeover-card":
                 opts.takeOverCard = next == "driving" ? "driving" : "ask"
                 if next == "driving" || next == "ask" { i += 1 }
+            case "--throw":
+                opts.demoThrow = true
+            case "--hoop":
+                opts.demoHoop = true
             case "--ink-hidden":
                 opts.inkHidden = true
             case "--ink-shot-after":
@@ -499,6 +505,70 @@ MainActor.assumeIsolated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                 MainActor.assumeIsolated {
                     TodayPanel.shared.show(state: state)
+                }
+            }
+        }
+        if options.demoHoop {
+            let hoopEdge: DropEdge = options.edge == .left ? .left : .right
+            IslandController.shared.showDemoHoop(edge: hoopEdge)
+            print("DEMO_HOOP_READY")
+            fflush(stdout)
+            let vis = IslandController.shared.visibleFrame
+            let sf = IslandController.shared.screenFrame
+            let centerY = min(max(vis.minY + vis.height * 0.58, vis.minY + 130), vis.maxY - 120)
+            let rimY = round(centerY - 56) + 28
+            let rimCenterX = hoopEdge == .right ? (sf.maxX - 10 - 4 - 41) : (sf.minX + 10 + 4 + 41)
+            let shotOrigin = CGPoint(x: rimCenterX + (hoopEdge == .right ? -240 : 240), y: rimY - 30)
+            let vx: CGFloat = hoopEdge == .right ? 365 : -365
+            let vy: CGFloat = 840
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    print("DEMO_HOOP_SHOT 1")
+                    fflush(stdout)
+                    IslandController.shared.launchDemoThrow(from: shotOrigin, velocity: CGVector(dx: vx, dy: vy), autoDismissHoop: false)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                MainActor.assumeIsolated {
+                    print("DEMO_HOOP_STREAK \(IslandController.shared.hoopStreak)")
+                    fflush(stdout)
+                    print("DEMO_HOOP_SHOT 2")
+                    fflush(stdout)
+                    IslandController.shared.launchDemoThrow(from: shotOrigin, velocity: CGVector(dx: vx, dy: vy), autoDismissHoop: false)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) {
+                MainActor.assumeIsolated {
+                    print("DEMO_HOOP_STREAK \(IslandController.shared.hoopStreak)")
+                    fflush(stdout)
+                }
+            }
+        } else if options.demoThrow {
+            let vis = IslandController.shared.visibleFrame
+            let start = CGPoint(x: vis.minX + vis.width * 0.16, y: vis.minY + vis.height * 0.65)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                MainActor.assumeIsolated {
+                    print("DEMO_THROW_LAUNCH 1")
+                    fflush(stdout)
+                    IslandController.shared.launchDemoThrow(from: start, velocity: CGVector(dx: 760, dy: 420), autoDismissHoop: true)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.50) {
+                MainActor.assumeIsolated {
+                    let catchPt = CGPoint(x: vis.minX + vis.width * 0.34, y: vis.minY + vis.height * 0.68)
+                    let wasFlying = IslandController.shared.isFlying
+                    IslandController.shared.simulateCatch(at: catchPt)
+                    print("DEMO_CATCH wasFlying=\(wasFlying) nowFlying=\(IslandController.shared.isFlying)")
+                    fflush(stdout)
+                    IslandController.shared.launchDemoThrow(from: catchPt, velocity: CGVector(dx: 540, dy: 340), autoDismissHoop: true)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                MainActor.assumeIsolated {
+                    let p = IslandController.shared.placement
+                    print("DEMO_THROW_LANDED edge=\(p.edge.rawValue) fraction=\(String(format: "%.2f", p.fraction)) flying=\(IslandController.shared.isFlying)")
+                    fflush(stdout)
                 }
             }
         }

@@ -81,8 +81,8 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing,
-            cheer: state.onboardingCheer
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying,
+            cheer: state.onboardingCheer || model.throwCheer
         )
     }
 
@@ -140,7 +140,7 @@ struct IslandRootView: View {
         if model.isComposing || model.bubblesExiting {
             return !bubbleItems.isEmpty || state.chatReplying
         }
-        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isDragging
+        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isOrb
     }
 
     private var activeMorphAnimation: Animation {
@@ -151,6 +151,9 @@ struct IslandRootView: View {
     }
 
     private var dropContainerAlignment: Alignment {
+        if model.isOrb {
+            return .center
+        }
         if layout.isHardwareNotch || layout.isFakeNotch || model.placement.edge == .top {
             return .top
         }
@@ -239,12 +242,36 @@ struct IslandRootView: View {
         }
     }
 
+    private var orbScale: CGSize {
+        guard model.isOrb, !reduceMotion else { return CGSize(width: 1, height: 1) }
+        var sx: CGFloat = 1
+        var sy: CGFloat = 1
+        if model.bounceSquash > 0.01 {
+            let q = model.bounceSquash
+            let nx = abs(model.bounceNormal.dx)
+            let ny = abs(model.bounceNormal.dy)
+            sx += (ny * 0.14 - nx * 0.18) * q
+            sy += (nx * 0.14 - ny * 0.18) * q
+        } else if model.isFlying {
+            let spd = hypot(model.flightVelocity.dx, model.flightVelocity.dy)
+            if spd > 420 {
+                let amt = min(0.08, (spd - 420) / 3600)
+                let ux = abs(model.flightVelocity.dx) / spd
+                let uy = abs(model.flightVelocity.dy) / spd
+                sx += (ux - uy) * amt
+                sy += (uy - ux) * amt
+            }
+        }
+        return CGSize(width: sx, height: sy)
+    }
+
     private var dropBodyView: some View {
         let clipShape = DockedDropShape(
             edge: dropEdgeForShape,
-            earRadius: model.isDragging ? 0 : layout.earRadius,
+            earRadius: model.isOrb ? 0 : layout.earRadius,
             outerCornerRadius: layout.outerCornerRadius
         )
+        let scale = orbScale
         return ZStack(alignment: dropContentAlignment) {
             surfaceFill
 
@@ -252,20 +279,36 @@ struct IslandRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dropContentAlignment)
         }
         .clipShape(clipShape)
+        .scaleEffect(x: scale.width, y: scale.height)
         .shadow(
-            color: (model.isDragging || layout.isHardwareNotch) ? .clear : Color.black.opacity(model.isComposing ? 0.42 : 0.28),
-            radius: model.isComposing ? 12 : 6,
+            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : (model.isComposing ? 0.42 : 0.28)),
+            radius: model.isOrb ? 7 : (model.isComposing ? 12 : 6),
             x: 0,
-            y: model.isComposing ? 4 : 2
+            y: model.isOrb ? 3 : (model.isComposing ? 4 : 2)
         )
         .frame(width: layout.dropWidth, height: layout.dropHeight, alignment: dropContentAlignment)
     }
 
     @ViewBuilder
     private var surfaceFill: some View {
-        if model.isDragging {
+        if model.isOrb {
             Circle()
-                .fill(Color.black.opacity(0.001))
+                .fill(IslandTheme.Colors.surface)
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            model.isHoveringNotchTarget
+                                ? AnyShapeStyle(palette.accentSystem)
+                                : (model.throwCheer
+                                    ? AnyShapeStyle(palette.accentSuccess)
+                                    : AnyShapeStyle(LinearGradient(
+                                        colors: [Color.white.opacity(0.34), Color.white.opacity(0.12)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ))),
+                            lineWidth: (model.isHoveringNotchTarget || model.throwCheer) ? 1.5 : 1.0
+                        )
+                )
         } else {
             let shape = DockedDropShape(
                 edge: dropEdgeForShape,
@@ -315,7 +358,7 @@ struct IslandRootView: View {
 
     @ViewBuilder
     private var contentLayer: some View {
-        if model.isDragging {
+        if model.isOrb {
             draggingDropContent
         } else if state.showsOnboarding {
             onboardingContent
@@ -332,8 +375,7 @@ struct IslandRootView: View {
 
     private var draggingDropContent: some View {
         face()
-            .frame(width: 38, height: 38)
-            .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
+            .frame(width: 34, height: 34)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

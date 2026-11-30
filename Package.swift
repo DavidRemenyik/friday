@@ -24,6 +24,11 @@ let package = Package(
             exclude: ["AGENTS.md"],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
+        .testTarget(
+            name: "FridayUITests",
+            dependencies: ["FridayUI"],
+            path: "Tests/FridayUITests"
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
