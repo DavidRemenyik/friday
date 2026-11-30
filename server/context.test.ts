@@ -382,3 +382,124 @@ test("DELETE /v1/context wipes the caller only", async () => {
   expect((await call("GET", "/v1/context/ids", users.alice.id)).status).toBe(200);
   expect(decodeJwt((await (await call("GET", `/v1/context/attest?nonce=${random()}`)).json()).token).aud).toBe(base);
 });
+
+test("device preferences sync validates, seals, and resolves last-write-wins", async () => {
+  expect((await call("GET", "/v1/context/preferences", users.alice.id)).status).toBe(404);
+  expect((await call("PUT", "/v1/context/preferences", users.alice.id, { avatar: "unknown", color: "lavender", mood: "playful", updated: 10 })).status).toBe(400);
+  expect((await call("PUT", "/v1/context/preferences", users.alice.id, { avatar: "sparkle", color: "neon", mood: "playful", updated: 10 })).status).toBe(400);
+  expect((await call("PUT", "/v1/context/preferences", users.alice.id, { avatar: "sparkle", color: "lavender", mood: "angry", updated: 10 })).status).toBe(400);
+  expect((await call("PUT", "/v1/context/preferences", users.alice.id, { avatar: "sparkle", color: "lavender", mood: "playful", updated: -1 })).status).toBe(400);
+
+  const first = { avatar: "sparkle", color: "lavender", mood: "playful", updated: 100 };
+  const put1 = await call("PUT", "/v1/context/preferences", users.alice.id, first);
+  expect(put1.status).toBe(200);
+  expect(await put1.json()).toEqual({ ok: true, preferences: first });
+  expect(await (await call("GET", "/v1/context/preferences", users.alice.id)).json()).toEqual(first);
+
+  const raw = vault.dump();
+  expect(raw).not.toContain("sparkle");
+  expect(raw).not.toContain("lavender");
+
+  const stale = { avatar: "classic", color: "white", mood: "happy", updated: 50 };
+  const putStale = await call("PUT", "/v1/context/preferences", users.alice.id, stale);
+  expect(putStale.status).toBe(200);
+  expect(await putStale.json()).toEqual({ ok: true, preferences: first });
+  expect(await (await call("GET", "/v1/context/preferences", users.alice.id)).json()).toEqual(first);
+
+  const newer = { avatar: "glow", color: "sky", mood: "calm", updated: 200 };
+  const put2 = await call("PUT", "/v1/context/preferences", users.alice.id, newer);
+  expect(put2.status).toBe(200);
+  expect(await put2.json()).toEqual({ ok: true, preferences: newer });
+  expect(await (await call("GET", "/v1/context/preferences", users.alice.id)).json()).toEqual(newer);
+});
+
+test("E2EE agent events require a vault key, seal with 24h TTL, sort newest-first, delete, and deliver replies to inbox", async () => {
+  const noKey = "test:dave-uid:alice@example.com";
+  expect((await call("GET", "/v1/context/events", noKey)).status).toBe(409);
+  expect((await call("POST", "/v1/context/events", noKey, { id: "e1", kind: "question", agent: "omo", preview: "p", summary: "s" })).status).toBe(409);
+  expect((await call("DELETE", "/v1/context/events/e1", noKey)).status).toBe(409);
+  expect((await call("POST", "/v1/context/events/e1/reply", noKey, { text: "ok" })).status).toBe(409);
+
+  expect((await call("POST", "/v1/context/events", users.alice.id, { id: "bad/id", kind: "question", agent: "omo", preview: "p", summary: "s" })).status).toBe(400);
+  expect((await call("POST", "/v1/context/events", users.alice.id, { id: "e1", kind: "", agent: "omo", preview: "p", summary: "s" })).status).toBe(400);
+
+  const older = { id: "evt-1", kind: "question", agent: "omo", preview: "Approve migration?", summary: "SecretMigrationDetails", createdAt: seconds() - 10 };
+  const newer = { id: "evt-2", kind: "done", agent: "codex", preview: "Tests green", summary: "All passed", createdAt: seconds() };
+  expect(await (await call("POST", "/v1/context/events", users.alice.id, older)).json()).toEqual({ ok: true, id: "evt-1" });
+  expect(await (await call("POST", "/v1/context/events", users.alice.id, newer)).json()).toEqual({ ok: true, id: "evt-2" });
+  expect(vault.dump()).not.toContain("SecretMigrationDetails");
+
+  const listed = (await (await call("GET", "/v1/context/events", users.alice.id)).json()).events;
+  expect(listed.map((event: any) => event.id)).toEqual(["evt-2", "evt-1"]);
+
+  expect((await call("POST", "/v1/context/events/evt-1/reply", users.alice.id, { mode: "invalid" })).status).toBe(400);
+  expect((await call("POST", "/v1/context/events/evt-1/reply", users.alice.id, { answers: { q1: { selected: [1] } } })).status).toBe(400);
+  const replied = await (await call("POST", "/v1/context/events/evt-1/reply", users.alice.id, {
+    mode: "direct",
+    answers: { q1: { selected: ["Yes"], text: "Proceed" } },
+    text: "Ship it",
+  })).json();
+  expect(replied.ok).toBe(true);
+  expect(replied.inboxId).toMatch(/^inbox:[0-9a-f-]{36}$/);
+
+  expect((await (await call("GET", "/v1/context/events", users.alice.id)).json()).events.map((event: any) => event.id)).toEqual(["evt-2"]);
+  const { items } = await (await call("GET", "/v1/context/inbox", users.alice.id)).json();
+  expect(items).toHaveLength(1);
+  expect(items[0].id).toBe(replied.inboxId);
+  expect(await alice.unseal(items[0].id, items[0].data)).toEqual({
+    tool: "agent_reply",
+    eventId: "evt-1",
+    mode: "direct",
+    answers: { q1: { selected: ["Yes"], text: "Proceed" } },
+    text: "Ship it",
+    at: seconds(),
+  });
+  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [replied.inboxId] })).status).toBe(200);
+
+  expect((await call("DELETE", "/v1/context/events/evt-2", users.alice.id)).status).toBe(200);
+  expect((await (await call("GET", "/v1/context/events", users.alice.id)).json()).events).toEqual([]);
+
+  expect((await call("POST", "/v1/context/events", users.alice.id, {
+    id: "evt-expiring", kind: "question", agent: "omo", preview: "Expiring", summary: "Will expire", createdAt: seconds(),
+  })).status).toBe(200);
+  clock.now += 25 * 3600_000;
+  try {
+    expect((await (await call("GET", "/v1/context/events", users.alice.id)).json()).events).toEqual([]);
+  } finally {
+    clock.now -= 25 * 3600_000;
+  }
+});
+
+test("device-only friday_agent_reply tool queues sealed agent_reply in inbox and is unavailable to agent tokens", async () => {
+  const { token } = await alice.token([], true);
+  expect((await tool(token, "friday_agent_reply", { text: "hi" })).body.error.code).toBe(-32602);
+  expect((await call("POST", "/v1/context/tool", users.alice.id, { name: "friday_agent_reply", arguments: {} })).status).toBe(400);
+
+  const reply = await call("POST", "/v1/context/tool", users.alice.id, {
+    name: "friday_agent_reply",
+    arguments: {
+      eventId: "evt-9",
+      sessionId: "sess-42",
+      answers: { confirm: { selected: ["Approve"] } },
+      text: "Go ahead with release",
+    },
+  });
+  expect(reply.status).toBe(200);
+  const body = await reply.json();
+  expect(body.ok).toBe(true);
+  expect(body.inboxId).toMatch(/^inbox:[0-9a-f-]{36}$/);
+
+  const { items } = await (await call("GET", "/v1/context/inbox", users.alice.id)).json();
+  expect(items).toHaveLength(1);
+  expect(await alice.unseal(items[0].id, items[0].data)).toEqual({
+    tool: "agent_reply",
+    eventId: "evt-9",
+    mode: "direct",
+    answers: { confirm: { selected: ["Approve"] } },
+    text: "Go ahead with release",
+    sessionId: "sess-42",
+    at: seconds(),
+  });
+  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [body.inboxId] })).status).toBe(200);
+});
+

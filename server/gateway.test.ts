@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Mail } from "./email";
 import { gateway } from "./index";
+import { MemoryDevices } from "./push";
+import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
 import { MemoryInvites, MemoryQuota } from "./quota";
 
 const projectId = "friday-local";
@@ -98,7 +100,7 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user"]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -106,10 +108,20 @@ const mail = {
   send: async (to: string, message: Mail, replyTo?: string) => { sent.push({ to, replyTo, ...message }); },
 };
 const quota = new MemoryQuota();
+const devices = new MemoryDevices();
+const pushes: { device: DeviceRegistration; payload: PushPayload }[] = [];
+const expiredToken = "deadbeef".repeat(8);
+const apnsSender: ApnsSender = async (device, payload) => {
+  pushes.push({ device, payload });
+  if (device.token === expiredToken) return { ok: false, status: 410, invalidToken: true, reason: "Unregistered" };
+  return { ok: true, status: 200 };
+};
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   ...gateway({ ...config, quota: apiKey ? quota : new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey,
+    devices: apiKey ? devices : new MemoryDevices(),
+    apnsSender: apiKey ? apnsSender : undefined,
     mail: apiKey ? mail : undefined }),
 });
 const keyed = server("test-value");
@@ -415,4 +427,52 @@ test("Cloud users invite up to their allowance; invitees get Friday Cloud, show 
   const owner = await sign("owner");
   for (const name of ["o1", "o2", "o3"]) expect((await invite(owner, `${name}@example.com`)).status).toBe(200);
   expect((await (await list(owner)).json()).left).toBeNull();
+});
+
+test("push registration validates tokens and auth, delivers via APNs, prunes 410 devices, and reports unconfigured APNs", async () => {
+  const token = await sign("push-user");
+  const goodToken = "0123456789abcdef".repeat(4);
+  const del = (base: URL, jwt?: string, body?: unknown) => fetch(new URL("/v1/push/register", base), {
+    method: "DELETE",
+    headers: { ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  expect((await post(keyed.url, "/v1/push/register", undefined, { token: goodToken })).status).toBe(401);
+  expect((await post(keyed.url, "/v1/push/register", await sign("stranger"), { token: goodToken })).status).toBe(403);
+  for (const bad of [{}, { token: "short" }, { token: "z".repeat(64) }, { token: goodToken, environment: "staging" },
+    { token: goodToken, platform: "android" }]) {
+    expect((await post(keyed.url, "/v1/push/register", token, bad)).status).toBe(400);
+  }
+
+  expect((await post(keyed.url, "/v1/push/register", token, { token: goodToken.toUpperCase(), environment: "sandbox", deviceId: "iphone-1" })).status).toBe(200);
+  expect((await post(keyed.url, "/v1/push/register", token, { token: expiredToken, environment: "production", deviceId: "iphone-old" })).status).toBe(200);
+  expect((await post(keyed.url, "/v1/push/send", token, { title: " ", body: "hi" })).status).toBe(400);
+  expect((await post(keyed.url, "/v1/push/send", token, { title: "hi", body: "" })).status).toBe(400);
+
+  const first = await post(keyed.url, "/v1/push/send", token, {
+    title: "Agent needs input", body: "Approve deploy?", eventId: "evt-1", kind: "question", agent: "omo", sessionId: "sess-1",
+  });
+  expect(first.status).toBe(200);
+  expect(await first.json()).toEqual({ sent: 1, failed: 1, removed: 1, configured: true });
+  expect(pushes).toHaveLength(2);
+  expect(pushes.find((entry) => entry.device.token === goodToken)).toMatchObject({
+    device: { token: goodToken, environment: "sandbox", deviceId: "iphone-1", platform: "ios" },
+    payload: { title: "Agent needs input", body: "Approve deploy?", eventId: "evt-1", kind: "question", agent: "omo", sessionId: "sess-1" },
+  });
+
+  const second = await post(keyed.url, "/v1/push/send", token, { title: "Follow-up", body: "Still here" });
+  expect(await second.json()).toEqual({ sent: 1, failed: 0, removed: 0, configured: true });
+  expect(pushes).toHaveLength(3);
+
+  expect((await del(keyed.url, token, { token: "not-hex" })).status).toBe(400);
+  expect((await del(keyed.url, token, { token: goodToken })).status).toBe(200);
+  const afterDelete = await post(keyed.url, "/v1/push/send", token, { title: "After delete", body: "Nobody home" });
+  expect(await afterDelete.json()).toEqual({ sent: 0, failed: 0, removed: 0, configured: true });
+  expect(pushes).toHaveLength(3);
+
+  expect((await post(unkeyed.url, "/v1/push/register", token, { token: goodToken })).status).toBe(200);
+  const unconfigured = await post(unkeyed.url, "/v1/push/send", token, { title: "Local", body: "No APNs" });
+  expect(unconfigured.status).toBe(200);
+  expect(await unconfigured.json()).toEqual({ sent: 0, failed: 0, removed: 0, configured: false });
 });

@@ -8,6 +8,8 @@ import { allowedURL, linkPreviews } from "./preview";
 import type { Fetcher } from "./preview";
 import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
+import { createApnsSender, FirestoreDevices, hashUser, MemoryDevices, readApnsConfig, sendPushToUser } from "./push";
+import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
 
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
@@ -130,6 +132,7 @@ const turnLifetime = 5 * 60_000;
 const turnPath = /^\/v1\/turns\/([0-9a-f-]{36})$/;
 const callerOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 const githubShape = /^[A-Za-z0-9-]{1,39}$/;
+const apnsTokenShape = /^[0-9a-fA-F]{32,256}$/;
 
 type Gateway = {
   readonly firebase: FirebaseConfig;
@@ -144,6 +147,9 @@ type Gateway = {
   readonly upstream?: typeof fetch;
   readonly web?: Fetcher;
   readonly liveURL?: string;
+  readonly devices?: DeviceStore;
+  readonly apns?: ApnsConfig;
+  readonly apnsSender?: ApnsSender;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
     send(to: string, message: Mail, replyTo?: string): Promise<void>;
@@ -154,6 +160,71 @@ export function gateway(config: Gateway) {
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
   const upstream = config.upstream ?? fetch;
   const previews = linkPreviews(config.web ?? fetch);
+  const devices = config.devices ?? new MemoryDevices();
+  const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
+  const optionalField = (input: Record<string, unknown>, key: string) => {
+    const value = input[key];
+    if (value === undefined) return "";
+    if (typeof value !== "string" || value.length > 128) return null;
+    return value;
+  };
+  const handlePush = async (request: Request, path: string, uid: string) => {
+    const userHash = hashUser(uid);
+    const input = await readJSON(request);
+    if (!isObject(input)) return fail("Expected a JSON object", 400);
+    if (path === "/v1/push/register" && request.method === "POST") {
+      const token = typeof input.token === "string" ? input.token.trim() : "";
+      const environment = input.environment === undefined ? "production" : input.environment;
+      const deviceId = input.deviceId === undefined ? "" : input.deviceId;
+      const platform = input.platform === undefined ? "ios" : input.platform;
+      if (!apnsTokenShape.test(token) || (environment !== "production" && environment !== "sandbox") ||
+          typeof deviceId !== "string" || deviceId.length > 128 || platform !== "ios") {
+        return fail("Expected {token: hex string, environment?, deviceId?, platform?}", 400);
+      }
+      try {
+        await devices.upsert(userHash, { token: token.toLowerCase(), environment, deviceId, platform: "ios", updatedAt: Date.now() });
+      } catch (error) {
+        if (error instanceof Error) return fail("Push store unavailable", 503);
+        throw error;
+      }
+      return json({ ok: true });
+    }
+    if (path === "/v1/push/register" && request.method === "DELETE") {
+      const token = typeof input.token === "string" ? input.token.trim() : "";
+      if (!apnsTokenShape.test(token)) return fail("Expected {token: hex string}", 400);
+      try {
+        await devices.remove(userHash, token.toLowerCase());
+      } catch (error) {
+        if (error instanceof Error) return fail("Push store unavailable", 503);
+        throw error;
+      }
+      return json({ ok: true });
+    }
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    const body = typeof input.body === "string" ? input.body.trim() : "";
+    const eventId = optionalField(input, "eventId");
+    const kind = optionalField(input, "kind");
+    const agent = optionalField(input, "agent");
+    const sessionId = optionalField(input, "sessionId");
+    if (!title || title.length > 200 || !body || body.length > 1000 ||
+        eventId === null || kind === null || agent === null || sessionId === null) {
+      return fail("Expected {title, body, eventId?, kind?, agent?, sessionId?}", 400);
+    }
+    const payload: PushPayload = {
+      title,
+      body,
+      ...(eventId ? { eventId } : {}),
+      ...(kind ? { kind } : {}),
+      ...(agent ? { agent } : {}),
+      ...(sessionId ? { sessionId } : {}),
+    };
+    try {
+      return json(await sendPushToUser(devices, pushSender, userHash, payload));
+    } catch (error) {
+      if (error instanceof Error) return fail("Push store unavailable", 503);
+      throw error;
+    }
+  };
   const preview = async (url: URL, uid: string) => {
     const target = allowedURL(url.searchParams.get("url") ?? "");
     if (!target) return fail("Expected url: an https address on a public host", 400);
@@ -357,9 +428,15 @@ export function gateway(config: Gateway) {
     const starting = path === "/v1/turns";
     const turnID = turnPath.exec(path)?.[1];
     const previewing = path === "/v1/preview";
+    const pushRegister = path === "/v1/push/register";
+    const pushSend = path === "/v1/push/send";
+    const pushing = pushRegister || pushSend;
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || previewing || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
-    if (!signedIn || request.method !== (live || turnID || previewing ? "GET" : "POST")) return fail("Not found", 404);
+    const signedIn = usage || previewing || pushing || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    const methodOk = pushRegister
+      ? (request.method === "POST" || request.method === "DELETE")
+      : request.method === (live || turnID || previewing ? "GET" : "POST");
+    if (!signedIn || !methodOk) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
     const email = caller.email;
@@ -393,6 +470,7 @@ export function gateway(config: Gateway) {
     }
     if (!access) return fail(waitlisted, 403);
     if (previewing) return preview(url, caller.uid);
+    if (pushing) return handlePush(request, path, caller.uid);
     if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
@@ -536,6 +614,8 @@ if (import.meta.main) {
       jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
       quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
+      devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
+      apns: readApnsConfig(env),
       allowance: limit("INVITES_PER_USER", 3),
       owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
       budget: Math.round(budget * 1_000_000),

@@ -314,8 +314,24 @@ async function unseal(key: CryptoKey, uid: string, id: string, data: string): Pr
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
-const recordShape = /^(meta|core|today|(note|snapshot|chronicle|chat):[^\x00-\x1f]{1,200})$/;
+const recordShape = /^(meta|core|today|preferences|(note|snapshot|chronicle|chat|event):[^\x00-\x1f]{1,200})$/;
 const chatPath = /^\/v1\/context\/chats\/([0-9a-f-]{36})$/;
+const eventIdShape = /^[A-Za-z0-9._:-]{1,128}$/;
+const eventPath = /^\/v1\/context\/events\/([A-Za-z0-9._:-]{1,128})$/;
+const eventReplyPath = /^\/v1\/context\/events\/([A-Za-z0-9._:-]{1,128})\/reply$/;
+type AgentAnswer = { readonly selected: readonly string[]; readonly text?: string };
+function validAnswers(value: unknown): value is Record<string, AgentAnswer> {
+  if (!isObject(value)) return false;
+  for (const entry of Object.values(value)) {
+    if (!isObject(entry) || !Array.isArray(entry.selected) ||
+        !entry.selected.every((item) => typeof item === "string") ||
+        (entry.text !== undefined && typeof entry.text !== "string")) return false;
+  }
+  return true;
+}
+const faceAvatars = new Set(["classic", "glow", "sparkle", "pixel", "beads"]);
+const faceColors = new Set(["white", "mint", "sky", "lavender", "pink", "amber"]);
+const faceMoods = new Set(["happy", "playful", "calm", "sassy"]);
 
 export function contextService(config: ContextConfig) {
   const now = config.now ?? Date.now;
@@ -657,6 +673,29 @@ export function contextService(config: ContextConfig) {
     if (method === "GET" && path === "/v1/context/tool") return json({ tools: tools.map(toolSchema) });
     if (method === "POST" && path === "/v1/context/tool") {
       const input = parse(await readText(request, 65536));
+      if (isObject(input) && input.name === "friday_agent_reply") {
+        const raw = input.arguments ?? {};
+        if (!isObject(raw)) return fail("Expected {name, arguments: object}", 400);
+        const eventId = raw.eventId === undefined ? "" : raw.eventId;
+        const sessionId = raw.sessionId === undefined ? "" : raw.sessionId;
+        const text = raw.text === undefined ? "" : raw.text;
+        const answers = raw.answers === undefined ? {} : raw.answers;
+        if (typeof eventId !== "string" || eventId.length > 128 ||
+            typeof sessionId !== "string" || sessionId.length > 128 ||
+            typeof text !== "string" || text.length > 8000 ||
+            !validAnswers(answers) || (!text.trim() && Object.keys(answers).length === 0)) {
+          return fail("Expected {eventId?, sessionId?, text?, answers?}", 400);
+        }
+        const inboxId = `inbox:${crypto.randomUUID()}`;
+        const at = seconds();
+        await config.vault.deliver(current.user, {
+          id: inboxId,
+          data: await seal(current.key, current.uid, inboxId, {
+            tool: "agent_reply", eventId, mode: "direct", answers, text, sessionId, at,
+          }),
+        }, at);
+        return json({ ok: true, inboxId });
+      }
       const tool = isObject(input) ? tools.find((candidate) => candidate.name === input.name) : undefined;
       const args = isObject(input) ? input.arguments ?? {} : null;
       if (!tool || !validArguments(tool, args)) return fail("Expected {name: tool name, arguments: {string fields}}", 400);
@@ -674,6 +713,84 @@ export function contextService(config: ContextConfig) {
       const id = `inbox:${crypto.randomUUID()}`;
       const at = seconds();
       await config.vault.deliver(current.user, { id, data: await seal(current.key, current.uid, id, { tool: "friday_task", text, at }) }, at);
+      return json({ ok: true });
+    }
+    if (path === "/v1/context/preferences") {
+      const stored = recordOf(db, "preferences");
+      if (method === "GET") return isObject(stored) ? json(stored) : fail("No preferences stored", 404);
+      if (method !== "PUT") return fail("Not found", 404);
+      const input = parse(await readText(request, 8192));
+      if (!isObject(input) || typeof input.avatar !== "string" || !faceAvatars.has(input.avatar) ||
+          typeof input.color !== "string" || !faceColors.has(input.color) ||
+          typeof input.mood !== "string" || !faceMoods.has(input.mood) ||
+          typeof input.updated !== "number" || !Number.isFinite(input.updated) || input.updated < 0) {
+        return fail("Expected {avatar, color, mood, updated}", 400);
+      }
+      if (isObject(stored) && typeof stored.updated === "number" && stored.updated > input.updated) {
+        return json({ ok: true, preferences: stored });
+      }
+      const preferences = { avatar: input.avatar, color: input.color, mood: input.mood, updated: input.updated };
+      await config.vault.apply(current.user, [{ id: "preferences", data: await seal(current.key, current.uid, "preferences", preferences) }], []);
+      index(db, "preferences", preferences);
+      return json({ ok: true, preferences });
+    }
+    if (method === "GET" && path === "/v1/context/events") {
+      const events = rows(db, "SELECT json FROM records WHERE id LIKE 'event:%'")
+        .map((row) => parse(typeof row.json === "string" ? row.json : null))
+        .filter(isObject)
+        .sort((a, b) => (typeof b.createdAt === "number" ? b.createdAt : 0) - (typeof a.createdAt === "number" ? a.createdAt : 0));
+      return json({ events });
+    }
+    if (method === "POST" && path === "/v1/context/events") {
+      const raw = await readText(request, 256_000);
+      if (raw === null) return fail("Events are limited to 256 KB", 413);
+      const input = parse(raw);
+      if (!isObject(input) || typeof input.id !== "string" || !eventIdShape.test(input.id) ||
+          typeof input.kind !== "string" || !input.kind.trim() || input.kind.length > 64 ||
+          typeof input.agent !== "string" || !input.agent.trim() || input.agent.length > 128 ||
+          typeof input.preview !== "string" || input.preview.length > 2000 ||
+          typeof input.summary !== "string" || input.summary.length > 10_000 ||
+          (input.createdAt !== undefined && (typeof input.createdAt !== "number" || !Number.isFinite(input.createdAt)))) {
+        return fail("Expected {id, kind, agent, preview, summary, ...}", 400);
+      }
+      const record = `event:${input.id}`;
+      const deleteAfter = seconds() + day;
+      const event = { ...input, createdAt: typeof input.createdAt === "number" ? input.createdAt : seconds() };
+      await config.vault.apply(current.user, [{ id: record, data: await seal(current.key, current.uid, record, event), deleteAfter }], []);
+      index(db, record, event, deleteAfter);
+      return json({ ok: true, id: input.id });
+    }
+    const replyId = eventReplyPath.exec(path)?.[1];
+    if (replyId) {
+      if (method !== "POST") return fail("Not found", 404);
+      const input = parse(await readText(request, 65_536));
+      if (!isObject(input)) return fail("Expected {mode?, answers?, text?}", 400);
+      const mode = input.mode === undefined ? "direct" : input.mode;
+      const answers = input.answers === undefined ? {} : input.answers;
+      const text = input.text === undefined ? "" : input.text;
+      if ((mode !== "direct" && mode !== "ask_friday") || !validAnswers(answers) ||
+          typeof text !== "string" || text.length > 8000) {
+        return fail("Expected {mode?: 'direct'|'ask_friday', answers?, text?}", 400);
+      }
+      const inboxId = `inbox:${crypto.randomUUID()}`;
+      const at = seconds();
+      await config.vault.deliver(current.user, {
+        id: inboxId,
+        data: await seal(current.key, current.uid, inboxId, {
+          tool: "agent_reply", eventId: replyId, mode, answers, text, at,
+        }),
+      }, at);
+      const record = `event:${replyId}`;
+      await config.vault.apply(current.user, [], [record]);
+      unindex(db, record);
+      return json({ ok: true, inboxId });
+    }
+    const eventId = eventPath.exec(path)?.[1];
+    if (eventId) {
+      if (method !== "DELETE") return fail("Not found", 404);
+      const record = `event:${eventId}`;
+      await config.vault.apply(current.user, [], [record]);
+      unindex(db, record);
       return json({ ok: true });
     }
     if (method === "GET" && path === "/v1/context/chats") {
@@ -719,7 +836,8 @@ export function contextService(config: ContextConfig) {
     const user = hex(caller.uid);
     const route = `${request.method} ${path}`;
     if (path.startsWith("/v1/context/tokens")) return tokenRoutes(request, path, { ...caller, email });
-    if (["/v1/context/tool", "/v1/context/task"].includes(path) || path.startsWith("/v1/context/chats")) return device(request, path, caller);
+    if (["/v1/context/tool", "/v1/context/task", "/v1/context/preferences"].includes(path) ||
+        path.startsWith("/v1/context/chats") || path.startsWith("/v1/context/events")) return device(request, path, caller);
     if (["POST /v1/context/sync", "GET /v1/context/ids", "GET /v1/context/inbox", "POST /v1/context/inbox/ack"].includes(route) &&
         !await config.vault.key(user)) {
       return fail("Upload the vault key first", 409);
@@ -1077,6 +1195,10 @@ export class MemoryVault implements Vault {
   dump() {
     return JSON.stringify([...this.spaces].map(([user, space]) => ({ user, key: space.key, records: [...space.records.values()],
       inbox: [...space.inbox], audit: space.audit })));
+  }
+
+  raw(user: string) {
+    return JSON.stringify([...(this.spaces.get(user)?.records.values() ?? [])]);
   }
 
   async key(user: string) { return this.spaces.get(user)?.key ?? null; }
