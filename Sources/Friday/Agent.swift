@@ -102,14 +102,18 @@ final class Agent {
     private func listenForWakeWord() {
         guard !headless, session == nil, Config.wakeWord || transcribing,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        do {
-            try listener.start()
-        } catch {
-            Log.write("wake: microphone could not start: \(error.localizedDescription)")
-            if state.nudge.isEmpty { state.nudge = "I can't listen right now: \(error.localizedDescription)" }
-            return
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await listener.startWhenReady()
+            } catch {
+                Log.write("wake: microphone could not start: \(error.localizedDescription)")
+                if state.nudge.isEmpty { state.nudge = "I can't listen right now: \(error.localizedDescription)" }
+                return
+            }
+            guard session == nil else { return listener.stop() }
+            if Config.wakeWord { wake.start(phrase: Config.wakePhrase) }
         }
-        if Config.wakeWord { wake.start(phrase: Config.wakePhrase) }
     }
 
     private func woke() {

@@ -67,7 +67,10 @@ final class AudioIO {
 
     func start() throws {
         guard !running else { return }
-        try prepare()
+        do { try prepare() } catch {
+            rebuild()
+            throw error
+        }
         do {
             try engine.start()
         } catch {
@@ -78,6 +81,18 @@ final class AudioIO {
             try engine.start()
         }
         running = true
+    }
+
+    func startWhenReady() async throws {
+        for attempt in 1... {
+            do {
+                try start()
+                return
+            } catch where attempt < 4 {
+                Log.write("audio: microphone not ready (attempt \(attempt)): \(error.localizedDescription)")
+                try await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
     }
 
     func simulateDeviceChange() {
