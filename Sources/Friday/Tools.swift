@@ -33,6 +33,7 @@ enum Tools {
         case "offer_takeover", "take_over": return "Asking to take over"
         case "start_takeover": return "Driving"
         case "ask_screen": return "Reading the screen"
+        case "web_search": return "Searching the web"
         case "replay_lesson": return "Replaying a lesson"
         case "remember": return "Saving to memory"
         case "recall": return "Checking memory"
@@ -78,6 +79,9 @@ enum Tools {
         if let result = await AgentBridge.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
+        case "web_search":
+            do { return try await Provider.webSearch(text("query"), snapshot: await MainActor.run { Provider.shared.snapshot() }) }
+            catch { return ["error": (error as? FridayError)?.message ?? error.localizedDescription] }
         case "open_app": return await input { computer.openApp(text("name")) }
         case "open_url": return await input { computer.openURL(text("url")) }
         case "click": return await input { computer.click(x: number("x"), y: number("y"), right: flag("right"), double: flag("double")) }

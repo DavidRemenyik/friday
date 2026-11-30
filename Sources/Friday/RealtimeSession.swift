@@ -158,7 +158,7 @@ final class RealtimeSession: VoiceSession {
                 "input": ["format": format, "transcription": ["model": "gpt-4o-mini-transcribe"], "turn_detection": detection],
                 "output": ["format": format, "voice": Self.defaultVoice],
             ],
-            "tools": Self.tools(declarations),
+            "tools": Self.tools(declarations + [Provider.webSearchDeclaration]),
             "tool_choice": "auto",
         ]
     }

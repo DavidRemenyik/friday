@@ -117,7 +117,7 @@ enum Guide {
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \
             has a daily limit. \
             Or use your own key on the Account page: a Gemini key runs everything; an OpenAI key runs voice through \
-            OpenAI Realtime, plus chat, writing and memory; OpenRouter, Anthropic and custom keys need a Gemini key for voice. \
+            OpenAI Realtime, plus chat, writing, memory and web search; OpenRouter, Anthropic and custom keys need a Gemini key for voice. \
             Cloud context on the Account page, off by default, keeps an encrypted copy of memory, Today and the last \
             week of activity for agents off this Mac. Create an agent token there (read, or read and write), and turning \
             it off deletes the copy.
