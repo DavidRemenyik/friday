@@ -1,6 +1,5 @@
 import AppKit
 import FridayUI
-import ServiceManagement
 import SwiftUI
 
 struct AppearancePage: View {
@@ -820,7 +819,8 @@ struct PrivacyPage: View {
     @State private var capturePaused = Capture.shared.paused
     @State private var ignoreList = Capture.shared.ignoreList
     @State private var newIgnored = ""
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var launchRequiresApproval = LaunchAtLogin.requiresApproval
     @State private var loginError: String?
 
     var body: some View {
@@ -942,6 +942,17 @@ struct PrivacyPage: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                 }
+                if launchRequiresApproval {
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Text("Approval needed in System Settings → Login Items.")
+                            .font(.caption)
+                            .foregroundStyle(FridayStyle.statusWarn)
+                        Spacer()
+                        Button("Open Login Items") { LaunchAtLogin.openSystemSettings() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
                 if let loginError {
                     Text(loginError)
                         .font(.caption)
@@ -1012,16 +1023,20 @@ struct PrivacyPage: View {
         Task { await permissions.refresh() }
         capturePaused = Capture.shared.paused
         ignoreList = Capture.shared.ignoreList
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        launchAtLogin = LaunchAtLogin.isEnabled
+        launchRequiresApproval = LaunchAtLogin.requiresApproval
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            try LaunchAtLogin.setEnabled(enabled)
+            launchAtLogin = LaunchAtLogin.isEnabled
+            launchRequiresApproval = LaunchAtLogin.requiresApproval
             loginError = nil
+            if enabled, launchRequiresApproval { LaunchAtLogin.openSystemSettings() }
         } catch {
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchAtLogin = LaunchAtLogin.isEnabled
+            launchRequiresApproval = LaunchAtLogin.requiresApproval
             loginError = error.localizedDescription
         }
     }

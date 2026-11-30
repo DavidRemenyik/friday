@@ -27,6 +27,7 @@ final class Selftest {
         let passed: Bool
         switch name {
         case "onboarding": passed = Onboarding.selftest()
+        case "startup": passed = LaunchAtLogin.selftest()
         case "provider": passed = await Provider.selftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()

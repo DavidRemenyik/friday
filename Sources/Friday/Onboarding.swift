@@ -2,7 +2,6 @@ import AppKit
 import Carbon
 import Combine
 import FridayUI
-import ServiceManagement
 
 @MainActor
 final class Onboarding {
@@ -13,7 +12,6 @@ final class Onboarding {
         var memorySeeded = false
         var activated = false
         var completedAt: Date?
-        var autostartSeeded = false
         var splashShown: Bool?
         var learned: [String]?
     }
@@ -59,14 +57,6 @@ final class Onboarding {
         self.isSignedIn = isSignedIn
         self.endConversation = endConversation
         LessonWindow.shared.install(state: state)
-        if !progress.autostartSeeded {
-            if SMAppService.mainApp.status == .notRegistered {
-                do { try SMAppService.mainApp.register() }
-                catch { Log.write("onboarding: launch at login failed: \(error.localizedDescription)") }
-            }
-            progress.autostartSeeded = true
-            save()
-        }
         if !progress.memorySeeded { seedIdentity() }
         if isNeeded { Account.shared.checkAccess() }
         if isNeeded && progress.splashShown != true {

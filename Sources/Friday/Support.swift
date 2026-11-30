@@ -176,6 +176,11 @@ enum Config {
     static let wakeChanged = Notification.Name("FridayWakeChanged")
     static let defaultWakePhrase = "Hey Friday"
 
+    static var launchAtLogin: Bool {
+        get { UserDefaults.standard.object(forKey: "launchAtLogin") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "launchAtLogin") }
+    }
+
     static var wakeWord: Bool {
         get { UserDefaults.standard.object(forKey: "wakeWord") as? Bool ?? true }
         set {
