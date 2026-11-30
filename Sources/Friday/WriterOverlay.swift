@@ -8,7 +8,7 @@ import SwiftUI
     private final class EditPanel: NSPanel { override var canBecomeKey: Bool { true } }
     private static let idleHint = "This draft · Hold right ⌥ to dictate"
     private var editor: NSPanel?, indicator: NSPanel?
-    private var submit: ((String) -> Void)?, close: (() -> Void)?, stop: (() -> Void)?
+    private var submit: ((String, Bool) -> Void)?, close: (() -> Void)?, stop: (() -> Void)?
     private let input = NSTextField()
     private let hint = NSTextField(labelWithString: "")
     private var monitors: [Any] = []
@@ -31,7 +31,7 @@ import SwiftUI
         return panel
     }
 
-    func edit(at rect: CGRect, submit: @escaping (String) -> Void, close: @escaping () -> Void) {
+    func edit(at rect: CGRect, submit: @escaping (String, Bool) -> Void, close: @escaping () -> Void) {
         dismissEditor()
         let panel = panel(CGSize(width: 310, height: 62), at: rect, key: true)
         let bounds = CGRect(origin: .zero, size: panel.frame.size)
@@ -49,7 +49,7 @@ import SwiftUI
         input.placeholderString = "Tell Friday what to change…"; input.setAccessibilityLabel("Edit instruction")
         input.isBordered = false; input.drawsBackground = false
         input.font = .systemFont(ofSize: 15); input.focusRingType = .none
-        input.target = self; input.action = #selector(apply)
+        input.target = self; input.action = #selector(applyTyped)
         (input.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         hint.frame = CGRect(x: 14, y: 9, width: 282, height: 16)
         hint.font = .systemFont(ofSize: 11); hint.textColor = .secondaryLabelColor
@@ -66,11 +66,19 @@ import SwiftUI
         NSAnimationContext.runAnimationGroup { $0.duration = 0.24; editor.animator().alphaValue = 1 }
     }
 
-    @objc private func apply() {
+    @objc private func applyTyped() { apply(dictated: false) }
+
+    func submitForTest(_ text: String, dictated: Bool = false) {
+        input.stringValue = text
+        apply(dictated: dictated)
+    }
+
+    private func apply(dictated: Bool) {
         let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, recorder == nil, speech == nil, let editor, editor.isVisible else { return }
+        let submit = self.submit
         editor.orderOut(nil)
-        DispatchQueue.main.async { [weak self] in self?.submit?(text) }
+        DispatchQueue.main.async { submit?(text, dictated) }
     }
 
     func dismissEditor() {
@@ -136,21 +144,33 @@ import SwiftUI
     }
 
     func dictateDown() {
-        guard editor?.isKeyWindow == true, recorder == nil, speech == nil else { return }
+        guard editor?.isKeyWindow == true, recorder == nil, speech == nil else {
+            Log.write("writer: dictate ignored (key=\(editor?.isKeyWindow == true) recording=\(recorder != nil) transcribing=\(speech != nil))")
+            return
+        }
         if Config.speechEngine == .apple, #unavailable(macOS 26) {
             hint.stringValue = "Apple dictation needs macOS 26. Type an instruction."; return
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             hint.stringValue = "Allow Microphone access or type an instruction."; return
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-\(UUID()).caf")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-\(UUID()).wav")
         do {
-            let mic = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16])
+            let mic = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 16000,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsFloatKey: false,
+            ])
             guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
             recorder = mic; hint.stringValue = "Listening · Release right ⌥ to apply"
+            Log.write("writer: dictate recording")
         } catch {
-            try? FileManager.default.removeItem(at: url); hint.stringValue = "Couldn’t record. Type an instruction."
+            try? FileManager.default.removeItem(at: url)
+            Log.write("writer: dictate record failed: \(error.localizedDescription)")
+            hint.stringValue = "Couldn’t record. Type an instruction."
         }
     }
     func dictateCancel() {
@@ -169,11 +189,14 @@ import SwiftUI
                 let result = try await Self.transcribe(url).trimmingCharacters(in: .whitespacesAndNewlines)
                 try Task.checkCancellation()
                 guard !result.isEmpty else { throw FridayError("No words heard. Try again.") }
+                Log.write("writer: dictate transcribed \(result.count) chars")
                 input.stringValue = [input.stringValue, result].filter { !$0.isEmpty }.joined(separator: " ")
-                speech = nil; hint.stringValue = Self.idleHint; apply()
+                speech = nil; hint.stringValue = Self.idleHint; apply(dictated: true)
             } catch {
                 guard !Task.isCancelled else { return }
-                speech = nil; hint.stringValue = (error as? FridayError)?.message ?? "Couldn’t transcribe. Type an instruction."
+                let message = (error as? FridayError)?.message ?? "Couldn’t transcribe. Type an instruction."
+                Log.write("writer: dictate failed: \(message)")
+                speech = nil; hint.stringValue = message
             }
         }
     }

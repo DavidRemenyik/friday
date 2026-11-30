@@ -210,24 +210,38 @@ private struct Clipboard {
 
     func tap(_ el: AXUIElement) {
         guard work == nil, let target = snapshot(el) else { return }
-        start(target, instruction: nil)
+        start(target, instruction: nil, gesture: "tap")
     }
 
     func edit(_ el: AXUIElement) {
+        openEdit(el, generator: nil)
+    }
+
+    private func openEdit(_ el: AXUIElement, generator: ((Request) async throws -> Replacement)? = nil) {
         guard work == nil, let t = snapshot(el) else { return }
-        overlay.edit(at: t.rect, submit: { [weak self] instruction in
+        let ownWindow = t.pid == getpid() ? NSApp.keyWindow : nil
+        let ownResponder = (ownWindow?.firstResponder as? NSTextView)?.delegate as? NSResponder ?? ownWindow?.firstResponder
+        overlay.edit(at: t.rect, submit: { [weak self] instruction, dictated in
             Task { @MainActor in
                 guard let self else { return }
+                if let ownWindow {
+                    ownWindow.makeKeyAndOrderFront(nil)
+                    if self.focused() != el, let ownResponder {
+                        ownWindow.makeFirstResponder(ownResponder)
+                        if let restored = self.focused(), restored == el { restored.select(t.selection) }
+                    }
+                }
                 for _ in 0..<40 where self.focused() != el { try? await Task.sleep(for: .milliseconds(25)) }
                 guard let current = self.snapshot(el) else {
+                    Log.write("writer: edit cancelled: original field no longer focused")
                     self.cancel(); self.status("The original field is no longer focused.", t.rect); return
                 }
-                self.start(current, instruction: instruction)
+                self.start(current, instruction: instruction, gesture: dictated ? "dictate" : "twice", generator: generator)
             }
         }, close: { [weak self] in self?.cancel() })
     }
 
-    private func start(_ t: Target, instruction: String?, generator: ((Request) async throws -> Replacement)? = nil) {
+    private func start(_ t: Target, instruction: String?, gesture: String? = nil, generator: ((Request) async throws -> Replacement)? = nil) {
         guard work == nil else { return }
         notice = ""
         overlay.thinking(at: t.rect) { [weak self] in self?.cancel() }
@@ -249,11 +263,13 @@ private struct Clipboard {
                 if try await deliver(replacement.text, to: t, range: range, erase: replacement.erase) {
                     log("\(replacement.insert ? "inserted" : "replaced") \(replacement.text.count) chars")
                     overlay.hideIndicator()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.2))
-                        Onboarding.shared.noteGesture("tap")
-                    }
                     overlay.dismissEditor()
+                    if let gesture {
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.2))
+                            Onboarding.shared.noteGesture(gesture)
+                        }
+                    }
                 } else {
                     log("left result on clipboard, edit unconfirmed")
                     overlay.dismissEditor()
@@ -360,6 +376,8 @@ extension Writer {
             gesture("tap without field", [[.press], [.cancel]]) { [$0.press(.voice, 0), $0.release(0.05)] },
             gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
             gesture("voice hold", [[.press], [], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
+            gesture("editor dictate", [[], [.record], [.submit]]) { [$0.press(.editor, 0), $0.tick(0.41), $0.release(1)] },
+            gesture("editor tap ignored", [[], []]) { [$0.press(.editor, 0), $0.release(0.1)] },
             gesture("slow chord", [[.press], [], [.cancel], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
         ].allSatisfy { $0 }
 
@@ -434,6 +452,21 @@ extension Writer {
         let edit = await run("edit", "hey can u send it", NSRange(location: 17, length: 0), instruction: "make it formal", scope: .edit,
                              expect: "Could you please send it?") { Replacement(text: "Could you please send it?") }
 
+        var editPanel = false
+        if await target("lunch?", NSRange(location: 6, length: 0)) != nil, let el = writer.focused() {
+            var seenInstruction: String?
+            writer.openEdit(el) { request in
+                seenInstruction = request.instruction
+                return Replacement(text: "Yes, 12 works!")
+            }
+            if await until({ writer.overlay.editing }) {
+                writer.overlay.submitForTest("say yes at 12", dictated: true)
+                _ = await until({ view.string == "Yes, 12 works!" })
+                editPanel = seenInstruction == "say yes at 12" && view.string == "Yes, 12 works!" && !writer.overlay.editing
+            }
+            if !editPanel { print("writer editPanel: instruction=\(String(describing: seenInstruction)) text=\(view.string.debugDescription) notice=\(writer.notice)") }
+        }
+
         secure.stringValue = "hunter2"
         window.makeFirstResponder(secure)
         var refused = false
@@ -467,7 +500,7 @@ extension Writer {
                 print("writer live failed: \(error.localizedDescription)")
             }
         }
-        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) secure \(refused) moved \(moved) live \(live)")
-        return gestures && reply && fix && selection && extend && ask && edit && refused && moved && live
+        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) editPanel \(editPanel) secure \(refused) moved \(moved) live \(live)")
+        return gestures && reply && fix && selection && extend && ask && edit && editPanel && refused && moved && live
     }
 }

@@ -150,6 +150,13 @@ final class Onboarding {
         Splash.show { [weak self] in self?.watch() }
     }
 
+    private func skip() {
+        progress.activated = true
+        progress.completedAt = Date()
+        dismiss()
+        save()
+    }
+
     private func reset() {
         progress.activated = false
         progress.completedAt = nil
@@ -237,6 +244,9 @@ final class Onboarding {
             return
         case "open-appearance":
             DashboardWindow.shared.show(page: .appearance)
+            return
+        case "skip-onboarding":
+            skip()
             return
         case _ where id.hasPrefix("lesson-"):
             noteGesture(String(id.dropFirst("lesson-".count)))
@@ -368,7 +378,11 @@ final class Onboarding {
         let replayed = AppState()
         reloaded.bind(replayed)
         reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
-        return reloaded.isNeeded && !reloaded.progress.activated
-            && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap"
+        guard reloaded.isNeeded && !reloaded.progress.activated
+            && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap" else { return false }
+        reloaded.act("skip-onboarding")
+        let skipped = Onboarding(file: file, ink: true)
+        return !reloaded.isNeeded && !skipped.isNeeded && replayed.onboarding.isEmpty
+            && replayed.onboardingLesson == nil && reloaded.allows([.press])
     }
 }

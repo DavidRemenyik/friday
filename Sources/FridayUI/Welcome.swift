@@ -24,12 +24,13 @@ public final class LessonWindow {
                                    styleMask: [.titled, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             created.titlebarAppearsTransparent = true
             created.titleVisibility = .hidden
-            created.title = "Friday"
+            created.title = "Friday Onboarding"
             created.isReleasedWhenClosed = false
             created.minSize = NSSize(width: 520, height: 520)
             created.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             created.contentView = NSHostingView(rootView: LessonChat(state: state))
             created.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
+            FridayWindows.include(created)
             window = created
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -66,7 +67,7 @@ struct LessonChat: View {
         switch id {
         case "tap": return "Click the message field, then tap right ⌥ once. I’ll write your reply to Alex."
         case "twice": return "Double tap right ⌥ to open the edit bar, and tell me what to reply. I’ll use Alex’s message as context."
-        case "dictate": return "In the edit bar, hold right ⌥ and say what to write instead of typing it."
+        case "dictate": return "Double tap right ⌥ to open the edit bar, then hold right ⌥ and say what to write."
         case "hold": return "Hold right ⌥ anywhere and say hello. That’s push to talk: I hear you only while you hold."
         case "wake": return "Now say “\(state.wakePhrase)” and just talk. That’s free talk, no key needed."
         case "stop": return "Tap right ⌥ once to stop me."
@@ -132,6 +133,14 @@ struct LessonChat: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 30)
         .padding(.bottom, 10)
+        .overlay(alignment: .topTrailing) {
+            Button("Skip onboarding") { state.onboardingAction("skip-onboarding") }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.top, 14)
+                .padding(.trailing, 16)
+        }
     }
 
     private var incoming: Color {

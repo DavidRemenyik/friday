@@ -864,6 +864,11 @@ struct IslandRootView: View {
                 }
 
                 Spacer()
+
+                Button("Skip") { state.onboardingAction("skip-onboarding") }
+                    .buttonStyle(.plain)
+                    .font(IslandTheme.Typography.actionButton)
+                    .foregroundStyle(palette.textMuted)
             }
             .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
             .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)

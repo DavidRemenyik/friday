@@ -74,13 +74,9 @@ import ServiceManagement
                     released(held)
                 case .cancel: cancelled()
                 case .write(let field): writer.tap(field)
-                case .edit(let field):
-                    writer.edit(field)
-                    Onboarding.shared.noteGesture("twice")
+                case .edit(let field): writer.edit(field)
                 case .record: writer.overlay.dictateDown()
-                case .submit:
-                    writer.overlay.dictateUp()
-                    Onboarding.shared.noteGesture("dictate")
+                case .submit: writer.overlay.dictateUp()
                 case .discard: writer.overlay.dictateCancel()
                 }
             }
