@@ -69,6 +69,7 @@ input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow
 <section class="card">
 <p id="status" class="note" role="status">Waking up…</p>
 <button type="button" id="google" class="primary" disabled>Continue with Google</button>
+<a class="ghost" id="download-guest" href="${download}" download hidden>Download for Mac without signing in</a>
 <form id="form">
 <p class="or">or</p>
 <label for="email">Email address<input id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required></label>
@@ -97,8 +98,8 @@ input:focus-visible { outline: none; border-bottom-color: var(--ink); box-shadow
 const config = ${settings};
 const api = ${JSON.stringify(api)};
 const $ = (selector) => document.querySelector(selector);
-const [status, google, form, email, submit, signed, access, open, getApp, out, heading, invites, left, sentList, inviteForm, invitee, inviteSubmit, inviteStatus] =
-  ["#status", "#google", "#form", "#email", "#email-submit", "#signed", "#access", "#open", "#download", "#signout",
+const [status, google, guestDownload, form, email, submit, signed, access, open, getApp, out, heading, invites, left, sentList, inviteForm, invitee, inviteSubmit, inviteStatus] =
+  ["#status", "#google", "#download-guest", "#form", "#email", "#email-submit", "#signed", "#access", "#open", "#download", "#signout",
    "#heading", "#invites", "#left", "#sent", "#invite", "#invitee", "#invite-submit", "#invite-status"].map($);
 const query = new URLSearchParams(location.search);
 const state = query.get("state") ?? "";
@@ -121,7 +122,7 @@ const begin = async () => {
   await auth.authStateReady();
   const complete = sdk.isSignInWithEmailLink(auth, location.href);
   const showSigned = () => {
-    google.hidden = form.hidden = true;
+    google.hidden = guestDownload.hidden = form.hidden = true;
     signed.hidden = false;
   };
   const handoff = (user) => {
@@ -231,6 +232,7 @@ const begin = async () => {
   }
   open.hidden = !fromApp;
   google.hidden = complete;
+  guestDownload.hidden = fromApp || complete;
   google.onclick = async () => {
     busy(true);
     try {
@@ -278,7 +280,7 @@ const begin = async () => {
     status.textContent = saved ? "Signing you in…" : "Confirm the email address you asked for the link with.";
     if (saved) return completeLink();
   } else {
-    status.textContent = fromApp ? "Sign in to connect Friday on this Mac." : "Sign in to get Friday and Friday Cloud.";
+    status.textContent = fromApp ? "Sign in to connect Friday on this Mac." : "Sign in to manage Friday Cloud access and invites.";
   }
   busy(false);
 };
