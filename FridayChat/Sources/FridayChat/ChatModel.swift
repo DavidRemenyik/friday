@@ -21,6 +21,78 @@ public struct ChatSource: Codable, Equatable, Hashable, Sendable {
         self.image = image
         self.snippet = snippet
     }
+
+    public var normalizedURLKey: String {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmed), let host = components.host, !host.isEmpty else {
+            return trimmed.lowercased()
+        }
+        components.scheme = components.scheme?.lowercased()
+        let lowerHost = host.lowercased()
+        components.host = lowerHost.hasPrefix("www.") ? String(lowerHost.dropFirst(4)) : lowerHost
+        components.fragment = nil
+        if components.path.count > 1 && components.path.hasSuffix("/") {
+            components.path = String(components.path.dropLast())
+        }
+        if let items = components.queryItems, !items.isEmpty {
+            let filtered = items.filter { item in
+                let name = item.name.lowercased()
+                return !name.hasPrefix("utm_") && name != "fbclid" && name != "gclid"
+            }
+            components.queryItems = filtered.isEmpty ? nil : filtered
+        }
+        return components.string ?? trimmed.lowercased()
+    }
+}
+
+public func deduplicatedSourcesAndCitations(
+    sources: [ChatSource],
+    citations: [ChatCitation]
+) -> (sources: [ChatSource], citations: [ChatCitation]) {
+    var deduped: [ChatSource] = []
+    var indexByKey: [String: Int] = [:]
+    var remap: [Int: Int] = [:]
+
+    for (oldIndex, source) in sources.enumerated() {
+        let key = source.normalizedURLKey
+        if let existing = indexByKey[key] {
+            remap[oldIndex] = existing
+            var merged = deduped[existing]
+            if (merged.title.isEmpty || merged.title == merged.site), !source.title.isEmpty, source.title != source.site {
+                merged.title = source.title
+            }
+            if merged.site.isEmpty, !source.site.isEmpty { merged.site = source.site }
+            if merged.image == nil, let image = source.image, !image.isEmpty { merged.image = image }
+            if merged.snippet == nil, let snippet = source.snippet, !snippet.isEmpty { merged.snippet = snippet }
+            deduped[existing] = merged
+        } else {
+            let newIndex = deduped.count
+            indexByKey[key] = newIndex
+            remap[oldIndex] = newIndex
+            deduped.append(source)
+        }
+    }
+
+    var mergedCitations: [ChatCitation] = []
+    var citationIndexByText: [String: Int] = [:]
+    for citation in citations {
+        let trimmed = citation.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { continue }
+        var seen = Set<Int>()
+        let mapped = citation.sources.compactMap { remap[$0] }.filter { seen.insert($0).inserted }
+        guard !mapped.isEmpty else { continue }
+        if let existing = citationIndexByText[trimmed] {
+            var current = Set(mergedCitations[existing].sources)
+            for idx in mapped where current.insert(idx).inserted {
+                mergedCitations[existing].sources.append(idx)
+            }
+        } else {
+            citationIndexByText[trimmed] = mergedCitations.count
+            mergedCitations.append(ChatCitation(text: citation.text, sources: mapped))
+        }
+    }
+
+    return (deduped, mergedCitations)
 }
 
 public struct ChatCitation: Codable, Equatable, Sendable {

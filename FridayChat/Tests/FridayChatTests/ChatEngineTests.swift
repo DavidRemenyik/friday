@@ -208,3 +208,85 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     #expect(engine.chat.messages.isEmpty)
     #expect(engine.search("pasta").isEmpty)
 }
+
+@Test func deduplicatesResolvedURLsAndRemapsCitations() {
+    let sources = [
+        ChatSource(url: "https://www.swift.org/blog/swift-6.1/?utm_source=test#top", title: "swift.org", site: "swift.org"),
+        ChatSource(url: "https://developer.apple.com/swiftui/", title: "SwiftUI", site: "developer.apple.com", image: "https://developer.apple.com/og.png"),
+        ChatSource(url: "https://swift.org/blog/swift-6.1", title: "Swift 6.1 Released", site: "swift.org", image: "https://swift.org/og.png", snippet: "Package traits and concurrency."),
+    ]
+    let citations = [
+        ChatCitation(text: "Swift 6.1 is out.", sources: [0, 2, 1, 0]),
+        ChatCitation(text: "Swift 6.1 is out.", sources: [2]),
+    ]
+
+    let clean = deduplicatedSourcesAndCitations(sources: sources, citations: citations)
+    #expect(clean.sources.count == 2)
+    #expect(clean.sources[0].title == "Swift 6.1 Released")
+    #expect(clean.sources[0].image == "https://swift.org/og.png")
+    #expect(clean.sources[0].snippet == "Package traits and concurrency.")
+    #expect(clean.sources[1].site == "developer.apple.com")
+    #expect(clean.citations == [ChatCitation(text: "Swift 6.1 is out.", sources: [0, 1])])
+}
+
+@MainActor
+@Test func groundingDeduplicatesRepeatedChunks() async throws {
+    let duplicateTurn: [[String: Any]] = [
+        chunk([["text": "Oslo is the capital."]], grounding: [
+            "webSearchQueries": ["oslo"],
+            "groundingChunks": [
+                ["web": ["uri": "https://snl.no/Oslo/", "title": "snl.no"]],
+                ["web": ["uri": "https://www.snl.no/Oslo#history", "title": "SNL Oslo"]],
+                ["web": ["uri": "https://wikipedia.org/wiki/Oslo", "title": "wikipedia.org"]],
+            ],
+            "groundingSupports": [
+                ["segment": ["text": "Oslo is the capital."], "groundingChunkIndices": [0, 1, 2]],
+            ],
+        ]),
+    ]
+    let turns = ScriptedTurns([duplicateTurn])
+    let engine = engine(turns)
+    engine.send("Tell me about Oslo")
+    try await settle(engine)
+
+    let reply = try #require(engine.chat.messages.last)
+    #expect(reply.sources.count == 2)
+    #expect(reply.sources.map(\.site) == ["snl.no", "wikipedia.org"])
+    #expect(reply.citations == [ChatCitation(text: "Oslo is the capital.", sources: [0, 1])])
+}
+
+@Test func markdownAnnotationsCollapseSectionPillsAndPlaceSectionImages() {
+    let markdown = """
+    ## Swift 6.1
+
+    **Swift 6.1** refines concurrency ergonomics across packages.
+
+    - Package traits work in Swift 6.1.
+
+    ## Fjord Pavilions
+
+    Contemporary timber pavilions pair spruce with zinc roofs.
+    """
+    let sources = [
+        ChatSource(url: "https://swift.org/6.1", title: "Swift 6.1", site: "swift.org", image: "https://swift.org/img.png"),
+        ChatSource(url: "https://developer.apple.com/swift", title: "Apple Swift", site: "developer.apple.com", image: "https://apple.com/img.png"),
+        ChatSource(url: "https://archdaily.com/fjords", title: "Fjord Pavilions", site: "archdaily.com", image: "https://archdaily.com/img.png"),
+    ]
+    let citations = [
+        ChatCitation(text: "Swift 6.1 refines concurrency ergonomics", sources: [0, 1]),
+        ChatCitation(text: "Package traits work in Swift 6.1", sources: [0]),
+        ChatCitation(text: "Contemporary timber pavilions pair spruce", sources: [2, 0]),
+    ]
+
+    let blocks = Markdown.blocks(markdown)
+    let annotations = Markdown.annotate(blocks: blocks, citations: citations, sources: sources)
+
+    #expect(blocks.count == 5)
+    #expect(annotations[0].pillSources.isEmpty)
+    #expect(annotations[0].sectionImages.map(\.site) == ["swift.org", "developer.apple.com"])
+    #expect(annotations[1].pillSources.map(\.site) == ["swift.org", "developer.apple.com"])
+    #expect(annotations[1].sectionImages.isEmpty)
+    #expect(annotations[2].pillSources.isEmpty)
+    #expect(annotations[3].sectionImages.map(\.site) == ["archdaily.com"])
+    #expect(annotations[4].pillSources.map(\.site) == ["archdaily.com", "swift.org"])
+}

@@ -101,6 +101,106 @@ public enum Markdown {
         return line.contains("-") && !parts.isEmpty && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { "-: ".contains($0) } }
     }
 
+    public struct BlockAnnotation: Equatable {
+        public var pillSources: [ChatSource]
+        public var sectionImages: [ChatSource]
+
+        public init(pillSources: [ChatSource] = [], sectionImages: [ChatSource] = []) {
+            self.pillSources = pillSources
+            self.sectionImages = sectionImages
+        }
+    }
+
+    public static func annotate(
+        blocks: [MarkdownBlock],
+        citations: [ChatCitation],
+        sources: [ChatSource]
+    ) -> [BlockAnnotation] {
+        var annotations = Array(repeating: BlockAnnotation(), count: blocks.count)
+        guard !blocks.isEmpty, !citations.isEmpty, !sources.isEmpty else { return annotations }
+
+        let clean = deduplicatedSourcesAndCitations(sources: sources, citations: citations)
+        let plainTexts: [String?] = blocks.map { block in
+            switch block {
+            case .paragraph(let s): stripInlineMarkdown(s)
+            case .quote(let s): stripInlineMarkdown(s)
+            case .list(let items): stripInlineMarkdown(items.map(\.text).joined(separator: " "))
+            default: nil
+            }
+        }
+
+        var blockSourceIndices = Array(repeating: [Int](), count: blocks.count)
+        var cursor = 0
+        for citation in clean.citations {
+            let needle = stripInlineMarkdown(citation.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !needle.isEmpty else { continue }
+            let match = (cursor..<blocks.count).first { plainTexts[$0]?.localizedCaseInsensitiveContains(needle) == true }
+                ?? (0..<cursor).first { plainTexts[$0]?.localizedCaseInsensitiveContains(needle) == true }
+            guard let blockIdx = match else { continue }
+            cursor = max(cursor, blockIdx)
+            for idx in citation.sources where clean.sources.indices.contains(idx) && !blockSourceIndices[blockIdx].contains(idx) {
+                blockSourceIndices[blockIdx].append(idx)
+            }
+        }
+
+        var sectionSeenSources = Set<Int>()
+        for i in blocks.indices {
+            switch blocks[i] {
+            case .heading, .rule:
+                sectionSeenSources.removeAll()
+            default:
+                let indices = blockSourceIndices[i]
+                guard !indices.isEmpty else { continue }
+                let current = Set(indices)
+                if !current.isSubset(of: sectionSeenSources) {
+                    annotations[i].pillSources = indices.map { clean.sources[$0] }
+                    sectionSeenSources.formUnion(current)
+                }
+            }
+        }
+
+        var usedImages = Set<String>()
+        func takeImages(from indices: [Int]) -> [ChatSource] {
+            var picked: [ChatSource] = []
+            for idx in indices {
+                let source = clean.sources[idx]
+                guard let raw = source.image?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      raw.hasPrefix("http") || raw.hasPrefix("data:"),
+                      usedImages.insert(raw).inserted else { continue }
+                picked.append(source)
+                if picked.count == 3 { break }
+            }
+            return picked
+        }
+
+        let headings = blocks.indices.filter {
+            if case .heading = blocks[$0] { return true }
+            return false
+        }
+        let preHeadingEnd = headings.first ?? blocks.count
+        for i in 0..<preHeadingEnd where !blockSourceIndices[i].isEmpty {
+            annotations[i].sectionImages = takeImages(from: blockSourceIndices[i])
+        }
+        for (pos, headingIdx) in headings.enumerated() {
+            let end = pos + 1 < headings.count ? headings[pos + 1] : blocks.count
+            var sectionIndices: [Int] = []
+            for i in (headingIdx + 1)..<end {
+                for idx in blockSourceIndices[i] where !sectionIndices.contains(idx) {
+                    sectionIndices.append(idx)
+                }
+            }
+            annotations[headingIdx].sectionImages = takeImages(from: sectionIndices)
+        }
+
+        return annotations
+    }
+
+    private static func stripInlineMarkdown(_ text: String) -> String {
+        let withoutLinks = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^\)]+\)"#, with: "$1", options: .regularExpression)
+        let stripped = withoutLinks.replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
+        return stripped.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    }
+
     static func parse(_ text: String) -> [MarkdownBlock] {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         var blocks: [MarkdownBlock] = []
@@ -239,10 +339,10 @@ public struct MarkdownView: View {
     let streaming: Bool
     let citations: [ChatCitation]
     let sources: [ChatSource]
-    let onOpenSources: (() -> Void)?
+    let onOpenSources: (([ChatSource]) -> Void)?
 
     public init(_ text: String, streaming: Bool = false, citations: [ChatCitation] = [], sources: [ChatSource] = [],
-                onOpenSources: (() -> Void)? = nil) {
+                onOpenSources: (([ChatSource]) -> Void)? = nil) {
         self.text = text
         self.streaming = streaming
         self.citations = citations
@@ -252,14 +352,18 @@ public struct MarkdownView: View {
 
     public var body: some View {
         let blocks = Markdown.blocks(text)
+        let annotations = Markdown.annotate(blocks: blocks, citations: citations, sources: sources)
         VStack(alignment: .leading, spacing: 11) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                let matchedSources = citedSources(for: block)
+                let annotation = annotations[index]
                 StreamingEdge(active: streaming && index == blocks.count - 1) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 7) {
                         BlockView(block: block)
-                        if !matchedSources.isEmpty {
-                            InlineCitationPills(sources: matchedSources, onOpenSources: onOpenSources)
+                        if !annotation.pillSources.isEmpty {
+                            InlineCitationPill(sources: annotation.pillSources, onOpenSources: onOpenSources)
+                        }
+                        if !annotation.sectionImages.isEmpty {
+                            SectionSourceImages(sources: annotation.sectionImages)
                         }
                     }
                 }
@@ -268,27 +372,6 @@ public struct MarkdownView: View {
         .foregroundStyle(ChatTheme.inkPrimary)
         .tint(ChatTheme.mint)
         .textSelection(.enabled)
-    }
-
-    private func citedSources(for block: MarkdownBlock) -> [ChatSource] {
-        guard !citations.isEmpty, !sources.isEmpty else { return [] }
-        let text: String
-        switch block {
-        case .paragraph(let s): text = s
-        case .quote(let s): text = s
-        case .list(let items): text = items.map(\.text).joined(separator: " ")
-        default: return []
-        }
-        var seen = Set<Int>()
-        var matched: [ChatSource] = []
-        for citation in citations {
-            let needle = citation.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !needle.isEmpty, text.localizedCaseInsensitiveContains(needle) else { continue }
-            for idx in citation.sources where sources.indices.contains(idx) && seen.insert(idx).inserted {
-                matched.append(sources[idx])
-            }
-        }
-        return matched
     }
 }
 
@@ -334,48 +417,106 @@ private struct StreamingShimmerOverlay: View {
     }
 }
 
-private struct InlineCitationPills: View {
+private struct InlineCitationPill: View {
     let sources: [ChatSource]
-    let onOpenSources: (() -> Void)?
+    let onOpenSources: (([ChatSource]) -> Void)?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        FlowWrap(spacing: 6) {
-            ForEach(Array(sources.prefix(4).enumerated()), id: \.offset) { _, source in
-                Button {
-                    if let onOpenSources {
-                        onOpenSources()
-                    } else if let url = URL(string: source.url) {
-                        openURL(url)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(ChatTheme.mint)
-                        Text(sourceDomain(source))
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(ChatTheme.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .fridayGlass(in: Capsule(), interactive: true)
+        if let first = sources.first {
+            Button {
+                if let onOpenSources {
+                    onOpenSources(sources)
+                } else if let url = URL(string: first.url) {
+                    openURL(url)
                 }
-                .buttonStyle(.plain)
-            }
-            if sources.count > 4 {
-                Button {
-                    onOpenSources?()
-                } label: {
-                    Text("+\(sources.count - 4)")
-                        .font(.caption2.weight(.medium).monospacedDigit())
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(ChatTheme.mint)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .fridayGlass(in: Capsule(), interactive: true)
+                    Text(sourceDomain(first))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(ChatTheme.inkSecondary)
+                        .lineLimit(1)
+                    if sources.count > 1 {
+                        Text("+\(sources.count - 1)")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(ChatTheme.mint)
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .fridayGlass(in: Capsule(), interactive: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct SectionSourceImages: View {
+    let sources: [ChatSource]
+    @State private var failedImages: Set<String> = []
+    @Environment(\.openURL) private var openURL
+
+    private var visible: [ChatSource] {
+        sources.filter { !failedImages.contains($0.image ?? "") }
+    }
+
+    var body: some View {
+        if !visible.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Array(visible.enumerated()), id: \.offset) { _, source in
+                        let width: CGFloat = visible.count == 1 ? 210 : 172
+                        let height: CGFloat = visible.count == 1 ? 124 : 108
+                        Button {
+                            if let url = URL(string: source.url) { openURL(url) }
+                        } label: {
+                            ZStack(alignment: .bottomLeading) {
+                                sourceThumbnail(source.image ?? "")
+                                    .frame(width: width, height: height)
+                                    .clipped()
+                                LinearGradient(colors: [.clear, .black.opacity(0.68)], startPoint: .center, endPoint: .bottom)
+                                Text(sourceDomain(source))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                            }
+                            .frame(width: width, height: height)
+                            .clipShape(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.85))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder
+    private func sourceThumbnail(_ raw: String) -> some View {
+        if raw.hasPrefix("data:image/"),
+           let comma = raw.firstIndex(of: ","),
+           let image = decodeChatImage(String(raw[raw.index(after: comma)...])) {
+            image.resizable().scaledToFill()
+        } else if let url = URL(string: raw) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                case .failure:
+                    Color.clear
+                        .onAppear { failedImages.insert(raw) }
+                default:
+                    ZStack {
+                        ChatTheme.surfaceSubtle
+                        ProgressView().controlSize(.small)
+                    }
+                }
             }
         }
     }
@@ -513,46 +654,5 @@ private struct CodeBlock: View {
         }
         .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.9))
-    }
-}
-
-struct FlowWrap: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > maxWidth && x > 0 {
-                x = 0
-                y += lineHeight + spacing
-                lineHeight = 0
-            }
-            x += size.width + spacing
-            totalWidth = max(totalWidth, x - spacing)
-            lineHeight = max(lineHeight, size.height)
-        }
-        return CGSize(width: min(totalWidth, maxWidth), height: y + lineHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var lineHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX && x > bounds.minX {
-                x = bounds.minX
-                y += lineHeight + spacing
-                lineHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
     }
 }

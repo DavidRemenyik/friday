@@ -402,8 +402,12 @@ public final class ChatEngine: ObservableObject {
         }
         updateReply { message in
             message.queries += found.queries.filter { !message.queries.contains($0) }
-            message.sources += found.sources
-            message.citations += found.citations
+            let clean = deduplicatedSourcesAndCitations(
+                sources: message.sources + found.sources,
+                citations: message.citations + found.citations
+            )
+            message.sources = clean.sources
+            message.citations = clean.citations
         }
     }
 
@@ -444,8 +448,10 @@ public final class ChatEngine: ObservableObject {
                         throw ChatError(error["message"] as? String ?? "The reply failed")
                     }
                     let candidate = (chunk["candidates"] as? [[String: Any]])?.first
-                    if let meta = candidate?["groundingMetadata"] as? [String: Any] {
-                        grounding = meta
+                    if let meta = candidate?["groundingMetadata"] as? [String: Any], !meta.isEmpty {
+                        var merged = grounding ?? [:]
+                        for (key, value) in meta { merged[key] = value }
+                        grounding = merged
                         if !(meta["webSearchQueries"] as? [String] ?? []).isEmpty { note(Self.searching) }
                     }
                     let new = (candidate?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
@@ -524,10 +530,13 @@ public final class ChatEngine: ObservableObject {
         guard let previews, let sources = (chat.id == chatID ? chat : store.chat(chatID))?
             .messages.first(where: { $0.id == messageID })?.sources, !sources.isEmpty else { return }
         let resolved = await previews.resolve(sources)
-        guard resolved != sources, var latest = chat.id == chatID ? chat : store.chat(chatID),
+        guard var latest = chat.id == chatID ? chat : store.chat(chatID),
               let index = latest.messages.firstIndex(where: { $0.id == messageID }),
               latest.messages[index].sources == sources else { return }
-        latest.messages[index].sources = resolved
+        let clean = deduplicatedSourcesAndCitations(sources: resolved, citations: latest.messages[index].citations)
+        guard clean.sources != latest.messages[index].sources || clean.citations != latest.messages[index].citations else { return }
+        latest.messages[index].sources = clean.sources
+        latest.messages[index].citations = clean.citations
         latest.messages[index].mirror()
         latest.updated = Date().timeIntervalSince1970
         store.put(latest, base: store.entries[chatID]?.base, dirty: true)

@@ -55,6 +55,7 @@ struct ReplyView: View {
 
     @State private var thoughtExpanded: Bool
     @State private var showingSources: Bool
+    @State private var highlightedSources: [ChatSource] = []
     @State private var copied = false
     @State private var selectedImage: String?
     @State private var selectingText = false
@@ -89,8 +90,8 @@ struct ReplyView: View {
         return (streaming || isThinkingNow || (message.text.isEmpty && message.sources.isEmpty)) && !message.queries.isEmpty && message.sources.isEmpty && message.text.isEmpty
     }
 
-    private var sourceImages: [ChatSource] {
-        message.sources.filter { ($0.image ?? "").hasPrefix("http") || ($0.image ?? "").hasPrefix("data:") }
+    private var cleanGrounding: (sources: [ChatSource], citations: [ChatCitation]) {
+        deduplicatedSourcesAndCitations(sources: message.sources, citations: message.citations)
     }
 
     private var isActiveFace: Bool {
@@ -160,8 +161,8 @@ struct ReplyView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if isSearchingWeb || !message.queries.isEmpty {
-                WebSearchStatusRow(queries: message.queries, active: isSearchingWeb, showHeader: hasThought || !isSearchingWeb)
+            if isSearchingWeb && (hasThought || !message.queries.isEmpty) {
+                WebSearchStatusRow(queries: message.queries, active: true, showHeader: hasThought)
             }
 
             let nonSearchActions = message.actions.filter { !$0.localizedCaseInsensitiveContains("search") }
@@ -175,12 +176,10 @@ struct ReplyView: View {
                 }
             }
 
-            if !sourceImages.isEmpty {
-                SourceImageCarousel(sources: sourceImages)
-            }
-
+            let grounding = cleanGrounding
             if !message.text.isEmpty {
-                MarkdownView(message.text, streaming: streaming, citations: message.citations, sources: message.sources) {
+                MarkdownView(message.text, streaming: streaming, citations: grounding.citations, sources: grounding.sources) { cited in
+                    highlightedSources = cited
                     showingSources = true
                 }
             }
@@ -189,8 +188,11 @@ struct ReplyView: View {
                 GeneratedImagesGrid(images: message.images) { selectedImage = $0 }
             }
 
-            if !message.sources.isEmpty {
-                SourcesChipRow(sources: message.sources) { showingSources = true }
+            if !grounding.sources.isEmpty {
+                SourcesButton(sources: grounding.sources) {
+                    highlightedSources = []
+                    showingSources = true
+                }
             }
 
             if !streaming && (!message.text.isEmpty || !message.images.isEmpty) {
@@ -241,7 +243,7 @@ struct ReplyView: View {
             }
         }
         .sheet(isPresented: $showingSources) {
-            SourcesSheet(sources: message.sources, queries: message.queries)
+            SourcesSheet(sources: cleanGrounding.sources, highlighted: highlightedSources, queries: message.queries)
         }
         #if os(iOS)
         .fullScreenCover(isPresented: Binding(get: { selectedImage != nil }, set: { if !$0 { selectedImage = nil } })) {
@@ -372,108 +374,41 @@ private struct WebSearchStatusRow: View {
     }
 }
 
-private struct SourceImageCarousel: View {
-    let sources: [ChatSource]
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
-                    Button {
-                        if let url = URL(string: source.url) { openURL(url) }
-                    } label: {
-                        ZStack(alignment: .bottomLeading) {
-                            sourceThumbnail(source.image ?? "")
-                                .frame(width: 176, height: 116)
-                                .clipped()
-                            LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
-                            Text(sourceDomain(source))
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                        }
-                        .frame(width: 176, height: 116)
-                        .clipShape(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous).strokeBorder(ChatTheme.hairline, lineWidth: 0.85))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func sourceThumbnail(_ raw: String) -> some View {
-        if raw.hasPrefix("data:image/"),
-           let comma = raw.firstIndex(of: ","),
-           let image = decodeChatImage(String(raw[raw.index(after: comma)...])) {
-            image.resizable().scaledToFill()
-        } else if let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                case .failure:
-                    ZStack {
-                        ChatTheme.surfaceSubtle
-                        Image(systemName: "photo").foregroundStyle(ChatTheme.inkMuted)
-                    }
-                default:
-                    ZStack {
-                        ChatTheme.surfaceSubtle
-                        ProgressView().controlSize(.small)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct SourcesChipRow: View {
+private struct SourcesButton: View {
     let sources: [ChatSource]
     let onOpen: () -> Void
 
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button(action: onOpen) {
-                    HStack(spacing: 6) {
-                        HStack(spacing: -5) {
-                            ForEach(0..<min(sources.count, 3), id: \.self) { idx in
-                                SourceBadgeIcon(source: sources[idx], size: 16)
-                                    .overlay(Circle().stroke(ChatTheme.background, lineWidth: 1.5))
-                            }
-                        }
-                        Text("Sources")
-                            .font(ChatTheme.doto(size: 12, weight: 700))
-                            .foregroundStyle(ChatTheme.inkPrimary)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .fridayGlass(in: Capsule(), interactive: true, borderColor: ChatTheme.hairlineStrong)
-                }
-                .buttonStyle(.plain)
-
-                ForEach(Array(sources.prefix(5).enumerated()), id: \.offset) { _, source in
-                    Button(action: onOpen) {
-                        HStack(spacing: 5) {
-                            SourceBadgeIcon(source: source, size: 14)
-                            Text(sourceDomain(source))
-                                .font(.caption)
-                                .foregroundStyle(ChatTheme.inkSecondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .fridayGlass(in: Capsule(), interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                }
+    private var badgeSources: [ChatSource] {
+        var seen = Set<String>()
+        var picked: [ChatSource] = []
+        for source in sources {
+            let domain = sourceDomain(source).lowercased()
+            if seen.insert(domain).inserted {
+                picked.append(source)
+                if picked.count == 3 { break }
             }
         }
+        return picked
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 6) {
+                HStack(spacing: -5) {
+                    ForEach(Array(badgeSources.enumerated()), id: \.offset) { _, source in
+                        SourceBadgeIcon(source: source, size: 16)
+                            .overlay(Circle().stroke(ChatTheme.background, lineWidth: 1.5))
+                    }
+                }
+                Text("Sources")
+                    .font(ChatTheme.doto(size: 12, weight: 700))
+                    .foregroundStyle(ChatTheme.inkPrimary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .fridayGlass(in: Capsule(), interactive: true, borderColor: ChatTheme.hairlineStrong)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -498,14 +433,36 @@ private struct SourceBadgeIcon: View {
 
 struct SourcesSheet: View {
     let sources: [ChatSource]
+    let highlighted: [ChatSource]
     let queries: [String]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+
+    init(sources: [ChatSource], highlighted: [ChatSource] = [], queries: [String]) {
+        self.sources = sources
+        self.highlighted = highlighted
+        self.queries = queries
+    }
+
+    private var remaining: [ChatSource] {
+        guard !highlighted.isEmpty else { return sources }
+        let keys = Set(highlighted.map(\.normalizedURLKey))
+        return sources.filter { !keys.contains($0.normalizedURLKey) }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if !highlighted.isEmpty {
+                        sourcesSection(title: "Cited here (\(highlighted.count))", items: highlighted)
+                    }
+
+                    if !remaining.isEmpty {
+                        let title = highlighted.isEmpty ? "Sources (\(remaining.count))" : "More sources (\(remaining.count))"
+                        sourcesSection(title: title, items: remaining)
+                    }
+
                     if !queries.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Search queries")
@@ -531,53 +488,6 @@ struct SourcesSheet: View {
                             }
                         }
                     }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Sources (\(sources.count))")
-                            .font(ChatTheme.doto(size: 13, weight: 800))
-                            .foregroundStyle(ChatTheme.inkSecondary)
-                            .padding(.horizontal, 4)
-
-                        VStack(spacing: 10) {
-                            ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
-                                Button {
-                                    if let url = URL(string: source.url) { openURL(url) }
-                                } label: {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack(spacing: 6) {
-                                                SourceBadgeIcon(source: source, size: 18)
-                                                Text(sourceDomain(source))
-                                                    .font(.caption.weight(.medium))
-                                                    .foregroundStyle(ChatTheme.mint)
-                                                    .lineLimit(1)
-                                            }
-                                            Text(source.title.isEmpty ? sourceDomain(source) : source.title)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(ChatTheme.inkPrimary)
-                                                .multilineTextAlignment(.leading)
-                                                .lineLimit(2)
-                                            if let snippet = source.snippet, !snippet.isEmpty {
-                                                Text(snippet)
-                                                    .font(.footnote)
-                                                    .foregroundStyle(ChatTheme.inkSecondary)
-                                                    .multilineTextAlignment(.leading)
-                                                    .lineLimit(3)
-                                            }
-                                        }
-                                        Spacer(minLength: 4)
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(ChatTheme.mint.opacity(0.85))
-                                            .padding(.top, 2)
-                                    }
-                                    .padding(14)
-                                    .fridayGlass(in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous), interactive: true)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
                 }
                 .padding(16)
             }
@@ -594,6 +504,55 @@ struct SourcesSheet: View {
             }
         }
         .tint(ChatTheme.mint)
+    }
+
+    private func sourcesSection(title: String, items: [ChatSource]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(ChatTheme.doto(size: 13, weight: 800))
+                .foregroundStyle(ChatTheme.inkSecondary)
+                .padding(.horizontal, 4)
+
+            VStack(spacing: 10) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, source in
+                    Button {
+                        if let url = URL(string: source.url) { openURL(url) }
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    SourceBadgeIcon(source: source, size: 18)
+                                    Text(sourceDomain(source))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(ChatTheme.mint)
+                                        .lineLimit(1)
+                                }
+                                Text(source.title.isEmpty ? sourceDomain(source) : source.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(ChatTheme.inkPrimary)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
+                                if let snippet = source.snippet, !snippet.isEmpty {
+                                    Text(snippet)
+                                        .font(.footnote)
+                                        .foregroundStyle(ChatTheme.inkSecondary)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(3)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ChatTheme.mint.opacity(0.85))
+                                .padding(.top, 2)
+                        }
+                        .padding(14)
+                        .fridayGlass(in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
 
