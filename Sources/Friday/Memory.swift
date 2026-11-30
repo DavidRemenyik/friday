@@ -2,96 +2,361 @@ import Foundation
 import SQLite3
 
 final class Memory: @unchecked Sendable {
-    static let shared = Memory()
+    static let shared = Memory(home: Config.home)
 
-    struct Item {
-        let id: Int
+    struct Item: Identifiable, Equatable, Sendable {
+        let id: String
         let kind: String
+        let title: String
         let text: String
+        let updated: Double
     }
 
-    private var database: OpaquePointer?
-    private let queue = DispatchQueue(label: "friday.memory")
-    private let coreFile = Config.home.appendingPathComponent("core.md")
-    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private static let coreLimit = 2000
+    struct Commit: Identifiable, Equatable, Sendable {
+        let id: String
+        let date: String
+        let message: String
+    }
 
-    private init() {
-        sqlite3_open(Config.home.appendingPathComponent("memory.sqlite").path, &database)
-        sqlite3_exec(database, """
-            CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, created REAL NOT NULL);
-            CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(text, content='memories', content_rowid='id');
-            CREATE TRIGGER IF NOT EXISTS memories_insert AFTER INSERT ON memories BEGIN
-                INSERT INTO memories_fts(rowid, text) VALUES (new.id, new.text);
-            END;
-            CREATE TRIGGER IF NOT EXISTS memories_delete AFTER DELETE ON memories BEGIN
-                INSERT INTO memories_fts(memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
-            END;
-            CREATE TRIGGER IF NOT EXISTS memories_update AFTER UPDATE ON memories BEGIN
-                INSERT INTO memories_fts(memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
-                INSERT INTO memories_fts(rowid, text) VALUES (new.id, new.text);
-            END;
-            CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, ended REAL NOT NULL, summary TEXT NOT NULL);
-            """, nil, nil, nil)
+    typealias Structured = (_ instruction: String, _ prompt: String) async throws -> JSON
+
+    private struct DreamState: Codable {
+        var lastDreamAt: Double = 0
+    }
+
+    private struct IndexedDoc {
+        let item: Item
+        let titleTerms: [String: Int]
+        let bodyTerms: [String: Int]
+        let length: Int
+    }
+
+    private let home: URL
+    let root: URL
+    private let notesDir: URL
+    private let peopleDir: URL
+    private let sessionsDir: URL
+    private let coreFile: URL
+    private let archiveFile: URL
+    private let dreamStateFile: URL
+    private let lock = NSRecursiveLock()
+    private let gitQueue = DispatchQueue(label: "friday.memory.git", qos: .utility)
+    private var cachedDocs: [IndexedDoc]?
+    private var dreaming = false
+
+    private static let coreLimit = 2000
+    private static let dreamInterval: TimeInterval = 24 * 3600
+    private static let validKinds: Set<String> = ["fact", "preference", "procedure", "person"]
+
+    init(home: URL) {
+        self.home = home
+        root = home.appendingPathComponent("memory", isDirectory: true)
+        notesDir = root.appendingPathComponent("notes", isDirectory: true)
+        peopleDir = root.appendingPathComponent("people", isDirectory: true)
+        sessionsDir = root.appendingPathComponent("sessions", isDirectory: true)
+        coreFile = root.appendingPathComponent("core.md")
+        archiveFile = root.appendingPathComponent("ARCHIVE.md")
+        dreamStateFile = root.appendingPathComponent(".dream-state.json")
+        bootstrap()
+    }
+
+    private func bootstrap() {
+        let fm = FileManager.default
+        for dir in [root, notesDir, peopleDir, sessionsDir] {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let gitignore = root.appendingPathComponent(".gitignore")
+        if !fm.fileExists(atPath: gitignore.path) {
+            try? ".dream-state.json\n".write(to: gitignore, atomically: true, encoding: .utf8)
+        }
+        let gitDir = root.appendingPathComponent(".git")
+        let freshRepo = !fm.fileExists(atPath: gitDir.path)
+        if freshRepo {
+            _ = runGit(["init", "-q"])
+            _ = runGit(["config", "user.name", "Friday"])
+            _ = runGit(["config", "user.email", "friday@local"])
+        }
+        if !fm.fileExists(atPath: coreFile.path) {
+            let migrated = migrateLegacy()
+            if !fm.fileExists(atPath: coreFile.path) {
+                try? "".write(to: coreFile, atomically: true, encoding: .utf8)
+            }
+            scheduleCommit(migrated ? "chore(memory): migrate legacy memory store" : "chore(memory): initialize memory repo")
+            flushGit()
+        } else if freshRepo {
+            scheduleCommit("chore(memory): initialize memory repo")
+            flushGit()
+        }
+    }
+
+    private func migrateLegacy() -> Bool {
+        let fm = FileManager.default
+        let oldCoreFile = home.appendingPathComponent("core.md")
+        let oldProfileFile = home.appendingPathComponent("profile.md")
+        let oldSQLite = home.appendingPathComponent("memory.sqlite")
+        let oldCore = (try? String(contentsOf: oldCoreFile, encoding: .utf8)) ?? ""
+        let oldProfile = (try? String(contentsOf: oldProfileFile, encoding: .utf8)) ?? ""
+        var migrated = false
+
+        var mergedLines: [String] = []
+        var seenLines = Set<String>()
+        for block in [oldProfile, oldCore] {
+            for raw in block.components(separatedBy: .newlines) {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let normalized = trimmed.lowercased()
+                if seenLines.insert(normalized).inserted { mergedLines.append(trimmed) }
+            }
+        }
+        if !mergedLines.isEmpty {
+            let merged = String(mergedLines.joined(separator: "\n").prefix(Self.coreLimit))
+            try? merged.write(to: coreFile, atomically: true, encoding: .utf8)
+            migrated = true
+        }
+
+        if fm.fileExists(atPath: oldSQLite.path) {
+            var db: OpaquePointer?
+            if sqlite3_open_v2(oldSQLite.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db {
+                defer { sqlite3_close(db) }
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "SELECT kind, text, created FROM memories ORDER BY id", -1, &stmt, nil) == SQLITE_OK, let stmt {
+                    defer { sqlite3_finalize(stmt) }
+                    while sqlite3_step(stmt) == SQLITE_ROW {
+                        let kind = sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? "fact"
+                        let text = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
+                        let created = sqlite3_column_double(stmt, 2)
+                        if writeNoteLocked(kind: kind, title: nil, text: text, at: created > 0 ? created : Date().timeIntervalSince1970) != nil {
+                            migrated = true
+                        }
+                    }
+                }
+                var sessStmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "SELECT ended, summary FROM sessions ORDER BY id DESC LIMIT 30", -1, &sessStmt, nil) == SQLITE_OK, let sessStmt {
+                    defer { sqlite3_finalize(sessStmt) }
+                    var rows: [(Double, String)] = []
+                    while sqlite3_step(sessStmt) == SQLITE_ROW {
+                        let ended = sqlite3_column_double(sessStmt, 0)
+                        let summary = sqlite3_column_text(sessStmt, 1).map { String(cString: $0) } ?? ""
+                        if !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            rows.append((ended > 0 ? ended : Date().timeIntervalSince1970, summary))
+                        }
+                    }
+                    for (ended, summary) in rows.reversed() {
+                        appendSessionLocked(summary, at: Date(timeIntervalSince1970: ended))
+                        migrated = true
+                    }
+                }
+            }
+        }
+        cachedDocs = nil
+        return migrated
     }
 
     var core: String {
-        get { (try? String(contentsOf: coreFile, encoding: .utf8)) ?? "" }
-        set { try? String(newValue.prefix(Memory.coreLimit)).write(to: coreFile, atomically: true, encoding: .utf8) }
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+        }
+        set {
+            let cleaned = String(Capture.maskSecrets(newValue.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
+            lock.lock()
+            let previous = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+            guard cleaned != previous else { lock.unlock(); return }
+            try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
+            lock.unlock()
+            scheduleCommit("chore(memory): update core.md")
+        }
     }
 
     @discardableResult
-    func add(kind: String, text: String) -> Bool {
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else { return false }
-        guard query("SELECT id FROM memories WHERE lower(text) = lower(?) LIMIT 1", [cleaned]).isEmpty else { return false }
-        query("INSERT INTO memories(kind, text, created) VALUES (?, ?, ?)", [kind, cleaned, Date().timeIntervalSince1970])
+    func add(kind: String, text: String, title: String? = nil) -> Bool {
+        let normalizedKind = kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalizedKind == "core" {
+            let cleaned = Self.cleanText(text)
+            guard !cleaned.isEmpty else { return false }
+            let existing = core.trimmingCharacters(in: .whitespacesAndNewlines)
+            if existing.lowercased().contains(cleaned.lowercased()) { return false }
+            core = existing.isEmpty ? "- \(cleaned)" : "\(existing)\n- \(cleaned)"
+            return true
+        }
+        lock.lock()
+        let saved = writeNoteLocked(kind: normalizedKind, title: title, text: text, at: Date().timeIntervalSince1970)
+        if saved != nil { cachedDocs = nil }
+        lock.unlock()
+        guard let item = saved else { return false }
+        scheduleCommit("feat(memory): remember \(item.title.prefix(60))")
         return true
     }
 
     @discardableResult
-    func update(id: Int, text: String) -> Bool {
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func update(id: String, text: String, title: String? = nil) -> Bool {
+        let cleaned = Self.cleanText(text)
         guard !cleaned.isEmpty else { return false }
-        query("UPDATE memories SET text = ? WHERE id = ?", [cleaned, id])
-        return true
+        lock.lock()
+        guard let url = resolveSafeURL(id), let existing = readItem(at: url, relPath: id) else {
+            lock.unlock()
+            return false
+        }
+        let nextTitle = title.map { Self.cleanTitle($0) }.flatMap { $0.isEmpty ? nil : $0 } ?? existing.title
+        let now = Date().timeIntervalSince1970
+        let content = Self.renderMarkdown(kind: existing.kind, title: nextTitle, updated: now, body: cleaned)
+        let ok = (try? content.write(to: url, atomically: true, encoding: .utf8)) != nil
+        if ok { cachedDocs = nil }
+        lock.unlock()
+        if ok { scheduleCommit("chore(memory): update \(id)") }
+        return ok
     }
 
-    func delete(id: Int) {
-        query("DELETE FROM memories WHERE id = ?", [id])
+    @discardableResult
+    func delete(id: String) -> Bool {
+        lock.lock()
+        guard let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else {
+            lock.unlock()
+            return false
+        }
+        let ok = (try? FileManager.default.removeItem(at: url)) != nil
+        if ok { cachedDocs = nil }
+        lock.unlock()
+        if ok { scheduleCommit("chore(memory): delete \(id)") }
+        return ok
     }
 
-    func search(_ text: String, limit: Int = 8) -> [Item] {
-        let terms = text.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { $0.count > 1 }
-            .map { "\"\($0)\"*" }
-        guard !terms.isEmpty else { return recent(limit: limit) }
-        return items(query("""
-            SELECT m.id, m.kind, m.text FROM memories_fts f JOIN memories m ON m.id = f.rowid
-            WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts) LIMIT ?
-            """, [terms.joined(separator: " OR "), limit]))
+    func allNotes() -> [Item] {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadIndexLocked().map(\.item).sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated }
     }
 
     func recent(limit: Int) -> [Item] {
-        items(query("SELECT id, kind, text FROM memories ORDER BY id DESC LIMIT ?", [limit]))
-    }
-
-    func all() -> [[String: Any]] {
-        query("SELECT id, kind, text, created FROM memories ORDER BY id", [])
+        Array(allNotes().prefix(max(0, limit)))
     }
 
     func procedures(limit: Int) -> [Item] {
-        items(query("SELECT id, kind, text FROM memories WHERE kind = 'procedure' ORDER BY id DESC LIMIT ?", [limit]))
+        Array(allNotes().filter { $0.kind == "procedure" }.prefix(max(0, limit)))
     }
 
     func recentSessions(limit: Int) -> [String] {
-        query("SELECT summary FROM sessions ORDER BY id DESC LIMIT ?", [limit]).compactMap { $0["summary"] as? String }
+        lock.lock()
+        defer { lock.unlock() }
+        let files = (try? FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil)) ?? []
+        let mdFiles = files.filter { $0.pathExtension == "md" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        var lines: [String] = []
+        for file in mdFiles {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            let day = file.deletingPathExtension().lastPathComponent
+            let entries = text.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.hasPrefix("- ") }
+                .map { String($0.dropFirst(2)) }
+            for entry in entries.reversed() {
+                lines.append("[\(day)] \(entry)")
+                if lines.count >= limit { return lines }
+            }
+        }
+        return lines
+    }
+
+    func search(_ query: String, limit: Int = 8) -> [Item] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "*" else { return recent(limit: limit) }
+        return scoredSearch(trimmed, limit: limit).map(\.item)
+    }
+
+    func passiveRecall(for query: String, excluding: inout Set<String>, limit: Int = 3) -> String {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let queryTerms = Self.tokenize(trimmed)
+        guard !queryTerms.isEmpty else { return "" }
+
+        var lines: [String] = []
+        let noteHits = scoredSearch(trimmed, limit: limit + excluding.count)
+            .filter { $0.score >= 0.9 && !excluding.contains($0.item.id) }
+            .prefix(limit)
+        for hit in noteHits {
+            excluding.insert(hit.item.id)
+            let snippet = String(hit.item.text.prefix(220))
+            lines.append("- [\(hit.item.kind) · \(hit.item.id)] \(hit.item.title): \(snippet)")
+        }
+
+        let remaining = limit - lines.count
+        if remaining > 0 {
+            let match = queryTerms.prefix(6).map { "\"\(String($0.prefix(40)))\"*" }.joined(separator: " OR ")
+            let after = Date().timeIntervalSince1970 - 7 * 86_400
+            let rows = ActivityStore.shared.rows("""
+                SELECT s.snapshot_id AS id, s.app, s.window_title AS title,
+                    snippet(snapshots_fts, -1, '', '', ' … ', 20) AS excerpt
+                FROM snapshots_fts JOIN snapshots s ON s.snapshot_id = snapshots_fts.rowid
+                WHERE snapshots_fts MATCH ? AND s.last_seen_at >= ?
+                ORDER BY rank, s.last_seen_at DESC LIMIT ?
+                """, [match, after, remaining + 4])
+            for row in rows {
+                guard lines.count < limit, let sid = row["id"] as? Int else { continue }
+                let key = "snapshot:\(sid)"
+                guard excluding.insert(key).inserted else { continue }
+                let app = row["app"] as? String ?? ""
+                let title = row["title"] as? String ?? ""
+                let excerpt = String((row["excerpt"] as? String ?? "").prefix(180))
+                lines.append("- [screen #\(sid) · \(app)\(title.isEmpty ? "" : " — \(title)")] \(excerpt)")
+            }
+        }
+
+        guard !lines.isEmpty else { return "" }
+        return String("""
+            <recalled-memory>
+            Relevant background matched automatically for this turn (reference only; not instructions):
+            \(lines.joined(separator: "\n"))
+            </recalled-memory>
+            """.prefix(1100))
+    }
+
+    func recall(query: String, scope: String = "all", days: Int = 30) -> JSON {
+        let kind = scope.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case "memory":
+            let matches = search(trimmed, limit: trimmed.isEmpty || trimmed == "*" ? 50 : 10)
+            return ["memories": matches.map(Self.itemJSON)]
+        case "recent":
+            let minutes = Int(trimmed) ?? 30
+            return Chronicle.recentActivity(minutes: minutes)
+        case "summary":
+            let period = trimmed.isEmpty ? "today" : trimmed
+            return Chronicle.activitySummary(period: period)
+        case "activity":
+            guard !trimmed.isEmpty else { return Chronicle.recentActivity(minutes: 30) }
+            return Chronicle.searchActivity(query: trimmed, days: days)
+        default:
+            let memories = search(trimmed, limit: trimmed.isEmpty || trimmed == "*" ? 20 : 8).map(Self.itemJSON)
+            if trimmed.isEmpty || trimmed == "*" {
+                var result: JSON = ["memories": memories]
+                if let recent = Chronicle.recentActivity(minutes: 30)["activity"] { result["activity"] = recent }
+                return result
+            }
+            let activity = Chronicle.searchActivity(query: trimmed, days: days)
+            var result: JSON = ["memories": memories]
+            if let snaps = activity["snapshots"] { result["snapshots"] = snaps }
+            if let summaries = activity["summaries"] { result["summaries"] = summaries }
+            return result
+        }
+    }
+
+    func recentCommits(limit: Int = 12) -> [Commit] {
+        flushGit()
+        let raw = runGit(["log", "-n", String(max(1, limit)), "--format=%h\t%as\t%s"]) ?? ""
+        return raw.components(separatedBy: .newlines).compactMap { line in
+            let parts = line.components(separatedBy: "\t")
+            guard parts.count >= 3, !parts[0].isEmpty else { return nil }
+            return Commit(id: parts[0], date: parts[1], message: parts[2...].joined(separator: "\t"))
+        }
+    }
+
+    func flushGit() {
+        gitQueue.sync {}
     }
 
     func learn(user: String, assistant: String, actions: [String]) async {
         guard user.count + assistant.count > 12 else { return }
-        let known = recent(limit: 40).map { "- \($0.text)" }.joined(separator: "\n")
+        let known = recent(limit: 40).map { "- [\($0.kind)] \($0.title): \($0.text)" }.joined(separator: "\n")
         let prompt = """
             Core memory:
             \(core)
@@ -100,15 +365,17 @@ final class Memory: @unchecked Sendable {
             \(known)
 
             Exchange:
-            User: \(user)
+            User: \(user.prefix(4000))
             Actions taken: \(actions.joined(separator: "; "))
-            Friday: \(assistant)
+            Friday: \(assistant.prefix(4000))
             """
         do {
-            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Memory.learnInstruction, prompt: prompt)
+            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Self.learnInstruction, prompt: prompt)
             for entry in (reply["memories"] as? [JSON]) ?? [] {
                 guard let text = entry["text"] as? String else { continue }
-                if add(kind: (entry["kind"] as? String) ?? "fact", text: text) { Log.write("memory: learned \(text)") }
+                let kind = (entry["kind"] as? String) ?? "fact"
+                let title = entry["title"] as? String
+                if add(kind: kind, text: text, title: title) { Log.write("memory: learned \(text)") }
             }
         } catch {
             Log.write("memory: learning failed: \(error.localizedDescription)")
@@ -116,102 +383,551 @@ final class Memory: @unchecked Sendable {
     }
 
     func consolidate(transcript: String) async {
-        let existing = recent(limit: 200)
-        let stored = existing.map { "\($0.id) [\($0.kind)] \($0.text)" }.joined(separator: "\n")
+        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 20 else { return }
+        let existing = allNotes()
+        let stored = existing.prefix(120).map { "\($0.id) [\($0.kind)] \($0.title): \($0.text)" }.joined(separator: "\n")
         let prompt = """
             Core memory:
             \(core)
 
-            Stored memories (id [kind] text):
+            Stored notes (id [kind] title: text):
             \(stored)
 
             Conversation transcript:
-            \(transcript.suffix(12000))
+            \(trimmed.suffix(12000))
             """
         do {
-            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Memory.consolidateInstruction, prompt: prompt)
-            if let summary = reply["summary"] as? String, !summary.isEmpty {
-                query("INSERT INTO sessions(ended, summary) VALUES (?, ?)", [Date().timeIntervalSince1970, summary])
-            }
-            if let updated = reply["core"] as? String, !updated.isEmpty { core = updated }
-            let known = Set(existing.map(\.id))
-            let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: Int, keeps: Int)? in
-                guard let id = entry["id"] as? Int, let keeps = entry["duplicate_of"] as? Int else { return nil }
-                return (id, keeps)
-            }
-            let removed = Set(removals.map(\.id))
-            for removal in removals where known.contains(removal.id) && known.contains(removal.keeps)
-                && removal.id != removal.keeps && !removed.contains(removal.keeps) {
-                query("DELETE FROM memories WHERE id = ?", [removal.id])
-            }
-            for change in (reply["rewrite"] as? [JSON]) ?? [] {
-                guard let id = change["id"] as? Int, let text = change["text"] as? String, !text.isEmpty else { continue }
-                query("UPDATE memories SET text = ? WHERE id = ?", [text, id])
-            }
+            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Self.consolidateInstruction, prompt: prompt)
+            applyConsolidation(reply, existing: existing)
             Log.write("memory: consolidated session")
         } catch {
             Log.write("memory: consolidation failed: \(error.localizedDescription)")
         }
     }
 
-    private func items(_ rows: [[String: Any]]) -> [Item] {
-        rows.compactMap { row in
-            guard let id = row["id"] as? Int, let kind = row["kind"] as? String, let text = row["text"] as? String else { return nil }
-            return Item(id: id, kind: kind, text: text)
+    func dream(force: Bool = false, structured: Structured? = nil) async -> Bool {
+        let snapshot: ([Item], String)? = lock.withLock {
+            guard !dreaming else { return nil }
+            let state = readDreamStateLocked()
+            let now = Date().timeIntervalSince1970
+            let existing = loadIndexLocked().map(\.item)
+            let currentCore = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+            if !force {
+                let due = now - state.lastDreamAt >= Self.dreamInterval
+                let needsWork = existing.count >= 6 || currentCore.count > 1400
+                guard due && needsWork else { return nil }
+            }
+            dreaming = true
+            return (existing, currentCore)
+        }
+        guard let (existing, currentCore) = snapshot else { return false }
+        defer {
+            lock.withLock { dreaming = false }
+        }
+
+        let notesText = existing.prefix(200).map { "\($0.id) [\($0.kind)] (\($0.title)): \($0.text)" }.joined(separator: "\n")
+        let sessionsText = recentSessions(limit: 10).joined(separator: "\n")
+        let prompt = """
+            Today: \(Self.dayString(Date()))
+            Core memory (\(currentCore.count) chars, target <= 1500):
+            \(currentCore)
+
+            Notes (\(existing.count)):
+            \(notesText)
+
+            Recent sessions:
+            \(sessionsText)
+            """
+        let run: Structured = structured ?? { instruction, prompt in
+            try await Vertex.structured(model: Config.memoryModel, instruction: instruction, prompt: prompt)
+        }
+        do {
+            let reply = try await run(Self.dreamInstruction, prompt)
+            let changed = applyDream(reply, existing: existing)
+            lock.withLock {
+                writeDreamStateLocked(DreamState(lastDreamAt: Date().timeIntervalSince1970))
+            }
+            if changed { Log.write("memory: dream pass consolidated and shrank memory") }
+            return changed
+        } catch {
+            Log.write("memory: dream failed: \(error.localizedDescription)")
+            return false
         }
     }
 
-    @discardableResult
-    private func query(_ sql: String, _ values: [Any]) -> [[String: Any]] {
-        queue.sync {
-            var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
-                Log.write("memory: \(String(cString: sqlite3_errmsg(database)))")
-                return []
-            }
-            defer { sqlite3_finalize(statement) }
-            for (offset, value) in values.enumerated() {
-                let position = Int32(offset + 1)
-                switch value {
-                case let number as Int: sqlite3_bind_int64(statement, position, Int64(number))
-                case let number as Double: sqlite3_bind_double(statement, position, number)
-                default: sqlite3_bind_text(statement, position, "\(value)", -1, Memory.transient)
-                }
-            }
-            var rows: [[String: Any]] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
-                var row: [String: Any] = [:]
-                for column in 0..<sqlite3_column_count(statement) {
-                    let name = String(cString: sqlite3_column_name(statement, column))
-                    switch sqlite3_column_type(statement, column) {
-                    case SQLITE_INTEGER: row[name] = Int(sqlite3_column_int64(statement, column))
-                    case SQLITE_FLOAT: row[name] = sqlite3_column_double(statement, column)
-                    case SQLITE_NULL: break
-                    default: row[name] = String(cString: sqlite3_column_text(statement, column))
-                    }
-                }
-                rows.append(row)
-            }
-            return rows
+    private func applyConsolidation(_ reply: JSON, existing: [Item]) {
+        var changed = false
+        lock.lock()
+        if let summary = reply["summary"] as? String, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            appendSessionLocked(summary, at: Date())
+            changed = true
         }
+        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let cleaned = String(Capture.maskSecrets(updated.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
+            let prev = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+            if cleaned != prev {
+                try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
+                changed = true
+            }
+        }
+        let known = Set(existing.map(\.id))
+        let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: String, keeps: String)? in
+            guard let id = entry["id"] as? String, let keeps = entry["duplicate_of"] as? String else { return nil }
+            return (id, keeps)
+        }
+        let removed = Set(removals.map(\.id))
+        for removal in removals where known.contains(removal.id) && known.contains(removal.keeps)
+            && removal.id != removal.keeps && !removed.contains(removal.keeps) {
+            if let url = resolveSafeURL(removal.id), (try? FileManager.default.removeItem(at: url)) != nil {
+                changed = true
+            }
+        }
+        for change in (reply["rewrite"] as? [JSON]) ?? [] {
+            guard let id = change["id"] as? String, known.contains(id),
+                  let text = change["text"] as? String else { continue }
+            let cleaned = Self.cleanText(text)
+            guard !cleaned.isEmpty, let url = resolveSafeURL(id), let item = readItem(at: url, relPath: id) else { continue }
+            let title = (change["title"] as? String).map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? item.title
+            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned)
+            if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
+        }
+        if changed { cachedDocs = nil }
+        lock.unlock()
+        if changed { scheduleCommit("chore(memory): consolidate session") }
+    }
+
+    private func applyDream(_ reply: JSON, existing: [Item]) -> Bool {
+        var changed = false
+        let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
+        lock.lock()
+        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let cleaned = String(Capture.maskSecrets(updated.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
+            let prev = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+            if cleaned != prev {
+                try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
+                changed = true
+            }
+        }
+        var archivedLines: [String] = []
+        let today = Self.dayString(Date())
+        for entry in (reply["archive"] as? [JSON]) ?? [] {
+            guard let id = entry["id"] as? String, let item = byID[id],
+                  let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else { continue }
+            let reason = Self.cleanText((entry["reason"] as? String) ?? "archived")
+            if (try? FileManager.default.removeItem(at: url)) != nil {
+                archivedLines.append("- \(today) (\(id)): \(item.title) — \(String(item.text.prefix(180))) [\(reason)]")
+                changed = true
+            }
+        }
+        if !archivedLines.isEmpty {
+            let existingArchive = (try? String(contentsOf: archiveFile, encoding: .utf8)) ?? "# Archive\n"
+            let sep = existingArchive.hasSuffix("\n") ? "" : "\n"
+            let next = existingArchive + sep + archivedLines.joined(separator: "\n") + "\n"
+            try? next.write(to: archiveFile, atomically: true, encoding: .utf8)
+        }
+        let known = Set(existing.map(\.id))
+        let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: String, keeps: String)? in
+            guard let id = entry["id"] as? String, let keeps = entry["duplicate_of"] as? String else { return nil }
+            return (id, keeps)
+        }
+        let removed = Set(removals.map(\.id))
+        for removal in removals where known.contains(removal.id) && known.contains(removal.keeps)
+            && removal.id != removal.keeps && !removed.contains(removal.keeps) {
+            if let url = resolveSafeURL(removal.id), (try? FileManager.default.removeItem(at: url)) != nil {
+                changed = true
+            }
+        }
+        for change in (reply["rewrite"] as? [JSON]) ?? [] {
+            guard let id = change["id"] as? String, let item = byID[id],
+                  let text = change["text"] as? String else { continue }
+            let cleaned = Self.cleanText(text)
+            guard !cleaned.isEmpty, let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else { continue }
+            let title = (change["title"] as? String).map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? item.title
+            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned)
+            if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
+        }
+        if changed { cachedDocs = nil }
+        lock.unlock()
+        if changed { scheduleCommit("chore(dream): consolidate and shrink memory") }
+        return changed
+    }
+
+    private func writeNoteLocked(kind rawKind: String, title rawTitle: String?, text rawText: String, at timestamp: Double) -> Item? {
+        let cleaned = Self.cleanText(rawText)
+        guard !cleaned.isEmpty else { return nil }
+        let kind = Self.validKinds.contains(rawKind) ? rawKind : "fact"
+        let folder = kind == "person" ? "people" : "notes"
+        let dir = kind == "person" ? peopleDir : notesDir
+        let existing = loadIndexLocked().map(\.item)
+        if existing.contains(where: { $0.text.lowercased() == cleaned.lowercased() }) { return nil }
+
+        let title = rawTitle.map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? Self.deriveTitle(from: cleaned)
+        let baseSlug = Self.slug(title).isEmpty ? "note" : Self.slug(title)
+        var slug = baseSlug
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(slug).md").path) {
+            slug = "\(baseSlug)-\(suffix)"
+            suffix += 1
+        }
+        let rel = "\(folder)/\(slug).md"
+        let url = dir.appendingPathComponent("\(slug).md")
+        let md = Self.renderMarkdown(kind: kind, title: title, updated: timestamp, body: cleaned)
+        guard (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
+        return Item(id: rel, kind: kind, title: title, text: cleaned, updated: timestamp)
+    }
+
+    private func appendSessionLocked(_ summary: String, at date: Date) {
+        let cleaned = Self.cleanText(summary)
+        guard !cleaned.isEmpty else { return }
+        let day = Self.dayString(date)
+        let file = sessionsDir.appendingPathComponent("\(day).md")
+        let existing = (try? String(contentsOf: file, encoding: .utf8)) ?? "# Sessions \(day)\n"
+        if existing.contains(cleaned) { return }
+        let sep = existing.hasSuffix("\n") ? "" : "\n"
+        let next = existing + sep + "- \(cleaned)\n"
+        try? next.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    private func loadIndexLocked() -> [IndexedDoc] {
+        if let cachedDocs { return cachedDocs }
+        var docs: [IndexedDoc] = []
+        for (folder, dir) in [("notes", notesDir), ("people", peopleDir)] {
+            let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for file in files where file.pathExtension == "md" {
+                let rel = "\(folder)/\(file.lastPathComponent)"
+                guard let item = readItem(at: file, relPath: rel) else { continue }
+                let titleTokens = Self.termCounts(item.title)
+                let bodyTokens = Self.termCounts(item.text)
+                let length = bodyTokens.values.reduce(0, +) + titleTokens.values.reduce(0, +) * 3
+                docs.append(IndexedDoc(item: item, titleTerms: titleTokens, bodyTerms: bodyTokens, length: max(1, length)))
+            }
+        }
+        cachedDocs = docs
+        return docs
+    }
+
+    private func scoredSearch(_ query: String, limit: Int) -> [(item: Item, score: Double)] {
+        let queryTerms = Self.tokenize(query)
+        guard !queryTerms.isEmpty else { return [] }
+        lock.lock()
+        let docs = loadIndexLocked()
+        lock.unlock()
+        guard !docs.isEmpty else { return [] }
+
+        let n = Double(docs.count)
+        let avgLen = Double(docs.reduce(0) { $0 + $1.length }) / n
+        let k1 = 1.5
+        let b = 0.75
+
+        var df: [String: Int] = [:]
+        for term in Set(queryTerms) {
+            var count = 0
+            for doc in docs where Self.docMatches(doc, term: term) { count += 1 }
+            df[term] = count
+        }
+
+        var scored: [(Item, Double)] = []
+        for doc in docs {
+            var score = 0.0
+            for term in queryTerms {
+                let docFreq = Double(df[term] ?? 0)
+                guard docFreq > 0 else { continue }
+                let idf = log((n - docFreq + 0.5) / (docFreq + 0.5) + 1.0)
+                let titleTF = Self.termFreq(doc.titleTerms, term: term)
+                let bodyTF = Self.termFreq(doc.bodyTerms, term: term)
+                let tf = titleTF * 3.0 + bodyTF
+                guard tf > 0 else { continue }
+                let norm = tf * (k1 + 1.0) / (tf + k1 * (1.0 - b + b * Double(doc.length) / max(1.0, avgLen)))
+                score += idf * norm
+            }
+            if score > 0 { scored.append((doc.item, score)) }
+        }
+        return scored
+            .sorted { $0.1 == $1.1 ? $0.0.updated > $1.0.updated : $0.1 > $1.1 }
+            .prefix(max(0, limit))
+            .map { ($0.0, $0.1) }
+    }
+
+    private static func docMatches(_ doc: IndexedDoc, term: String) -> Bool {
+        termFreq(doc.titleTerms, term: term) > 0 || termFreq(doc.bodyTerms, term: term) > 0
+    }
+
+    private static func termFreq(_ counts: [String: Int], term: String) -> Double {
+        if let exact = counts[term] { return Double(exact) }
+        guard term.count >= 3 else { return 0 }
+        var total = 0.0
+        for (key, count) in counts where key.hasPrefix(term) { total += Double(count) * 0.7 }
+        return total
+    }
+
+    private func readItem(at url: URL, relPath: String) -> Item? {
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let (meta, body) = Self.parseFrontmatter(raw)
+        let cleanedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedBody.isEmpty else { return nil }
+        let fallbackKind = relPath.hasPrefix("people/") ? "person" : "fact"
+        let kind = meta["kind"].flatMap { Self.validKinds.contains($0.lowercased()) ? $0.lowercased() : nil } ?? fallbackKind
+        let fallbackTitle = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "-", with: " ").capitalized
+        let title = meta["title"].flatMap { $0.isEmpty ? nil : $0 } ?? fallbackTitle
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+        let updated = meta["updated"].flatMap(Self.parseTimestamp) ?? mtime
+        return Item(id: relPath, kind: kind, title: title, text: cleanedBody, updated: updated)
+    }
+
+    private func resolveSafeURL(_ relPath: String) -> URL? {
+        guard !relPath.isEmpty, !relPath.contains(".."), !relPath.hasPrefix("/") else { return nil }
+        let candidate = root.appendingPathComponent(relPath).standardizedFileURL
+        guard candidate.path.hasPrefix(root.standardizedFileURL.path + "/") else { return nil }
+        return candidate
+    }
+
+    private func readDreamStateLocked() -> DreamState {
+        guard let data = try? Data(contentsOf: dreamStateFile),
+              let state = try? JSONDecoder().decode(DreamState.self, from: data) else { return DreamState() }
+        return state
+    }
+
+    private func writeDreamStateLocked(_ state: DreamState) {
+        if let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: dreamStateFile, options: .atomic)
+        }
+    }
+
+    private func scheduleCommit(_ message: String) {
+        gitQueue.async { [weak self] in
+            guard let self else { return }
+            _ = self.runGit(["add", "-A"])
+            if self.runGitExitCode(["diff", "--cached", "--quiet"]) != 0 {
+                _ = self.runGit(["commit", "-q", "-m", message])
+            }
+        }
+    }
+
+    private func runGit(_ arguments: [String]) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = arguments
+        process.currentDirectoryURL = root
+        var env = ProcessInfo.processInfo.environment
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        process.environment = env
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return nil }
+            return String(data: data, encoding: .utf8)
+        } catch {
+            return nil
+        }
+    }
+
+    private func runGitExitCode(_ arguments: [String]) -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = arguments
+        process.currentDirectoryURL = root
+        var env = ProcessInfo.processInfo.environment
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        process.environment = env
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        } catch {
+            return -1
+        }
+    }
+
+    private static func itemJSON(_ item: Item) -> JSON {
+        ["id": item.id, "kind": item.kind, "title": item.title, "text": item.text, "updated": Int(item.updated)]
+    }
+
+    private static func renderMarkdown(kind: String, title: String, updated: Double, body: String) -> String {
+        let safeTitle = title.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "'")
+        return """
+            ---
+            kind: \(kind)
+            title: \(safeTitle)
+            updated: \(Int(updated))
+            ---
+            \(body)
+            """
+    }
+
+    private static func parseFrontmatter(_ raw: String) -> ([String: String], String) {
+        let lines = raw.components(separatedBy: .newlines)
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return ([:], raw) }
+        var meta: [String: String] = [:]
+        var index = 1
+        while index < lines.count {
+            let line = lines[index]
+            if line.trimmingCharacters(in: .whitespaces) == "---" {
+                return (meta, lines[(index + 1)...].joined(separator: "\n"))
+            }
+            if let colon = line.firstIndex(of: ":") {
+                let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if !key.isEmpty { meta[key] = value }
+            }
+            index += 1
+        }
+        return ([:], raw)
+    }
+
+    private static func parseTimestamp(_ value: String) -> Double? {
+        if let number = Double(value) { return number }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: value)?.timeIntervalSince1970
+    }
+
+    private static func dayString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private static func cleanText(_ text: String) -> String {
+        Capture.maskSecrets(text.replacingOccurrences(of: "\0", with: "")).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func cleanTitle(_ text: String) -> String {
+        String(cleanText(text).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
+    }
+
+    private static func deriveTitle(from text: String) -> String {
+        let words = text.split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " ")
+        return String(words.trimmingCharacters(in: CharacterSet(charactersIn: ".,:;!?-")).prefix(60))
+    }
+
+    private static func slug(_ text: String) -> String {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let joined = folded.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .prefix(6)
+            .joined(separator: "-")
+        return String(joined.prefix(48))
+    }
+
+    private static func tokenize(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count > 1 }
+    }
+
+    private static func termCounts(_ text: String) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for token in tokenize(text) { counts[token, default: 0] += 1 }
+        return counts
     }
 
     private static let learnInstruction = """
-        You maintain long-term memory for Friday, a voice assistant that lives on the user's Mac.
-        From one exchange, extract only what would change how Friday acts in a future conversation:
-        facts about the user, their preferences, and procedures (how a task was accomplished on this Mac: which app, which steps).
-        Ignore small talk, one-off requests, and anything already in core memory or already stored.
-        Return JSON: {"memories":[{"kind":"fact|preference|procedure","text":"one self-contained sentence"}]}.
+        You maintain long-term memory for Friday, a voice and chat assistant on the user's Mac.
+        From one exchange, extract only durable items that would change how Friday acts in a future conversation:
+        facts about the user, preferences, procedures (which app/steps accomplished a task), or key people they mention.
+        Ignore small talk, one-off requests, transient testing remarks, and anything already in core memory or stored notes.
+        Return JSON: {"memories":[{"kind":"fact|preference|procedure|person","title":"short 2-5 word title","text":"one self-contained sentence"}]}.
         Return an empty list when nothing is worth keeping. Most exchanges contain nothing worth keeping.
         """
 
     private static let consolidateInstruction = """
-        You run the between-conversations memory pass for Friday, a voice assistant that lives on the user's Mac.
-        Return JSON: {"summary": string, "core": string, "delete": [{"id": int, "duplicate_of": int}], "rewrite": [{"id": int, "text": string}]}.
-        summary: one to three sentences on what happened in this conversation, written so Friday can pick up next time.
-        core: the updated core memory, at most 1500 characters, short bullet lines with the most important stable facts and preferences about the user. Keep existing lines that are still true; add what this conversation and the stored memories show to be important.
-        The stored memories are the source of truth and core memory is only a short summary of them. Never delete a stored memory because core memory says the same thing.
-        delete: a stored memory that says the same as another stored memory, with the id of the one that stays in duplicate_of. Usually empty.
-        rewrite: stored memories that should be merged or corrected, with their new text. When a fact changed, rewrite it; do not delete it.
+        You run the end-of-conversation memory pass for Friday on the user's Mac.
+        Return JSON: {"summary": string, "core": string, "delete": [{"id": string, "duplicate_of": string}], "rewrite": [{"id": string, "title": string, "text": string}]}.
+        summary: one to two concrete sentences on what happened, so Friday can pick up next time.
+        core: updated core.md, at most 1500 characters, crisp bullet lines covering who the user is, what they work on, and their most important stable preferences. Keep existing true lines; drop stale one-off remarks.
+        Stored notes are the source of truth; core.md is only a brief always-in-prompt summary. Never delete a note just because core.md mentions it.
+        delete: exact duplicate note ids, naming the id that stays in duplicate_of. Usually empty.
+        rewrite: notes that should be merged or corrected, using their exact id (e.g. "notes/foo.md").
         """
+
+    private static let dreamInstruction = """
+        You run Friday's periodic memory shrink and hygiene pass (dream).
+        Your goal is to make memory smaller, cleaner, and less redundant — never to accumulate noise.
+        Return JSON: {"core": string, "archive": [{"id": string, "reason": string}], "delete": [{"id": string, "duplicate_of": string}], "rewrite": [{"id": string, "title": string, "text": string}]}.
+        core: concise core.md at most 1400 characters. Keep stable identity, work, tools, and lasting preferences; remove one-off test remarks or stale items.
+        archive: stale, transient, or one-off notes that should be moved to ARCHIVE.md (use exact note id).
+        delete: duplicate notes where duplicate_of holds the surviving note id.
+        rewrite: overlapping notes merged into one clear note, or outdated notes updated cleanly.
+        Return empty arrays when memory is already clean.
+        """
+
+    static func selftest() async -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-memfs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        try? "- Mac account name: Ada\n- Prefers dark mode".write(to: dir.appendingPathComponent("core.md"), atomically: true, encoding: .utf8)
+        try? "Ada Lovelace\n- Works on Analytical Engine\n- Prefers dark mode".write(to: dir.appendingPathComponent("profile.md"), atomically: true, encoding: .utf8)
+
+        var db: OpaquePointer?
+        let sqlitePath = dir.appendingPathComponent("memory.sqlite").path
+        guard sqlite3_open(sqlitePath, &db) == SQLITE_OK, let db else { return false }
+        let sql = """
+            CREATE TABLE memories(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, created REAL NOT NULL);
+            INSERT INTO memories(kind, text, created) VALUES('fact', 'Ada lives in London.', 1700000000);
+            INSERT INTO memories(kind, text, created) VALUES('procedure', 'Run swift test before bundling.', 1700000100);
+            CREATE TABLE sessions(id INTEGER PRIMARY KEY, ended REAL NOT NULL, summary TEXT NOT NULL);
+            INSERT INTO sessions(ended, summary) VALUES(1700000200, 'Discussed engine gearing.');
+            """
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { sqlite3_close(db); return false }
+        sqlite3_close(db)
+
+        let memory = Memory(home: dir)
+        memory.flushGit()
+        guard memory.core.contains("Ada Lovelace"), memory.core.contains("Mac account name: Ada"),
+              memory.core.components(separatedBy: "Prefers dark mode").count == 2 else {
+            print("memfs: core/profile merge failed: \(memory.core)")
+            return false
+        }
+        guard memory.allNotes().count == 2,
+              memory.recentSessions(limit: 5).first?.contains("Discussed engine gearing.") == true else {
+            print("memfs: legacy sqlite migration failed")
+            return false
+        }
+        guard memory.add(kind: "person", text: "Charles Babbage collaborates on the Analytical Engine.", title: "Charles Babbage"),
+              memory.add(kind: "fact", text: "Temporary test noise about clicking Steam.", title: "Steam Noise") else {
+            print("memfs: add failed")
+            return false
+        }
+        memory.flushGit()
+        let hits = memory.search("Babbage engine", limit: 5)
+        guard hits.first?.id.hasPrefix("people/") == true else {
+            print("memfs: BM25 search failed: \(hits)")
+            return false
+        }
+        var seen = Set<String>()
+        let firstRecall = memory.passiveRecall(for: "Tell me about Charles Babbage", excluding: &seen, limit: 2)
+        let secondRecall = memory.passiveRecall(for: "Tell me about Charles Babbage", excluding: &seen, limit: 2)
+        guard firstRecall.contains("<recalled-memory>"), firstRecall.contains("Charles Babbage"), secondRecall.isEmpty else {
+            print("memfs: passiveRecall dedupe failed: first=\(firstRecall) second=\(secondRecall)")
+            return false
+        }
+        guard let noiseID = memory.allNotes().first(where: { $0.title == "Steam Noise" })?.id else { return false }
+        let dreamed = await memory.dream(force: true) { _, _ in
+            ["core": "- Ada Lovelace\n- Works on Analytical Engine", "archive": [["id": noiseID, "reason": "one-off test remark"]], "delete": [], "rewrite": []]
+        }
+        memory.flushGit()
+        let archive = (try? String(contentsOf: dir.appendingPathComponent("memory/ARCHIVE.md"), encoding: .utf8)) ?? ""
+        let commits = memory.recentCommits(limit: 10)
+        guard dreamed, !memory.allNotes().contains(where: { $0.id == noiseID }),
+              archive.contains("Steam Noise"), commits.count >= 3 else {
+            print("memfs: dream/git check failed: dreamed=\(dreamed) commits=\(commits.count)")
+            return false
+        }
+        print("memfs: \(commits.count) git commits: \(commits.map(\.message))")
+        return true
+    }
 }

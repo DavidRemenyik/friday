@@ -21,8 +21,7 @@ final class ActivityStore: @unchecked Sendable {
                 captured_at REAL NOT NULL, last_seen_at REAL NOT NULL, duration_s REAL NOT NULL DEFAULT 0,
                 sighting_count INTEGER NOT NULL DEFAULT 1, fingerprint TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS snapshot_hash ON snapshots(fingerprint,last_seen_at DESC);
-            CREATE TABLE IF NOT EXISTS hour_snapshots(hour_ts REAL, snapshot_id INTEGER REFERENCES snapshots,
-                PRIMARY KEY(hour_ts,snapshot_id)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS snapshots_seen ON snapshots(last_seen_at DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS snapshots_fts USING fts5(content, app, window_title, url, domain,
                 content='snapshots', content_rowid='snapshot_id');
             CREATE TRIGGER IF NOT EXISTS snapshot_insert AFTER INSERT ON snapshots BEGIN
@@ -35,12 +34,6 @@ final class ActivityStore: @unchecked Sendable {
                 INSERT INTO snapshots_fts(rowid,content,app,window_title,url,domain)
                 VALUES(new.snapshot_id,new.content,new.app,new.window_title,new.url,new.domain);
             END;
-            CREATE TABLE IF NOT EXISTS time_ledger(hour_ts REAL, app TEXT, domain TEXT, title TEXT, seconds REAL NOT NULL,
-                PRIMARY KEY(hour_ts,app,domain,title)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS time_rules(project TEXT, app TEXT, domain TEXT, title_contains TEXT,
-                UNIQUE(project,app,domain,title_contains));
-            CREATE TABLE IF NOT EXISTS time_routes(hour_ts REAL, app TEXT, domain TEXT, title TEXT, url TEXT, seconds REAL NOT NULL,
-                PRIMARY KEY(hour_ts,app,domain,title,url)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS chronicle(level TEXT, period_key REAL, summary_text TEXT NOT NULL,
                 snapshot_ids TEXT NOT NULL, is_dirty INTEGER NOT NULL DEFAULT 0, UNIQUE(level,period_key));
             CREATE VIRTUAL TABLE IF NOT EXISTS chronicle_fts USING fts5(summary_text,content='chronicle');
@@ -51,9 +44,6 @@ final class ActivityStore: @unchecked Sendable {
                 INSERT INTO chronicle_fts(chronicle_fts,rowid,summary_text) VALUES('delete',old.rowid,old.summary_text);
                 INSERT INTO chronicle_fts(rowid,summary_text) VALUES(new.rowid,new.summary_text);
             END;
-            CREATE TABLE IF NOT EXISTS salient_flags(kind TEXT, text TEXT, snapshot_id INTEGER REFERENCES snapshots,
-                period_key REAL, status TEXT NOT NULL DEFAULT 'open', UNIQUE(kind,text,snapshot_id));
-            CREATE INDEX IF NOT EXISTS flags_open ON salient_flags(status,period_key DESC);
             """) { close(); return }
         let columns = Set(rows("PRAGMA table_info(snapshots)").compactMap { $0["name"] as? String })
         for column in ["focused_role", "focused_name"] where !columns.contains(column) {
@@ -138,50 +128,29 @@ final class ActivityStore: @unchecked Sendable {
                 fingerprint: String, at date: Date, since: Date?, sameContent: Bool) {
         let now = date.timeIntervalSince1970
         let elapsed = since.map { date.timeIntervalSince($0) } ?? 0
-        let hour = Calendar.current.dateInterval(of: .hour, for: date)!.start.timeIntervalSince1970
         _ = transaction {
-            let id: Int
             if let existing = rows("""
                 SELECT snapshot_id FROM snapshots WHERE fingerprint=? AND last_seen_at BETWEEN ? AND ?
                 ORDER BY last_seen_at DESC LIMIT 1
                 """, [fingerprint, now - 300, now]).first?["snapshot_id"] as? Int {
-                id = existing
-                guard write("""
+                return write("""
                     UPDATE snapshots SET last_seen_at=?, duration_s=duration_s+?, sighting_count=sighting_count+1
                     WHERE snapshot_id=?
-                    """, [now, sameContent ? elapsed : 0, id]) else { return false }
+                    """, [now, sameContent ? elapsed : 0, existing])
             } else if since != nil, let open = rows("""
                 SELECT snapshot_id FROM snapshots WHERE app=? AND window_title=? AND url=? AND captured_at>=?
                 ORDER BY last_seen_at DESC LIMIT 1
                 """, [app, title, url, now - 300]).first?["snapshot_id"] as? Int {
-                id = open
-                guard write("""
+                return write("""
                     UPDATE snapshots SET content=?, focused_role=?, focused_name=?, fingerprint=?, last_seen_at=?,
                     sighting_count=sighting_count+1 WHERE snapshot_id=?
-                    """, [content, focusRole, focusName, fingerprint, now, id]) else { return false }
+                    """, [content, focusRole, focusName, fingerprint, now, open])
             } else {
-                guard write("""
+                return write("""
                     INSERT INTO snapshots(content,app,window_title,url,domain,captured_at,last_seen_at,duration_s,fingerprint,
                     focused_role,focused_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                    """, [content, app, title, url, domain, now, now, 0, fingerprint, focusRole, focusName]),
-                    let inserted = rows("SELECT last_insert_rowid() AS id").first?["id"] as? Int else { return false }
-                id = inserted
+                    """, [content, app, title, url, domain, now, now, 0, fingerprint, focusRole, focusName])
             }
-            guard write("INSERT OR IGNORE INTO hour_snapshots VALUES(?,?)", [hour, id]) else { return false }
-            guard let since, elapsed > 0 else { return true }
-            let previousHour = Calendar.current.dateInterval(of: .hour, for: since)!.start.timeIntervalSince1970
-            let previousSeconds = previousHour == hour ? 0 : hour - since.timeIntervalSince1970
-            for (bucket, seconds) in [(previousHour, previousSeconds), (hour, elapsed - previousSeconds)] where seconds > 0 {
-                guard write("""
-                    INSERT INTO time_ledger VALUES(?,?,?,?,?) ON CONFLICT(hour_ts,app,domain,title)
-                    DO UPDATE SET seconds=seconds+excluded.seconds
-                    """, [bucket, app, domain, title, seconds]) else { return false }
-                if !url.isEmpty, !write("""
-                    INSERT INTO time_routes VALUES(?,?,?,?,?,?) ON CONFLICT(hour_ts,app,domain,title,url)
-                    DO UPDATE SET seconds=seconds+excluded.seconds
-                    """, [bucket, app, domain, title, url, seconds]) { return false }
-            }
-            return true
         }
     }
 }

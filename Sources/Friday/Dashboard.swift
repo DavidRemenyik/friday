@@ -233,8 +233,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case appearance
     case memory
     case timeline
-    case wiki
-    case aboutYou
     case reminders
     case connections
     case privacy
@@ -251,8 +249,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .appearance: return "Appearance"
         case .memory: return "Memory"
         case .timeline: return "Timeline"
-        case .wiki: return "Wiki"
-        case .aboutYou: return "About you"
         case .reminders: return "Reminders"
         case .connections: return "Connections"
         case .privacy: return "Privacy & Permissions"
@@ -267,10 +263,8 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .chat: return "Your conversations with Friday."
         case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
         case .appearance: return "Friday's face, eye color and Liquid Glass style."
-        case .memory: return "Standing notes in core.md and facts Friday learned from conversations."
-        case .timeline: return "Today’s summary, recent window activity, and foreground time."
-        case .wiki: return "People, projects, organizations, tools, and topics Friday learned."
-        case .aboutYou: return "Your editable profile refreshed weekly from your activity."
+        case .memory: return "Git-backed Markdown memory: standing notes in core.md, notes, and people."
+        case .timeline: return "Daily summaries and recent window activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
         case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
         case .privacy: return "macOS permissions, memory capture, and login startup."
@@ -287,8 +281,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .appearance: return "paintbrush"
         case .memory: return "brain.head.profile"
         case .timeline: return "clock.arrow.circlepath"
-        case .wiki: return "books.vertical"
-        case .aboutYou: return "person.text.rectangle"
         case .reminders: return "bell.badge"
         case .connections: return "point.3.connected.trianglepath.dotted"
         case .privacy: return "hand.raised"
@@ -451,8 +443,6 @@ private struct DashboardRootView: View {
 
                 sidebarButton(.memory)
                 sidebarButton(.timeline)
-                sidebarButton(.wiki)
-                sidebarButton(.aboutYou)
                 sidebarButton(.reminders)
 
                 Text("Settings")
@@ -571,10 +561,6 @@ private struct DashboardRootView: View {
             MemoryPage()
         case .timeline:
             TimelinePage()
-        case .wiki:
-            WikiPage()
-        case .aboutYou:
-            AboutYouPage()
         case .reminders:
             RemindersPage()
         case .connections:
@@ -694,8 +680,6 @@ enum DashboardSelftest {
             (.voice, "dashboard-voice.png"),
             (.memory, "dashboard-memory.png"),
             (.timeline, "dashboard-timeline.png"),
-            (.wiki, "dashboard-wiki.png"),
-            (.aboutYou, "dashboard-about-you.png"),
             (.reminders, "dashboard-reminders.png"),
             (.connections, "dashboard-connections.png"),
             (.privacy, "dashboard-privacy.png"),
@@ -707,7 +691,7 @@ enum DashboardSelftest {
             guard await capture(window: DashboardWindow.shared.window, filename: file) else { return false }
         }
         DashboardWindow.shared.close()
-        return shots.count == 17
+        return shots.count == 15
     }
 
     private static func seedScratchState() async {
@@ -752,44 +736,12 @@ enum DashboardSelftest {
                     fingerprint: "seed-\(idx)", at: end, since: start, sameContent: false
                 )
             }
-            let hourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? dayStart
-            let summaryHour = hourStart > dayStart ? hourStart.addingTimeInterval(-3600) : hourStart
             _ = store.write(
-                "INSERT OR REPLACE INTO chronicle(level,period_key,summary_text,snapshot_ids,is_dirty) VALUES('hour',?,?,?,0)",
-                [summaryHour.timeIntervalSince1970,
+                "INSERT OR REPLACE INTO chronicle(level,period_key,summary_text,snapshot_ids,is_dirty) VALUES('day',?,?,?,0)",
+                [dayStart.timeIntervalSince1970,
                  "Built the new Memory dashboard views in Zed, reviewed Friday PR #14 on GitHub, and updated the launch checklist in Notes.",
                  "1,2,3"]
             )
-        }
-
-        if Personal.pages(limit: 1).isEmpty {
-            let now = Date().timeIntervalSince1970
-            let earlier = now - 86_400 * 3
-            let pages: [(String, String, String, String, [JSON], Double)] = [
-                ("sara-berg", "Sara Berg", "person", "Collaborator on the Bergen studio lease and Northwind survey.",
-                 [["text": "Sent the water bill reminder and confirmed the Friday deadline.", "at": earlier],
-                  ["text": "Reviewed the studio lease draft together before signing.", "at": now - 7200]], now),
-                ("friday", "Friday", "project", "Native macOS menu bar voice assistant with local memory and MCP support.",
-                 [["text": "Added Timeline, Wiki, About you, and Reminders pages to the Liquid Glass Dashboard.", "at": now - 3600]], now - 600),
-                ("zed", "Zed", "tool", "Primary code editor for Swift and TypeScript development.",
-                 [["text": "Used daily for editing Friday SwiftPM sources.", "at": earlier]], now - 1200),
-            ]
-            for (slug, name, type, summary, facts, updated) in pages {
-                let factsJSON = String(decoding: encodeJSON(facts), as: UTF8.self)
-                _ = store.write(
-                    "INSERT OR REPLACE INTO wiki_pages(slug,name,type,summary,facts,snapshot_ids,updated_at) VALUES(?,?,?,?,?,?,?)",
-                    [slug, name, type, summary, factsJSON, "[1,2]", updated]
-                )
-            }
-        }
-
-        if Personal.profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Personal.profile = """
-            - Based in Bergen, Norway; builds native macOS tools in Swift and TypeScript.
-            - Works mainly in Zed, Google Chrome, and Terminal.
-            - Prefers concise, direct answers without filler.
-            - Keeps work notes and launch checklists in Apple Notes.
-            """
         }
 
         Proactive.shared.start(deliver: { _ in })

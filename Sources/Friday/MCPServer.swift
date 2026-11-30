@@ -147,39 +147,34 @@ final class MCPServer {
 
     private func call(_ name: String, _ args: JSON) async throws -> JSON {
         switch name {
-        case "friday_recall":
-            let matches = Memory.shared.search(args["query"] as? String ?? "")
-            return ["memories": matches.map { ["id": $0.id, "kind": $0.kind, "text": $0.text] as JSON }]
-        case "friday_remember":
-            let kind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return ["stored": Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: args["text"] as? String ?? "")]
         case "friday_core_memory":
             return ["core": Memory.shared.core]
+        case "friday_recall":
+            let query = (args["query"] as? String) ?? ""
+            let scope = (args["scope"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let days = (args["days"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 30
+            let effectiveScope = scope.isEmpty ? (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines) == "*" ? "memory" : "all") : scope
+            let result = Memory.shared.recall(query: query, scope: effectiveScope, days: days)
+            if let error = result["error"] as? String { throw FridayError(error) }
+            return result
+        case "friday_remember":
+            let kind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = (args["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return ["stored": Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: args["text"] as? String ?? "", title: title.isEmpty ? nil : title)]
         case "friday_today":
             return ["today": Today.storedEntries()]
-        case "friday_wiki":
-            let page = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).isEmpty ? "wiki_search" : "wiki_page"
-            guard let result = await Personal.runTool(page, args) else { throw FridayError("Unknown tool \(name)") }
+        case "friday_snapshots":
+            let result = Chronicle.readSnapshots(ids: args["ids"] as? String ?? "")
             if let error = result["error"] as? String { throw FridayError(error) }
             return result
-        case "friday_about_me":
-            return await Personal.runTool("about_me", [:]) ?? [:]
+        case "friday_chronicle":
+            let result = Chronicle.activitySummary(period: args["period"] as? String ?? "")
+            if let error = result["error"] as? String { throw FridayError(error) }
+            return result
         default:
-            guard let tool = Self.activityTools[name] else { throw FridayError("Unknown tool \(name)") }
-            var arguments = args
-            for key in ["minutes", "days"] {
-                if let text = args[key] as? String { arguments[key] = Int(text.trimmingCharacters(in: .whitespaces)) }
-            }
-            guard let result = await Chronicle.runTool(tool, arguments) else { throw FridayError("Unknown tool \(name)") }
-            if let error = result["error"] as? String { throw FridayError(error) }
-            return result
+            throw FridayError("Unknown tool \(name)")
         }
     }
-
-    private static let activityTools = [
-        "friday_recent_activity": "recent_activity", "friday_search_activity": "recall_activity",
-        "friday_snapshots": "read_snapshots", "friday_chronicle": "activity_summary", "friday_time_report": "time_report",
-    ]
 
     private struct Tool {
         let name: String
@@ -195,24 +190,17 @@ final class MCPServer {
     }
 
     private static let tools = [
-        Tool(name: "friday_core_memory", description: "Read Friday's short core notes about the user."),
-        Tool(name: "friday_recall", description: "Search Friday's saved facts, preferences and procedures.",
-             fields: ["query": "Terms to look up"], required: ["query"]),
-        Tool(name: "friday_remember", description: "Save a durable note to Friday's long-term memory.",
-             fields: ["text": "One self-contained note", "kind": "Fact, preference or procedure; defaults to fact"], required: ["text"]),
+        Tool(name: "friday_core_memory", description: "Read Friday's short standing core notes about the user (memory/core.md)."),
+        Tool(name: "friday_recall", description: "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Pass scope 'all' (default), 'memory', 'activity', 'recent' (minutes in query, default 30), or 'summary'. Open snapshot ids with friday_snapshots before quoting.",
+             fields: ["query": "Terms to look up, empty or '*' for recent notes, or minutes for scope=recent",
+                      "scope": "all, memory, activity, recent, or summary",
+                      "days": "Days back for activity search, default 30"]),
+        Tool(name: "friday_remember", description: "Save a durable note to Friday's Markdown memory, or kind 'core' to add a standing core note.",
+             fields: ["text": "One self-contained note", "kind": "fact, preference, procedure, person, or core; defaults to fact", "title": "Optional short title"], required: ["text"]),
         Tool(name: "friday_today", description: "Read Friday's current Today list, including done items."),
-        Tool(name: "friday_recent_activity", description: "What the user was just doing on this Mac: the windows seen in the last minutes, oldest first, with their on-screen text. Start here when they say 'this' or 'that thing'.",
-             fields: ["minutes": "How far back to look, default 30"]),
-        Tool(name: "friday_search_activity", description: "Full-text search over everything the user has had on screen (apps, documents, pages, chats) and Friday's period summaries. Excerpts are short; open the ids with friday_snapshots before quoting.",
-             fields: ["query": "Words that must all appear", "days": "How many days back, default 30"], required: ["query"]),
-        Tool(name: "friday_snapshots", description: "Read the full captured text of activity snapshots by id.",
-             fields: ["ids": "Comma-separated snapshot ids from a search or recent activity"], required: ["ids"]),
-        Tool(name: "friday_chronicle", description: "Read Friday's summaries of what the user did in a period.",
+        Tool(name: "friday_snapshots", description: "Read the full captured text of activity snapshots by comma-separated id.",
+             fields: ["ids": "Comma-separated snapshot ids from friday_recall"], required: ["ids"]),
+        Tool(name: "friday_chronicle", description: "Read Friday's daily summaries of what the user did in a period.",
              fields: ["period": "today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD"], required: ["period"]),
-        Tool(name: "friday_time_report", description: "Tracked screen time by project or app for a period. This is sampled foreground time, not a timesheet.",
-             fields: ["range": "today, yesterday, this week, or last week"], required: ["range"]),
-        Tool(name: "friday_wiki", description: "Friday's pages on the people, projects, organisations, tools and topics in the user's life. Pass query to search (empty lists the latest), or name to read one page with its dated facts.",
-             fields: ["query": "Words to search for", "name": "Exact page name to open", "type": "person, project, org, tool or topic"]),
-        Tool(name: "friday_about_me", description: "Friday's profile of the user: who they are, what they work on and how they like to work."),
     ]
 }

@@ -142,6 +142,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Log.write("app: quitting")
+        Chat.shared.consolidateCurrent()
+        Memory.shared.flushGit()
         Connections.shared.shutdown()
     }
 
@@ -169,9 +171,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Connections.shared.start()
         Today.shared.start(state: agent.state)
         Capture.shared.start()
-        Extensive.shared.start()
         CloudContext.shared.start()
-        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in Task { await Chronicle.tick(); await Personal.tick() } }.fire()
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in
+            Task {
+                await Chronicle.tick()
+                _ = await Memory.shared.dream()
+            }
+        }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in

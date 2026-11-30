@@ -67,25 +67,55 @@ final class Chat {
     let engine: ChatEngine
     private var lastUsed = Date.distantPast
     private var learned: String?
+    private var consolidatedChatID: String?
+    private var recalledByChat: [String: Set<String>] = [:]
     private var watch: AnyCancellable?
     private static let freshAfter: TimeInterval = 30 * 60
 
     private init(folder: URL = Config.home.appendingPathComponent("chats")) {
+        weak var box: Chat?
         engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
                             context: { CloudContext.shared.enabled ? MacAccount.current.map { ContextClient(account: $0) } : nil },
-                            persona: { Persona.instruction(chat: true) })
+                            persona: { box?.instructionWithRecall() ?? Persona.instruction(chat: true) })
+        box = self
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.learn() }
     }
 
+    private func instructionWithRecall() -> String {
+        let base = Persona.instruction(chat: true)
+        let chatID = engine.chat.id
+        guard let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty else { return base }
+        var seen = recalledByChat[chatID] ?? []
+        let recalled = Memory.shared.passiveRecall(for: latest, excluding: &seen, limit: 3)
+        recalledByChat[chatID] = seen
+        return recalled.isEmpty ? base : base + "\n\n" + recalled
+    }
+
     func send(_ text: String, fromIsland: Bool = false) {
-        if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter { engine.newChat() }
+        if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
+            consolidateCurrent()
+            engine.newChat()
+        }
         lastUsed = Date()
         engine.send(text)
     }
 
     func newChat() {
+        consolidateCurrent()
         engine.newChat()
+    }
+
+    func consolidateCurrent() {
+        let current = engine.chat
+        guard current.id != consolidatedChatID, current.messages.contains(where: { $0.role == .friday && !$0.text.isEmpty }) else { return }
+        consolidatedChatID = current.id
+        recalledByChat[current.id] = nil
+        let transcript = current.messages.map { msg in
+            let who = msg.role == .user ? "User" : "Friday"
+            return "\(who): \(msg.text)"
+        }.joined(separator: "\n")
+        Task { await Memory.shared.consolidate(transcript: transcript) }
     }
 
     private func learn() {
@@ -95,7 +125,10 @@ final class Chat {
               let asked = messages.last(where: { $0.role == .user && $0.at <= reply.at }) else { return }
         learned = reply.id
         Log.write("chat: user=\(asked.text) | friday=\(reply.text.prefix(300))")
-        Task { await Memory.shared.learn(user: asked.text, assistant: reply.text, actions: reply.actions) }
+        Task {
+            await Memory.shared.learn(user: asked.text, assistant: reply.text, actions: reply.actions)
+            await Today.shared.noteExchange(user: asked.text, assistant: reply.text)
+        }
     }
 
     static func selftest() async -> Bool {

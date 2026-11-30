@@ -2,8 +2,7 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        let list = shared + [Guide.declaration] + Chronicle.toolDeclarations + Personal.toolDeclarations
-            + Extensive.toolDeclarations + Proactive.toolDeclarations + Connections.shared.declarations()
+        let list = shared + [Guide.declaration] + Proactive.toolDeclarations + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ($0["name"] as? String) == "draw" ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
@@ -33,17 +32,11 @@ enum Tools {
         case "start_takeover": return "Driving"
         case "ask_screen": return "Reading the screen"
         case "replay_lesson": return "Replaying a lesson"
-        case "remember", "update_core_memory": return "Saving to memory"
+        case "remember": return "Saving to memory"
         case "recall": return "Checking memory"
+        case "read_snapshots": return "Reading saved screen text"
+        case "pause_capture": return "Updating capture"
         case Guide.name: return "Checking Friday's guide"
-        case "recall_activity", "activity_summary", "recent_activity", "read_snapshots": return "Looking back at your day"
-        case "time_report": return "Adding up your time"
-        case "add_time_rule": return "Saving a time rule"
-        case "pause_capture": return "Pausing memory"
-        case "wiki_search", "wiki_page": return "Checking what I know"
-        case "about_me", "update_about_me": return "Checking your profile"
-        case "search_screen", "screen_events": return "Checking your screen history"
-        case "search_audio": return "Checking what was said"
         case "set_reminder": return "Setting a reminder"
         case "list_reminders", "nudge_history": return "Checking reminders"
         case "cancel_reminder": return "Cancelling a reminder"
@@ -74,9 +67,6 @@ enum Tools {
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
-        if let result = await Chronicle.runTool(name, arguments) { return result }
-        if let result = await Personal.runTool(name, arguments) { return result }
-        if let result = await Extensive.runTool(name, arguments) { return result }
         if let result = await Proactive.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
@@ -100,13 +90,20 @@ enum Tools {
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")
-            let added = Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text("text"))
+            let title = text("title")
+            let added = Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text("text"), title: title.isEmpty ? nil : title)
             return ["ok": true, "stored": added]
         case "recall":
-            return ["memories": Memory.shared.search(text("query")).map { "[\($0.kind)] \($0.text)" }]
-        case "update_core_memory":
-            Memory.shared.core = text("content")
-            return ["ok": true]
+            let scope = text("scope")
+            let days = Int(number("days"))
+            return Memory.shared.recall(query: text("query"), scope: scope.isEmpty ? "all" : scope, days: days > 0 ? days : 30)
+        case "read_snapshots":
+            return Chronicle.readSnapshots(ids: text("ids"))
+        case "pause_capture":
+            let minutes = arguments["minutes"] as? Int
+            if arguments["minutes"] != nil, minutes == nil || (minutes ?? 0) < 0 { return ["error": "Use nonnegative whole minutes."] }
+            Capture.shared.pause(minutes: minutes)
+            return ["paused": Capture.shared.paused]
         case Guide.name: return Guide.run(arguments)
         default:
             return ["error": "Unknown tool \(name)"]
@@ -147,9 +144,18 @@ enum Tools {
         declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself, starts drawing at once and sends its lines one at a time in say. After calling it stay silent until a line arrives, then speak exactly that line and nothing else.",
                     ["request": string("What to show or explain, in the user's words")], required: ["request"]),
         declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
-        declaration("recall", "Search long-term memory for facts, preferences and saved procedures.", ["query": string("What to look for")], required: ["query"]),
-        declaration("remember", "Save something lasting to long-term memory.",
-                    ["text": string("One self-contained sentence"), "kind": string("fact, preference or procedure")], required: ["text"]),
+        declaration("recall", "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Use scope 'all' (default), 'memory', 'activity', 'recent' (pass minutes in query or empty for 30), or 'summary' (pass today, yesterday, this week, last week, or YYYY-MM-DD in query).",
+                    ["query": string("What to look for, a period for scope=summary, or minutes for scope=recent"),
+                     "scope": string("all, memory, activity, recent, or summary"),
+                     "days": ["type": "INTEGER", "description": "Days back for activity search, default 30"]], required: ["query"]),
+        declaration("remember", "Save a lasting fact, preference, procedure, or person note to Friday's memory, or pass kind 'core' to add a standing line to core.md.",
+                    ["text": string("One self-contained sentence"),
+                     "kind": string("fact, preference, procedure, person, or core"),
+                     "title": string("Optional short 2-5 word title")], required: ["text"]),
+        declaration("read_snapshots", "Read the full verbatim captured text of activity snapshots by comma-separated id. Always call this before quoting exact wording or numbers from a screen search.",
+                    ["ids": string("Comma-separated snapshot ids from recall")], required: ["ids"]),
+        declaration("pause_capture", "Pause passive screen capture for a number of minutes, indefinitely if omitted, or resume with 0.",
+                    ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
     ]
 
     private static let chatOnly: [JSON] = [
@@ -169,8 +175,6 @@ enum Tools {
         declaration("start_takeover", "Start the job you offered, only after the user said yes. A driver then works the mouse and keyboard until it is done or stopped, and the result comes back here."),
         declaration("ask_screen", "Have the screen read carefully for you when the answer needs exact text, small print, a table, code or a long page. Returns the answer to say.",
                     ["question": string("The user's question, complete")], required: ["question"]),
-        declaration("update_core_memory", "Rewrite your core memory, the short notes about the user that are always in your instructions. Pass the complete new content.",
-                    ["content": string("Full new core memory, short bullet lines")], required: ["content"]),
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
         declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
         declaration("click", "Click a point on the latest screenshot. The pointer glides there visibly first. Coordinates are 0-1000: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point and its app, and in front the app and element that have focus afterwards.",

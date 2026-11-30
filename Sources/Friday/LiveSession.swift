@@ -73,6 +73,11 @@ final class LiveSession {
         send(["realtimeInput": ["text": text]])
     }
 
+    func sendContext(_ text: String) {
+        guard isReady, !text.isEmpty else { return }
+        send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": false]])
+    }
+
     func sendToolResponses(_ responses: [JSON], screenshot: Data? = nil) {
         guard isReady else { return }
         guard let screenshot, !responses.isEmpty else {

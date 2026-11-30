@@ -277,7 +277,8 @@ final class CloudContext: ObservableObject {
             }
             guard entry["tool"] as? String == "friday_remember" else { continue }
             let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text) {
+            let title = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text, title: title.isEmpty ? nil : title) {
                 Log.write("cloud context: remembered a note from \(entry["client"] as? String ?? "an agent")")
             }
         }
@@ -342,27 +343,17 @@ final class CloudContext: ObservableObject {
         var items: [(String, JSON, Int?)] = [
             ("meta", ["timeZone": TimeZone.current.identifier, "weekStart": Chronicle.firstWeekday, "synced": Int(now)], nil),
             ("core", ["text": Memory.shared.core], nil),
-            ("profile", ["text": Personal.profile], nil),
             ("today", ["items": Today.storedEntries()], nil),
         ]
-        for row in Memory.shared.all() {
-            guard let id = row["id"] as? Int else { continue }
-            items.append(("memory:\(id)", ["id": id, "kind": row["kind"] ?? "", "text": row["text"] ?? "",
-                                           "created": row["created"] ?? 0], nil))
+        for note in Memory.shared.allNotes() {
+            let opaque = SHA256.hash(data: Data(note.id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+            items.append(("note:\(opaque)", ["id": note.id, "kind": note.kind, "title": note.title,
+                                             "text": note.text, "updated": Int(note.updated)], nil))
         }
-        for page in Personal.allPages() {
-            guard let slug = page["slug"] as? String, !slug.isEmpty else { continue }
-            let opaque = SHA256.hash(data: Data(slug.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-            items.append(("wiki:\(opaque)", page, nil))
-        }
-        for row in ActivityStore.shared.rows("SELECT level,period_key,summary_text FROM chronicle WHERE is_dirty=0") {
-            guard let level = row["level"] as? String, let key = row["period_key"] as? Double else { continue }
-            items.append(("chronicle:\(level):\(Int(key))",
-                          ["level": level, "period_key": Int(key), "summary_text": row["summary_text"] ?? ""], nil))
-        }
-        for range in ["today", "yesterday", "this week", "last week"] {
-            let report = await Chronicle.runTool("time_report", ["range": range])
-            items.append(("time:\(range)", ["range": range, "time": report?["time"] ?? [JSON](), "computed": Int(now)], nil))
+        for row in ActivityStore.shared.rows("SELECT level,period_key,summary_text FROM chronicle WHERE level='day' AND is_dirty=0") {
+            guard let key = row["period_key"] as? Double else { continue }
+            items.append(("chronicle:day:\(Int(key))",
+                          ["level": "day", "period_key": Int(key), "summary_text": row["summary_text"] ?? ""], nil))
         }
         for row in ActivityStore.shared.rows("""
             SELECT snapshot_id AS id,app,window_title AS title,url,focused_role,focused_name,captured_at,last_seen_at,content

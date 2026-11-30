@@ -9,11 +9,11 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
 | Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
-| Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; `Memory.learn` runs after each reply |
+| Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` and `Today.noteExchange` run after replies; `Memory.consolidate` runs on new chat / idle / quit |
 | Chat window | `ChatWindow.swift` | `ChatWindow.shared.show(fullScreen:activate:)`, opened by the island's arrows button (full screen), the menu's Chat Window and the dashboard's Chat page; `chat-shots [dir]` is its visual review tool (it enters full screen for a few seconds and makes one model call) |
 | Tasks from the iPhone | `Chat.swift` `Relay`, `CloudContext.pullInbox` | an inbox item `friday_task` waits in `Relay.shared.pending` (banner with Run and Dismiss in the chat window, island note) unless `Config.relayAutomatic`; the inbox is checked every 20 s while cloud context is on |
 | Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `contextURL`, `firebaseAPIKey`, `voice`, `wakeWord`, `wakePhrase`; debug only: `contextDigests`, `contextAttestationJWKS`, `contextTestIdentity` |
-| Feature settings files | `Capture.swift` (`capture.json`), `Extensive.swift` (`extensive.json`) | JSON under `Config.home`, not UserDefaults |
+| Feature settings files | `Capture.swift` (`capture.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
 | Model calls | `Google.swift` `enum Vertex` (`generate`, `structured`, `stream`) + `Provider.swift` | routes to Friday Cloud / custom gateway, direct Gemini API key, OpenAI, OpenRouter, Anthropic, or custom OpenAI-compatible endpoint (`provider.json` 0600); `Config.ready` / `Provider.shared.canTalk` gate features |
@@ -23,7 +23,6 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
-| System/mic transcripts for Extensive | `ExtensiveAudio.swift` | writes `audio_transcripts` in `activity.sqlite` |
 | Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; settings live in the dashboard |
 | Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
 | Entry / CLI modes | `main.swift` (`--selftest`), `MCPServer.swift` (`--mcp`) | |
@@ -46,7 +45,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 ## ANTI-PATTERNS
 - Launching the app or the `mcp` selftest without `FRIDAY_REGISTER_HOME=<scratch>` rewrites the user's real MCP client configs; `mcp` refuses to run without both scratch homes.
 - To turn the wake word off for one QA process, pass `-wakeWord '<false/>'`; `NO`, `0` and `false` are ignored (`object as? Bool`).
-- A memory-write check reads the SQLite `memories` table alone, never a file that also contains `core.md`.
+- A memory-write check reads the `memory/notes/` and `memory/people/` files via `Memory.shared.recent()`, never `core.md` alone.
 - Never use `make new document` in TextEdit tests: untitled documents autosave to iCloud, and TextEdit cannot open inside a full-screen Space. It is localized here (`Tekstredigering`, `Uten navn`).
 - SourceKit shows stale "cannot find X" for newly added files; `swift build` is authoritative.
 - Run screen-grabbing selftests only when touching those files; the user dislikes tests taking over the screen.

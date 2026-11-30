@@ -738,9 +738,6 @@ struct PrivacyPage: View {
     @State private var capturePaused = Capture.shared.paused
     @State private var ignoreList = Capture.shared.ignoreList
     @State private var newIgnored = ""
-    @State private var extensiveEnabled = Extensive.shared.enabled
-    @State private var transcribeMicrophone = Extensive.shared.transcribeMicrophone
-    @State private var transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -844,44 +841,6 @@ struct PrivacyPage: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                DashboardDivider()
-
-                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Extensive capture")
-                            .font(.body.weight(.medium))
-                        Text("Saves screenshots and text on this Mac only, kept for 14 days.\nOff by default.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { extensiveEnabled },
-                        set: { enabled in
-                            extensiveEnabled = enabled
-                            Extensive.shared.enabled = enabled
-                            NotificationCenter.default.post(name: Config.wakeChanged, object: nil)
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                }
-
-                if extensiveEnabled {
-                    audioToggle("Transcribe the microphone", "Writes down what the microphone hears, on this Mac. The microphone stays on.",
-                                Binding(get: { transcribeMicrophone }, set: { on in
-                                    transcribeMicrophone = on
-                                    Extensive.shared.transcribeMicrophone = on
-                                    NotificationCenter.default.post(name: Config.wakeChanged, object: nil)
-                                }))
-                    audioToggle("Transcribe system audio", "Writes down what the Mac plays, such as meetings and videos, on this Mac.",
-                                Binding(get: { transcribeSystemAudio }, set: { on in
-                                    transcribeSystemAudio = on
-                                    Extensive.shared.transcribeSystemAudio = on
-                                }))
-                }
             }
 
             DashboardSection("Startup") {
@@ -911,17 +870,6 @@ struct PrivacyPage: View {
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
-        }
-    }
-
-    private func audioToggle(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
-        HStack(alignment: .center, spacing: FridayStyle.Space.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium))
-                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
     }
 
@@ -982,9 +930,6 @@ struct PrivacyPage: View {
         Task { await permissions.refresh() }
         capturePaused = Capture.shared.paused
         ignoreList = Capture.shared.ignoreList
-        extensiveEnabled = Extensive.shared.enabled
-        transcribeMicrophone = Extensive.shared.transcribeMicrophone
-        transcribeSystemAudio = Extensive.shared.transcribeSystemAudio
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

@@ -389,21 +389,14 @@ final class Capture: @unchecked Sendable {
             }
         }
         let recorded = storeReport()
-        let results = await Chronicle.runTool("recall_activity", ["query": fixtureName])
-        let hits = (results?["snapshots"] as? [JSON])?.count ?? 0
+        let results = Chronicle.searchActivity(query: fixtureName)
+        let hits = (results["snapshots"] as? [JSON])?.count ?? 0
         print("FTS snapshot matches: \(hits)")
-        let rule = await Chronicle.runTool("add_time_rule", ["project": "Fixture Project", "app": "TextEdit"])
-        let time = await Chronicle.runTool("time_report", ["range": "today"])
-        if let time { print("time report: \(String(decoding: encodeJSON(time), as: UTF8.self))") }
-        let groups = time?["time"] as? [JSON] ?? []
         let summarized = await Chronicle.tickForSelftest()
-        let summaries = ActivityStore.shared.rows("SELECT summary_text FROM chronicle WHERE level='hour' ORDER BY period_key")
-        let flags = ActivityStore.shared.rows("SELECT kind,text,snapshot_id,status FROM salient_flags ORDER BY rowid")
+        let summaries = ActivityStore.shared.rows("SELECT summary_text FROM chronicle WHERE level='day' ORDER BY period_key")
         for row in summaries { print("summary: \(row["summary_text"] ?? "")") }
-        print("flags: \(String(decoding: encodeJSON(flags), as: UTF8.self))")
         print("masking=\(maskingOK) summarized=\(summarized)")
-        return maskingOK && recorded && hits >= 2 && rule?["ok"] as? Bool == true
-            && groups.contains { $0["name"] as? String == "Fixture Project" } && summarized && !summaries.isEmpty
+        return maskingOK && recorded && hits >= 2 && summarized && !summaries.isEmpty
     }
 
     static func liveSelftest() async -> Bool {
@@ -462,14 +455,10 @@ final class Capture: @unchecked Sendable {
         let snapshots = store.rows("SELECT app,window_title AS title,sighting_count,duration_s FROM snapshots ORDER BY snapshot_id")
         print("snapshots:")
         for row in snapshots { print(String(decoding: encodeJSON(row), as: UTF8.self)) }
-        let ledger = store.rows("SELECT * FROM time_ledger ORDER BY hour_ts,app,title")
-        print("time_ledger:")
-        for row in ledger { print(String(decoding: encodeJSON(row), as: UTF8.self)) }
         let apps = Set(snapshots.compactMap { $0["app"] as? String })
-        let ledgerApps = Set(ledger.compactMap { $0["app"] as? String })
         let deduped = snapshots.contains { ($0["sighting_count"] as? Int ?? 0) > 1 }
-        print("distinct_apps=\(apps.count) deduped=\(deduped) ledger_apps=\(ledgerApps.count)")
-        return apps.count >= 2 && deduped && ledgerApps.count >= 2
+        print("distinct_apps=\(apps.count) deduped=\(deduped)")
+        return apps.count >= 2 && deduped
     }
 
     @MainActor

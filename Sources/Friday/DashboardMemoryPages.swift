@@ -18,15 +18,8 @@ struct TimelinePage: View {
         let preview: String
     }
 
-    private struct TimeEntry: Identifiable {
-        var id: String { name }
-        let name: String
-        let seconds: Double
-    }
-
     @State private var summaries: [SummaryEntry] = []
     @State private var activities: [ActivityEntry] = []
-    @State private var times: [TimeEntry] = []
     @State private var loading = false
 
     private static let timeFormatter: DateFormatter = {
@@ -39,7 +32,7 @@ struct TimelinePage: View {
         DashboardScroll {
             DashboardSection {
                 HStack {
-                    Text("Today’s Summary")
+                    Text("Daily Summaries")
                     Spacer()
                     Button {
                         Task { await reload() }
@@ -54,7 +47,7 @@ struct TimelinePage: View {
                 if summaries.isEmpty {
                     Text(activities.isEmpty
                          ? "Nothing captured yet. Friday quietly records your front window locally as you work."
-                         : "No summary written yet today. Friday summarizes each completed hour automatically.")
+                         : "No daily summary written yet. Friday summarizes each completed day automatically.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -62,11 +55,9 @@ struct TimelinePage: View {
                     ForEach(Array(summaries.enumerated()), id: \.element.id) { idx, entry in
                         if idx > 0 { DashboardDivider() }
                         VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
-                            if entry.level == "hour" {
-                                Text(Self.timeFormatter.string(from: entry.time))
-                                    .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(FridayStyle.accent)
-                            }
+                            Text(entry.time.formatted(date: .abbreviated, time: .omitted))
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(FridayStyle.accent)
                             Text(entry.text)
                                 .font(.callout)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -125,28 +116,6 @@ struct TimelinePage: View {
                     }
                 }
             }
-
-            DashboardSection("Time Today") {
-                if times.isEmpty {
-                    Text("No foreground time recorded today yet.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(times.enumerated()), id: \.element.id) { idx, row in
-                        if idx > 0 { DashboardDivider() }
-                        HStack(spacing: FridayStyle.Space.md) {
-                            Text(row.name)
-                                .font(.body)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            Spacer()
-                            Text(formatDuration(row.seconds))
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
         }
         .task { await reload() }
     }
@@ -155,19 +124,18 @@ struct TimelinePage: View {
         loading = true
         defer { loading = false }
 
-        async let summaryResult = Chronicle.runTool("activity_summary", ["period": "today"])
-        async let recentResult = Chronicle.runTool("recent_activity", ["minutes": 240])
-        async let timeResult = Chronicle.runTool("time_report", ["range": "today"])
+        let summaryResult = Chronicle.activitySummary(period: "this week")
+        let recentResult = Chronicle.recentActivity(minutes: 240)
 
-        let summaryRows = (await summaryResult)?["summaries"] as? [JSON] ?? []
-        summaries = summaryRows.compactMap { row in
+        let summaryRows = summaryResult["summaries"] as? [JSON] ?? []
+        summaries = summaryRows.reversed().compactMap { row in
             guard let text = row["summary_text"] as? String, !text.isEmpty,
                   let key = row["period_key"] as? Double else { return nil }
-            let level = row["level"] as? String ?? "hour"
+            let level = row["level"] as? String ?? "day"
             return SummaryEntry(id: "\(level)-\(key)", level: level, time: Date(timeIntervalSince1970: key), text: text)
         }
 
-        let activityRows = (await recentResult)?["activity"] as? [JSON] ?? []
+        let activityRows = recentResult["activity"] as? [JSON] ?? []
         activities = activityRows.reversed().compactMap { row in
             guard let id = row["id"] as? Int, let app = row["app"] as? String else { return nil }
             let timestamp = (row["last_seen_at"] as? Double) ?? (row["captured_at"] as? Double) ?? 0
@@ -177,323 +145,6 @@ struct TimelinePage: View {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .first { !$0.isEmpty } ?? ""
             return ActivityEntry(id: id, time: Date(timeIntervalSince1970: timestamp), app: app, title: title, preview: firstLine)
-        }
-
-        let timeRows = (await timeResult)?["time"] as? [JSON] ?? []
-        times = timeRows.compactMap { row in
-            guard let name = row["name"] as? String, let seconds = row["seconds"] as? Double else { return nil }
-            return TimeEntry(name: name, seconds: seconds)
-        }
-    }
-
-    private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(round(seconds))
-        if total < 60 { return "< 1m" }
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        if hours == 0 { return "\(minutes)m" }
-        return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
-    }
-}
-
-struct WikiPage: View {
-    private struct PageItem: Identifiable {
-        var id: String { name }
-        let name: String
-        let type: String
-        let summary: String
-    }
-
-    private struct FactItem: Identifiable {
-        let id: String
-        let text: String
-        let at: Date?
-    }
-
-    private struct PageDetail {
-        let name: String
-        let type: String
-        let summary: String
-        let facts: [FactItem]
-    }
-
-    @State private var searchQuery = ""
-    @State private var pages: [PageItem] = []
-    @State private var selectedName: String?
-    @State private var detail: PageDetail?
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter
-    }()
-
-    var body: some View {
-        DashboardScroll {
-            if pages.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                DashboardSection("Wiki") {
-                    Text("No wiki pages yet. Friday builds pages for people, projects, organizations, tools, and topics automatically after a few hours of use.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                HStack(alignment: .top, spacing: FridayStyle.Space.lg) {
-                    DashboardSection {
-                        HStack {
-                            Text("Pages")
-                            Spacer()
-                            Text("\(pages.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } content: {
-                        HStack(spacing: FridayStyle.Space.sm) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                            TextField("Search wiki…", text: $searchQuery)
-                                .textFieldStyle(.plain)
-                                .onChange(of: searchQuery) { _, _ in
-                                    Task { await reloadPages() }
-                                }
-                            if !searchQuery.isEmpty {
-                                Button {
-                                    searchQuery = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        if pages.isEmpty {
-                            DashboardDivider()
-                            Text("No pages match “\(searchQuery)”.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            DashboardDivider()
-                            VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-                                ForEach(pages) { page in
-                                    let selected = selectedName == page.name
-                                    Button {
-                                        Task { await selectPage(page.name) }
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
-                                            HStack(spacing: FridayStyle.Space.sm) {
-                                                Text(page.name)
-                                                    .font(.callout.weight(selected ? .semibold : .medium))
-                                                    .foregroundStyle(.primary)
-                                                    .lineLimit(1)
-                                                Spacer(minLength: 4)
-                                                typeBadge(page.type)
-                                            }
-                                            if !page.summary.isEmpty {
-                                                Text(page.summary)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.tail)
-                                            }
-                                        }
-                                        .padding(FridayStyle.Space.sm + 2)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(DashboardTileBackground(selected: selected))
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .frame(minWidth: 210, idealWidth: 250, maxWidth: 270)
-
-                    DashboardSection(detail?.name ?? "Details") {
-                        if let detail {
-                            HStack(spacing: FridayStyle.Space.sm) {
-                                typeBadge(detail.type)
-                                Text("\(detail.facts.count) \(detail.facts.count == 1 ? "fact" : "facts")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                            }
-
-                            if !detail.summary.isEmpty {
-                                Text(detail.summary)
-                                    .font(.callout)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            DashboardDivider()
-
-                            if detail.facts.isEmpty {
-                                Text("No dated facts recorded yet.")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(Array(detail.facts.enumerated()), id: \.element.id) { idx, fact in
-                                    if idx > 0 { DashboardDivider() }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        if let at = fact.at {
-                                            Text(Self.dateFormatter.string(from: at))
-                                                .font(.caption2.monospacedDigit())
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Text(fact.text)
-                                            .font(.callout)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                            }
-                        } else {
-                            Text("Select a page to read its summary and dated facts.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .task { await reloadPages() }
-    }
-
-    private func reloadPages() async {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows: [JSON]
-        if query.isEmpty {
-            rows = Personal.pages(limit: 100)
-        } else {
-            rows = (await Personal.runTool("wiki_search", ["query": query]))?["pages"] as? [JSON] ?? []
-        }
-        pages = rows.compactMap { row in
-            guard let name = row["name"] as? String else { return nil }
-            let type = row["type"] as? String ?? "topic"
-            let summary = row["summary"] as? String ?? ""
-            return PageItem(name: name, type: type, summary: summary)
-        }
-        if let selectedName, pages.contains(where: { $0.name == selectedName }) {
-            await selectPage(selectedName)
-        } else if let first = pages.first {
-            await selectPage(first.name)
-        } else {
-            selectedName = nil
-            detail = nil
-        }
-    }
-
-    private func selectPage(_ name: String) async {
-        selectedName = name
-        guard let page = (await Personal.runTool("wiki_page", ["name": name]))?["page"] as? JSON else {
-            detail = nil
-            return
-        }
-        let rawFacts = page["facts"] as? [JSON] ?? []
-        let facts = rawFacts.reversed().enumerated().compactMap { idx, item -> FactItem? in
-            guard let text = item["text"] as? String, !text.isEmpty else { return nil }
-            let at = (item["at"] as? Double).map { Date(timeIntervalSince1970: $0) }
-            return FactItem(id: "\(idx)-\(text)", text: text, at: at)
-        }
-        detail = PageDetail(
-            name: page["name"] as? String ?? name,
-            type: page["type"] as? String ?? "topic",
-            summary: page["summary"] as? String ?? "",
-            facts: facts
-        )
-    }
-
-    private func typeBadge(_ type: String) -> some View {
-        let color: Color = switch type.lowercased() {
-        case "person": FridayStyle.accent
-        case "project": .blue
-        case "org": .purple
-        case "tool": FridayStyle.statusOK
-        default: .secondary
-        }
-        return Text(type.capitalized)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.16)))
-    }
-}
-
-struct AboutYouPage: View {
-    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var draft = ""
-    @State private var saved = ""
-    @State private var showSaved = false
-
-    private var hasUnsaved: Bool { draft != saved }
-
-    private var isGlassActive: Bool {
-        GlassSettings.isGlassActive(
-            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
-            reduceTransparency: reduceTransparency
-        )
-    }
-
-    private var editorSurface: Color {
-        guard isGlassActive else { return FridayStyle.editorFill }
-        return colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.56)
-    }
-
-    var body: some View {
-        DashboardScroll {
-            DashboardSection("About you (profile.md)") {
-                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-                    Text("Friday refreshes this profile about weekly from your activity and wiki, and keeps your edits.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    TextEditor(text: $draft)
-                        .font(.callout)
-                        .scrollContentBackground(.hidden)
-                        .scrollIndicators(.hidden)
-                        .frame(minHeight: 220, maxHeight: 320)
-                        .padding(FridayStyle.Space.xs)
-                        .background(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                                .fill(editorSurface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                                .strokeBorder(FridayStyle.border, lineWidth: 1)
-                        )
-                        .onChange(of: draft) { _, _ in showSaved = false }
-
-                    HStack(spacing: FridayStyle.Space.sm) {
-                        Text("\(min(draft.count, 1500)) / 1500 characters")
-                            .font(.caption)
-                            .foregroundStyle(draft.count > 1500 ? FridayStyle.statusWarn : .secondary)
-                        if showSaved {
-                            Label("Saved", systemImage: "checkmark.circle.fill")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(FridayStyle.statusOK)
-                        }
-                        Spacer()
-                        Button("Save") {
-                            Personal.profile = draft
-                            saved = Personal.profile
-                            draft = saved
-                            showSaved = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(!hasUnsaved)
-                    }
-                }
-            }
-        }
-        .onAppear {
-            saved = Personal.profile
-            draft = saved
         }
     }
 }
@@ -585,7 +236,7 @@ struct RemindersPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Morning brief")
                             .font(.body.weight(.medium))
-                        Text("Yesterday’s highlights, open flags, and today’s focus.")
+                        Text("Yesterday’s highlights and today’s focus.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

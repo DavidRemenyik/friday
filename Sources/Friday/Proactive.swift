@@ -147,10 +147,8 @@ final class Proactive {
             let summary = await Self.activity(period)
             var context = "Activity for \(period) (JSON): \(summary)"
             if morning {
-                let flags = Chronicle.openFlags(limit: 8).map { ["kind": $0.kind, "text": $0.text] }
                 let file = Config.home.appendingPathComponent("today.json")
                 let today = (try? JSONDecoder().decode(TodayList.self, from: Data(contentsOf: file)))?.entries ?? []
-                context += "\nOpen flags (JSON): \(String(decoding: encodeJSON(flags), as: UTF8.self))"
                 context += "\nOpen Today items (JSON): \(String(decoding: encodeJSON(today.filter { !$0.done }.map(\.text)), as: UTF8.self))"
             }
             let focus = morning ? "Yesterday's highlights and today's focus." : "What moved today and what is unfinished."
@@ -185,7 +183,7 @@ final class Proactive {
     }
 
     private static func activity(_ period: String) async -> String {
-        let result = await Chronicle.runTool("activity_summary", ["period": period]) ?? [:]
+        let result = Chronicle.activitySummary(period: period)
         return String(decoding: encodeJSON(result), as: UTF8.self)
     }
 

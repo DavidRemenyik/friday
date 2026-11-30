@@ -459,7 +459,10 @@ struct MemoryPage: View {
     @State private var showSaved = false
     @State private var searchQuery = ""
     @State private var items: [Memory.Item] = []
-    @State private var editingID: Int?
+    @State private var commits: [Memory.Commit] = []
+    @State private var dreaming = false
+    @State private var dreamMessage = ""
+    @State private var editingID: String?
     @State private var editDraft = ""
     @State private var pendingDelete: Memory.Item?
 
@@ -508,7 +511,7 @@ struct MemoryPage: View {
                         }
                         Spacer()
                         Button("Open Memory Folder") {
-                            NSWorkspace.shared.open(Config.home)
+                            NSWorkspace.shared.open(Memory.shared.root)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -518,6 +521,7 @@ struct MemoryPage: View {
                             savedCore = Memory.shared.core
                             coreDraft = savedCore
                             showSaved = true
+                            reloadMemories()
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -528,8 +532,19 @@ struct MemoryPage: View {
 
             DashboardSection {
                 HStack {
-                    Text("Saved Memories")
+                    Text("Markdown Notes & People")
                     Spacer()
+                    if !dreamMessage.isEmpty {
+                        Text(dreamMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(dreaming ? "Shrinking…" : "Shrink Memory") {
+                        runDream()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(dreaming)
                     Text("\(items.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -538,7 +553,7 @@ struct MemoryPage: View {
                 HStack(spacing: FridayStyle.Space.sm) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("Search saved memories…", text: $searchQuery)
+                    TextField("Search notes and people…", text: $searchQuery)
                         .textFieldStyle(.plain)
                         .onChange(of: searchQuery) { _, _ in reloadMemories() }
                     if !searchQuery.isEmpty {
@@ -554,7 +569,7 @@ struct MemoryPage: View {
 
                 if items.isEmpty {
                     DashboardDivider()
-                    Text(searchQuery.isEmpty ? "No saved memories yet." : "No memories match “\(searchQuery)”.")
+                    Text(searchQuery.isEmpty ? "No saved notes yet." : "No notes match “\(searchQuery)”.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, FridayStyle.Space.xs)
@@ -586,9 +601,16 @@ struct MemoryPage: View {
                                     }
                                 }
                             } else {
-                                Text(item.text)
-                                    .font(.callout)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.callout.weight(.medium))
+                                    Text(item.text)
+                                        .font(.callout)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(item.id)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                }
                                 Spacer(minLength: 0)
                                 Button {
                                     editDraft = item.text
@@ -606,6 +628,27 @@ struct MemoryPage: View {
                                 .buttonStyle(.borderless)
                                 .help("Delete this memory")
                             }
+                        }
+                    }
+                }
+            }
+
+            if !commits.isEmpty {
+                DashboardSection("Git History") {
+                    ForEach(Array(commits.enumerated()), id: \.element.id) { idx, commit in
+                        if idx > 0 { DashboardDivider() }
+                        HStack(spacing: FridayStyle.Space.sm) {
+                            Text(commit.id)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(FridayStyle.accent)
+                            Text(commit.message)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer()
+                            Text(commit.date)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -633,6 +676,22 @@ struct MemoryPage: View {
 
     private func reloadMemories() {
         items = Memory.shared.search(searchQuery, limit: 100)
+        commits = Memory.shared.recentCommits(limit: 8)
+    }
+
+    private func runDream() {
+        dreaming = true
+        dreamMessage = ""
+        Task {
+            let changed = await Memory.shared.dream(force: true)
+            await MainActor.run {
+                dreaming = false
+                dreamMessage = changed ? "Consolidated" : "Already clean"
+                savedCore = Memory.shared.core
+                coreDraft = savedCore
+                reloadMemories()
+            }
+        }
     }
 
     private func canSaveEdit(_ item: Memory.Item) -> Bool {
@@ -651,6 +710,7 @@ struct MemoryPage: View {
         switch kind.lowercased() {
         case "preference": return FridayStyle.accent
         case "procedure": return .blue
+        case "person": return .purple
         default: return .secondary
         }
     }
