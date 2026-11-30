@@ -4,25 +4,26 @@
 
 # F R I D A Y
 
-**Talk to your Mac.**
+**Your context, every device, every agent.**
 
-A native macOS menu bar assistant that listens, looks at your screen, speaks back,<br>
-drives your apps, writes in any text field, and remembers - all from one key.
+An open-source context layer across all your apps and devices — paired with a native Mac &amp; iPhone companion agent<br>
+that sees your screen, teaches with live 2D drawings &amp; 3D shapes, does any task you can do, writes anywhere,<br>
+and plugs into every other agent you use through MCP and the encrypted Context API.
 
 ### [🌐 friday.vastveit.dev](https://friday.vastveit.dev)
 
 <br>
 
 ![macOS](https://img.shields.io/badge/macOS-14%2B%20%C2%B7%2026%20for%20Liquid%20Glass-000000?style=for-the-badge&logo=apple&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-iPhone%20companion-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-6.1-F05138?style=for-the-badge&logo=swift&logoColor=white)
-![Gemini Live](https://img.shields.io/badge/Gemini-Live-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)
-![Local first](https://img.shields.io/badge/memory-local%20first-2ea44f?style=for-the-badge)
-![MCP](https://img.shields.io/badge/MCP-server%20%2B%20client-8A2BE2?style=for-the-badge)
+![Local first](https://img.shields.io/badge/context-local%20first%20%2B%20E2EE%20sync-2ea44f?style=for-the-badge)
+![MCP](https://img.shields.io/badge/Context%20API-MCP%20%2B%20OAuth-8A2BE2?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 
 <br>
 
-<kbd>right ⌥</kbd> hold to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free
+<kbd>right ⌥</kbd> hold to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free &nbsp;·&nbsp; **circle &amp; ask** on screen
 
 </div>
 
@@ -34,26 +35,26 @@ drives your apps, writes in any text field, and remembers - all from one key.
 <tr>
 <td width="50%" valign="top">
 
-### 🎙️ Voice that sees
-Real-time conversation over Gemini Live. Friday sees the screen your pointer is on (and can look at the others), knows which apps and Chrome tabs are open, and answers out loud with barge-in.
+### <a id="teach"></a>✏️ Teach &amp; show in 2D and 3D
+Circle anything on your screen and ask. Friday draws directly over your apps with crisp 2D callouts, arrows, and live 3D holographic shapes while walking you through it — and saves lessons so you can replay them any time.
 
-### 🖱️ Hands on the desktop
-Looks at the screen, then clicks, types, scrolls and switches tabs herself, one checked step at a time.
+### <a id="run"></a>🖱️ Do any task you can
+Live voice and full-screen chat that sees your screen and takes over mouse and keyboard with your consent — clicking, typing, scrolling, and driving any Mac app step by step. Move the mouse or press <kbd>Esc</kbd> to take back control, or hand off tasks from your iPhone.
 
-### ✍️ Write anywhere
-Tap <kbd>right ⌥</kbd> in any text field. An empty field gets a reply drafted from the thread around it; a draft is fixed or continued; a selection is rewritten. Tap twice for the edit bar.
+### <a id="write-anywhere"></a>✍️ Write anywhere
+Tap <kbd>right ⌥</kbd> in any text field. An empty field gets a reply drafted from the thread around it and your shared context; a draft is fixed or continued; a selection is rewritten. Tap twice for the edit bar.
 
 </td>
 <td width="50%" valign="top">
 
-### 🧠 Memory that stays home
-`core.md` plus SQLite on your Mac: facts, preferences, procedures, a passive activity timeline, hourly to monthly Chronicle summaries, a wiki of the people and projects in your life, and a weekly "About you" profile.
+### <a id="memory"></a>🧠 Open-source context layer
+Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `sessions/`) plus `activity.sqlite` on your Mac for recent snapshots and daily summaries. Turn on optional end-to-end encrypted **Cloud Context** to sync your context and chats between your Mac, your iPhone, and remote agents.
 
-### ✅ Today
-A widget with your top three to-dos, pulled from what you saw on screen and said in conversation. Every automatic item is backed by a quote from the window it came from.
+### <a id="today"></a>✅ Today across Mac &amp; iPhone
+Your top three to-dos from voice, chat, and manual entry, synced between the Mac notch widget and the native iPhone app.
 
-### 🔌 MCP both ways
-Friday registers herself with Claude Code, Codex, VS Code, Claude Desktop and Cursor, so your other AI tools can read her memory and activity. She can also use other MCP servers herself.
+### 🔌 Plugs into any agent (Context API &amp; MCP)
+Friday registers herself locally with Claude Code, Codex, VS Code, Claude Desktop, and Cursor — and exposes the same encrypted **Context API** remotely with OAuth 2.1 and scoped tokens so any agent you use shares your context.
 
 </td>
 </tr>
@@ -133,7 +134,7 @@ Friday asks for three permissions on first launch: **Microphone**, **Screen Reco
 
 ### Sign in or bring your own key
 
-Sign in to **Friday Cloud** from the app — or click **Use your own key** in onboarding / **Dashboard → Account** to use your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session carries over automatically.
+Sign in to **Friday Cloud** (invite only — sign in at [friday.vastveit.dev/account](https://friday.vastveit.dev/account) to join the waitlist) — or click **Use your own key** in onboarding / **Dashboard → Account** to bring your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session carries over automatically.
 
 ---
 
@@ -163,11 +164,11 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 
 ---
 
-## 🔌 MCP tools
+## 🔌 MCP &amp; Context API
 
 Other AI apps on your Mac can call:
 
-`friday_recall` · `friday_remember` · `friday_core_memory` · `friday_today` · `friday_recent_activity` · `friday_search_activity` · `friday_snapshots` · `friday_chronicle` · `friday_time_report` · `friday_wiki` · `friday_about_me`
+`friday_core_memory` · `friday_recall` · `friday_remember` · `friday_today` · `friday_snapshots` · `friday_chronicle`
 
 **Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, Today, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a service that proves, through Google Confidential Space attestation, that it runs a released Friday build. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
 
@@ -177,10 +178,14 @@ Other AI apps on your Mac can call:
 
 ```
 Sources/
-├── Friday/       the app: agent, Live session, tools, memory, capture, dashboard, selftests
-├── FridayUI/     notch island, drop composer, Today widget, shared Liquid Glass
-└── IslandDemo/   render any island state without the agent
-server/           Bun gateway on Cloud Run (sign-in, quota, server-held key)
+├── Friday/       the Mac app: agent, Live session, tools, ink lessons, lasso, take-over, memory, capture, dashboard, selftests
+├── FridayUI/     notch island, drop composer, Today widget, InkOverlay + InkEngine, TakeOverCard, shared Liquid Glass
+└── IslandDemo/   render any island, cursor, takeover, or ink state without the agent
+FridayChat/       shared Swift package for full-screen chat, streaming, markdown, and Context API sync (macOS + iOS)
+ios/              native iPhone companion app (SwiftUI: chat, voice, Context browser, Share, widget, App Intents)
+server/           Bun gateway on Cloud Run (sign-in, quota, turns) + Confidential Space Context API service
+site-v2/          production 3D website on friday.vastveit.dev (Cloudflare Worker)
+clips-v2/         HyperFrames source for site showcase clips
 scripts/          bundle.sh (build, sign, install) and release.sh (DMG + notarize)
 Assets/           app icon
 ```
