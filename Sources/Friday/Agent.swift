@@ -53,6 +53,7 @@ final class Agent {
     private var playbackWaiters: [CheckedContinuation<Void, Never>] = []
     private var toolTime: TimeInterval = 0
     private let wake = WakeWord()
+    private var wakeTask: Task<Void, Never>?
     private var recentAudio = Data()
     private static let wakePreroll = 16000 * 2 * 5 / 2
     private static let keyPreroll = 16000 * 2 / 2
@@ -95,6 +96,8 @@ final class Agent {
     }
 
     private func wakeSettingsChanged() {
+        wakeTask?.cancel()
+        wakeTask = nil
         wake.stop()
         recentAudio = Data()
         if Config.wakeWord {
@@ -105,17 +108,22 @@ final class Agent {
     }
 
     private func listenForWakeWord() {
+        wakeTask?.cancel()
+        wakeTask = nil
         guard !headless, session == nil, Config.wakeWord,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        Task { [weak self] in
+        wakeTask = Task { [weak self] in
             guard let self else { return }
             do {
                 try await listener.startWhenReady()
+            } catch is CancellationError {
+                return
             } catch {
                 Log.write("wake: microphone could not start: \(error.localizedDescription)")
                 if state.nudge.isEmpty { state.nudge = "I can't listen right now: \(error.localizedDescription)" }
                 return
             }
+            guard !Task.isCancelled else { return }
             guard session == nil else { return listener.stop() }
             if Config.wakeWord { wake.start(phrase: Config.wakePhrase) }
         }
@@ -267,6 +275,8 @@ final class Agent {
         pendingAudio = Data()
         pendingDrawing = nil
         capturingDrawing = false
+        wakeTask?.cancel()
+        wakeTask = nil
         wake.stop()
         recentAudio = Data()
         noiseTurns = 0
@@ -746,7 +756,6 @@ final class Agent {
         state.errorText = reason
         state.phase = .error
         observer(.failed(reason))
-        listenForWakeWord()
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard let self, self.state.phase == .error else { return }

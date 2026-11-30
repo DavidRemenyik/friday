@@ -83,8 +83,10 @@ final class AudioIO {
         running = true
     }
 
+    @MainActor
     func startWhenReady() async throws {
         for attempt in 1... {
+            try Task.checkCancellation()
             do {
                 try start()
                 return

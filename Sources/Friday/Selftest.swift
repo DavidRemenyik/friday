@@ -196,7 +196,11 @@ final class Selftest {
         let afterChange = chunks - beforeChange
         io.stop()
         let listener = AudioIO(listenOnly: true)
-        do { try await listener.startWhenReady() } catch {
+        do {
+            async let first: Void = listener.startWhenReady()
+            async let second: Void = listener.startWhenReady()
+            _ = try await (first, second)
+        } catch {
             print("wake listener start failed: \(error.localizedDescription)")
             return false
         }
