@@ -288,7 +288,7 @@ final class Computer: @unchecked Sendable {
     }
 
     func typeText(_ text: String) -> JSON {
-        let source = CGEventSource(stateID: .hidSystemState)
+        let source = CGEventSource(stateID: .privateState)
         for character in text {
             switch character {
             case "\n": tap(key: 36, flags: [], source: source)
@@ -297,6 +297,7 @@ final class Computer: @unchecked Sendable {
                 let units = Array(String(character).utf16)
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                    event?.flags = []
                     event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                     event?.post(tap: .cghidEventTap)
                 }
@@ -436,6 +437,13 @@ final class Computer: @unchecked Sendable {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
             event?.flags = flags
             event?.post(tap: .cghidEventTap)
+            if down { usleep(10_000) }
+        }
+        if !flags.isEmpty, let clear = CGEvent(source: source) {
+            usleep(20_000)
+            clear.type = .flagsChanged
+            clear.flags = []
+            clear.post(tap: .cghidEventTap)
         }
     }
 
@@ -450,4 +458,63 @@ final class Computer: @unchecked Sendable {
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
         "f11": 103, "f12": 111,
     ]
+
+    @MainActor
+    static func selftest() async -> Bool {
+        let computer = Computer.shared
+        let previous = NSWorkspace.shared.frontmostApplication
+        defer { previous?.activate() }
+        func run(_ work: @escaping () -> JSON) async -> JSON {
+            await withCheckedContinuation { c in DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: work()) } }
+        }
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Friday keyboard selftest"
+        window.isReleasedWhenClosed = false
+        let field = NSTextField(frame: CGRect(x: 16, y: 24, width: 288, height: 24))
+        field.stringValue = "old text"
+        window.contentView?.addSubview(field)
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(field)
+        try? await Task.sleep(for: .milliseconds(200))
+
+        _ = await run { computer.pressKeys("command+a") }
+        try? await Task.sleep(for: .milliseconds(100))
+        let cmdAfterSelect = CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
+        _ = await run { computer.typeText("Hello World") }
+        try? await Task.sleep(for: .milliseconds(150))
+        let fieldText = field.stringValue
+        window.orderOut(nil)
+        window.close()
+        previous?.activate()
+        try? await Task.sleep(for: .milliseconds(250))
+
+        let openRes = await run { computer.pressKeys("command+space") }
+        try? await Task.sleep(for: .milliseconds(450))
+        let spotFront = computer.front()
+        let cmdAfterSpot = CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
+        let spotOpened = spotFront.contains("Spotlight")
+        var received = "", typedInto = "", spotAfter = ""
+        var cmdAfterType = false
+        if spotOpened {
+            let typeRes = await run { computer.typeText("Chrome") }
+            try? await Task.sleep(for: .milliseconds(200))
+            spotAfter = computer.front()
+            cmdAfterType = CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
+            received = (typeRes["received_by"] as? String) ?? ""
+            typedInto = (typeRes["typed_into"] as? String) ?? ""
+            _ = await run { computer.pressKeys("escape") }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+
+        print("keyboard: field=\"\(fieldText)\" cmdAfterSelect=\(cmdAfterSelect)")
+        print("keyboard: spotlight open=\(openRes["received_by"] ?? "") front=\"\(spotFront)\" opened=\(spotOpened) cmdAfterSpot=\(cmdAfterSpot)")
+        print("keyboard: spotlight type received_by=\"\(received)\" typed_into=\"\(typedInto)\" after=\"\(spotAfter)\" cmdAfterType=\(cmdAfterType)")
+        return !cmdAfterSelect && fieldText == "Hello World" && spotOpened && !cmdAfterSpot && !cmdAfterType
+            && received != "Tips" && !spotAfter.contains("Tips")
+            && (spotAfter.contains("Spotlight") || received == "Siri")
+            && (typedInto.contains("Chrome") || spotAfter.contains("Chrome"))
+    }
 }
