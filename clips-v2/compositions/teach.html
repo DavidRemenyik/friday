@@ -1,0 +1,634 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Friday Hand";
+      src: url("assets/fonts/hand.woff2") format("woff2");
+      font-weight: 100 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .d-safari {
+      left: 70px;
+      top: 94px;
+      width: 1460px;
+      height: 806px;
+      background: #f8fafc;
+    }
+    .d-bar {
+      height: 68px;
+      background: #eef1f5;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.09);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 120px;
+    }
+    .d-url {
+      width: 520px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      color: #4b5563;
+      font-weight: 500;
+    }
+    .d-body {
+      display: flex;
+      height: 738px;
+    }
+    .d-article {
+      width: 650px;
+      padding: 40px 46px;
+      border-right: 1px solid rgba(15, 23, 42, 0.07);
+    }
+    .d-kicker {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #475569;
+      margin-bottom: 10px;
+    }
+    .d-article h2 {
+      font-size: 38px;
+      font-weight: 700;
+      line-height: 1.12;
+      color: #0f172a;
+      margin-bottom: 16px;
+    }
+    .d-article p {
+      font-size: 21px;
+      line-height: 1.48;
+      color: #334155;
+      margin-bottom: 58px;
+    }
+    .d-eq {
+      padding: 20px 24px;
+      border-radius: 16px;
+      background: #ffffff;
+      border: 1.5px solid rgba(15, 23, 42, 0.12);
+      font-family: ui-monospace, monospace;
+      font-size: 23px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 34px;
+    }
+    .d-specs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .d-spec {
+      padding: 15px 18px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.035);
+      border: 1px solid rgba(15, 23, 42, 0.07);
+    }
+    .d-spec small {
+      display: block;
+      font-size: 15px;
+      color: #64748b;
+      margin-bottom: 4px;
+    }
+    .d-spec b {
+      font-size: 21px;
+      color: #0f172a;
+    }
+    .d-canvas-side {
+      flex: 1;
+      padding: 40px 46px;
+      background: linear-gradient(180deg, #f1f5f9 0%, #e8eef6 100%);
+    }
+    .d-canvas-side h3 {
+      font-size: 20px;
+      font-weight: 600;
+      color: #64748b;
+      margin-bottom: 18px;
+    }
+    .d-note-line {
+      height: 12px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.07);
+      margin-bottom: 14px;
+    }
+    .ink-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 46;
+      pointer-events: none;
+    }
+    .holo-stage {
+      position: absolute;
+      left: 740px;
+      top: 156px;
+      width: 750px;
+      height: 690px;
+      z-index: 48;
+      pointer-events: none;
+    }
+    .holo-scrim {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(closest-side at 50% 52%, rgba(5, 9, 18, 0.96), rgba(5, 9, 18, 0.88) 56%, rgba(5, 9, 18, 0.42) 82%, rgba(5, 9, 18, 0) 100%);
+    }
+    .holo-ring {
+      position: absolute;
+      left: 50%;
+      border-radius: 50%;
+      border: 1.5px solid #adfaa7;
+      transform: translateX(-50%);
+      box-shadow: 0 0 20px rgba(173, 250, 167, 0.72), inset 0 0 12px rgba(173, 250, 167, 0.48);
+    }
+    .holo-ring.outer {
+      bottom: 102px;
+      width: 480px;
+      height: 92px;
+      opacity: 0.65;
+    }
+    .holo-ring.inner {
+      bottom: 118px;
+      width: 324px;
+      height: 60px;
+      opacity: 0.4;
+    }
+    .holo-title {
+      position: absolute;
+      left: 50%;
+      top: 76px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      padding: 6px 18px;
+      border-radius: 999px;
+      background: rgba(5, 9, 18, 0.78);
+      border: 1px solid rgba(173, 250, 167, 0.45);
+      font-family: "Friday Hand", ui-monospace, monospace;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #adfaa7;
+      text-shadow: 0 0 10px rgba(173, 250, 167, 0.55);
+    }
+    #d-holo {
+      position: absolute;
+      inset: 0;
+      width: 750px;
+      height: 690px;
+    }
+    .holo-lbl {
+      position: absolute;
+      white-space: nowrap;
+      transform: translate(-50%, -50%);
+      font-family: "Friday Hand", ui-monospace, monospace;
+      font-weight: 800;
+      font-size: 20px;
+      text-transform: uppercase;
+      color: #adfaa7;
+      background: rgba(5, 9, 18, 0.78);
+      border: 1px solid rgba(173, 250, 167, 0.42);
+      padding: 4px 12px;
+      border-radius: 8px;
+      text-shadow: 0 0 10px rgba(173, 250, 167, 0.45);
+      opacity: 0;
+    }
+    .holo-lbl.cyan {
+      color: #8eeeff;
+      border-color: rgba(56, 189, 247, 0.48);
+      text-shadow: 0 0 10px rgba(56, 189, 247, 0.5);
+    }
+    .ink-note {
+      position: absolute;
+      font-family: "Friday Hand", ui-monospace, monospace;
+      font-weight: 800;
+      font-size: 22px;
+      text-transform: uppercase;
+      color: #adfaa7;
+      background: rgba(5, 9, 18, 0.9);
+      border: 1.5px solid rgba(173, 250, 167, 0.78);
+      padding: 6px 14px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(5, 9, 18, 0.4), 0 0 14px rgba(173, 250, 167, 0.3);
+      opacity: 0;
+    }
+    .ink-badge {
+      position: absolute;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #050912;
+      border: 2.5px solid #adfaa7;
+      color: #adfaa7;
+      font-family: "Friday Hand", ui-monospace, monospace;
+      font-size: 20px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 14px rgba(173, 250, 167, 0.55);
+      opacity: 0;
+    }
+    .cap-layer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 22px;
+      display: flex;
+      justify-content: center;
+      z-index: 70;
+    }
+    .cap-layer .cap {
+      position: absolute;
+      bottom: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="teach" data-width="1600" data-height="1000">
+    <div class="desk" data-layout-allow-overlap data-layout-allow-overflow>
+      <div class="menubar">
+        <div class="ml">
+          <svg class="apple" viewBox="0 0 17 20"><path fill="#111" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2.1-.9-3.4-.9C3.5 4.8 1.9 5.8 1 7.4c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.7 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.4zM11.5 3c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+          <b>Safari</b><span>File</span><span>Edit</span><span>View</span><span>History</span>
+        </div>
+        <div class="mr">
+          <svg class="ico" viewBox="0 0 26 22"><path fill="none" stroke="#111" stroke-width="2.4" stroke-linecap="round" d="M3 8.5a14 14 0 0 1 20 0M7 12.5a8.5 8.5 0 0 1 12 0"/><circle cx="13" cy="17" r="2.2" fill="#111"/></svg>
+          <svg class="ico" viewBox="0 0 34 18" style="width:42px"><rect x="1" y="2" width="28" height="14" rx="4" fill="none" stroke="#111" stroke-width="1.6" opacity=".5"/><rect x="3.5" y="4.5" width="21" height="9" rx="2" fill="#111"/><rect x="30.5" y="6.5" width="2" height="5" rx="1" fill="#111" opacity=".5"/></svg>
+          <span>Tue 11:20</span>
+        </div>
+      </div>
+      <div class="notch"></div>
+
+      <div class="win d-safari">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div class="d-bar">
+          <div class="d-url">notes.mech.dev/planetary-gearsets</div>
+        </div>
+        <div class="d-body">
+          <div class="d-article">
+            <div class="d-kicker">Kinematics · Drive Trains</div>
+            <h2>Planetary Gear Ratios</h2>
+            <p>With the outer ring gear held stationary, torque enters on the central sun gear and splits across three orbiting planets carried by the output shaft.</p>
+            <div class="d-eq">ω_out = ω_sun · Z_s / (Z_s + Z_r)</div>
+            <div class="d-specs">
+              <div class="d-spec"><small>Sun gear (Z_s)</small><b>18 teeth · input</b></div>
+              <div class="d-spec"><small>Ring gear (Z_r)</small><b>42 teeth · fixed</b></div>
+              <div class="d-spec"><small>Planets</small><b>3 × 12 teeth</b></div>
+              <div class="d-spec"><small>Torque ratio</small><b>3.33 : 1</b></div>
+            </div>
+          </div>
+          <div class="d-canvas-side">
+            <h3>Notes</h3>
+            <div class="d-note-line" style="width:82%"></div>
+            <div class="d-note-line" style="width:68%"></div>
+            <div class="d-note-line" style="width:74%"></div>
+            <div class="d-note-line" style="width:52%; margin-bottom: 34px"></div>
+            <div class="d-note-line" style="width:88%"></div>
+            <div class="d-note-line" style="width:64%"></div>
+          </div>
+        </div>
+      </div>
+
+      <svg class="ink-layer" viewBox="0 0 1600 1000" width="1600" height="1000">
+        <defs>
+          <filter id="d-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#050912" flood-opacity="0.88" />
+            <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#adfaa7" flood-opacity="0.55" />
+          </filter>
+          <filter id="d-glow-blue" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#050912" flood-opacity="0.7" />
+            <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#38bdf7" flood-opacity="0.62" />
+          </filter>
+        </defs>
+        <path id="d-lasso" pathLength="100" d="M 102 486 C 96 436, 198 424, 382 426 C 578 428, 682 438, 680 488 C 678 542, 560 556, 380 552 C 180 548, 106 534, 102 486 Z" fill="rgba(56, 189, 247, 0.08)" stroke="#38bdf7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow-blue)" />
+        <path id="d-ring" pathLength="100" d="M 108 488 C 106 442, 208 432, 388 432 C 570 432, 672 442, 672 488 C 672 534, 560 544, 386 544 C 204 544, 110 532, 108 488" fill="none" stroke="#adfaa7" stroke-width="5" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow)" />
+        <path id="d-under" pathLength="100" d="M 134 612 Q 214 608 298 611" fill="none" stroke="#adfaa7" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow)" />
+        <path id="d-arrow" pathLength="100" d="M 672 482 C 728 462, 766 426, 816 404" fill="none" stroke="#adfaa7" stroke-width="5" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow)" />
+        <path id="d-ahead" pathLength="100" d="M 798 396 L 820 402 L 808 422" fill="none" stroke="#adfaa7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow)" />
+        <path id="d-spec-arrow" pathLength="100" d="M 278 784 C 254 762, 236 742, 224 720" fill="none" stroke="#adfaa7" stroke-width="4" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#d-glow)" />
+      </svg>
+
+      <div id="d-b1" class="ink-badge" style="left:82px;top:388px;">1</div>
+      <div id="d-n1" class="ink-note" style="left:128px;top:386px;">Ratio formula</div>
+      <div id="d-n2" class="ink-note" style="left:164px;top:786px;">Sun drives 3 planets</div>
+
+      <div id="d-holo-stage" class="holo-stage">
+        <div class="holo-scrim"></div>
+        <div class="holo-ring outer"></div>
+        <div class="holo-ring inner"></div>
+        <div class="holo-title">Planetary Gearset · 3D</div>
+        <canvas id="d-holo" width="1500" height="1380"></canvas>
+        <div id="d-l-sun" class="holo-lbl" style="left:375px;top:164px;">1. Sun Input</div>
+        <div id="d-l-planet" class="holo-lbl cyan" style="left:174px;top:248px;">2. 3x Planets</div>
+        <div id="d-l-ring" class="holo-lbl" style="left:574px;top:248px;">3. Fixed Ring</div>
+        <div id="d-l-out" class="holo-lbl cyan" style="left:375px;top:582px;">3.3x Torque Out</div>
+      </div>
+
+      <div id="d-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="136" height="96"></canvas><i class="isl-dot"></i></div>
+
+      <div class="cap-layer">
+        <div id="d-cap1" class="cap">Circle anything on screen and ask Friday to explain it.</div>
+        <div id="d-cap2" class="cap">She draws right over your apps — 2D marks and live 3D shapes.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const DUR = 10;
+      const isl = document.getElementById("d-isl");
+      const holoCanvas = document.getElementById("d-holo");
+      const ctx = holoCanvas.getContext("2d");
+      const holoStage = document.getElementById("d-holo-stage");
+      const lasso = document.getElementById("d-lasso");
+      const ring = document.getElementById("d-ring");
+      const under = document.getElementById("d-under");
+      const arrow = document.getElementById("d-arrow");
+      const ahead = document.getElementById("d-ahead");
+      const specArrow = document.getElementById("d-spec-arrow");
+
+      const lblSun = document.getElementById("d-l-sun");
+      const lblPlanet = document.getElementById("d-l-planet");
+      const lblRing = document.getElementById("d-l-ring");
+      const lblOut = document.getElementById("d-l-out");
+
+      const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+      const smooth = (a, b, x) => {
+        const u = clamp((x - a) / (b - a), 0, 1);
+        return u * u * (3 - 2 * u);
+      };
+
+      function setStroke(el, p, alpha = 1) {
+        el.style.strokeDashoffset = (100 * (1 - p)).toFixed(2);
+        el.style.opacity = p <= 0.005 ? "0" : alpha.toFixed(3);
+      }
+
+      function buildGearMesh(teeth, rRoot, rTip, halfH, innerR) {
+        const verts = [], tris = [], steps = teeth * 4, pts = [];
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const r = i % 4 === 1 || i % 4 === 2 ? rTip : rRoot;
+          pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+        }
+        const addTri = (a, b, c) => {
+          const i0 = verts.length;
+          verts.push(a, b, c);
+          tris.push([i0, i0 + 1, i0 + 2]);
+        };
+        for (let i = 0; i < steps; i++) {
+          const p0 = pts[i], p1 = pts[(i + 1) % steps];
+          const b0 = [p0[0], -halfH, p0[1]], b1 = [p1[0], -halfH, p1[1]];
+          const t0 = [p0[0], halfH, p0[1]], t1 = [p1[0], halfH, p1[1]];
+          addTri(b0, b1, t1);
+          addTri(b0, t1, t0);
+          const a0 = (i / steps) * Math.PI * 2, a1 = ((i + 1) / steps) * Math.PI * 2;
+          const ib0 = [Math.cos(a0) * innerR, -halfH, Math.sin(a0) * innerR];
+          const ib1 = [Math.cos(a1) * innerR, -halfH, Math.sin(a1) * innerR];
+          const it0 = [Math.cos(a0) * innerR, halfH, Math.sin(a0) * innerR];
+          const it1 = [Math.cos(a1) * innerR, halfH, Math.sin(a1) * innerR];
+          addTri(t0, t1, it1);
+          addTri(t0, it1, it0);
+          addTri(ib0, ib1, b1);
+          addTri(ib0, b1, b0);
+        }
+        return { verts, tris, outline: pts, halfH, innerR };
+      }
+
+      function buildRingMesh(teeth, rInner, rOuter, halfH) {
+        const verts = [], tris = [], steps = teeth * 2, innerPts = [], outerPts = [];
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const rIn = i % 2 === 0 ? rInner : rInner + 0.085;
+          innerPts.push([Math.cos(a) * rIn, Math.sin(a) * rIn]);
+          outerPts.push([Math.cos(a) * rOuter, Math.sin(a) * rOuter]);
+        }
+        const addTri = (a, b, c) => {
+          const i0 = verts.length;
+          verts.push(a, b, c);
+          tris.push([i0, i0 + 1, i0 + 2]);
+        };
+        for (let i = 0; i < steps; i++) {
+          const j = (i + 1) % steps;
+          const o0b = [outerPts[i][0], -halfH, outerPts[i][1]], o1b = [outerPts[j][0], -halfH, outerPts[j][1]];
+          const o0t = [outerPts[i][0], halfH, outerPts[i][1]], o1t = [outerPts[j][0], halfH, outerPts[j][1]];
+          const i0t = [innerPts[i][0], halfH, innerPts[i][1]], i1t = [innerPts[j][0], halfH, innerPts[j][1]];
+          addTri(o0b, o1b, o1t);
+          addTri(o0b, o1t, o0t);
+          addTri(o0t, o1t, i1t);
+          addTri(o0t, i1t, i0t);
+        }
+        return { verts, tris, outerPts, innerPts, halfH };
+      }
+
+      const sunMesh = buildGearMesh(12, 0.44, 0.56, 0.22, 0.16);
+      const planetMesh = buildGearMesh(9, 0.30, 0.40, 0.20, 0.10);
+      const ringMesh = buildRingMesh(24, 1.30, 1.56, 0.25);
+
+      function projectPoint(p, yaw, pitch, fov) {
+        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const x1 = p[0] * cy - p[2] * sy;
+        const z1 = p[0] * sy + p[2] * cy;
+        const y2 = p[1] * cp - z1 * sp;
+        const z2 = p[1] * sp + z1 * cp;
+        const persp = fov / (4.65 - z2);
+        return [750 + x1 * persp, 710 - y2 * persp, z2, x1, y2];
+      }
+
+      function transformPt(p, spin, tx, ty, tz, s) {
+        const c = Math.cos(spin), sn = Math.sin(spin);
+        return [(p[0] * c - p[2] * sn) * s + tx, p[1] * s + ty, (p[0] * sn + p[2] * c) * s + tz];
+      }
+
+      function drawMesh(mesh, opts) {
+        const { spin, tx, ty, tz, s, yaw, pitch, fov, rgb, alpha, time } = opts;
+        if (alpha <= 0.01 || s <= 0.01) return;
+        const [r, g, b] = rgb;
+        for (let i = 0; i < mesh.tris.length; i++) {
+          const [i0, i1, i2] = mesh.tris[i];
+          const w0 = transformPt(mesh.verts[i0], spin, tx, ty, tz, s);
+          const w1 = transformPt(mesh.verts[i1], spin, tx, ty, tz, s);
+          const w2 = transformPt(mesh.verts[i2], spin, tx, ty, tz, s);
+          const p0 = projectPoint(w0, yaw, pitch, fov);
+          const p1 = projectPoint(w1, yaw, pitch, fov);
+          const p2 = projectPoint(w2, yaw, pitch, fov);
+          const ux = p1[3] - p0[3], uy = p1[4] - p0[4], uz = p1[2] - p0[2];
+          const vx = p2[3] - p0[3], vy = p2[4] - p0[4], vz = p2[2] - p0[2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const rim = Math.pow(1 - Math.abs(nz / (Math.hypot(nx, ny, nz) || 1)), 1.7);
+          const scan = 0.78 + 0.22 * Math.sin(((w0[1] + w1[1] + w2[1]) / 3) * 32 - time * 3.8);
+          const a = clamp((0.09 + 0.52 * rim) * scan * alpha, 0, 0.8);
+          ctx.fillStyle = `rgba(${Math.round(r + (255 - r) * rim * 0.48)}, ${Math.round(g + (255 - g) * rim * 0.48)}, ${Math.round(b + (255 - b) * rim * 0.48)}, ${a.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.closePath();
+          ctx.fill();
+        }
+        const outline = mesh.outline || mesh.outerPts;
+        if (outline) {
+          for (const ySign of [1, -1]) {
+            ctx.beginPath();
+            for (let i = 0; i <= outline.length; i++) {
+              const pt = outline[i % outline.length];
+              const pr = projectPoint(transformPt([pt[0], ySign * mesh.halfH, pt[1]], spin, tx, ty, tz, s), yaw, pitch, fov);
+              if (i === 0) ctx.moveTo(pr[0], pr[1]);
+              else ctx.lineTo(pr[0], pr[1]);
+            }
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.82 * alpha).toFixed(3)})`;
+            ctx.lineWidth = ySign > 0 ? 2.8 : 1.6;
+            ctx.stroke();
+          }
+        }
+        if (mesh.innerPts) {
+          ctx.beginPath();
+          for (let i = 0; i <= mesh.innerPts.length; i++) {
+            const pt = mesh.innerPts[i % mesh.innerPts.length];
+            const pr = projectPoint(transformPt([pt[0], mesh.halfH, pt[1]], spin, tx, ty, tz, s), yaw, pitch, fov);
+            if (i === 0) ctx.moveTo(pr[0], pr[1]);
+            else ctx.lineTo(pr[0], pr[1]);
+          }
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.52 * alpha).toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+      }
+
+      function drawTorqueArc(radius, y, startA, endA, yaw, pitch, fov, rgb, alpha) {
+        if (alpha <= 0.01) return;
+        const [r, g, b] = rgb;
+        ctx.beginPath();
+        let last = null, prev = null;
+        for (let i = 0; i <= 28; i++) {
+          const a = startA + (endA - startA) * (i / 28);
+          const pr = projectPoint([Math.cos(a) * radius, y, Math.sin(a) * radius], yaw, pitch, fov);
+          if (i === 0) ctx.moveTo(pr[0], pr[1]);
+          else ctx.lineTo(pr[0], pr[1]);
+          prev = last;
+          last = pr;
+        }
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.95 * alpha).toFixed(3)})`;
+        ctx.lineWidth = 4.4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+        if (last && prev) {
+          const ang = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
+          ctx.beginPath();
+          ctx.moveTo(last[0] - Math.cos(ang - 0.55) * 18, last[1] - Math.sin(ang - 0.55) * 18);
+          ctx.lineTo(last[0], last[1]);
+          ctx.lineTo(last[0] - Math.cos(ang + 0.55) * 18, last[1] - Math.sin(ang + 0.55) * 18);
+          ctx.stroke();
+        }
+      }
+
+      function renderHolo(t) {
+        ctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height);
+        const stageVis = smooth(2.1, 2.65, t);
+        holoStage.style.opacity = stageVis.toFixed(3);
+        if (stageVis <= 0.01) return;
+
+        const yaw = -0.35 + (t - 2.1) * 0.24;
+        const pitch = 0.62 + Math.sin((t - 2.1) * 0.85) * 0.06;
+        const fov = 1480;
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const sunGrow = smooth(2.2, 2.85, t);
+        const planetGrow = smooth(3.0, 3.65, t);
+        const ringGrow = smooth(3.75, 4.4, t);
+        const arrowGrow = smooth(4.5, 5.2, t);
+
+        const sunAngle = t * 1.65;
+        const carrierAngle = t * 0.495;
+        const planetSpin = -t * 1.65;
+
+        drawMesh(ringMesh, { spin: 0, tx: 0, ty: 0, tz: 0, s: 0.72 + 0.28 * ringGrow, yaw, pitch, fov, rgb: [173, 250, 167], alpha: ringGrow * 0.9, time: t });
+        drawMesh(sunMesh, { spin: sunAngle, tx: 0, ty: 0.04, tz: 0, s: 0.65 + 0.35 * sunGrow, yaw, pitch, fov, rgb: [173, 250, 167], alpha: sunGrow, time: t });
+
+        for (let k = 0; k < 3; k++) {
+          const a = carrierAngle + (k * Math.PI * 2) / 3;
+          drawMesh(planetMesh, { spin: planetSpin + k * 0.4, tx: Math.cos(a) * 0.89, ty: 0.02, tz: Math.sin(a) * 0.89, s: 0.65 + 0.35 * planetGrow, yaw, pitch, fov, rgb: [56, 189, 247], alpha: planetGrow, time: t });
+        }
+
+        if (arrowGrow > 0.01) {
+          const s0 = projectPoint([0, -0.58, 0], yaw, pitch, fov);
+          const s1 = projectPoint([0, 0.72, 0], yaw, pitch, fov);
+          ctx.beginPath();
+          ctx.moveTo(s0[0], s0[1]);
+          ctx.lineTo(s1[0], s1[1]);
+          ctx.strokeStyle = `rgba(173, 250, 167, ${(0.8 * arrowGrow).toFixed(3)})`;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          drawTorqueArc(0.42, 0.60, sunAngle, sunAngle + 2.3, yaw, pitch, fov, [173, 250, 167], arrowGrow);
+          drawTorqueArc(1.16, -0.52, carrierAngle - 0.5, carrierAngle + 1.55, yaw, pitch, fov, [56, 189, 247], arrowGrow);
+        }
+
+        ctx.restore();
+
+        lblSun.style.opacity = smooth(2.75, 3.15, t).toFixed(3);
+        lblPlanet.style.opacity = smooth(3.55, 3.95, t).toFixed(3);
+        lblRing.style.opacity = smooth(4.3, 4.7, t).toFixed(3);
+        lblOut.style.opacity = smooth(5.05, 5.45, t).toFixed(3);
+      }
+
+      function renderAt(t) {
+        let phase = "idle", look = { x: 0, y: 0 }, voice = 0, level = 0, wide = 0;
+        if (t >= 0.15 && t < 0.55) {
+          phase = "connecting";
+          wide = smooth(0.15, 0.55, t);
+        } else if (t >= 0.55 && t < 1.35) {
+          phase = "listening";
+          wide = 1;
+          look = { x: -0.55, y: 0.35 };
+          level = 0.25 + 0.35 * Math.abs(Math.sin(t * 7.5));
+        } else if (t >= 1.35 && t < 2.05) {
+          phase = "thinking";
+          wide = 1;
+          look = { x: 0.2, y: 0.25 };
+          level = 0.35;
+        } else if (t >= 2.05) {
+          phase = "speaking";
+          wide = 1;
+          look = { x: 0.45, y: 0.28 };
+          voice = 0.35 + 0.5 * Math.abs(Math.sin(t * 8.2));
+          level = voice * 0.75;
+        }
+
+        window.FridayIsland.render(isl, t, { phase, wakeAt: 0.25, wide, look, voice, level, blinks: [3.4, 7.6] });
+
+        setStroke(lasso, smooth(0.25, 1.15, t), 1 - smooth(1.65, 2.05, t));
+        setStroke(ring, smooth(1.45, 2.15, t));
+        setStroke(under, smooth(1.9, 2.45, t));
+        setStroke(arrow, smooth(2.0, 2.55, t));
+        setStroke(ahead, smooth(2.45, 2.65, t));
+        setStroke(specArrow, smooth(2.15, 2.65, t));
+
+        renderHolo(t);
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      const c = { t: 0 };
+      tl.fromTo(c, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => renderAt(c.t) }, 0);
+
+      tl.fromTo("#d-b1", { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 1.55);
+      tl.fromTo("#d-n1", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 1.65);
+      tl.fromTo("#d-n2", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 2.25);
+
+      tl.fromTo("#d-cap1", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 0.3);
+      tl.to("#d-cap1", { opacity: 0, y: -8, duration: 0.25, ease: "power2.in" }, 4.05);
+      tl.fromTo("#d-cap2", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, 4.35);
+
+      renderAt(0);
+      window.__timelines["teach"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>
