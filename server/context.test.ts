@@ -230,7 +230,7 @@ test("a signed-in device runs tools and keeps chats sealed, with a conflict when
   expect((await (await call("GET", "/v1/context/chats", users.alice.id)).json()).chats).toEqual([]);
 });
 
-test("chats keep pinned and archived with ChatGPT-style replies, old records list as unpinned, and bad flags are refused", async () => {
+test("chats keep pinned and archived with rich replies, old records list as unpinned, and bad flags are refused", async () => {
   const id = "6b0f7c1e-2d4a-4f8e-9c3b-5a1d2e3f4a5b";
   const old = "0c9e8d7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
   const reply = {

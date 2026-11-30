@@ -3,14 +3,14 @@
 ## Bundle (Observed)
 | Part | Size | Role |
 |---|---|---|
-| `MacOS/ChatGPT` | 268 KB | Launcher stub; links everything below |
-| `ChatGPT.framework` | 120 MB | All app code: one Swift module shared with iOS |
+| `MacOS/Reference Chat` | 268 KB | Launcher stub; links everything below |
+| `ReferenceChat.framework` | 120 MB | All app code: one Swift module shared with iOS |
 | `Assets.framework` | 19 MB | Asset catalog bundle (`Assets_Assets.bundle`) |
 | `LiveKitWebRTC.framework` | 12 MB | WebRTC transport for voice |
 | `libwebrtc-audio-processing-2.1.dylib` | 2.6 MB | WebRTC echo cancellation and noise suppression |
 | `Lottie.framework` | 2.1 MB | Vector animations |
 | `Sparkle.framework` | 2.2 MB | Mac updates (2.8.1) |
-| `Resources/ChatGPTHelper` | - | Helper executable (Inferred: launcher/hotkey or app pairing) |
+| `Resources/ReferenceChatHelper` | - | Helper executable (Inferred: launcher/hotkey or app pairing) |
 
 System frameworks linked: AppIntents, CoreSpotlight, AppKit, Combine, CoreText, QuartzCore, Metal/MetalKit (via Swift overlays), NaturalLanguage, QuickLookUI, Intents.
 
@@ -24,13 +24,13 @@ System frameworks linked: AppIntents, CoreSpotlight, AppKit, Combine, CoreText, 
 ## Auth (Observed)
 - Auth0 grant types (`password-realm`, `passwordless/otp`, `mfa-oob`, `mfa-otp`, `apple-authz-code`), `auth.openai.com/oauth/token`, `auth.openai.com/api/accounts/authorize`.
 - `AuthCredentialsStore`, `AppAttestKeyStore`, `AppAttestAPI` (device attestation), `AuthChallengeService`.
-- URL schemes `com.openai.chat` (Auth0 callback), `openai`, `chatgpt`. Associated domains: `chatgpt.com`, `chat.openai.com`, `chat.com`, plus `webcredentials:openai.com`.
+- URL schemes `com.openai.chat` (Auth0 callback), `openai`, `reference-chat`. Associated domains: `reference-chat.example`, `chat.openai.com`, `chat.com`, plus `webcredentials:openai.com`.
 
 ## Entitlements (Observed)
 APNs (production), one app group `group.com.openai.chat` (shared with extensions), Apple Pay merchant, Apple Events automation, mic, camera, contacts, calendars, photos, a shared keychain group.
 
 ## Backends (Observed)
-`chatgpt.com` (`/backend-api/...`, including `/backend-api/sentinel/heartbeat`), `realtime.chatgpt.com` (voice), `ab.chatgpt.com` (Statsig experiments), `api.openai.com`, Datadog browser intake (telemetry), `cdn.openai.com` onboarding images.
+`reference-chat.example` (`/backend-api/...`, including `/backend-api/sentinel/heartbeat`), `realtime.reference-chat.example` (voice), `ab.reference-chat.example` (Statsig experiments), `api.openai.com`, Datadog browser intake (telemetry), `cdn.openai.com` onboarding images.
 
 ## What it means for Friday
 Friday doesn't need most of this: no Statsig layer, no ads (`Bazaar*`, `ConversationAdsHydration`), no GPT store. What matters is one shared Swift code base across Mac and iPhone, account-scoped repositories with a file-backed cache in front of the network, and an app group for extensions.
