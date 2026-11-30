@@ -71,7 +71,7 @@ struct LessonChat: View {
         case "hold": return "Hold right ⌥ anywhere and say hello. That’s push to talk: I hear you only while you hold."
         case "wake": return "Now say “\(state.wakePhrase)” and just talk. That’s free talk, no key needed."
         case "stop": return "Tap right ⌥ once to stop me."
-        case "circle": return "Hold right ⌥, draw a loop around anything on screen with the pointer, and ask “what is this?”"
+        case "circle": return "Hold right ⌥, draw on anything on screen with the pointer, and ask “what is this?”"
         case "drive": return "Hold right ⌥ and say “do it for me: write hello in the message field”. I’ll ask first, then take the mouse while you watch. Esc stops me."
         case "draw": return "Hold right ⌥ and ask “where is the message field?” I’ll draw on your screen to show you."
         default: return "Last one: open the dashboard and make me yours."

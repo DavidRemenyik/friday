@@ -427,7 +427,11 @@ final class TakeOver {
     }
 
     static func look(_ question: String) async -> JSON {
-        guard let shot = try? await Screen.capture(maxWidth: 2560, quality: 0.85) else { return ["error": "I can't see the screen right now."] }
+        guard let captured = try? await Screen.captureImage(maxWidth: 2560),
+              let shot = Lasso.shared.markIfRecent(captured.image, displayID: captured.displayID, quality: 0.85)
+                ?? NSBitmapImageRep(cgImage: captured.image).representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
+            return ["error": "I can't see the screen right now."]
+        }
         do {
             let reply = try await Vertex.generate(model: Config.workerModel, body: [
                 "systemInstruction": ["parts": [["text": "You read a screenshot of the user's Mac for a voice assistant. Answer the question from what is visible, exactly and briefly: quote text and numbers as written, name the app and window you read them from, and say plainly when the answer is not on screen. Plain sentences, no markdown."]]],

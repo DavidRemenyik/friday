@@ -69,6 +69,14 @@ final class LiveSession {
         send(["realtimeInput": ["video": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]])
     }
 
+    func sendImage(_ jpeg: Data, note: String) {
+        guard isReady, !jpeg.isEmpty else { return }
+        let image: JSON = ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]
+        var parts: [JSON] = [image]
+        if !note.isEmpty { parts.append(["text": note]) }
+        send(["clientContent": ["turns": [["role": "user", "parts": parts]], "turnComplete": false]])
+    }
+
     func sendText(_ text: String) {
         guard isReady else { return }
         send(["realtimeInput": ["text": text]])

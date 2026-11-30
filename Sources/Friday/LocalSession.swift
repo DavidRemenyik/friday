@@ -128,6 +128,10 @@ final class LocalSession: VoiceSession {
         pendingFrame = jpeg
     }
 
+    func sendImage(_ jpeg: Data, note: String) {
+        sendFrame(jpeg)
+    }
+
     func sendContext(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -295,14 +299,14 @@ final class LocalSession: VoiceSession {
         if let circled {
             let visStart = Date()
             let visStartMs = LocalSession.ms(since: speechEndedAt)
-            let ask = "The user circled a region on the screen. " + text
+            let ask = "The user drew a bright blue mark on the screen. " + text
             let seen = (try? await LocalLLM.describe(screen: circled, about: ask)) ?? ""
             guard gen == generation else { return }
             let visMs = LocalSession.ms(since: visStart)
             turnPhases.append(.init(kind: .vision, startMs: visStartMs, durationMs: visMs))
-            Log.write("local: circled screen described by \(Config.localVisionModel) in \(visMs) ms")
+            Log.write("local: drawn screen described by \(Config.localVisionModel) in \(visMs) ms")
             let ui = Computer.shared.uiSummary()
-            var note = seen.isEmpty ? "The user circled a region on screen, but the screen could not be read." : "The user circled a region on screen. Screen: \(seen)"
+            var note = seen.isEmpty ? "The user drew on the screen, but the screen could not be read." : "The user drew a bright blue mark on screen. Screen: \(seen)"
             if !ui.isEmpty { note += "\n\n\(ui)" }
             prefixParts.append(note)
         }

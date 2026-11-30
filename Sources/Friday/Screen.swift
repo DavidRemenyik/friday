@@ -63,10 +63,22 @@ enum Screen {
         }
     }
 
-    static func capture(maxWidth: Double = 1440, quality: Double = 0.6) async throws -> Data {
+    static func capture(maxWidth: Double = 1440, quality: Double = 0.6, displayID: CGDirectDisplayID? = nil) async throws -> Data {
         if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"], let picture = try? Data(contentsOf: URL(fileURLWithPath: file)) { return picture }
         guard hasPermission else { throw FridayError("Screen Recording is not granted") }
-        return try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality) } }
+        return try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality, displayID: displayID) } }
+    }
+
+    static func captureImage(maxWidth: Double = 1440, displayID: CGDirectDisplayID? = nil) async throws -> (image: CGImage, displayID: CGDirectDisplayID, frame: CGRect) {
+        if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"],
+           let picture = try? Data(contentsOf: URL(fileURLWithPath: file)),
+           let image = NSBitmapImageRep(data: picture)?.cgImage {
+            let target = displayID ?? shownDisplay()
+            let frame = displays().first(where: { $0.id == target })?.frame ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            return (image, target, frame)
+        }
+        guard hasPermission else { throw FridayError("Screen Recording is not granted") }
+        return try await queue.next { try await withDeadline(seconds: 6) { try await shotWithDisplay(maxWidth: maxWidth, cursor: true, displayID: displayID) } }
     }
 
     static func settle() async {
@@ -140,8 +152,17 @@ enum Screen {
         }
     }
 
+    static func display(at point: CGPoint) -> Display? {
+        var id: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        CGGetDisplaysWithPoint(point, 1, &id, &count)
+        let list = displays()
+        if count > 0, let matched = list.first(where: { $0.id == id }) { return matched }
+        return list.first { $0.frame.contains(point) } ?? list.first
+    }
+
     static func number(of point: CGPoint) -> Int? {
-        displays().first { $0.frame.contains(point) }?.number
+        display(at: point)?.number
     }
 
     static var shownNumber: Int {
@@ -184,16 +205,20 @@ enum Screen {
         return pointer
     }
 
-    private static func grab(maxWidth: Double, quality: Double) async throws -> Data {
-        let image = try await shot(maxWidth: maxWidth, cursor: true)
+    private static func grab(maxWidth: Double, quality: Double, displayID: CGDirectDisplayID? = nil) async throws -> Data {
+        let image = try await shot(maxWidth: maxWidth, cursor: true, displayID: displayID)
         guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
             throw FridayError("Could not encode the screen capture")
         }
         return jpeg
     }
 
-    private static func shot(maxWidth: Double, cursor: Bool) async throws -> CGImage {
-        let shown = shownDisplay()
+    private static func shot(maxWidth: Double, cursor: Bool, displayID: CGDirectDisplayID? = nil) async throws -> CGImage {
+        try await shotWithDisplay(maxWidth: maxWidth, cursor: cursor, displayID: displayID).image
+    }
+
+    private static func shotWithDisplay(maxWidth: Double, cursor: Bool, displayID: CGDirectDisplayID? = nil) async throws -> (image: CGImage, displayID: CGDirectDisplayID, frame: CGRect) {
+        let shown = displayID ?? shownDisplay()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == shown }) ?? content.displays.first else {
             throw FridayError("No display available for capture")
@@ -211,7 +236,7 @@ enum Screen {
         configuration.showsCursor = cursor
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         if shownDisplay() == display.displayID { Computer.shared.setCaptureFrame(display.frame) }
-        return image
+        return (image, display.displayID, display.frame)
     }
 
     @MainActor

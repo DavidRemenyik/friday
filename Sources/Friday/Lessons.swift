@@ -60,7 +60,10 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         guard let screen = Self.screenInView else { return ["error": "No screen to draw on."] }
         let canvas = InkEngine.canvas(for: screen, width: Self.grid)
         var picture = shot
-        if picture == nil { picture = try? await Screen.capture(maxWidth: 1280, quality: 0.7) }
+        if picture == nil, let captured = try? await Screen.captureImage(maxWidth: 1280) {
+            picture = Lasso.shared.markIfRecent(captured.image, displayID: captured.displayID, quality: 0.7)
+                ?? NSBitmapImageRep(cgImage: captured.image).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+        }
         guard let picture, let square = Self.square(picture, canvas) else { return ["error": "I can't see the screen right now."] }
         guard open(on: screen, speak: speak, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         var program = "", fed = 0, first = 0.0

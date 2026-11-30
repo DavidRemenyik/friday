@@ -14,6 +14,7 @@ protocol VoiceSession: AnyObject {
     func sendAudio(_ pcm: Data)
     func endAudioStream()
     func sendFrame(_ jpeg: Data)
+    func sendImage(_ jpeg: Data, note: String)
     func sendText(_ text: String)
     func sendContext(_ text: String)
     func sendToolResponses(_ responses: [JSON], screenshot: Data?)

@@ -41,6 +41,7 @@ final class Selftest {
         case "writer": passed = await Writer.selftest()
         case "lessons": passed = await Lessons.selftest()
         case "lasso": passed = Lasso.selftest(shot: arguments.dropFirst().first)
+        case "lasso-live": passed = await test.lassoLive(saveMarked: arguments.dropFirst().first)
         case "screen": passed = await Screen.selftest()
         case "memory": passed = await Memory.selftest()
         case "reminders": passed = await Proactive.selftest()
@@ -254,13 +255,14 @@ final class Selftest {
         return milliseconds > 0 && recorded?.user.lowercased().contains("fox") == true && reason == "you closed it"
     }
 
-    private func synthesize(_ text: String) -> Data? {
+    private func synthesize(_ text: String, voice: String? = nil) -> Data? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-speech-\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let spoken = folder.appendingPathComponent("q.aiff").path
         let converted = folder.appendingPathComponent("q.wav").path
-        _ = Computer.shared.shell("say -o '\(spoken)' '\(text)' && afconvert -f WAVE -d LEI16@16000 -c 1 '\(spoken)' '\(converted)'")
+        let voiceArg = voice.map { "-v '\($0)' " } ?? ""
+        _ = Computer.shared.shell("say \(voiceArg)-o '\(spoken)' '\(text)' && afconvert -f WAVE -d LEI16@16000 -c 1 '\(spoken)' '\(converted)'")
         guard let wave = FileManager.default.contents(atPath: converted), let marker = wave.range(of: Data("data".utf8)) else {
             print("could not synthesize speech: \(text)")
             return nil
@@ -613,6 +615,80 @@ final class Selftest {
         let extra = Double(plain(reply).count) / Double(max(1, lines.map(plain).joined().count)) - 1
         print("drawing lines: \(lines)\nshe said: \(reply.trimmingCharacters(in: .whitespaces))\nsaid as written: \(kept) of \(lines.count), words of her own: \(Int((extra * 100).rounded())) percent")
         return !lines.isEmpty && kept == lines.count && extra <= 0.25
+    }
+
+    private func lassoLive(saveMarked: String? = nil) async -> Bool {
+        guard let display = Screen.displays().first else {
+            print("lasso-live: no display")
+            return false
+        }
+        let cards: [(label: String, rect: CGRect, color: NSColor)] = [
+            ("MANGO 41", CGRect(x: 120, y: 120, width: 480, height: 220), NSColor(srgbRed: 0.96, green: 0.94, blue: 0.88, alpha: 1)),
+            ("COPPER 82", CGRect(x: 1320, y: 120, width: 480, height: 220), NSColor(srgbRed: 0.90, green: 0.94, blue: 0.98, alpha: 1)),
+            ("FALCON 19", CGRect(x: 120, y: 720, width: 480, height: 220), NSColor(srgbRed: 0.90, green: 0.97, blue: 0.92, alpha: 1)),
+            ("QUARTZ 73", CGRect(x: 1320, y: 720, width: 480, height: 220), NSColor(srgbRed: 0.96, green: 0.91, blue: 0.96, alpha: 1)),
+        ]
+        let fixture = NSImage(size: NSSize(width: 1920, height: 1080), flipped: true) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            for card in cards {
+                card.color.setFill()
+                let path = NSBezierPath(roundedRect: card.rect, xRadius: 20, yRadius: 20)
+                path.fill()
+                NSColor(white: 0.2, alpha: 0.35).setStroke()
+                path.lineWidth = 3
+                path.stroke()
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.boldSystemFont(ofSize: 54),
+                    .foregroundColor: NSColor.black,
+                ]
+                NSAttributedString(string: card.label, attributes: attrs).draw(at: NSPoint(x: card.rect.minX + 60, y: card.rect.minY + 76))
+            }
+            return true
+        }
+        guard let tiff = fixture.tiffRepresentation,
+              let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
+              let question = synthesize("What word and number did I draw under? Reply with only that word and number.", voice: "Daniel") else {
+            print("lasso-live: failed to build fixture or speech")
+            return false
+        }
+        let shotURL = FileManager.default.temporaryDirectory.appendingPathComponent("friday-lasso-live-\(getpid()).jpg")
+        try? jpeg.write(to: shotURL)
+        defer {
+            try? FileManager.default.removeItem(at: shotURL)
+            unsetenv("FRIDAY_SCREEN")
+            Lasso.shared.invisible = false
+            Lasso.shared.clear()
+        }
+        setenv("FRIDAY_SCREEN", shotURL.path, 1)
+        Lasso.shared.invisible = true
+
+        let frame = display.frame
+        let underline = (0...24).map { step -> CGPoint in
+            let t = Double(step) / 24.0
+            let x = frame.minX + (150.0 + t * 420.0) / 1920.0 * frame.width
+            let y = frame.minY + (905.0 + sin(t * .pi) * 14.0) / 1080.0 * frame.height
+            return CGPoint(x: x, y: y)
+        }
+        if let saveMarked, let marked = Lasso.mark(jpeg, path: underline, frame: frame, quality: 0.8) {
+            try? marked.write(to: URL(fileURLWithPath: saveMarked))
+        }
+        agent.talkKeyDown()
+        while agent.isActive, agent.session?.isReady != true { await feed(Data(count: 3200)) }
+        await feed(question + Data(count: 16000))
+        Lasso.shared.open(at: underline[0])
+        underline.dropFirst().forEach(Lasso.shared.add)
+        agent.talkKeyUp(held: true)
+        guard let reply = await exchange(30) else {
+            print("lasso-live: no reply after drawn stroke (push-to-talk)")
+            return false
+        }
+        let lower = reply.assistant.lowercased()
+        let right = lower.contains("falcon") && lower.contains("19")
+        let wrong = lower.contains("mango") || lower.contains("copper") || lower.contains("quartz")
+        print("lasso-live (ptt): reply=\"\(reply.assistant)\" right=\(right) wrong=\(wrong)")
+        agent.end()
+        return right && !wrong
     }
 
     private func askScreen() async -> Bool {
