@@ -58,6 +58,8 @@ struct HomePage: View {
                 }
             }
 
+            HomeCloudSection(navigate: navigate)
+
             DashboardSection {
                 HStack {
                     Text("Today")
@@ -800,29 +802,42 @@ struct CloudContextSection: View {
     @State private var created: String?
     @State private var creating = false
     @State private var problem: String?
+    @State private var confirmingEnable = false
+    @State private var confirmingDisable = false
     @AppStorage("relayAutomatic") private var relayAutomatic = false
 
     var body: some View {
-        DashboardSection("Cloud context") {
+        DashboardSection("Cloud Context") {
             HStack(spacing: FridayStyle.Space.md) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Share with your agents")
+                    Text("Share context with Friday Cloud")
+                        .font(.body.weight(.medium))
                     Text(cloud.statusText)
                         .font(.caption)
                         .foregroundStyle(cloud.failure == nil ? Color.secondary : FridayStyle.statusError)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Toggle("", isOn: Binding(get: { cloud.enabled }, set: { cloud.setEnabled($0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
+                Toggle("", isOn: Binding(
+                    get: { cloud.enabled },
+                    set: { want in
+                        if want {
+                            confirmingEnable = true
+                        } else {
+                            confirmingDisable = true
+                        }
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
             }
             if cloud.enabled {
                 DashboardDivider()
                 HStack(spacing: FridayStyle.Space.md) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Run tasks from your iPhone without asking")
-                        Text("Off: Friday shows each task here and waits for you to press Run.")
+                        Text("Run tasks from your iPhone automatically")
+                            .font(.body.weight(.medium))
+                        Text("On: runs phone tasks and screen control right away. Off: asks before running on this Mac.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -896,6 +911,17 @@ struct CloudContextSection: View {
         }
         .task(id: cloud.enabled) {
             if cloud.enabled { await cloud.loadAccess() }
+        }
+        .sheet(isPresented: $confirmingEnable) {
+            CloudContextConfirmSheet { cloud.setEnabled(true) }
+        }
+        .alert("Turn off Cloud Context?", isPresented: $confirmingDisable) {
+            Button("Cancel", role: .cancel) {}
+            Button("Turn Off & Erase", role: .destructive) {
+                cloud.setEnabled(false)
+            }
+        } message: {
+            Text("This deletes your encrypted cloud vault, stops iPhone sync, and revokes all agent tokens.")
         }
     }
 
@@ -982,9 +1008,11 @@ struct AccountPage: View {
                 }
             }
 
+            MobileAppSection()
+
             if account.isSignedIn && !account.waitlisted {
-                InvitesSection()
                 CloudContextSection()
+                InvitesSection()
             }
         }
     }

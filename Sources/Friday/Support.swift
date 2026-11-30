@@ -23,6 +23,7 @@ func decodeJSON(_ data: Data) -> JSON? {
 enum Config {
     static let defaultGatewayURL = "https://friday-gateway-620690384067.europe-west1.run.app"
     static let defaultContextURL = "https://context.friday.vastveit.dev"
+    static let defaultTestFlightURL = "https://testflight.apple.com/join/wg38agYN"
     static let defaultFirebaseAPIKey = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54"
 
     static var gatewayURL: URL? {
@@ -31,6 +32,10 @@ enum Config {
 
     static var contextURL: URL? {
         serviceURL("contextURL", plist: "FridayContextURL", fallback: defaultContextURL)
+    }
+
+    static var testFlightURL: URL? {
+        serviceURL("testFlightURL", plist: "FridayTestFlightURL", fallback: defaultTestFlightURL)
     }
 
     static var customGatewayURL: String {

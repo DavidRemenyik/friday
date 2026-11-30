@@ -97,6 +97,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     </dict></array>
     <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.europe-west1.run.app</string>
     <key>FridayContextURL</key><string>https://context.friday.vastveit.dev</string>
+    <key>FridayTestFlightURL</key><string>https://testflight.apple.com/join/wg38agYN</string>
     <key>FridayContextDigests</key><array>
 $CONTEXT_DIGESTS
     </array>
