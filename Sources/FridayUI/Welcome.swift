@@ -3,7 +3,8 @@ import Combine
 import FridayChat
 import SwiftUI
 
-public let practiceMessage = "Lunch tomorrow?"
+public let practiceMessage = "Hey! Still good to review the Q2 launch deck tomorrow? I’m free at 11 or 2:30 — let me know if you want me to loop in Sara too."
+public let practiceDraft = "cant make 11, 230 works. yeah add sara pls and send the deck first"
 
 @MainActor
 public final class LessonWindow {
@@ -66,7 +67,7 @@ struct LessonChat: View {
     private func instruction(_ id: String) -> String {
         switch id {
         case "tap": return "Click the message field, then tap right ⌥ once. I’ll write your reply to Alex."
-        case "twice": return "Double tap right ⌥ to open the edit bar, and tell me what to reply. I’ll use Alex’s message as context."
+        case "twice": return "Double tap right ⌥ to open the edit bar and tell me how to rewrite the draft (e.g. “warmer” or “shorter”)."
         case "dictate": return "Double tap right ⌥ to open the edit bar, then hold right ⌥ and say what to write."
         case "hold": return "Hold right ⌥ anywhere and say hello. That’s push to talk: I hear you only while you hold."
         case "wake": return "Now say “\(state.wakePhrase)” and just talk. That’s free talk, no key needed."
@@ -116,7 +117,11 @@ struct LessonChat: View {
         .frame(minWidth: 520, minHeight: 520)
         .background(Color(nsColor: .windowBackgroundColor))
         .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.12), value: items.map(\.id))
-        .onChange(of: current) { previous, _ in send(previous) }
+        .onAppear { if current == "twice", draft.isEmpty { draft = practiceDraft } }
+        .onChange(of: current) { previous, next in
+            send(previous)
+            if next == "twice" { draft = practiceDraft }
+        }
     }
 
     private var header: some View {

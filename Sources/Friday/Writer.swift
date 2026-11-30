@@ -148,7 +148,7 @@ private struct Clipboard {
         let practice = !fixture && t.pid == getpid()
         let reading = fixture || practice ? nil : await Task.detached { Capture.front() }.value
         try Task.checkCancellation()
-        let local = practice ? "Message from a friend: \(practiceMessage)" : reading.map { "\($0.app) · \($0.title)\n\($0.content)" } ?? ""
+        let local = practice ? "Message from Alex: \(practiceMessage)" : reading.map { "\($0.app) · \($0.title)\n\($0.content)" } ?? ""
         var image: Data?
         if t.paste, !fixture {
             do { image = try await Screen.capture() } catch { Log.write("writer: screen capture failed: \(error.localizedDescription)") }
