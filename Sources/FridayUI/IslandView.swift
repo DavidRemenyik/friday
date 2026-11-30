@@ -351,6 +351,8 @@ struct IslandRootView: View {
                         ),
                         lineWidth: 0.75
                     )
+                } else {
+                    contour.stroke(IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
                 }
             }
         }

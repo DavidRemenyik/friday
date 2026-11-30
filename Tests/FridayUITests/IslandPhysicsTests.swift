@@ -226,4 +226,30 @@ final class IslandPhysicsTests: XCTestCase {
         }
         XCTAssertEqual(landed?.edge, .notch)
     }
+
+    func testShakeCentroidAndSecondaryScreenHoopGeometry() {
+        let primary = makeScreen(id: "primary", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117))
+        let secondary = makeScreen(id: "secondary", frame: CGRect(x: 1728, y: 48, width: 1600, height: 1000))
+        let screens = [primary, secondary]
+
+        var tracker = DragTracker()
+        tracker.reset(at: CGPoint(x: 1820, y: 500), time: 1.0)
+        var shook = false
+        let pts: [CGFloat] = [1900, 1790, 1890, 1720]
+        for (i, x) in pts.enumerated() {
+            if tracker.record(CGPoint(x: x, y: 500), at: 1.0 + Double(i + 1) * 0.08) {
+                shook = true
+            }
+        }
+        XCTAssertTrue(shook)
+        let center = tracker.shakeCentroid(fallback: CGPoint(x: 1720, y: 500))
+        let resolved = BallPhysics.screenContaining(point: center, screens: screens)
+        XCTAssertEqual(resolved.screenID, "secondary")
+
+        let hoop = HoopGeometry.make(on: secondary, edge: .right)
+        XCTAssertEqual(hoop.screenID, "secondary")
+        XCTAssertTrue(secondary.screenFrame.contains(hoop.panelFrame))
+        XCTAssertGreaterThan(hoop.rimCenterX, secondary.screenFrame.minX)
+        XCTAssertLessThan(hoop.rimCenterX, secondary.screenFrame.maxX)
+    }
 }

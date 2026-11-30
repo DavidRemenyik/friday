@@ -316,6 +316,10 @@ private final class DropPanel: NSPanel {
     override var canBecomeKey: Bool { allowsKeyFocus }
     override var canBecomeMain: Bool { false }
 
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
     override func cancelOperation(_ sender: Any?) {
         onEscape?()
     }
@@ -1307,6 +1311,7 @@ public final class IslandController {
         let panelD: CGFloat = 68
         let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
         panel.setFrame(dragFrame, display: true)
+        updateVisibility()
         updateNotchTargetState(at: point)
     }
 
@@ -1331,6 +1336,7 @@ public final class IslandController {
         let panelD: CGFloat = 68
         let dragFrame = CGRect(x: round(point.x - panelD * 0.5), y: round(point.y - panelD * 0.5), width: panelD, height: panelD)
         panel.setFrame(dragFrame, display: true)
+        updateVisibility()
         updateNotchTargetState(at: point)
     }
 
@@ -1342,8 +1348,9 @@ public final class IslandController {
 
         let now = ProcessInfo.processInfo.systemUptime
         if dragTracker.record(point, at: now), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let screen = ScreenMetrics.screenContaining(point: point)
-            let side: DropEdge = point.x < screen.screenFrame.midX ? .right : .left
+            let center = dragTracker.shakeCentroid(fallback: point)
+            let screen = ScreenMetrics.screenContaining(point: center)
+            let side: DropEdge = center.x < screen.screenFrame.midX ? .right : .left
             if !hoop.isActive || hoop.geometry?.screenID != screen.screenID {
                 hoop.show(on: screen, edge: side)
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -1387,11 +1394,17 @@ public final class IslandController {
             Self.savePlacement(latched)
         }
         if hoop.isActive {
-            hoop.scheduleAutoDismiss(after: 8.0)
+            if hoop.geometry?.screenID != targetScreen.screenID {
+                hoop.hide(animated: true)
+            } else {
+                hoop.scheduleAutoDismiss(after: 2.2)
+            }
         }
 
         let orbRect = CGRect(x: round(point.x - 22), y: round(point.y - 22), width: 44, height: 44)
         panel.setFrame(orbRect, display: true)
+        panel.orderFrontRegardless()
+        updateVisibility()
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let targetFrame = computeFrame(layout: layout, placement: latched, screen: targetScreen)
         animatePanel(panel, to: targetFrame)
@@ -1424,6 +1437,7 @@ public final class IslandController {
         let panelD: CGFloat = 68
         panel.setFrame(CGRect(x: round(origin.x - panelD * 0.5), y: round(origin.y - panelD * 0.5), width: panelD, height: panelD), display: true)
         panel.orderFrontRegardless()
+        updateVisibility()
 
         var physics = BallPhysics(position: origin, velocity: velocity)
         var lastTick = ProcessInfo.processInfo.systemUptime
@@ -1499,8 +1513,10 @@ public final class IslandController {
             if !scored {
                 hoop.recordMiss()
             }
-            if allowAutoDismiss {
-                hoop.scheduleAutoDismiss(after: 8.0)
+            if hoop.geometry?.screenID != screen.screenID {
+                hoop.hide(animated: true)
+            } else if allowAutoDismiss {
+                hoop.scheduleAutoDismiss(after: 3.0)
             }
         }
 
@@ -1522,6 +1538,8 @@ public final class IslandController {
 
         let orbRect = CGRect(x: round(landingCenter.x - 22), y: round(landingCenter.y - 22), width: 44, height: 44)
         panel.setFrame(orbRect, display: true)
+        panel.orderFrontRegardless()
+        updateVisibility()
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let targetFrame = computeFrame(layout: layout, placement: placement, screen: screen)
         animatePanel(panel, to: targetFrame)

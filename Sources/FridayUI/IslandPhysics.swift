@@ -67,7 +67,7 @@ struct DragTracker {
     @discardableResult
     mutating func record(_ point: CGPoint, at time: TimeInterval) -> Bool {
         samples.append(Sample(point: point, time: time))
-        samples.removeAll { time - $0.time > 0.16 }
+        samples.removeAll { time - $0.time > 0.45 }
 
         let shookX = xShake.record(point.x, at: time, strokeMin: 30, window: 0.65)
         let shookY = yShake.record(point.y, at: time, strokeMin: 30, window: 0.65)
@@ -78,6 +78,12 @@ struct DragTracker {
             return true
         }
         return false
+    }
+
+    func shakeCentroid(fallback: CGPoint) -> CGPoint {
+        guard !samples.isEmpty else { return fallback }
+        let sum = samples.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.point.x, y: $0.y + $1.point.y) }
+        return CGPoint(x: sum.x / CGFloat(samples.count), y: sum.y / CGFloat(samples.count))
     }
 
     func releaseVelocity(at now: TimeInterval) -> CGVector {

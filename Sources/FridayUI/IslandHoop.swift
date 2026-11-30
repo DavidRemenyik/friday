@@ -16,9 +16,15 @@ final class HoopModel: ObservableObject {
     }
 }
 
+private final class HoopPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
 @MainActor
 final class HoopOverlay {
-    private var panel: NSPanel?
+    private var panel: HoopPanel?
     private var model: HoopModel?
     private var dismissTimer: Timer?
     private var orderOutTimer: Timer?
@@ -45,7 +51,7 @@ final class HoopOverlay {
 
         let geom = HoopGeometry.make(on: screen, edge: edge)
 
-        if let panel, let model {
+        if let panel, let model, model.geometry.screenID == geom.screenID {
             model.geometry = geom
             panel.setFrame(geom.panelFrame, display: true)
             panel.orderFrontRegardless()
@@ -57,14 +63,32 @@ final class HoopOverlay {
             return geom
         }
 
+        if let oldPanel = panel {
+            oldPanel.orderOut(nil)
+            self.panel = nil
+        }
+
         let model = HoopModel(geometry: geom)
         self.model = model
 
-        let panel = NSPanel(
-            contentRect: geom.panelFrame,
+        let targetNSScreen = NSScreen.screens.first { ScreenMetrics.identifier(for: $0) == screen.screenID }
+        let localRect: CGRect
+        if let targetNSScreen {
+            localRect = CGRect(
+                x: geom.panelFrame.minX - targetNSScreen.frame.minX,
+                y: geom.panelFrame.minY - targetNSScreen.frame.minY,
+                width: geom.panelFrame.width,
+                height: geom.panelFrame.height
+            )
+        } else {
+            localRect = geom.panelFrame
+        }
+        let panel = HoopPanel(
+            contentRect: localRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
-            defer: false
+            defer: false,
+            screen: targetNSScreen
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -79,6 +103,7 @@ final class HoopOverlay {
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
         panel.contentView = hosting
+        panel.setFrame(geom.panelFrame, display: true)
         panel.orderFrontRegardless()
         self.panel = panel
 
@@ -114,7 +139,7 @@ final class HoopOverlay {
         dismissTimer = nil
     }
 
-    func scheduleAutoDismiss(after delay: TimeInterval = 8.0) {
+    func scheduleAutoDismiss(after delay: TimeInterval = 3.0) {
         guard isActive else { return }
         dismissTimer?.invalidate()
         dismissTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in

@@ -13,8 +13,43 @@ enum Screen {
         return (assertions[kIOPMAssertionTypePreventUserIdleDisplaySleep]?.intValue ?? 0) > 0
     }
 
+    private static func displayKeptAwake(by app: NSRunningApplication) -> Bool {
+        var raw: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&raw) == kIOReturnSuccess,
+              let byPID = raw?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else {
+            return displayKeptAwake
+        }
+        let appPID = app.processIdentifier
+        let appBundle = app.bundleIdentifier
+        let appPath = app.bundleURL?.path
+        let isSafari = appBundle == "com.apple.Safari"
+
+        for (pidNum, list) in byPID {
+            let hasDisplaySleep = list.contains {
+                ($0[kIOPMAssertionTypeKey as String] as? String) == (kIOPMAssertionTypePreventUserIdleDisplaySleep as String)
+            }
+            guard hasDisplaySleep else { continue }
+            let pid = pidNum.int32Value
+            if pid == appPID { return true }
+            if let appBundle, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == appBundle {
+                return true
+            }
+            if let appPath {
+                var buf = [CChar](repeating: 0, count: 4096)
+                if proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 {
+                    let path = String(cString: buf)
+                    if path.hasPrefix(appPath) { return true }
+                    if isSafari && (path.contains("WebKit") || path.contains("Safari")) { return true }
+                }
+            }
+        }
+        return false
+    }
+
     static func fullScreenVideo(on screen: NSScreen) -> Bool {
-        guard displayKeptAwake, let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != getpid(),
+              displayKeptAwake(by: front),
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON]
         else { return false }
         let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY
