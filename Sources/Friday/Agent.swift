@@ -45,6 +45,7 @@ final class Agent {
     private var lastInputAt: Date?
     private var timedInputAt: Date?
     private var replying = false
+    private var playbackWaiters: [CheckedContinuation<Void, Never>] = []
     private var toolTime: TimeInterval = 0
     private let wake = WakeWord()
     private var recentAudio = Data()
@@ -157,6 +158,7 @@ final class Agent {
             if pushToTalk {
                 if replying {
                     audio.flush()
+                    resumePlaybackWaiters()
                     cutOff = true
                     state.phase = .listening
                 }
@@ -319,6 +321,7 @@ final class Agent {
         toolWork?.cancel()
         toolWork = nil
         audio.stop()
+        resumePlaybackWaiters()
         audioStarted = false
         session.close()
         self.session = nil
@@ -401,6 +404,7 @@ final class Agent {
             replying = false
             cutOff = false
             audio.flush()
+            resumePlaybackWaiters()
             if toolWork == nil { state.phase = .listening }
         case .turnComplete:
             replying = false
@@ -516,10 +520,32 @@ final class Agent {
     }
 
     private func playbackFinished() {
+        resumePlaybackWaiters()
         if endRequested {
             end(because: "Friday ended it (end_conversation)")
         } else if state.phase == .speaking || state.phase == .thinking {
             state.phase = .listening
+        }
+    }
+
+    private func resumePlaybackWaiters() {
+        let waiters = playbackWaiters
+        playbackWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    private func waitForPlayback() async {
+        guard !headless, audio.isPlaying else { return }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                guard audio.isPlaying, !Task.isCancelled else {
+                    continuation.resume()
+                    return
+                }
+                playbackWaiters.append(continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resumePlaybackWaiters() }
         }
     }
 
@@ -570,6 +596,7 @@ final class Agent {
             }
             let screenshot = showsScreen ? await self.capture(maxWidth: 1920, quality: 0.75) : nil
             if showsScreen, screenshot == nil { responses = Agent.withoutScreen(responses) }
+            if screenshot != nil { await self.waitForPlayback() }
             guard !Task.isCancelled else { return }
             self.lastActivityAt = Date()
             self.toolWork = nil
