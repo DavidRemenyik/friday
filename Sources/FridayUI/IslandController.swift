@@ -273,9 +273,7 @@ struct IslandSurfaceLayout: Equatable {
                 ? min(480, max(240, screen.visibleFrame.height * 0.64))
                 : min(480, max(240, screen.visibleFrame.height - dropH - 64))
             bubbleMaxH = maxCardH
-            let contentH: CGFloat = model.isPromptExpanded
-                ? min(maxCardH, max(160, model.measuredPromptHeight))
-                : min(140, max(68, model.measuredPromptHeight))
+            let contentH: CGFloat = min(maxCardH, max(160, model.measuredPromptHeight))
             let stackReserve: CGFloat = contentH + IslandTheme.Spacing.bubbleStackOffset + 24
             if isVerticalEdge {
                 panelW = bubbleColW + 38
@@ -425,6 +423,7 @@ public final class IslandController {
     private var screenObserver: NSObjectProtocol?
     private var globalMouseMonitor: Any?
     private var globalClickMonitor: Any?
+    private var localClickMonitor: Any?
     private var localMouseMonitor: Any?
     private var localKeyMonitor: Any?
     private var cancellables: Set<AnyCancellable> = []
@@ -432,7 +431,7 @@ public final class IslandController {
     private var hoverOpenTimer: Timer?
     private var hoverCloseTimer: Timer?
     private var promptHoverExpandTimer: Timer?
-    private var promptHoverCollapseTimer: Timer?
+    private var suppressPromptHoverUntilExit = false
     private var tooltipTimer: Timer?
     private var errorPeekTimer: Timer?
     private var canvasShrinkTimer: Timer?
@@ -558,12 +557,6 @@ public final class IslandController {
             onCloseCompose: { [weak self] in
                 self?.closeCompose()
             },
-            onPromptPreviewHover: { [weak self] hovering in
-                self?.handlePromptPreviewHover(hovering)
-            },
-            onPromptExpand: { [weak self] in
-                self?.expandPrompt(pinned: true)
-            },
             onPromptPin: { [weak self] in
                 self?.pinPromptForInput()
             },
@@ -688,7 +681,7 @@ public final class IslandController {
         model.isPointerOver = expanded
         model.isPromptExpanded = expanded
         model.isPromptPinned = expanded
-        model.measuredPromptHeight = expanded ? 320 : 84
+        model.measuredPromptHeight = expanded ? 320 : 180
         model.canvasMode = desiredRestCanvasMode()
         panel?.allowsKeyFocus = expanded
         relayout(animated: false)
@@ -873,7 +866,8 @@ public final class IslandController {
     private func desiredRestCanvasMode() -> DropCanvasMode {
         guard let state else { return .compact }
         if state.showsOnboarding { return .onboarding }
-        if !state.prompts.isEmpty { return .prompt }
+        if !state.prompts.isEmpty && model?.isPromptExpanded == true { return .prompt }
+        if !state.prompts.isEmpty { return .compact }
         if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nudge }
         return .compact
     }
@@ -885,8 +879,6 @@ public final class IslandController {
         hoverCloseTimer = nil
         promptHoverExpandTimer?.invalidate()
         promptHoverExpandTimer = nil
-        promptHoverCollapseTimer?.invalidate()
-        promptHoverCollapseTimer = nil
         tooltipTimer?.invalidate()
         tooltipTimer = nil
         canvasShrinkTimer?.invalidate()
@@ -904,29 +896,9 @@ public final class IslandController {
         }
     }
 
-    private func handlePromptPreviewHover(_ hovering: Bool) {
-        guard let model, let state, !state.prompts.isEmpty, !model.isComposing, !model.isHovered, !state.showsOnboarding else { return }
-        if hovering {
-            promptHoverCollapseTimer?.invalidate()
-            promptHoverCollapseTimer = nil
-            if !model.isPromptExpanded && promptHoverExpandTimer == nil {
-                promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        self?.expandPrompt(pinned: false)
-                    }
-                }
-            }
-        } else {
-            promptHoverExpandTimer?.invalidate()
-            promptHoverExpandTimer = nil
-        }
-    }
-
     private func expandPrompt(pinned: Bool) {
         promptHoverExpandTimer?.invalidate()
         promptHoverExpandTimer = nil
-        promptHoverCollapseTimer?.invalidate()
-        promptHoverCollapseTimer = nil
         guard let model, let state, !state.prompts.isEmpty, !model.isOrb, !state.showsOnboarding, !model.isComposing else { return }
         hoverOpenTimer?.invalidate()
         hoverOpenTimer = nil
@@ -960,8 +932,6 @@ public final class IslandController {
 
     private func pinPromptForInput() {
         guard let panel, let model, model.isPromptExpanded else { return }
-        promptHoverCollapseTimer?.invalidate()
-        promptHoverCollapseTimer = nil
         if !model.isPromptPinned {
             model.isPromptPinned = true
         }
@@ -976,8 +946,7 @@ public final class IslandController {
         guard let panel, let model, model.isPromptExpanded, !forcedPromptExpanded else { return }
         promptHoverExpandTimer?.invalidate()
         promptHoverExpandTimer = nil
-        promptHoverCollapseTimer?.invalidate()
-        promptHoverCollapseTimer = nil
+        suppressPromptHoverUntilExit = true
 
         model.isPromptPinned = false
         panel.allowsKeyFocus = false
@@ -986,7 +955,6 @@ public final class IslandController {
         withAnimation(reduceMotion ? IslandTheme.Motion.reducedMotion : IslandTheme.Motion.composeCloseSpring) {
             model.isPromptExpanded = false
         }
-        model.measuredPromptHeight = 84
         model.canvasMode = desiredRestCanvasMode()
         relayout(animated: false)
     }
@@ -1030,8 +998,7 @@ public final class IslandController {
                     if prompts.isEmpty {
                         self.promptHoverExpandTimer?.invalidate()
                         self.promptHoverExpandTimer = nil
-                        self.promptHoverCollapseTimer?.invalidate()
-                        self.promptHoverCollapseTimer = nil
+                        self.suppressPromptHoverUntilExit = false
                         self.forcedPromptExpanded = false
                         if model.isPromptExpanded || model.isPromptPinned {
                             model.isPromptExpanded = false
@@ -1110,6 +1077,10 @@ public final class IslandController {
             Task { @MainActor [weak self] in
                 self?.handleGlobalClick()
             }
+        }
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            self?.handleGlobalClick()
+            return event
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
             self?.handlePointerMoved()
@@ -1404,18 +1375,6 @@ public final class IslandController {
                 model.isPointerOver = insidePanel
                 updateVisibility()
             }
-            if !model.isPromptPinned && !forcedPromptExpanded {
-                if insidePanel {
-                    promptHoverCollapseTimer?.invalidate()
-                    promptHoverCollapseTimer = nil
-                } else if promptHoverCollapseTimer == nil {
-                    promptHoverCollapseTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
-                        Task { @MainActor [weak self] in
-                            self?.collapsePrompt()
-                        }
-                    }
-                }
-            }
             return
         }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
@@ -1431,7 +1390,15 @@ public final class IslandController {
         if inside {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
-            if !model.isHovered && hoverOpenTimer == nil {
+            if !state.prompts.isEmpty && !model.isHovered {
+                if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
+                    promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
+                        Task { @MainActor [weak self] in
+                            self?.expandPrompt(pinned: false)
+                        }
+                    }
+                }
+            } else if !model.isHovered && hoverOpenTimer == nil {
                 hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.hoverOpenDelay, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         self?.openHover()
@@ -1439,6 +1406,9 @@ public final class IslandController {
                 }
             }
         } else {
+            suppressPromptHoverUntilExit = false
+            promptHoverExpandTimer?.invalidate()
+            promptHoverExpandTimer = nil
             hoverOpenTimer?.invalidate()
             hoverOpenTimer = nil
             if model.isHovered && hoverCloseTimer == nil {

@@ -58,8 +58,6 @@ struct IslandRootView: View {
     let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
-    let onPromptPreviewHover: (Bool) -> Void
-    let onPromptExpand: () -> Void
     let onPromptPin: () -> Void
     let onPromptCollapse: () -> Void
     let onPromptSelectIndex: (Int) -> Void
@@ -101,7 +99,7 @@ struct IslandRootView: View {
     }
 
     private var showsPromptOverlay: Bool {
-        activePrompt != nil && model.canvasMode == .prompt && !model.isComposing && !model.isHovered && !state.showsOnboarding && !model.isOrb
+        activePrompt != nil && model.isPromptExpanded && model.canvasMode == .prompt && !model.isComposing && !model.isHovered && !state.showsOnboarding && !model.isOrb
     }
 
     private var trimmedError: String {
@@ -571,48 +569,27 @@ struct IslandRootView: View {
         return VStack(alignment: horizontalAlignment, spacing: 0) {
             if layout.stackUp { Spacer(minLength: 0) }
 
-            Group {
-                if model.isPromptExpanded {
-                    IslandPromptCardView(
-                        item: prompt,
-                        totalCount: state.prompts.count,
-                        currentIndex: activePromptIndex,
-                        columnWidth: layout.bubbleColumnWidth,
-                        maxHeight: layout.bubbleMaxHeight,
-                        stackUp: layout.stackUp,
-                        glassStyle: effectiveGlassStyle,
-                        glassClarity: glassClarity,
-                        reduceMotion: reduceMotion,
-                        onSelectIndex: onPromptSelectIndex,
-                        onCollapse: onPromptCollapse,
-                        onDismiss: {
-                            state.dismissPrompt(prompt.id)
-                        },
-                        onFocusInput: onPromptPin,
-                        onSubmit: { submission in
-                            state.submitPrompt(submission)
-                        }
-                    )
-                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
-                } else {
-                    IslandPromptPreviewBubble(
-                        item: prompt,
-                        totalCount: state.prompts.count,
-                        currentIndex: activePromptIndex,
-                        columnWidth: layout.bubbleColumnWidth,
-                        stackUp: layout.stackUp,
-                        glassStyle: effectiveGlassStyle,
-                        glassClarity: glassClarity,
-                        reduceMotion: reduceMotion,
-                        onHoverChanged: onPromptPreviewHover,
-                        onExpand: onPromptExpand,
-                        onDismiss: {
-                            state.dismissPrompt(prompt.id)
-                        }
-                    )
-                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
+            IslandPromptCardView(
+                item: prompt,
+                totalCount: state.prompts.count,
+                currentIndex: activePromptIndex,
+                columnWidth: layout.bubbleColumnWidth,
+                maxHeight: layout.bubbleMaxHeight,
+                stackUp: layout.stackUp,
+                glassStyle: effectiveGlassStyle,
+                glassClarity: glassClarity,
+                reduceMotion: reduceMotion,
+                onSelectIndex: onPromptSelectIndex,
+                onCollapse: onPromptCollapse,
+                onDismiss: {
+                    state.dismissPrompt(prompt.id)
+                },
+                onFocusInput: onPromptPin,
+                onSubmit: { submission in
+                    state.submitPrompt(submission)
                 }
-            }
+            )
+            .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96, anchor: layout.stackUp ? .bottom : .top)))
             .background(
                 GeometryReader { geo in
                     Color.clear.preference(key: PromptHeightKey.self, value: geo.size.height)
