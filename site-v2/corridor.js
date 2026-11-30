@@ -1,15 +1,23 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { GLTFLoader } from "./vendor/gltf-loader.min.js";
 import { RoomEnvironment } from "./vendor/room-environment.min.js";
-import { buildMultiPrimitiveInstancer, makeAisleFloorTexture } from "./corridor-instancer.js";
+import { HALL_Z_END, HALL_Z_START, buildFactoryConveyorSystem } from "./corridor-conveyor.js";
+import { buildMultiPrimitiveInstancer } from "./corridor-instancer.js";
 import { createCorridorScreens } from "./corridor-screens.js";
 
-const ROWS = 18;
+const ROWS = 28;
 const STATION_COUNT = ROWS * 2;
-const FLOOR_Y = -5.22;
+const BAY_COUNT = 34;
+const BAY_SPACING = 3.00;
+const BAY_Z_START = 11.1;
+const ROW_Z_START = 10.5;
+const ROW_SPACING = 3.00;
+const RACK_ROWS = 14;
+const RACK_COUNT = RACK_ROWS * 2;
+const FLOOR_Y = -3.20;
 
-const LAYOUT_DESKTOP = { zStart: 12.2, spacing: 6.85, x: 4.38, y: -1.04, scale: 2.32, pitch: 0.30, yaw: 0.58, archScale: 1.82, archY: -1.95 };
-const LAYOUT_PORTRAIT = { zStart: 12.2, spacing: 5.65, x: 2.08, y: -1.98, scale: 1.45, pitch: 0.18, yaw: 0.56, archScale: 1.38, archY: -2.25 };
+const LAYOUT_DESKTOP = { x: 3.12, scale: 1.0, outwardYaw: 0.19, rackX: 6.22, rackScale: 1.0, bayScaleX: 1.0, bayScaleY: 1.0 };
+const LAYOUT_PORTRAIT = { x: 1.98, scale: 0.64, outwardYaw: 0.15, rackX: 4.18, rackScale: 0.68, bayScaleX: 0.66, bayScaleY: 0.80 };
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -17,8 +25,6 @@ export function buildCorridorSection(renderer, disposables, onReady) {
   const group = new THREE.Group();
   group.position.set(0, 0, -56);
 
-  const maxLen = ROWS * LAYOUT_DESKTOP.spacing + 26;
-  const centerZ = LAYOUT_DESKTOP.zStart - (ROWS * LAYOUT_DESKTOP.spacing) * 0.5 + 2;
   const pmrem = new THREE.PMREMGenerator(renderer);
   const roomScene = new RoomEnvironment();
   const envRT = pmrem.fromScene(roomScene, 0.04);
@@ -30,42 +36,25 @@ export function buildCorridorSection(renderer, disposables, onReady) {
   });
   disposables.push(envRT);
 
-  const floorTex = makeAisleFloorTexture();
-  const floorGeo = new THREE.PlaneGeometry(36, maxLen);
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, color: 0x0b0f17, roughness: 0.90, metalness: 0.05, envMap, envMapIntensity: 0.10 });
-  const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.rotation.x = -Math.PI * 0.5;
-  floor.position.set(0, FLOOR_Y, centerZ);
-  group.add(floor);
+  const conveyor = buildFactoryConveyorSystem({ group, floorY: FLOOR_Y, envMap, disposables });
 
-  const railGeo = new THREE.BoxGeometry(0.07, 0.035, maxLen);
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x6c7c90, metalness: 0.60, roughness: 0.48, envMap, envMapIntensity: 0.30 });
-  const mintGeo = new THREE.BoxGeometry(0.022, 0.022, maxLen);
-  const mintMat = new THREE.MeshBasicMaterial({ color: 0x52cc70 });
-  for (const sx of [-1.24, 1.24]) {
-    const rail = new THREE.Mesh(railGeo, railMat);
-    rail.position.set(sx, FLOOR_Y + 0.02, centerZ);
-    const strip = new THREE.Mesh(mintGeo, mintMat);
-    strip.position.set(sx * 0.9, FLOOR_Y + 0.018, centerZ);
-    group.add(rail, strip);
-  }
-  disposables.push(floorTex, floorGeo, floorMat, railGeo, railMat, mintGeo, mintMat);
-
-  const hemi = new THREE.HemisphereLight(0xf2f7ff, 0x1a2436, 1.35);
-  const keyWarm = new THREE.DirectionalLight(0xfff8f0, 1.65);
-  keyWarm.position.set(-3.5, 11.0, 9.0);
-  const rimCool = new THREE.DirectionalLight(0xc4deff, 1.35);
-  rimCool.position.set(4.0, 10.0, -6.0);
-  const bankLeft = new THREE.PointLight(0xffffff, 24, 24, 1.15);
-  const bankRight = new THREE.PointLight(0xffffff, 24, 24, 1.15);
-  const aheadLeft = new THREE.PointLight(0xdceeff, 15, 28, 1.2);
-  const aheadRight = new THREE.PointLight(0xdceeff, 15, 28, 1.2);
-  group.add(hemi, keyWarm, rimCool, bankLeft, bankRight, aheadLeft, aheadRight);
+  const hemi = new THREE.HemisphereLight(0xeaf2ff, 0x182232, 0.92);
+  const keyWarm = new THREE.DirectionalLight(0xfff6ec, 1.12);
+  keyWarm.position.set(-4.0, 12.0, 10.0);
+  const rimCool = new THREE.DirectionalLight(0xb4d8ff, 0.92);
+  rimCool.position.set(4.5, 11.0, -8.0);
+  const bayLights = [
+    new THREE.PointLight(0xf4f8ff, 9.5, 24, 1.25),
+    new THREE.PointLight(0xf4f8ff, 9.5, 24, 1.25),
+    new THREE.PointLight(0xd4e8ff, 8.0, 28, 1.25),
+    new THREE.PointLight(0xd4e8ff, 8.0, 28, 1.25),
+    new THREE.PointLight(0xb8dcff, 7.5, 32, 1.25),
+    new THREE.PointLight(0x6be8b4, 5.5, 20, 1.35),
+  ];
+  group.add(hemi, keyWarm, rimCool, ...bayLights);
 
   const screenBank = createCorridorScreens(disposables);
   const rigRoot = new THREE.Group();
-  rigRoot.visible = false;
-  group.add(rigRoot);
 
   let meta = { loopSeconds: 6.0, clips: null };
   const stations = [];
@@ -75,19 +64,34 @@ export function buildCorridorSection(renderer, disposables, onReady) {
     if (!loaded || !staticInst) return;
     lastPortrait = isPortrait;
     const cfg = isPortrait ? LAYOUT_PORTRAIT : LAYOUT_DESKTOP;
-    const archDummy = new THREE.Object3D();
-    for (let r = 0; r < ROWS; r++) {
-      archDummy.position.set(0, cfg.archY, cfg.zStart - r * cfg.spacing);
-      archDummy.scale.setScalar(cfg.archScale);
-      archDummy.updateMatrix();
-      staticInst.arch.setAt(r, archDummy.matrix);
+    const dummy = new THREE.Object3D();
+
+    for (let b = 0; b < BAY_COUNT; b++) {
+      dummy.position.set(0, FLOOR_Y, BAY_Z_START - b * BAY_SPACING);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(cfg.bayScaleX, cfg.bayScaleY, 1.0);
+      dummy.updateMatrix();
+      staticInst.gantry.setAt(b, dummy.matrix);
     }
-    staticInst.arch.commit();
+    staticInst.gantry.commit();
+
+    let rk = 0;
+    for (let r = 0; r < RACK_ROWS; r++) {
+      const z = ROW_Z_START - 1.5 - r * (ROW_SPACING * 2);
+      for (const side of [-1, 1]) {
+        dummy.position.set(side * cfg.rackX, FLOOR_Y, z);
+        dummy.rotation.set(0, -side * Math.PI * 0.5, 0);
+        dummy.scale.setScalar(cfg.rackScale);
+        dummy.updateMatrix();
+        staticInst.rack.setAt(rk++, dummy.matrix);
+      }
+    }
+    staticInst.rack.commit();
 
     for (let i = 0; i < stations.length; i++) {
       const st = stations[i];
-      st.anchor.position.set(st.side * cfg.x, cfg.y, cfg.zStart - st.row * cfg.spacing);
-      st.anchor.rotation.set(cfg.pitch, -st.side * cfg.yaw, 0);
+      st.anchor.position.set(st.side * cfg.x, FLOOR_Y, ROW_Z_START - st.row * ROW_SPACING);
+      st.anchor.rotation.set(0, st.side * cfg.outwardYaw, 0);
       st.anchor.scale.setScalar(cfg.scale);
       st.anchor.updateMatrixWorld(true);
       staticInst.desk.setAt(st.index, st.anchor.matrixWorld);
@@ -110,34 +114,38 @@ export function buildCorridorSection(renderer, disposables, onReady) {
         if (obj.isMesh) disposables.push(obj.geometry, obj.material);
       });
 
-      const matteDesk = (m) => {
+      const tuneDesk = (m) => {
         if (m.name === "FridayMintLED") return;
         const isTrim = m.name === "StudioDeskTrim";
-        m.color.setHex(isTrim ? 0x3b4859 : 0x0b0f16);
-        m.metalness = isTrim ? 0.50 : 0.06;
-        m.roughness = isTrim ? 0.44 : 0.92;
-        m.envMapIntensity = 0.12;
+        m.color.setHex(isTrim ? 0x323f50 : 0x0d121a);
+        m.metalness = isTrim ? 0.42 : 0.10;
+        m.roughness = isTrim ? 0.52 : 0.90;
+        m.envMapIntensity = 0.08;
       };
-      const darkenBaseFoot = (m) => {
-        if (m.name === "BrushedTitanium") {
-          m.color.setHex(0x0b0f16);
-          m.metalness = 0.08;
-          m.roughness = 0.92;
-          m.envMapIntensity = 0.08;
-        }
-      };
-
-      const tuneMacDeck = (m) => {
-        if (m.name === "TrackpadGlass") {
-          m.color.setHex(0x526173);
-          m.metalness = 0.25;
+      const tuneMac = (m) => {
+        if (m.name === "AnodizedSilver") {
+          m.color.setHex(0x8a97a8);
           m.roughness = 0.42;
+          m.envMapIntensity = 0.36;
         }
       };
       const mkInst = (name, n, hook) => buildMultiPrimitiveInstancer(byName.get(name), n, envMap, group, disposables, hook);
-      staticInst = { desk: mkInst("StationDesk", STATION_COUNT, matteDesk), mac: mkInst("MacBookAir", STATION_COUNT, tuneMacDeck), arch: mkInst("CorridorArch", ROWS) };
+      staticInst = {
+        desk: mkInst("StationDesk", STATION_COUNT, tuneDesk),
+        mac: mkInst("MacBookAir", STATION_COUNT, tuneMac),
+        gantry: mkInst("CorridorGantryBay", BAY_COUNT),
+        rack: mkInst("TelemetryRack", RACK_COUNT),
+      };
+      conveyor.bindModels(mkInst);
+      const tunePlinth = (m) => {
+        if (m.name === "BrushedTitanium") {
+          m.color.setHex(0x3a4656);
+          m.roughness = 0.50;
+          m.envMapIntensity = 0.28;
+        }
+      };
       linkInstancers = {
-        base: mkInst("ArmLink0_Base", STATION_COUNT, darkenBaseFoot),
+        base: mkInst("ArmLink0_Base", STATION_COUNT, tunePlinth),
         turret: mkInst("ArmLink1_Turret", STATION_COUNT),
         upper: mkInst("ArmLink2_Upper", STATION_COUNT),
         forearm: mkInst("ArmLink3_Forearm", STATION_COUNT),
@@ -195,16 +203,18 @@ export function buildCorridorSection(renderer, disposables, onReady) {
     const isPortrait = aspect < 0.85;
     if (loaded && isPortrait !== lastPortrait) applyStationLayout(isPortrait);
 
-    const cfg = isPortrait ? LAYOUT_PORTRAIT : LAYOUT_DESKTOP;
-    const lz = clamp(camLocalZ - 6.5, cfg.zStart - ROWS * cfg.spacing + 12, cfg.zStart - 2);
-    bankLeft.position.set(-3.6, 2.5, lz + 1.8);
-    bankRight.position.set(3.6, 2.5, lz + 1.8);
-    aheadLeft.position.set(-3.4, 2.2, lz - 12);
-    aheadRight.position.set(3.4, 2.2, lz - 12);
+    const lz = clamp(camLocalZ - 6.0, HALL_Z_END + 10, HALL_Z_START - 2);
+    bayLights[0].position.set(-3.8, 3.0, lz + 2.0);
+    bayLights[1].position.set(3.8, 3.0, lz + 2.0);
+    bayLights[2].position.set(-3.8, 2.8, lz - 13.0);
+    bayLights[3].position.set(3.8, 2.8, lz - 13.0);
+    bayLights[4].position.set(0.0, 3.2, lz - 28.0);
+    bayLights[5].position.set(0.0, -1.5, lz - 6.0);
     if (!loaded || !linkInstancers) return;
 
     const loopDur = meta.loopSeconds || 6.0;
     const animClock = isReduced ? 0.55 : t;
+    conveyor.update(animClock);
     screenBank.update(animClock, loopDur, meta.clips, isReduced);
 
     for (let i = 0; i < stations.length; i++) {

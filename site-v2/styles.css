@@ -96,6 +96,7 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
   mix-blend-mode: difference;
 }
 [data-ready] .header { opacity: 1; }
+[data-scene="about"] .header { mix-blend-mode: normal; text-shadow: var(--legible); }
 .header > * { pointer-events: auto; }
 .logo { font-weight: 900; font-size: 1rem; line-height: .72; padding: .35rem 0; white-space: nowrap; }
 .header-right { display: flex; gap: 1.6rem; align-items: center; font-size: .875rem; font-weight: 700; line-height: .72; }
@@ -173,6 +174,7 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
 @media (hover: hover) { .work button:hover { opacity: 1; } }
 
 .story { left: var(--edge); bottom: 6.9rem; display: flex; gap: 1.6rem; max-width: 27rem; text-shadow: var(--legible); }
+.story::before { content: ""; position: absolute; inset: -2.4rem -4.2rem -2.6rem -2.8rem; z-index: -1; background: radial-gradient(closest-side, rgb(4 6 12 / .90) 0%, rgb(4 6 12 / .66) 64%, transparent 100%); pointer-events: none; }
 [data-scene="about"] .story[data-block="0"], [data-scene="who"] .story[data-block="1"] { opacity: 1; visibility: visible; transition-duration: .5s; }
 .story-rail { position: relative; width: .35rem; border-left: 1px dashed var(--ink); margin: .5rem 0 .2rem .15rem; }
 .story-rail::before, .story-rail::after { content: ""; position: absolute; left: -.22rem; border: .2rem solid transparent; }
@@ -292,7 +294,8 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
   .work { top: auto; bottom: 0; transform: none; padding: 1rem var(--edge) 1.2rem; background: rgb(255 255 255 / .9); }
   .work h2 { font-size: 1.6rem; }
   .work button { font-size: 1rem; min-height: 2.95rem; }
-  .story { left: 0; right: 0; bottom: 0; gap: 1rem; padding: 4rem var(--edge) 2rem; background: linear-gradient(transparent, rgb(0 0 0 / .78) 35%); }
+  .story { left: 0; right: 0; bottom: 0; gap: 1rem; padding: 4rem var(--edge) 2rem; background: linear-gradient(transparent, rgb(4 6 12 / .84) 28%, rgb(4 6 12 / .94)); }
+  .story::before { display: none; }
   .last-cta { min-width: 0; width: calc(100% - 3rem); padding: 1.2rem .5rem; }
   .last-cta strong { font-size: 2rem; }
   .last .links { top: calc(50% + 8.5rem); }

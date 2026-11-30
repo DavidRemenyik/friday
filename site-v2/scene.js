@@ -1419,6 +1419,7 @@ function buildPostPass(disposables) {
       uPageDim: { value: 0 },
       uOpenDip: { value: 0 },
       uFish: { value: 0 },
+      uCorridorCalm: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1438,6 +1439,7 @@ function buildPostPass(disposables) {
       uniform float uPageDim;
       uniform float uOpenDip;
       uniform float uFish;
+      uniform float uCorridorCalm;
       varying vec2 vUv;
 
       float hash12(vec2 p) {
@@ -1475,7 +1477,7 @@ function buildPostPass(disposables) {
         float t = uTime * anim;
 
         float bandCenter = 0.075 + 0.022 * sin(t * 0.68);
-        float bandEnv = exp(-pow((uv.y - bandCenter) / 0.032, 2.0)) * anim;
+        float bandEnv = exp(-pow((uv.y - bandCenter) / 0.032, 2.0)) * anim * (1.0 - uCorridorCalm * 0.82);
         float fineWave = sin(uv.y * 210.0 + t * 22.0) * 0.0065
                        + sin(uv.y * 480.0 - t * 38.0) * 0.0032;
         float bandJitter = (hash12(vec2(floor(uv.y * 340.0), floor(t * 24.0))) - 0.5) * 0.020;
@@ -1806,7 +1808,7 @@ export function mountScene(canvas, options = {}) {
 
     intro.group.visible = p < 0.22;
     work.group.visible = p > 0.05 && p < 0.39;
-    corridor.group.visible = p > 0.28 && p < 0.72;
+    corridor.group.visible = p > 0.27 && p < 0.74;
     canyon.group.visible = p > 0.54;
 
     if (work.group.visible) {
@@ -1863,7 +1865,7 @@ export function mountScene(canvas, options = {}) {
       lightScene = 1 - k;
       fogDensity = lerp(0.002, 0.0165, k);
     } else if (p <= 0.75) {
-      const k = smoothstep(0.54, 0.70, p);
+      const k = smoothstep(0.62, 0.74, p);
       bgColor.copy(cCorridor).lerp(cCanyonBlue, k);
       fogDensity = lerp(0.0165, 0.016, k);
     } else {
@@ -1888,6 +1890,7 @@ export function mountScene(canvas, options = {}) {
     post.postMat.uniforms.uLightScene.value = lightScene * (1 - openBlend);
     post.postMat.uniforms.uTransitionBoost.value = transBoost * (1 - openBlend);
     post.postMat.uniforms.uFish.value = (isPortrait ? 0.2 : 0.1) * (1 - lastFill) * (1 - openBlend);
+    post.postMat.uniforms.uCorridorCalm.value = smoothstep(0.32, 0.40, p) * (1 - smoothstep(0.64, 0.72, p)) * (1 - openBlend);
 
     if (!reducedMotion) {
       camera.updateMatrixWorld();
