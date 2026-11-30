@@ -14,7 +14,7 @@ final class Agent {
 
     var observer: (Notice) -> Void = { _ in }
     let state = AppState.shared
-    private(set) var session: LiveSession?
+    private(set) var session: (any VoiceSession)?
     private(set) var audioBytesReceived = 0
     private(set) var framesSent = 0
     private(set) var webSearchQueries: [String] = []
@@ -259,7 +259,11 @@ final class Agent {
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
         }
-        let session = LiveSession(instruction: Persona.instruction() + field + recalled, declarations: Tools.declarations(live: true))
+        let instruction = Persona.instruction() + field + recalled
+        let declarations = Tools.declarations(live: true)
+        let session: any VoiceSession = Provider.shared.usesLocal
+            ? LocalSession(instruction: instruction, declarations: declarations)
+            : LiveSession(instruction: instruction, declarations: declarations)
         session.holdsTurns = { [weak self] in
             guard let self else { return false }
             return self.pushToTalk || (self.keyHeld && !self.activeAtPress)
@@ -390,7 +394,7 @@ final class Agent {
             heard += text
             lastActivityAt = Date()
             state.caption = String(heard.suffix(120))
-            if toolWork == nil { state.phase = .listening }
+            if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
             said += text
             if drawNarration.speaking { drawNarration.spoke = true }
@@ -459,6 +463,7 @@ final class Agent {
     }
 
     private func sendScreen() {
+        guard session?.wantsAutomaticFrames != false else { return }
         sharp = false
         frames?.cancel()
         frames = Task { [weak self] in
@@ -502,6 +507,9 @@ final class Agent {
         timedInputAt = input
         let total = Int(Date().timeIntervalSince(input) * 1000)
         Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(Int(toolTime * 1000)) ms of that in tools)")
+        if !Provider.shared.usesLocal {
+            LatencyTracker.shared.record(.init(mode: "cloud", model: Provider.shared.liveModelName, totalMs: total, phases: [.init(kind: .cloud, startMs: 0, durationMs: total)]))
+        }
         toolTime = 0
         observer(.firstSound(milliseconds: total))
     }
@@ -619,9 +627,12 @@ final class Agent {
 
     private func drawAloud(id: String, request: String) {
         let began = Date()
+        let deferred = session?.supportsDeferredToolReply ?? true
         drawNarration = (id, false, false)
-        let started: JSON = ["id": id, "name": "draw", "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
-        session?.sendToolResponses([started])
+        if deferred {
+            let started: JSON = ["id": id, "name": "draw", "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
+            session?.sendToolResponses([started])
+        }
         Task { [weak self] in
             let drawn = Tools.finished(await Lessons.shared.draw(request: request, speak: false))
             guard let self, self.drawNarration.call == id else { return }
@@ -631,19 +642,23 @@ final class Agent {
             if failed {
                 self.drawNarration = ("", false, false)
                 let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": drawn]
-                self.session?.sendToolResponses([reply])
+                self.session?.sendToolResponses([reply], screenshot: nil)
                 return
             }
             let script = ((drawn["lines"] as? [String]) ?? []).joined(separator: " ")
             guard !script.isEmpty else {
                 self.drawNarration = ("", false, false)
+                if !deferred {
+                    let reply: JSON = ["id": id, "name": "draw", "response": ["status": "ok"] as JSON]
+                    self.session?.sendToolResponses([reply], screenshot: nil)
+                }
                 return
             }
             self.drawNarration.speaking = true
             self.drawNarration.spoke = false
             Log.write("draw: script to Live: \(script)")
             let reply: JSON = ["id": id, "name": "draw", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "The drawing is on screen now. Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
-            self.session?.sendToolResponses([reply])
+            self.session?.sendToolResponses([reply], screenshot: nil)
         }
     }
 

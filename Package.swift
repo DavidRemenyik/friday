@@ -5,7 +5,7 @@ let package = Package(
     name: "Friday",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4", traits: []),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4", traits: ["TTS"]),
         .package(path: "FridayChat"),
     ],
     targets: [

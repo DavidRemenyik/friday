@@ -43,6 +43,11 @@ final class TakeOver {
 
     func offer(_ wanted: String) -> JSON {
         guard !driving else { return ["error": "You are already driving."] }
+        guard Provider.shared.canUseComputerUse else {
+            return ["error": Provider.shared.usesLocal
+                ? "Screen control take-over is not available in local mode."
+                : "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
+        }
         let text = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return ["error": "Say what you would do in the goal."] }
         goal = text
@@ -142,7 +147,9 @@ final class TakeOver {
             state.phase = phaseBefore
         }
         guard Provider.shared.canUseComputerUse else {
-            return ["error": "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
+            return ["error": Provider.shared.usesLocal
+                ? "Screen control take-over is not available in local mode."
+                : "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
         }
         guard var shot = await desk.capture(1440, 0.7) else { return ["error": "I can't see the screen right now."] }
         var contents: [JSON] = [["role": "user", "parts": [["text": "Goal: \(goal)"], Self.image(shot)]]]

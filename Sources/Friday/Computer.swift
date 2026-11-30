@@ -37,6 +37,46 @@ final class Computer: @unchecked Sendable {
         return ["ok": true]
     }
 
+    func uiSummary(limit: Int = 35) -> String {
+        guard Computer.isTrusted, let app = focusedApp(), let window = windows(of: app).first else { return "" }
+        lock.lock()
+        let frame = captureFrame
+        lock.unlock()
+        guard frame.width > 0, frame.height > 0 else { return "" }
+        let wantedRoles: Set<String> = [
+            "AXButton", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox",
+            "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXLink", "AXTab", "AXRow",
+        ]
+        var lines: [String] = []
+        var queue: [AXUIElement] = [window]
+        var visited = 0
+        while !queue.isEmpty, visited < 450, lines.count < limit {
+            let node = queue.removeFirst()
+            visited += 1
+            if let role = attribute(node, kAXRoleAttribute) as? String, wantedRoles.contains(role),
+               let pt = center(of: node) {
+                let nx = Int(((pt.x - frame.minX) / frame.width * 1000).rounded())
+                let ny = Int(((pt.y - frame.minY) / frame.height * 1000).rounded())
+                if nx >= 0, nx <= 1000, ny >= 0, ny <= 1000 {
+                    let title = (attribute(node, kAXTitleAttribute) as? String) ?? ""
+                    let desc = (attribute(node, kAXDescriptionAttribute) as? String) ?? ""
+                    let placeholder = (attribute(node, "AXPlaceholderValue") as? String) ?? ""
+                    let text = Computer.label(title: title, description: desc.isEmpty ? placeholder : desc)
+                    if !text.isEmpty {
+                        let shortRole = role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
+                        lines.append("- \(shortRole) \"\(String(text.prefix(50)))\" at (\(nx), \(ny))")
+                    }
+                }
+            }
+            if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+                queue.append(contentsOf: children.prefix(80))
+            }
+        }
+        guard !lines.isEmpty else { return "" }
+        let appName = app.localizedName ?? "front app"
+        return "Interactive UI in \(appName) (0-1000 coords for click):\n" + lines.joined(separator: "\n")
+    }
+
     private func runningApp(named wanted: String) -> NSRunningApplication? {
         let matches = { (candidate: String?) in candidate?.localizedCaseInsensitiveContains(wanted) == true }
         let candidates = NSWorkspace.shared.runningApplications.filter {

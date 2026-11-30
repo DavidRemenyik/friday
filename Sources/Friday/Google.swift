@@ -9,7 +9,7 @@ enum Vertex {
     static func stream(model: String, body: JSON, timeout: Double = 120, onText: @MainActor (String) -> Void) async throws -> JSON {
         let snapshot = await Provider.shared.snapshot()
         var parts: [JSON] = []
-        if snapshot.backend == .cloud {
+        if snapshot.backend == .cloud && !snapshot.isLocal {
             let bytes = try await Account.shared.stream("generate", body: encodeJSON(["model": model, "body": body, "stream": true]), timeout: timeout)
             for try await line in bytes.lines {
                 guard line.hasPrefix("data:"), let chunk = decodeJSON(Data(line.dropFirst(5).utf8)) else { continue }

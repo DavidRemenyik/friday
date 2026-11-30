@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @MainActor
@@ -91,6 +92,7 @@ final class Provider: ObservableObject {
         let openaiBase: String
         let openrouterBase: String
         let anthropicBase: String
+        var isLocal: Bool = false
     }
 
     @Published var settings: Settings {
@@ -102,6 +104,7 @@ final class Provider: ObservableObject {
 
     private let file: URL
     private let env: [String: String]
+    private var localWatch: Set<AnyCancellable> = []
     var geminiBase = "https://generativelanguage.googleapis.com"
     var geminiLiveBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     var openaiBase = "https://api.openai.com/v1"
@@ -118,6 +121,15 @@ final class Provider: ObservableObject {
         } else {
             self.settings = Self.defaultFromEnv(env)
         }
+        LocalServer.shared.$ready
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &localWatch)
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &localWatch)
     }
 
     private static func defaultFromEnv(_ env: [String: String]) -> Settings {
@@ -138,7 +150,8 @@ final class Provider: ObservableObject {
     }
 
     var backend: Backend { settings.backend }
-    var usesCloud: Bool { settings.backend == .cloud }
+    var usesLocal: Bool { Config.localEnabled && LocalServer.shared.ready }
+    var usesCloud: Bool { !usesLocal && settings.backend == .cloud }
 
     var effectiveGeminiKey: String {
         let saved = settings.geminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -180,18 +193,21 @@ final class Provider: ObservableObject {
     }
 
     var isReady: Bool {
+        if usesLocal { return true }
         if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
         return usesOwnKeyReady
     }
 
     var canTalk: Bool {
+        if usesLocal { return true }
         if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
         return !effectiveGeminiKey.isEmpty
     }
 
-    var canUseComputerUse: Bool { canTalk }
+    var canUseComputerUse: Bool { usesLocal ? false : canTalk }
 
     var statusTitle: String {
+        if usesLocal { return "Local (Incognito)" }
         switch settings.backend {
         case .cloud:
             if Config.signedIn {
@@ -204,6 +220,7 @@ final class Provider: ObservableObject {
     }
 
     var statusSubtitle: String {
+        if usesLocal { return "\(Config.localModel) at \(Config.localURL.absoluteString)" }
         switch settings.backend {
         case .cloud:
             if Config.signedIn {
@@ -233,7 +250,8 @@ final class Provider: ObservableObject {
             geminiLiveBase: geminiLiveBase,
             openaiBase: openaiBase,
             openrouterBase: openrouterBase,
-            anthropicBase: anthropicBase
+            anthropicBase: anthropicBase,
+            isLocal: usesLocal
         )
     }
 
@@ -319,6 +337,12 @@ final class Provider: ObservableObject {
 
     nonisolated static func generate(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                      session: URLSession = .shared) async throws -> JSON {
+        if snapshot.isLocal {
+            if needsGeminiOnly(model, body: body) {
+                throw FridayError("This feature is not available in local mode.")
+            }
+            return try await LocalLLM.generate(body: body, timeout: timeout)
+        }
         if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             guard !snapshot.geminiKey.isEmpty else {
                 throw FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings.")
@@ -341,6 +365,12 @@ final class Provider: ObservableObject {
 
     nonisolated static func streamEvents(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                          session: URLSession = .shared) -> AsyncThrowingStream<Data, Error> {
+        if snapshot.isLocal {
+            if needsGeminiOnly(model, body: body) {
+                return failingStream(FridayError("This feature is not available in local mode."))
+            }
+            return LocalLLM.streamEvents(body: body, timeout: timeout)
+        }
         if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             if snapshot.geminiKey.isEmpty {
                 return failingStream(FridayError("This feature requires Friday Cloud or a Gemini API key in Account settings."))

@@ -190,15 +190,15 @@ final class Onboarding {
         refresh(mic: permissions[.microphone], screen: permissions[.screen],
                 accessibility: permissions[.accessibility],
                 signedIn: isSignedIn(), waitlisted: Account.shared.waitlisted,
-                ownKey: Provider.shared.usesOwnKeyReady, canTalk: Provider.shared.canTalk)
+                ownKey: Provider.shared.usesOwnKeyReady, local: Provider.shared.usesLocal, canTalk: Provider.shared.canTalk)
     }
 
     private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State,
-                         signedIn: Bool, waitlisted: Bool = false, ownKey: Bool = false, canTalk: Bool = true) {
+                         signedIn: Bool, waitlisted: Bool = false, ownKey: Bool = false, local: Bool = false, canTalk: Bool = true) {
         guard let state, isNeeded else { return }
         self.canTalk = canTalk
-        let waiting = signedIn && waitlisted && !ownKey
-        let account = (signedIn && !waitlisted) || ownKey
+        let waiting = signedIn && waitlisted && !ownKey && !local
+        let account = (signedIn && !waitlisted) || ownKey || local
         let ready = mic == .granted && screen == .granted && accessibility == .granted && account
         var rows = [
             permission(.microphone, mic),
@@ -238,7 +238,7 @@ final class Onboarding {
             case .missing: Permissions.shared.request(kind)
             }
         case "account":
-            isSignedIn() ? Account.shared.checkAccess() : signIn()
+            if !Provider.shared.usesLocal { isSignedIn() ? Account.shared.checkAccess() : signIn() }
         case "own-key":
             DashboardWindow.shared.show(page: .account)
             return
@@ -325,6 +325,13 @@ final class Onboarding {
         byok.noteGesture("twice")
         byok.noteGesture("dictate")
         guard byokState.onboardingLesson == "appearance" else { return false }
+        let localFile = Config.home.appendingPathComponent("onboarding-local-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: localFile) }
+        let localOnboarding = Onboarding(file: localFile, ink: true)
+        let localState = AppState()
+        localOnboarding.bind(localState)
+        localOnboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: false, local: true, canTalk: true)
+        guard localState.onboarding.isEmpty, localState.onboardingLesson == "tap" else { return false }
         onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, signedIn: true)
         guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart",
               state.onboardingLesson == nil else { return false }

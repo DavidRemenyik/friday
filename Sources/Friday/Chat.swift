@@ -23,7 +23,7 @@ struct MacTurns: TurnTransport {
             let task = Task {
                 do {
                     let snapshot = await Provider.shared.snapshot()
-                    if snapshot.backend == .cloud {
+                    if snapshot.backend == .cloud && !snapshot.isLocal {
                         guard await Config.signedIn, let account = await MacAccount.current else {
                             throw FridayError("Sign in to Friday or add your own API key in Account.")
                         }
@@ -75,7 +75,7 @@ final class Chat {
     private init(folder: URL = Config.home.appendingPathComponent("chats")) {
         weak var box: Chat?
         engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
-                            context: { CloudContext.shared.enabled ? MacAccount.current.map { ContextClient(account: $0) } : nil },
+                            context: { CloudContext.shared.enabled && !Provider.shared.usesLocal ? MacAccount.current.map { ContextClient(account: $0) } : nil },
                             persona: { box?.instructionWithRecall() ?? Persona.instruction(chat: true) })
         box = self
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
