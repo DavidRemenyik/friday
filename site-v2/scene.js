@@ -519,9 +519,7 @@ function buildIntroRoom(disposables) {
       uDissolve: { value: 0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
       uWave: { value: new THREE.Vector3(0, 0, 1) },
-      uOutline: { value: 0 },
       uReveal: { value: 1 },
-      uGlow: { value: 0 },
       uTurn: { value: 0 },
     },
     vertexShader: `
@@ -534,9 +532,7 @@ function buildIntroRoom(disposables) {
       uniform float uTime;
       uniform float uDissolve;
       uniform vec2 uPointer;
-      uniform float uOutline;
       uniform float uReveal;
-      uniform float uGlow;
       uniform float uTurn;
 
       varying vec3 vNormalW;
@@ -544,18 +540,6 @@ function buildIntroRoom(disposables) {
       varying float vEye;
       varying float vMask;
       varying vec2 vCellUv;
-      varying float vGlow;
-      varying float vLine;
-
-      float edgeOf(vec2 uv, float d, vec4 ch, float cut) {
-        float l = dot(texture2D(uFaceTex, uv - vec2(d, 0.0)), ch);
-        float r = dot(texture2D(uFaceTex, uv + vec2(d, 0.0)), ch);
-        float b = dot(texture2D(uFaceTex, uv - vec2(0.0, d)), ch);
-        float t = dot(texture2D(uFaceTex, uv + vec2(0.0, d)), ch);
-        float lo = min(min(l, r), min(b, t));
-        float hi = max(max(l, r), max(b, t));
-        return step(lo, cut) * step(cut, hi);
-      }
 
       float bayer4(vec2 p) {
         vec2 f = mod(floor(p), 4.0);
@@ -596,17 +580,11 @@ function buildIntroRoom(disposables) {
         float front = uReveal * 8.0;
         float dist = length(cellCenter.xy - vec2(0.35, 0.5));
         float shown = smoothstep(front, front - 0.35, dist);
-        float trail = 1.0 - clamp((front - dist) / 2.6, 0.0, 1.0);
-        vGlow = shown * trail * uGlow;
-
-        float lineD = 1.6 / 70.0;
-        float line = max(edgeOf(aGridUv, lineD, vec4(0.0, 0.0, 1.0, 0.0), 0.5), edgeOf(aGridUv, lineD, vec4(0.0, 1.0, 0.0, 0.0), 0.45));
-        vLine = line * uOutline * (1.0 - shown);
         float solid = keep * shown;
-        cellCenter.z = mix(0.0, cellCenter.z, solid) + vGlow * trail * 0.5;
+        cellCenter.z *= solid;
 
-        float scaleXY = max(solid * mix(0.54, 1.04, clamp(relief * 1.15 + eye * 0.28, 0.0, 1.0)), step(0.01, vLine) * 0.9);
-        float scaleZ = max(solid * (0.42 + relief * 1.7 + eye * 0.52), step(0.01, vLine) * 0.08);
+        float scaleXY = solid * mix(0.54, 1.04, clamp(relief * 1.15 + eye * 0.28, 0.0, 1.0));
+        float scaleZ = solid * (0.42 + relief * 1.7 + eye * 0.52);
 
         vec3 localPos = position * vec3(scaleXY, scaleXY, scaleZ) * aPushState.x;
         vec2 fromWave = cellCenter.xy - uWave.xy;
@@ -633,7 +611,7 @@ function buildIntroRoom(disposables) {
         vNormalW = normalize(mat3(modelMatrix) * n);
         vRelief = relief;
         vEye = eye;
-        vMask = max(solid, step(0.01, vLine));
+        vMask = solid;
         vCellUv = aGridUv;
 
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p2, 1.0);
@@ -646,16 +624,9 @@ function buildIntroRoom(disposables) {
       varying float vMask;
       varying vec2 vCellUv;
       varying float vHeat;
-      varying float vGlow;
-      varying float vLine;
 
       void main() {
-        if (vMask < 0.5) discard;
-        vec3 cyan = vec3(0.42, 0.96, 1.0);
-        if (vLine > 0.01) {
-          gl_FragColor = vec4(cyan * 0.42 * vLine, 1.0);
-          return;
-        }
+        if (vMask < 0.01) discard;
         vec3 n = normalize(vNormalW);
 
         vec3 keyDir = normalize(vec3(0.86, 0.22, 0.46));
@@ -680,7 +651,6 @@ function buildIntroRoom(disposables) {
         vec3 sheen = 0.5 + 0.5 * cos(6.2831853 * (vHeat * 0.9 + vCellUv.y * 2.0 + vec3(0.0, 0.33, 0.67)));
         vec3 hot = mix(vec3(0.10, 0.62, 0.74), sheen, 0.28) * (0.55 + 0.6 * vRelief);
         col = mix(col, hot, vHeat * 0.75 * (1.0 - smoothstep(0.18, 0.72, vEye) * 0.6));
-        col = mix(col, mix(cyan, vec3(0.92, 1.0, 1.0), vGlow * vGlow), clamp(vGlow * 1.3, 0.0, 1.0));
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -1796,11 +1766,9 @@ export function mountScene(canvas, options = {}) {
     intro.portraitMat.uniforms.uPointer.value.set(pointer.x, pointer.y);
     intro.portraitMesh.position.y = 0.15 + smoothstep(0, 0.2, p) * 2.2;
     const entry = elapsed - entryStart;
-    const reveal = smoothstep(0.85, 1.25, entry);
-    const turn = clamp((entry - 0.95) / 0.95, 0, 1);
-    intro.portraitMat.uniforms.uOutline.value = smoothstep(0.1, 0.45, entry) * (1 - smoothstep(1.1, 1.35, entry));
+    const reveal = smoothstep(0.1, 0.55, entry);
+    const turn = clamp((entry - 0.2) / 0.95, 0, 1);
     intro.portraitMat.uniforms.uReveal.value = reveal;
-    intro.portraitMat.uniforms.uGlow.value = 1 - smoothstep(1.15, 1.9, entry);
     intro.portraitMat.uniforms.uTurn.value = 0.8 * (1 - turn * turn * (3 - 2 * turn));
 
     if (p < 0.26 && (reducedMotion || elapsed - lastFacePaint >= 1 / 30 || lastFacePaint < 0)) {
