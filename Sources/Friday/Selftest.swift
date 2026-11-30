@@ -46,6 +46,7 @@ final class Selftest {
         case "memory": passed = await Memory.selftest()
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()
+        case "agent-bridge": passed = await AgentBridge.selftest()
         case "dashboard-shots": passed = await DashboardSelftest.run(Array(arguments.dropFirst()))
         case "chat-shots": passed = await ChatWindow.shots(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)

@@ -189,6 +189,27 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "relayAutomatic") }
     }
 
+    static var agentBridgeEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "agentBridgeEnabled") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "agentBridgeEnabled") }
+    }
+
+    static var agentIdleThresholdSeconds: TimeInterval {
+        get {
+            let stored = UserDefaults.standard.double(forKey: "agentIdleThresholdSeconds")
+            return stored > 0 ? stored : 120
+        }
+        set { UserDefaults.standard.set(max(15, newValue), forKey: "agentIdleThresholdSeconds") }
+    }
+
+    static var phoneFallbackSeconds: TimeInterval {
+        get {
+            let stored = UserDefaults.standard.double(forKey: "phoneFallbackSeconds")
+            return stored > 0 ? stored : 45
+        }
+        set { UserDefaults.standard.set(max(5, newValue), forKey: "phoneFallbackSeconds") }
+    }
+
     static var wakePhrase: String {
         get { UserDefaults.standard.string(forKey: "wakePhrase") ?? defaultWakePhrase }
         set {

@@ -19,7 +19,11 @@ struct AppearancePage: View {
     private var moodBinding: Binding<FaceMood> {
         Binding(
             get: { FaceMood(rawValue: moodRaw) ?? .happy },
-            set: { moodRaw = $0.rawValue }
+            set: {
+                moodRaw = $0.rawValue
+                FaceSettings.recordLocalChange(mood: $0)
+                CloudContext.shared.pushPreferencesSoon()
+            }
         )
     }
 
@@ -169,9 +173,11 @@ private extension AppearancePage {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button {
             avatarRaw = avatar.rawValue
+            FaceSettings.recordLocalChange(avatar: avatar)
+            CloudContext.shared.pushPreferencesSoon()
         } label: {
             VStack(spacing: 6) {
-                FridayFacePreview(avatar: avatar, color: eyeColor)
+                FridayFacePreview(avatar: avatar, color: eyeColor, mood: FaceMood(rawValue: moodRaw) ?? .happy)
                     .frame(width: 64, height: 48)
                     .background(shape.fill(Color.black.opacity(0.88)))
                     .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.12), lineWidth: selected ? 2 : 1))
@@ -188,6 +194,8 @@ private extension AppearancePage {
         let selected = color == eyeColor
         return Button {
             eyeColorRaw = color.rawValue
+            FaceSettings.recordLocalChange(color: color)
+            CloudContext.shared.pushPreferencesSoon()
         } label: {
             Circle()
                 .fill(color.color)
@@ -439,6 +447,10 @@ private struct GlassPreviewSwatch: View {
 struct ConnectionsPage: View {
     let preview: (servers: [Connections.Server], statuses: [String: Connections.Status])?
     @ObservedObject private var connections = Connections.shared
+    @ObservedObject private var agentBridge = AgentBridge.shared
+    @AppStorage("agentBridgeEnabled") private var bridgeEnabled = true
+    @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
+    @AppStorage("phoneFallbackSeconds") private var phoneFallback = 45.0
     @State private var showingAdd = false
     @State private var registeredApps: [(name: String, path: String)] = []
     @State private var skillCount = 0
@@ -485,6 +497,76 @@ struct ConnectionsPage: View {
                     ForEach(Array(servers.enumerated()), id: \.element.name) { idx, server in
                         if idx > 0 { DashboardDivider() }
                         serverRow(server)
+                    }
+                }
+            }
+
+            DashboardSection("Coding Agents") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Agent Bridge notifications")
+                            .font(.body)
+                        Text("Show open terminal and desktop agent questions or finishes by Friday’s eyes, and push to iPhone when away.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $bridgeEnabled).labelsHidden().toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    Text("Route to iPhone when idle")
+                        .font(.body)
+                    Spacer()
+                    Picker("Idle threshold", selection: $idleThreshold) {
+                        Text("1 min").tag(60.0)
+                        Text("2 min").tag(120.0)
+                        Text("5 min").tag(300.0)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 210)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    Text("Unanswered iPhone fallback")
+                        .font(.body)
+                    Spacer()
+                    Picker("Fallback", selection: $phoneFallback) {
+                        Text("30 s").tag(30.0)
+                        Text("45 s").tag(45.0)
+                        Text("90 s").tag(90.0)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 210)
+                }
+
+                DashboardDivider()
+
+                if agentBridge.sessions.isEmpty {
+                    Text("No live interactive agents connected. Socket: \(agentBridge.socketPath)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } else {
+                    ForEach(Array(agentBridge.sessions.enumerated()), id: \.element.id) { idx, session in
+                        if idx > 0 { DashboardDivider() }
+                        HStack(spacing: FridayStyle.Space.md) {
+                            StatusDot(color: session.state == "working" ? FridayStyle.accent : FridayStyle.statusOK)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(session.agent) · \(session.title.isEmpty ? URL(fileURLWithPath: session.cwd).lastPathComponent : session.title)")
+                                    .font(.body.weight(.medium))
+                                Text("\(session.surface) · \(session.state)\(session.paneID.isEmpty ? "" : " · \(session.paneID)")")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
                     }
                 }
             }

@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import FridayChat
+import FridayUI
 import Security
 
 @MainActor
@@ -59,6 +61,7 @@ final class CloudContext: ObservableObject {
     private var timer: Timer?
     private var inboxTimer: Timer?
     private var running: Task<Void, Never>?
+    private var prefsPush: Task<Void, Never>?
 
     private init() {
         state = (try? Data(contentsOf: stateFile)).flatMap { try? JSONDecoder().decode(State.self, from: $0) }
@@ -157,7 +160,8 @@ final class CloudContext: ObservableObject {
         inboxTimer?.invalidate()
         inboxTimer = nil
         guard enabled, Account.shared.isSignedIn else { return }
-        inboxTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+        let inboxInterval: TimeInterval = AgentBridge.shared.hasPhonePendingEvents ? 3 : 20
+        inboxTimer = Timer.scheduledTimer(withTimeInterval: inboxInterval, repeats: true) { _ in
             Task { @MainActor in CloudContext.shared.pullSoon() }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
@@ -166,13 +170,68 @@ final class CloudContext: ObservableObject {
         syncSoon()
     }
 
+    func refreshInboxCadence() {
+        guard enabled, Account.shared.isSignedIn else { return }
+        inboxTimer?.invalidate()
+        let interval: TimeInterval = AgentBridge.shared.hasPhonePendingEvents ? 3 : 20
+        inboxTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
+            Task { @MainActor in CloudContext.shared.pullSoon() }
+        }
+    }
+
     private func pullSoon() {
         guard running == nil, enabled, Account.shared.isSignedIn, state?.digest != nil else { return }
         running = Task {
-            do { try await pullInbox(vaultKey(), uid()) } catch is CancellationError {} catch {
+            do {
+                try await pullInbox(vaultKey(), uid())
+                try? await syncPreferences()
+            } catch is CancellationError {} catch {
                 Log.write("cloud context: inbox: \(error.localizedDescription)")
             }
             running = nil
+        }
+    }
+
+    func pushPreferencesSoon() {
+        guard enabled, Account.shared.isSignedIn, state?.digest != nil else { return }
+        prefsPush?.cancel()
+        prefsPush = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            do {
+                try await pushPreferences(FaceSettings.current())
+            } catch is CancellationError {} catch {
+                Log.write("cloud context: preferences: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func syncPreferences() async throws {
+        let local = FaceSettings.current()
+        do {
+            let data = try await Account.shared.contextRequest("context/preferences", session: session)
+            let remote = try JSONDecoder().decode(FacePreferences.self, from: data)
+            if remote.updated > local.updated {
+                FaceSettings.applyRemote(remote)
+            } else if local.updated > remote.updated {
+                try await pushPreferences(local)
+            }
+        } catch let error as FridayError where error.status == 404 {
+            var seed = local
+            if seed.updated == 0 {
+                seed.updated = Date().timeIntervalSince1970
+                FaceSettings.save(seed)
+            }
+            try await pushPreferences(seed)
+        }
+    }
+
+    private func pushPreferences(_ prefs: FacePreferences) async throws {
+        struct Reply: Decodable { let preferences: FacePreferences }
+        let body = try JSONEncoder().encode(prefs)
+        let data = try await Account.shared.contextRequest("context/preferences", method: "PUT", body: body, session: session)
+        if let reply = try? JSONDecoder().decode(Reply.self, from: data) {
+            FaceSettings.applyRemote(reply.preferences)
         }
     }
 
@@ -212,11 +271,16 @@ final class CloudContext: ObservableObject {
         }
         if state == nil {
             let ids = decodeJSON(try await Account.shared.contextRequest("context/ids", session: session))?["ids"] as? [String] ?? []
-            current.hashes = Dictionary(ids.filter { !$0.hasPrefix("chat:") }.map { ($0, "") }, uniquingKeysWith: { first, _ in first })
+            current.hashes = Dictionary(ids.filter { !$0.hasPrefix("chat:") && $0 != "preferences" }.map { ($0, "") }, uniquingKeysWith: { first, _ in first })
         }
         state = current
         try save()
         try await pullInbox(key, uid)
+        do {
+            try await syncPreferences()
+        } catch let error as FridayError where error.status == 404 {
+            Log.write("cloud context: preferences route not available on server yet")
+        }
 
         let records = await Task.detached { await Self.records() }.value
         let present = Set(records.map(\.id))
@@ -270,12 +334,37 @@ final class CloudContext: ObservableObject {
                 Log.write("cloud context: could not open inbox item \(id)")
                 continue
             }
+            let tool = entry["tool"] as? String ?? ""
+            if tool == "agent_reply" {
+                let eventID = (entry["eventId"] as? String) ?? ""
+                let mode = (entry["mode"] as? String) ?? "direct"
+                let replyText = (entry["text"] as? String) ?? ""
+                let sessionID = entry["sessionId"] as? String
+                var parsedAnswers: [String: PromptAnswer] = [:]
+                if let rawAnswers = entry["answers"] as? JSON {
+                    for (k, v) in rawAnswers {
+                        if let obj = v as? JSON {
+                            let selected = obj["selected"] as? [String] ?? []
+                            let ansText = obj["text"] as? String ?? ""
+                            parsedAnswers[k] = PromptAnswer(selected: selected, text: ansText)
+                        }
+                    }
+                }
+                AgentBridge.shared.handleRemoteReply(
+                    eventID: eventID,
+                    mode: mode,
+                    answers: parsedAnswers,
+                    text: replyText,
+                    sessionID: sessionID
+                )
+                continue
+            }
             guard let text = entry["text"] as? String else { continue }
-            if entry["tool"] as? String == "friday_task" {
+            if tool == "friday_task" {
                 Relay.shared.receive(text)
                 continue
             }
-            guard entry["tool"] as? String == "friday_remember" else { continue }
+            guard tool == "friday_remember" else { continue }
             let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text, title: title.isEmpty ? nil : title) {
@@ -577,6 +666,17 @@ final class CloudContext: ObservableObject {
                 return fail("a sync from a fresh state deleted a chat written by another device")
             }
             print("Cloud context selftest: a chat from another device survived a fresh sync")
+            let previousFace = FaceSettings.current()
+            defer { FaceSettings.save(previousFace) }
+            let remoteFace = FacePreferences(avatar: .glow, color: .sky, mood: .calm, updated: Date().timeIntervalSince1970 + 60)
+            _ = try await Account.shared.contextRequest("context/preferences", method: "PUT",
+                                                        body: try JSONEncoder().encode(remoteFace), session: cloud.session)
+            cloud.state = nil
+            try await cloud.sync()
+            guard FaceSettings.current() == remoteFace else {
+                return fail("preferences written by another device did not survive fresh sync or apply locally")
+            }
+            print("Cloud context selftest: face preferences synced across devices and survived fresh sync")
             let errand = "Open the \(marker) report"
             Config.relayAutomatic = false
             _ = try await Account.shared.contextRequest("context/task", method: "POST", body: encodeJSON(["text": errand]),

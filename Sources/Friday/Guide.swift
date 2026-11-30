@@ -105,7 +105,11 @@ enum Guide {
             Friday registers herself as an MCP server in Claude Code, Codex, VS Code, Claude Desktop, and Cursor, so \
             those apps can read core.md, search Markdown notes and screen activity, open verbatim snapshots, read daily \
             summaries, or read Today. She also uses external MCP servers: the Connections page in the Dashboard lists \
-            the ones found in your Claude configs plus any you add, and their tools work by voice and in chat.
+            the ones found in your Claude configs plus any you add, and their tools work by voice and in chat. \
+            Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
+            Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
+            Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
+            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections.
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \

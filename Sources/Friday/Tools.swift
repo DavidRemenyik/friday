@@ -2,7 +2,8 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        let list = shared + [Guide.declaration] + Proactive.toolDeclarations + Connections.shared.declarations()
+        let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
+        let list = shared + [Guide.declaration] + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ($0["name"] as? String) == "draw" ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
@@ -41,6 +42,11 @@ enum Tools {
         case "list_reminders", "nudge_history": return "Checking reminders"
         case "cancel_reminder": return "Cancelling a reminder"
         case "set_briefs": return "Updating your briefs"
+        case "ask_question": return "Asking you a question"
+        case "agent_list_sessions": return "Checking open coding agents"
+        case "agent_read_context": return "Reading agent context"
+        case "agent_send_prompt": return "Prompting your agent"
+        case "agent_answer_question": return "Answering your agent"
         default: return name
         }
     }
@@ -68,6 +74,7 @@ enum Tools {
         let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
         if let result = await Proactive.runTool(name, arguments) { return result }
+        if let result = await AgentBridge.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
         case "open_app": return await input { computer.openApp(text("name")) }

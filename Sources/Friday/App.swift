@@ -141,6 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.write("app: quitting")
         Chat.shared.consolidateCurrent()
         Memory.shared.flushGit()
+        AgentBridge.shared.stop()
+        IdleMonitor.shared.stop()
         Connections.shared.shutdown()
         LocalServer.shared.stop()
     }
@@ -185,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
+        AgentBridge.shared.start(state: agent.state)
         Today.shared.start(state: agent.state)
         Capture.shared.start()
         CloudContext.shared.start()
@@ -206,6 +209,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
             .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
         let engine = Chat.shared.engine
+        engine.onQuestionPresented = { pending in
+            AgentBridge.shared.mirrorChatQuestion(pending)
+        }
+        engine.$pendingQuestion
+            .receive(on: RunLoop.main)
+            .sink { pending in
+                if pending == nil {
+                    for item in state.prompts where item.kind == .fridayQuestion {
+                        AgentBridge.shared.clearChatQuestion(id: item.id)
+                    }
+                }
+            }
+            .store(in: &chatWatch)
         engine.objectWillChange.receive(on: RunLoop.main).sink {
             let lines = engine.chat.messages.filter { !$0.text.isEmpty }.compactMap { message in
                 UUID(uuidString: message.id).map { ChatLine(id: $0, fromUser: message.role == .user, text: message.text) }
