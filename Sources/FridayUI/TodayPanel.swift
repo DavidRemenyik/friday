@@ -77,6 +77,7 @@ public final class TodayPanelController {
             panel.isMovableByWindowBackground = true
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            FridayWindows.include(panel)
             panel.onEscape = { [weak self] in
                 self?.hide()
             }

@@ -38,6 +38,7 @@ final class Selftest {
         case "writer": passed = await Writer.selftest()
         case "lessons": passed = await Lessons.selftest()
         case "lasso": passed = Lasso.selftest(shot: arguments.dropFirst().first)
+        case "screen": passed = await Screen.selftest()
         case "memory": passed = await Memory.selftest()
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()

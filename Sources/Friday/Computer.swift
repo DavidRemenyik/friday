@@ -145,7 +145,14 @@ final class Computer: @unchecked Sendable {
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               var element = found else { return "unknown" }
         var pid: pid_t = 0
-        if AXUIElementGetPid(element, &pid) == .success, pid == getpid() { return "one of Friday's own overlays" }
+        if AXUIElementGetPid(element, &pid) == .success, pid == getpid() {
+            let raw = attribute(element, kAXWindowAttribute)
+            let window = (raw != nil && CFGetTypeID(raw!) == AXUIElementGetTypeID()) ? (raw as! AXUIElement) : element
+            let subrole = (attribute(window, kAXSubroleAttribute) as? String) ?? ""
+            if ![kAXStandardWindowSubrole, kAXDialogSubrole].contains(subrole) {
+                return "one of Friday's own overlays"
+            }
+        }
         var role = ""
         var label = ""
         for _ in 0..<7 {
@@ -169,13 +176,14 @@ final class Computer: @unchecked Sendable {
         let displays = Screen.displays()
         let front = focusedApp()?.processIdentifier
         var apps: [String] = []
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular || app.processIdentifier == getpid() {
+            let windows = windowList(app, screens: displays.count > 1)
+            if app.processIdentifier == getpid(), windows.isEmpty { continue }
             var line = app.localizedName ?? "?"
             var notes: [String] = []
             if app.processIdentifier == front { notes.append("frontmost") }
             if app.isHidden { notes.append("hidden") }
             if !notes.isEmpty { line += " (\(notes.joined(separator: ", ")))" }
-            let windows = windowList(app, screens: displays.count > 1)
             line += windows.isEmpty ? ": no windows on this desktop" : ": " + windows.joined(separator: "; ")
             apps.append(line)
         }

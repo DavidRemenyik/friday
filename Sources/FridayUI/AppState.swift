@@ -1,4 +1,20 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+public enum FridayWindows {
+    private static let windows = NSHashTable<NSWindow>.weakObjects()
+
+    public static func include(_ window: NSWindow) {
+        windows.add(window)
+    }
+
+    public static var visibleIDs: Set<CGWindowID> {
+        Set(windows.allObjects.compactMap { window in
+            window.isVisible && window.windowNumber > 0 ? CGWindowID(window.windowNumber) : nil
+        })
+    }
+}
 
 public enum AgentPhase: String, CaseIterable, Sendable {
     case idle        // no conversation open

@@ -1,4 +1,5 @@
 import AppKit
+import FridayUI
 import IOKit.pwr_mgt
 import ScreenCaptureKit
 
@@ -163,7 +164,11 @@ enum Screen {
             throw FridayError("No display available for capture")
         }
         let own = content.applications.filter { $0.processID == getpid() }
-        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+        let visibleOwn = await MainActor.run { FridayWindows.visibleIDs }
+        let excepted = content.windows.filter {
+            $0.owningApplication?.processID == getpid() && visibleOwn.contains($0.windowID)
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: excepted)
         let scale = min(1, maxWidth / Double(display.width))
         let configuration = SCStreamConfiguration()
         configuration.width = Int(Double(display.width) * scale)
@@ -172,6 +177,60 @@ enum Screen {
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         if shownDisplay() == display.displayID { Computer.shared.setCaptureFrame(display.frame) }
         return image
+    }
+
+    @MainActor
+    static func selftest() async -> Bool {
+        guard hasPermission else { print("screen: no Screen Recording permission"); return false }
+        let display = displays().first(where: { $0.frame.contains(CGEvent(source: nil)?.location ?? .zero) }) ?? displays().first
+        guard let display else { print("screen: no display"); return false }
+        let top = NSScreen.screens.first?.frame.height ?? display.frame.height
+        let frameY = top - display.frame.minY - 260
+        let contentWindow = NSWindow(contentRect: CGRect(x: display.frame.minX + 80, y: frameY, width: 160, height: 160),
+                                     styleMask: .borderless, backing: .buffered, defer: false)
+        contentWindow.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+        contentWindow.isOpaque = true
+        contentWindow.level = .floating
+        contentWindow.ignoresMouseEvents = true
+        contentWindow.isReleasedWhenClosed = false
+        contentWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        FridayWindows.include(contentWindow)
+
+        let overlayPanel = NSPanel(contentRect: CGRect(x: display.frame.minX + 280, y: frameY, width: 160, height: 160),
+                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        overlayPanel.backgroundColor = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+        overlayPanel.isOpaque = true
+        overlayPanel.hidesOnDeactivate = false
+        overlayPanel.level = .floating
+        overlayPanel.ignoresMouseEvents = true
+        overlayPanel.isReleasedWhenClosed = false
+        overlayPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        defer {
+            contentWindow.close()
+            overlayPanel.close()
+        }
+        contentWindow.orderFrontRegardless()
+        overlayPanel.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(250))
+
+        guard let jpeg = try? await capture(maxWidth: 1440, quality: 0.9),
+              let rep = NSBitmapImageRep(data: jpeg) else {
+            print("screen: capture failed")
+            return false
+        }
+        func sample(xOffset: Double, yOffset: Double) -> (r: Double, g: Double, b: Double)? {
+            let px = Int(xOffset / display.frame.width * Double(rep.pixelsWide))
+            let py = Int(yOffset / display.frame.height * Double(rep.pixelsHigh))
+            guard let color = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { return nil }
+            return (color.redComponent, color.greenComponent, color.blueComponent)
+        }
+        let contentColor = sample(xOffset: 160, yOffset: 180)
+        let overlayColor = sample(xOffset: 360, yOffset: 180)
+        let seesContent = contentColor.map { $0.r > 0.7 && $0.g < 0.35 && $0.b > 0.7 } ?? false
+        let hidesOverlay = overlayColor.map { !($0.r < 0.35 && $0.g > 0.7 && $0.b > 0.7) } ?? false
+        print("screen: content visible \(seesContent) (\(String(describing: contentColor))), overlay hidden \(hidesOverlay) (\(String(describing: overlayColor)))")
+        return seesContent && hidesOverlay
     }
 }
 

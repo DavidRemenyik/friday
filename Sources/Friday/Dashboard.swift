@@ -333,7 +333,8 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        created.title = "Friday"
+        created.title = "Friday Dashboard"
+        created.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         if #available(macOS 26, *) {
             created.titlebarAppearsTransparent = true
             created.titleVisibility = .hidden
@@ -351,6 +352,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         created.isReleasedWhenClosed = false
         created.delegate = self
         created.center()
+        FridayWindows.include(created)
         window = created
         if defaultsObserver == nil {
             defaultsObserver = NotificationCenter.default.addObserver(

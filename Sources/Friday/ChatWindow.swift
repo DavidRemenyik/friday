@@ -1,5 +1,6 @@
 import AppKit
 import FridayChat
+import FridayUI
 import SwiftUI
 
 struct ChatPane: View {
@@ -159,6 +160,7 @@ final class ChatWindow {
         created.setFrameAutosaveName("FridayChat")
         created.contentView = NSHostingView(rootView: ChatWindowView(engine: Chat.shared.engine))
         if created.frame.origin == .zero { created.center() }
+        FridayWindows.include(created)
         return created
     }
 
