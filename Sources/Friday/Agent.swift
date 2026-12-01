@@ -52,6 +52,7 @@ final class Agent {
     private var pendingAudio = Data()
     private var pendingDrawing: Data?
     private var capturingDrawing = false
+    private var pendingStreamEnd = false
     private var fieldApp: String?
     private static let drawingNote = "[user drawing] The user drew on this screen while speaking. Look directly at the bright blue hand-drawn mark and answer about what they drew on, pointed at, underlined, or surrounded."
     private static let holdThreshold: TimeInterval = 0.4
@@ -160,6 +161,7 @@ final class Agent {
         TakeOver.shared.stop("you started talking")
         Lasso.shared.begin()
         keyHeld = true
+        pendingStreamEnd = false
         sharp = false
         defer { showMicrophone() }
         keyPressedAt = Date()
@@ -253,7 +255,15 @@ final class Agent {
     }
 
     private func finishHeldSpeech() {
-        guard let session, session.isReady else { return }
+        guard let session else {
+            pendingStreamEnd = false
+            return
+        }
+        guard session.isReady else {
+            pendingStreamEnd = true
+            return
+        }
+        pendingStreamEnd = false
         flushPendingAudio()
         session.endAudioStream()
         Log.write("agent: talk key released")
@@ -284,6 +294,7 @@ final class Agent {
         pendingAudio = Data()
         pendingDrawing = nil
         capturingDrawing = false
+        pendingStreamEnd = false
         wakeTask?.cancel()
         wakeTask = nil
         wake.stop()
@@ -393,6 +404,7 @@ final class Agent {
         pendingAudio = Data()
         pendingDrawing = nil
         capturingDrawing = false
+        pendingStreamEnd = false
         Lasso.shared.clearRecent()
         showMicrophone()
         let finished = transcript
@@ -429,7 +441,7 @@ final class Agent {
         switch event {
         case .ready(let resumed):
             if !capturingDrawing {
-                let endHeld = pushToTalk && !keyHeld && (!pendingAudio.isEmpty || pendingDrawing != nil)
+                let endHeld = pendingStreamEnd || (pushToTalk && !keyHeld && (!pendingAudio.isEmpty || pendingDrawing != nil))
                 if let marked = pendingDrawing {
                     pendingDrawing = nil
                     flushPendingAudio()
