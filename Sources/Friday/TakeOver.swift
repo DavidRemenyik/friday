@@ -26,6 +26,7 @@ final class TakeOver {
     private var answer: Bool?
     private var answerWaiter: ((Bool) -> Void)?
     private var stopped: String?
+    private var stepRequest: Task<JSON, Error>?
     private var refused = false
     private var quietUntil = Date.distantPast
     private(set) static var looks = 0
@@ -103,6 +104,9 @@ final class TakeOver {
     func stop(_ reason: String) {
         guard driving, stopped == nil else { return }
         stopped = reason
+        hold.stop()
+        held = false
+        stepRequest?.cancel()
         Log.write("take-over: stopping: \(reason)")
     }
 
@@ -139,6 +143,8 @@ final class TakeOver {
         let phaseBefore = state.phase
         Log.write("take-over: begin: \(goal)")
         defer {
+            stepRequest?.cancel()
+            stepRequest = nil
             hold.stop()
             held = false
             driving = false
@@ -160,17 +166,24 @@ final class TakeOver {
         steps: for _ in 0..<Self.maxSteps {
             if Date().timeIntervalSince(began) > Self.maxSeconds { ending = "it took too long"; break }
             if let stopped { ending = stopped; break }
+            let body: JSON = [
+                "systemInstruction": ["parts": [["text": Self.instruction]]],
+                "contents": contents,
+                "tools": Self.tools,
+            ]
+            let model = Config.workerModel
+            let request = Task { try await Vertex.generate(model: model, body: body) }
+            stepRequest = request
             let reply: JSON
             do {
-                reply = try await Vertex.generate(model: Config.workerModel, body: [
-                    "systemInstruction": ["parts": [["text": Self.instruction]]],
-                    "contents": contents,
-                    "tools": Self.tools,
-                ])
+                reply = try await request.value
+                stepRequest = nil
             } catch {
-                ending = error.localizedDescription
+                stepRequest = nil
+                ending = stopped ?? error.localizedDescription
                 break
             }
+            if let stopped { ending = stopped; break }
             guard let turn = Vertex.content(of: reply) else { ending = "no answer came back"; break }
             let calls = ((turn["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
             guard !calls.isEmpty else {
@@ -207,7 +220,12 @@ final class TakeOver {
                     actions += 1
                     acted(actions)
                     await desk.settle()
-                    if let fresh = await desk.capture(1440, 0.7) { shot = fresh }
+                    if let stopped { ending = stopped; break steps }
+                    guard let fresh = await desk.capture(1440, 0.7) else {
+                        ending = "I couldn't see the screen after that step"
+                        break steps
+                    }
+                    shot = fresh
                     picture = shot
                 }
                 result["url"] = "desktop"
