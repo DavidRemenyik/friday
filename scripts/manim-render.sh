@@ -103,8 +103,13 @@ case "$CMD" in
         WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/friday-manim.XXXXXX")
         CHILD_PID=""
         cleanup() {
-            if [ -n "$CHILD_PID" ]; then
+            if [ -n "$CHILD_PID" ] && kill -0 "$CHILD_PID" 2>/dev/null; then
                 kill -TERM "$CHILD_PID" 2>/dev/null || true
+                for _ in 1 2 3 4 5 6 7 8 9 10; do
+                    kill -0 "$CHILD_PID" 2>/dev/null || break
+                    sleep 0.1
+                done
+                kill -KILL "$CHILD_PID" 2>/dev/null || true
                 wait "$CHILD_PID" 2>/dev/null || true
             fi
             rm -rf "$WORK_DIR"

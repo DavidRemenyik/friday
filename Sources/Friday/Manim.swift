@@ -339,6 +339,9 @@ final class Manim: ObservableObject {
 
     private init() {
         overlay.log = { Log.write($0) }
+        overlay.dismissed = { [weak self] in
+            self?.voice.stopSpeaking(at: .immediate)
+        }
         Task { await refreshStatus() }
     }
 

@@ -9,7 +9,11 @@ public final class ManimOverlay: NSObject {
 
     public var log: (String) -> Void = { print($0) }
     public var invisible = false
+    public var dismissOnInput = true
     public var finished: () -> Void = {}
+    public var dismissed: () -> Void = {}
+    var dismissFadeDuration: TimeInterval = 0.18
+    var fadeCompleted: (() -> Void)?
 
     private var panel: NSPanel?
     private var stage: ManimStageView?
@@ -20,6 +24,11 @@ public final class ManimOverlay: NSObject {
     private var currentURL: URL?
     private var currentBright = false
     private var generation = 0
+    private var active = false
+    private var monitors: [Any] = []
+
+    var isMonitoringInput: Bool { !monitors.isEmpty }
+    var isPanelVisible: Bool { panel?.isVisible == true }
 
     @discardableResult
     public func play(
@@ -36,6 +45,7 @@ public final class ManimOverlay: NSObject {
         stopPlayback(orderOut: false)
         generation += 1
         let activeGen = generation
+        active = true
         currentURL = url
         currentBright = brightBackdrop
 
@@ -81,6 +91,7 @@ public final class ManimOverlay: NSObject {
         panel?.setFrame(screen.frame, display: true)
         panel?.alphaValue = invisible ? 0 : 1
         panel?.orderFrontRegardless()
+        if !invisible && dismissOnInput { startWatching() } else { stopWatching() }
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.28
@@ -93,11 +104,42 @@ public final class ManimOverlay: NSObject {
 
     public func clear() {
         generation += 1
+        active = false
         stopPlayback(orderOut: true)
     }
 
+    func handleInput(_ event: NSEvent) {
+        guard active, InkOverlay.shouldDismiss(event) else { return }
+        dismiss()
+    }
+
+    public func dismiss() {
+        guard active else { return }
+        active = false
+        stopWatching()
+        generation += 1
+        let activeGen = generation
+        dismissed()
+        if let stage, dismissFadeDuration > 0, !invisible {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = self.dismissFadeDuration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                stage.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    defer { self?.fadeCompleted?() }
+                    guard let self, self.generation == activeGen else { return }
+                    self.stopPlayback(orderOut: true)
+                }
+            })
+        } else {
+            stopPlayback(orderOut: true)
+            fadeCompleted?()
+        }
+    }
+
     public var isShowing: Bool {
-        panel?.isVisible == true && player != nil
+        active && panel?.isVisible == true && player != nil
     }
 
     public func snapshot(at seconds: Double? = nil, to file: URL, done: @escaping (Bool) -> Void) {
@@ -177,6 +219,8 @@ public final class ManimOverlay: NSObject {
 
     private func fadeOutAndClear(generation activeGen: Int) {
         guard let stage, self.generation == activeGen else { return }
+        active = false
+        stopWatching()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.35
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -187,6 +231,23 @@ public final class ManimOverlay: NSObject {
                 self.stopPlayback(orderOut: true)
             }
         })
+    }
+
+    private func startWatching() {
+        guard monitors.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleInput(event) }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleInput(event) }
+            return event
+        }) { monitors.append(local) }
+    }
+
+    private func stopWatching() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
     }
 
     private func stopPlayback(orderOut: Bool) {
@@ -202,6 +263,8 @@ public final class ManimOverlay: NSObject {
         videoOutput = nil
         stage?.playerLayer.player = nil
         if orderOut {
+            active = false
+            stopWatching()
             currentURL = nil
             panel?.orderOut(nil)
         }

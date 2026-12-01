@@ -161,4 +161,60 @@ final class InkOverlayTests: XCTestCase {
         XCTAssertTrue(overlay.isMonitoringInput)
         XCTAssertTrue(overlay.isPanelVisible)
     }
+
+    func testManimOverlayDismissesOnClickAndScrollAndCancelsStaleFade() throws {
+        guard let screen = NSScreen.screens.first else {
+            throw XCTSkip("Display unavailable")
+        }
+        let dummy = FileManager.default.temporaryDirectory.appendingPathComponent("friday-manim-overlay-test-\(UUID().uuidString).mov")
+        FileManager.default.createFile(atPath: dummy.path, contents: Data())
+        defer { try? FileManager.default.removeItem(at: dummy) }
+
+        let manim = ManimOverlay()
+        manim.dismissFadeDuration = 0
+        defer { manim.clear() }
+
+        var dismissCount = 0
+        manim.dismissed = { dismissCount += 1 }
+
+        XCTAssertTrue(manim.play(url: dummy, on: screen, holdAfterFinish: -1))
+        XCTAssertTrue(manim.isShowing)
+        XCTAssertTrue(manim.isMonitoringInput)
+
+        manim.handleInput(try mouseEvent(.leftMouseDown, pid: Int64(getpid())))
+        XCTAssertEqual(dismissCount, 0)
+        XCTAssertTrue(manim.isShowing)
+
+        manim.handleInput(try mouseEvent(.leftMouseDown, pid: 0))
+        XCTAssertEqual(dismissCount, 1)
+        XCTAssertFalse(manim.isShowing)
+        XCTAssertFalse(manim.isMonitoringInput)
+
+        XCTAssertTrue(manim.play(url: dummy, on: screen, holdAfterFinish: -1))
+        let userScrollCG = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -10, wheel2: 0, wheel3: 0))
+        userScrollCG.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        manim.handleInput(try XCTUnwrap(NSEvent(cgEvent: userScrollCG)))
+        XCTAssertEqual(dismissCount, 2)
+        XCTAssertFalse(manim.isShowing)
+
+        manim.invisible = true
+        XCTAssertTrue(manim.play(url: dummy, on: screen, holdAfterFinish: -1))
+        XCTAssertFalse(manim.isMonitoringInput)
+        manim.clear()
+        XCTAssertEqual(dismissCount, 2)
+
+        manim.invisible = false
+        manim.dismissFadeDuration = 0.05
+        let staleFade = expectation(description: "manim stale fade completed")
+        manim.fadeCompleted = { staleFade.fulfill() }
+
+        XCTAssertTrue(manim.play(url: dummy, on: screen, holdAfterFinish: -1))
+        manim.dismiss()
+        XCTAssertFalse(manim.isShowing)
+        XCTAssertTrue(manim.play(url: dummy, on: screen, holdAfterFinish: -1))
+        wait(for: [staleFade], timeout: 2)
+        XCTAssertTrue(manim.isShowing)
+        XCTAssertTrue(manim.isMonitoringInput)
+        XCTAssertTrue(manim.isPanelVisible)
+    }
 }
