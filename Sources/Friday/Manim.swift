@@ -14,6 +14,20 @@ enum ManimRuntimeStatus: Equatable, Sendable {
     }
 }
 
+enum ManimRenderError: LocalizedError, Equatable, Sendable {
+    case timedOut(seconds: Int)
+    case cancelled
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .timedOut(let seconds): return "ManimGL render timed out after \(seconds) seconds."
+        case .cancelled: return "Animation cancelled."
+        case .failed(let detail): return detail
+        }
+    }
+}
+
 struct ManimSceneSpec: Sendable {
     var title: String
     var narration: [String]
@@ -36,19 +50,73 @@ protocol ManimRenderBackend: Sendable {
     var id: String { get }
     func checkStatus() async -> ManimRuntimeStatus
     func render(_ request: ManimRenderRequest, outputURL: URL) async throws -> ManimRenderResult
+    func cancelActive()
+}
+
+extension ManimRenderBackend {
+    func cancelActive() {}
+}
+
+final class ManimProcessController: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active: Process?
+    private var cancelled = false
+
+    func begin(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled { return false }
+        active = process
+        return true
+    }
+
+    func finish(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let wasCancelled = cancelled
+        if active === process { active = nil }
+        return wasCancelled
+    }
+
+    func reset() {
+        lock.lock()
+        cancelled = false
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let proc = active
+        active = nil
+        lock.unlock()
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
 }
 
 struct LocalManimBackend: ManimRenderBackend {
-    let id = "local-uv"
+    let id = "local-uv-gl"
     let runtimeDirectory: URL
     let scriptURL: URL?
+    let renderTimeout: Double
+    private let controller = ManimProcessController()
 
     init(
         runtimeDirectory: URL = LocalManimBackend.defaultRuntime,
-        scriptURL: URL? = LocalManimBackend.defaultScript
+        scriptURL: URL? = LocalManimBackend.defaultScript,
+        renderTimeout: Double = 35
     ) {
         self.runtimeDirectory = runtimeDirectory
         self.scriptURL = scriptURL
+        self.renderTimeout = renderTimeout
     }
 
     static var defaultRuntime: URL {
@@ -73,9 +141,13 @@ struct LocalManimBackend: ManimRenderBackend {
         return FileManager.default.fileExists(atPath: repoFallback.path) ? repoFallback : nil
     }
 
+    func cancelActive() {
+        controller.cancel()
+    }
+
     func checkStatus() async -> ManimRuntimeStatus {
         guard let scriptURL else { return .missingTool("manim-render.sh") }
-        let res = await Self.runScript(scriptURL, arguments: ["check"], runtime: runtimeDirectory, timeout: 15)
+        let res = await Self.runScript(scriptURL, arguments: ["check"], runtime: runtimeDirectory, timeout: 15, controller: nil)
         if res.exitCode == 0, let line = res.stdout.split(separator: "\n").last(where: { $0.hasPrefix("ready:") }) {
             return .ready(version: String(line.dropFirst("ready:".count)))
         }
@@ -88,19 +160,20 @@ struct LocalManimBackend: ManimRenderBackend {
 
     func install() async throws -> String {
         guard let scriptURL else { throw FridayError("Manim helper script is missing from the Friday bundle.") }
-        let res = await Self.runScript(scriptURL, arguments: ["setup"], runtime: runtimeDirectory, timeout: 300)
+        let res = await Self.runScript(scriptURL, arguments: ["setup"], runtime: runtimeDirectory, timeout: 300, controller: nil)
         guard res.exitCode == 0 else {
             let detail = Self.cleanError(res.stderr.isEmpty ? res.stdout : res.stderr)
-            throw FridayError("Manim install failed: \(detail)")
+            throw FridayError("ManimGL install failed: \(detail)")
         }
         if let line = res.stdout.split(separator: "\n").last(where: { $0.hasPrefix("ready:") }) {
             return String(line.dropFirst("ready:".count))
         }
-        return "installed"
+        return "gl"
     }
 
     func render(_ request: ManimRenderRequest, outputURL: URL) async throws -> ManimRenderResult {
-        guard let scriptURL else { throw FridayError("Manim helper script is missing from the Friday bundle.") }
+        guard let scriptURL else { throw ManimRenderError.failed("Manim helper script is missing from the Friday bundle.") }
+        controller.reset()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("friday-manim-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
@@ -112,11 +185,18 @@ struct LocalManimBackend: ManimRenderBackend {
             scriptURL,
             arguments: ["render", sceneFile.path, request.sceneName, outputURL.path, request.quality],
             runtime: runtimeDirectory,
-            timeout: 90
+            timeout: renderTimeout,
+            controller: controller
         )
+        if res.cancelled {
+            throw ManimRenderError.cancelled
+        }
+        if res.timedOut {
+            throw ManimRenderError.timedOut(seconds: Int(renderTimeout.rounded()))
+        }
         guard res.exitCode == 0, FileManager.default.fileExists(atPath: outputURL.path) else {
             let detail = Self.cleanError(res.stderr + "\n" + res.stdout)
-            throw FridayError(detail.isEmpty ? "Manim render failed (exit \(res.exitCode))." : detail)
+            throw ManimRenderError.failed(detail.isEmpty ? "ManimGL render failed (exit \(res.exitCode))." : detail)
         }
 
         let marker = res.stdout.split(separator: "\n").last { $0.hasPrefix("rendered:") }.map(String.init) ?? ""
@@ -129,9 +209,17 @@ struct LocalManimBackend: ManimRenderBackend {
         let exitCode: Int32
         let stdout: String
         let stderr: String
+        let timedOut: Bool
+        let cancelled: Bool
     }
 
-    private static func runScript(_ script: URL, arguments: [String], runtime: URL, timeout: Double) async -> ScriptOutput {
+    private static func runScript(
+        _ script: URL,
+        arguments: [String],
+        runtime: URL,
+        timeout: Double,
+        controller: ManimProcessController?
+    ) async -> ScriptOutput {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
@@ -140,6 +228,11 @@ struct LocalManimBackend: ManimRenderBackend {
                 var env = ProcessInfo.processInfo.environment
                 env["FRIDAY_MANIM_RUNTIME"] = runtime.path
                 process.environment = env
+
+                if let controller, !controller.begin(process) {
+                    continuation.resume(returning: ScriptOutput(exitCode: -1, stdout: "", stderr: "", timedOut: false, cancelled: true))
+                    return
+                }
 
                 let outPipe = Pipe()
                 let errPipe = Pipe()
@@ -163,13 +256,19 @@ struct LocalManimBackend: ManimRenderBackend {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(returning: ScriptOutput(exitCode: -1, stdout: "", stderr: error.localizedDescription))
+                    _ = controller?.finish(process)
+                    continuation.resume(returning: ScriptOutput(exitCode: -1, stdout: "", stderr: error.localizedDescription, timedOut: false, cancelled: false))
                     return
                 }
 
+                let timeoutFlag = NSLock()
+                var didTimeout = false
                 let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
                 timer.schedule(deadline: .now() + timeout)
                 timer.setEventHandler {
+                    timeoutFlag.lock()
+                    didTimeout = true
+                    timeoutFlag.unlock()
                     if process.isRunning { process.terminate() }
                 }
                 timer.resume()
@@ -178,9 +277,15 @@ struct LocalManimBackend: ManimRenderBackend {
                 timer.cancel()
                 group.wait()
 
+                let wasCancelled = controller?.finish(process) ?? false
+                timeoutFlag.lock()
+                let timedOut = didTimeout && !wasCancelled
+                timeoutFlag.unlock()
+
                 let stdout = String(data: outData, encoding: .utf8) ?? ""
                 let stderr = String(data: errData, encoding: .utf8) ?? ""
-                let logText = "[\(Date())] manim-render.sh \(arguments.joined(separator: " ")) -> exit \(process.terminationStatus)\n\(stderr.suffix(1500))\n"
+                let statusTag = wasCancelled ? "cancelled" : timedOut ? "timeout(\(Int(timeout))s)" : "exit \(process.terminationStatus)"
+                let logText = "[\(Date())] manim-render.sh \(arguments.joined(separator: " ")) -> \(statusTag)\n\(stderr.suffix(1500))\n"
                 if let handle = try? FileHandle(forWritingTo: Manim.logFile) {
                     _ = try? handle.seekToEnd()
                     try? handle.write(contentsOf: Data(logText.utf8))
@@ -188,7 +293,13 @@ struct LocalManimBackend: ManimRenderBackend {
                 } else {
                     try? Data(logText.utf8).write(to: Manim.logFile)
                 }
-                continuation.resume(returning: ScriptOutput(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr))
+                continuation.resume(returning: ScriptOutput(
+                    exitCode: process.terminationStatus,
+                    stdout: stdout,
+                    stderr: stderr,
+                    timedOut: timedOut,
+                    cancelled: wasCancelled
+                ))
             }
         }
     }
@@ -198,7 +309,13 @@ struct LocalManimBackend: ManimRenderBackend {
         let lines = stripped
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.contains("%|") && !$0.hasPrefix("Animation ") }
+            .filter {
+                !$0.isEmpty
+                    && !$0.contains("%|")
+                    && !$0.contains("it/s]")
+                    && !$0.hasPrefix("Animation ")
+                    && !$0.contains("pkg_resources is deprecated")
+            }
         return lines.suffix(18).joined(separator: "\n")
     }
 }
@@ -212,10 +329,13 @@ final class Manim: ObservableObject {
     @Published private(set) var installing = false
     @Published private(set) var lastError: String?
 
-    var backend: any ManimRenderBackend = LocalManimBackend()
+    var backend: any ManimRenderBackend = LocalManimBackend() {
+        didSet { status = .notInstalled }
+    }
     private let overlay = ManimOverlay.shared
     private let voice = AVSpeechSynthesizer()
     private var volume: Float = 1
+    private var requestEpoch = 0
 
     private init() {
         overlay.log = { Log.write($0) }
@@ -226,8 +346,10 @@ final class Manim: ObservableObject {
 
     var statusLabel: String {
         switch status {
-        case .ready(let version): return "Ready (Manim \(version) + Typst)"
-        case .notInstalled: return installing ? "Installing Manim…" : "Not installed"
+        case .ready(let version):
+            let clean = version.hasPrefix("gl-") ? "ManimGL \(version.dropFirst(3)) (GPU)" : "Manim \(version)"
+            return "Ready (\(clean) + Typst)"
+        case .notInstalled: return installing ? "Installing ManimGL…" : "Not installed"
         case .missingTool(let msg): return msg
         }
     }
@@ -240,7 +362,7 @@ final class Manim: ObservableObject {
         guard !installing, let local = backend as? LocalManimBackend else { return }
         installing = true
         lastError = nil
-        Log.write("manim: installing runtime into \(local.runtimeDirectory.path)")
+        Log.write("manim: installing GPU runtime into \(local.runtimeDirectory.path)")
         do {
             let version = try await local.install()
             status = .ready(version: version)
@@ -253,15 +375,25 @@ final class Manim: ObservableObject {
         installing = false
     }
 
+    func cancelActiveRender() {
+        requestEpoch += 1
+        backend.cancelActive()
+    }
+
     func animate(
         request: String,
         speak: Bool,
         quality: String = "m",
         generator: ((String, String?) async throws -> ManimSceneSpec)? = nil
     ) async -> JSON {
-        let currentStatus = await backend.checkStatus()
-        status = currentStatus
-        switch currentStatus {
+        cancelActiveRender()
+        let epoch = requestEpoch
+
+        if !status.isReady {
+            status = await backend.checkStatus()
+        }
+        guard epoch == requestEpoch else { return ["error": "Animation cancelled."] }
+        switch status {
         case .ready:
             break
         case .notInstalled:
@@ -281,6 +413,7 @@ final class Manim: ObservableObject {
         } catch {
             return ["error": "Could not write the Manim animation: \(error.localizedDescription)"]
         }
+        guard epoch == requestEpoch, !Task.isCancelled else { return ["error": "Animation cancelled."] }
 
         let tempMov = FileManager.default.temporaryDirectory.appendingPathComponent("friday-manim-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: tempMov) }
@@ -291,21 +424,44 @@ final class Manim: ObservableObject {
                 ManimRenderRequest(code: spec.code, sceneName: spec.sceneName, quality: quality),
                 outputURL: tempMov
             )
+        } catch ManimRenderError.cancelled {
+            Log.write("manim: render cancelled")
+            return ["error": "Animation cancelled."]
         } catch let firstError {
-            Log.write("manim: first render failed, retrying once: \(firstError.localizedDescription.prefix(300))")
-            let feedback = "Your previous Manim script failed to render.\n\nPrevious code:\n```python\n\(spec.code)\n```\n\nError:\n\(firstError.localizedDescription)"
+            guard epoch == requestEpoch, !Task.isCancelled else { return ["error": "Animation cancelled."] }
+            let feedback: String
+            if case ManimRenderError.timedOut(let seconds) = firstError {
+                Log.write("manim: first render timed out after \(seconds)s, retrying with simplified scene")
+                feedback = """
+                    Your previous ManimGL script timed out after \(seconds) seconds while rendering.
+                    Simplify the scene significantly: reduce submobject and mesh counts, lower surface resolution, keep total duration to 5-7 seconds, and avoid heavy per-frame Python loops.
+
+                    Previous code:
+                    ```python
+                    \(spec.code)
+                    ```
+                    """
+            } else {
+                Log.write("manim: first render failed, retrying once: \(firstError.localizedDescription.prefix(300))")
+                feedback = "Your previous ManimGL script failed to render.\n\nPrevious code:\n```python\n\(spec.code)\n```\n\nError:\n\(firstError.localizedDescription)"
+            }
             do {
                 spec = try await makeScene(request, feedback)
+                guard epoch == requestEpoch, !Task.isCancelled else { return ["error": "Animation cancelled."] }
                 rendered = try await backend.render(
                     ManimRenderRequest(code: spec.code, sceneName: spec.sceneName, quality: quality),
                     outputURL: tempMov
                 )
+            } catch ManimRenderError.cancelled {
+                Log.write("manim: retry render cancelled")
+                return ["error": "Animation cancelled."]
             } catch {
                 Log.write("manim: retry failed: \(error.localizedDescription.prefix(300))")
                 return ["error": "Manim couldn't render this animation: \(error.localizedDescription)"]
             }
         }
 
+        guard epoch == requestEpoch, !Task.isCancelled else { return ["error": "Animation cancelled."] }
         guard let savedMov = Self.saveLesson(spec: spec, request: request, tempVideo: rendered.videoURL, screen: screen) else {
             return ["error": "Rendered the animation but couldn't save it."]
         }
@@ -342,6 +498,7 @@ final class Manim: ObservableObject {
     }
 
     func clear() {
+        cancelActiveRender()
         voice.stopSpeaking(at: .immediate)
         overlay.clear()
     }
@@ -372,7 +529,7 @@ final class Manim: ObservableObject {
             canvasWidth: Int(screen.frame.width),
             canvasHeight: Int(screen.frame.height),
             lines: spec.narration,
-            model: "manim:\(Config.workerModel)"
+            model: "manimgl:\(Config.workerModel)"
         )
         do {
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
@@ -411,7 +568,7 @@ final class Manim: ObservableObject {
     }
 
     static func generateScene(request: String, previousError: String?) async throws -> ManimSceneSpec {
-        var prompt = "Create a clear, memorable Manim Community v0.22 animation explaining:\n\(request)"
+        var prompt = "Create a clear, memorable GPU-rendered ManimGL animation explaining:\n\(request)"
         if let previousError {
             prompt += "\n\nFix this failure and return the full corrected JSON:\n\(previousError)"
         }
@@ -434,7 +591,7 @@ final class Manim: ObservableObject {
         let code = stripCodeFence(rawCode)
         let narration = (json["narration"] as? [String])?.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } ?? []
         guard !code.isEmpty, code.contains("FridayScene") else {
-            throw FridayError("Generated Manim script did not define FridayScene.")
+            throw FridayError("Generated ManimGL script did not define FridayScene.")
         }
         return ManimSceneSpec(
             title: title.isEmpty ? "Manim animation" : title,
@@ -452,19 +609,19 @@ final class Manim: ObservableObject {
     }
 
     private static let systemPrompt = """
-        You write clean, self-contained Manim Community v0.22 Python animations that play transparently over the user's macOS desktop while Friday narrates.
+        You write clean, self-contained ManimGL v1.7 (3b1b GPU OpenGL) Python animations that play transparently over the user's macOS desktop while Friday narrates.
         Reply with valid JSON only, with keys:
         - "title": short 3 to 5 word title
         - "narration": array of 2 to 4 short spoken sentences (each under 16 words, in the user's language) explaining what the animation shows
-        - "code": complete Python source defining `class FridayScene(Scene):` (or `class FridayScene(ThreeDScene):` when 3D is clearly better)
+        - "code": complete Python source defining `class FridayScene(Scene):`
 
-        Strict Manim v0.22 rules:
-        1. Start with `from manim import *` (add `import numpy as np` if needed). Never import os, sys, subprocess, or load external files.
-        2. NEVER use `Tex`, `MathTex`, or LaTeX — LaTeX is NOT installed. For ALL math formulas use `MathTypst(r"...", font_size=52, color=WHITE)` (Typst math syntax, e.g. `a^2 + b^2 = c^2`, `e^(i pi) + 1 = 0`, `sum_(n=1)^oo 1/n^2 = pi^2/6`, `integral_0^1 x^2 dif x = 1/3`, `frac(a, b)` -> `(a)/(b)` in Typst). For plain words/labels use `Text("...", font_size=36, color=WHITE)`.
-        3. The video renders with `-t` (transparent alpha background) directly over the desktop. NEVER set `self.camera.background_color` and NEVER draw a full-screen opaque background rectangle.
-        4. Make visuals luminous and high-contrast (3Blue1Brown style): use WHITE, TEAL_B, BLUE_B, YELLOW, GOLD, GREEN_B, RED_B, PURPLE_B; thick strokes (`stroke_width=5`); large crisp text (`font_size=34` to `64`).
-        5. Keep everything neatly inside the safe central area (x in [-5.5, 5.5], y in [-3.1, 3.1]) with generous spacing (`buff=0.45+`, `VGroup(...).arrange(...)`, `next_to(...)`) so text and shapes never overlap or clip.
-        6. Target 6 to 11 seconds total duration with smooth, purposeful transitions (`Create`, `Write`, `Transform`, `ReplacementTransform`, `FadeIn`, `Indicate`, `MoveAlongPath`, `Axes.plot`) and end with `self.wait(1.0)`.
+        Strict ManimGL v1.7 GPU rules:
+        1. Start with `from manimlib import *` (add `import numpy as np` if needed). `MathTypst`, `Typst`, and `Create` (= `ShowCreation`) are pre-imported by Friday's prelude. Never import os, sys, subprocess, or load external files.
+        2. NEVER use `Tex`, `MathTex`, or LaTeX — LaTeX is NOT installed. For ALL math formulas use `MathTypst(r"...", font_size=52, color=WHITE)` (Typst math syntax: `a^2 + b^2 = c^2`, `e^(i pi) + 1 = 0`, `bold(F)(bold(r)) = nabla times bold(A)`, `sum_(n=1)^oo 1/n^2 = pi^2/6`, `(a)/(b)` for fractions). For plain text/titles use `Text("...", font_size=38, color=WHITE)`.
+        3. Real GPU 3D is supported natively in `Scene`! Use `frame = self.camera.frame`, `frame.set_euler_angles(theta=-35 * DEGREES, phi=65 * DEGREES)`, `frame.animate.increment_theta(60 * DEGREES)`, `Sphere`, `Torus`, `Cube`, `Cylinder`, `Cone`, `SurfaceMesh`, `ParametricSurface`, `ParametricCurve`, `ThreeDAxes`, `Vector`, `GlowDot`. Call `mob.fix_in_frame()` on 2D HUD titles and equations in 3D scenes so they stay flat and legible. Do NOT call Manim-Community-only methods like `set_camera_orientation`, `begin_ambient_camera_rotation`, `add_fixed_in_frame_mobjects`, or `Arrow3D`.
+        4. The video renders with `-t` (transparent alpha background) directly over the desktop. Never draw an opaque full-screen background rectangle.
+        5. Make visuals luminous and high-contrast (3Blue1Brown style): use WHITE, TEAL_B, BLUE_B, YELLOW, GOLD, GREEN_B, RED_B, PURPLE_B; crisp strokes (`stroke_width=4` to `6`), generous spacing (`buff=0.4+`) inside x in [-5.5, 5.5], y in [-3.1, 3.1] so text and shapes never overlap.
+        6. Target 6 to 10 seconds total duration with smooth transitions (`ShowCreation` / `Create`, `Write`, `Transform`, `ReplacementTransform`, `FadeIn`, `Indicate`, `Rotate`) and end with `self.wait(0.8)`.
         """
 
     static func selftest() async -> Bool {
@@ -483,60 +640,88 @@ final class Manim: ObservableObject {
         let emptyRuntime = FileManager.default.temporaryDirectory.appendingPathComponent("friday-manim-empty-\(UUID().uuidString)")
         manim.backend = LocalManimBackend(runtimeDirectory: emptyRuntime)
         let missingResult = await manim.animate(request: "test missing", speak: false)
-        let missingOK = (missingResult["error"] as? String)?.localizedCaseInsensitiveContains("not installed") == true
-            || (missingResult["error"] as? String)?.localizedCaseInsensitiveContains("isn't installed") == true
-        print("manim selftest: missing-runtime error handled=\(missingOK) (\(missingResult["error"] ?? "none"))")
+        let missingOK = (missingResult["error"] as? String)?.localizedCaseInsensitiveContains("isn't installed") == true
+        print("manim selftest: missing-runtime error handled=\(missingOK)")
         guard missingOK else { return false }
 
         manim.backend = originalBackend
         await manim.refreshStatus()
         guard manim.isReady else {
-            print("manim selftest: local Manim runtime not ready (\(manim.statusLabel))")
+            print("manim selftest: local ManimGL runtime not ready (\(manim.statusLabel))")
             return false
         }
 
-        let fixedCode = """
-        from manim import *
+        let gpu3DCode = """
+        from manimlib import *
+        import numpy as np
 
         class FridayScene(Scene):
             def construct(self):
-                title = Text("Euler's Identity", font_size=48, color=TEAL_B).to_edge(UP, buff=0.6)
-                circle = Circle(radius=1.8, color=BLUE_B, stroke_width=6)
-                dot = Dot(circle.point_at_angle(0), color=YELLOW, radius=0.11)
-                eq = MathTypst(r"e^(i pi) + 1 = 0", font_size=72, color=WHITE).next_to(circle, DOWN, buff=0.55)
-                self.play(FadeIn(title), Create(circle), FadeIn(dot), run_time=0.7)
-                self.play(MoveAlongPath(dot, Arc(radius=1.8, angle=PI, color=TEAL_B)), Write(eq), run_time=1.1)
-                self.wait(0.4)
+                frame = self.camera.frame
+                frame.set_euler_angles(theta=-35 * DEGREES, phi=65 * DEGREES)
+
+                title = Text("GPU 3D Vector Field & Morph", font_size=40, color=TEAL_B).to_edge(UP, buff=0.35)
+                title.fix_in_frame()
+                eq = MathTypst(r"bold(F)(bold(r)) = nabla times bold(A)", font_size=56, color=GOLD).to_edge(DOWN, buff=0.35)
+                eq.fix_in_frame()
+
+                vectors = VGroup()
+                colors = [TEAL_B, BLUE_B, PURPLE_B]
+                for k in range(10):
+                    angle = k * TAU / 10
+                    for z in [-0.8, 0.8]:
+                        pos = np.array([2.3 * np.cos(angle), 2.3 * np.sin(angle), z])
+                        tangent = np.array([-np.sin(angle), np.cos(angle), 0.25 * np.sin(2 * angle)])
+                        tangent = tangent / np.linalg.norm(tangent) * 0.75
+                        arr = Vector(tangent, color=colors[k % 3])
+                        arr.shift(pos - tangent * 0.5)
+                        vectors.add(arr)
+
+                surf1 = Sphere(radius=1.15, color=TEAL_B, opacity=0.75)
+                surf2 = Torus(r1=1.25, r2=0.42, color=GOLD, opacity=0.82)
+                mesh = SurfaceMesh(surf2, resolution=(14, 10))
+                mesh.set_stroke(WHITE, 1.5, opacity=0.6)
+
+                self.play(Write(title), FadeIn(eq), run_time=0.6)
+                self.play(ShowCreation(vectors), ShowCreation(surf1), run_time=0.8)
+                self.play(
+                    frame.animate.increment_theta(80 * DEGREES),
+                    Rotate(vectors, PI / 2, axis=OUT),
+                    Transform(surf1, surf2),
+                    run_time=1.4,
+                )
+                self.play(ShowCreation(mesh), run_time=0.6)
+                self.wait(0.3)
         """
 
         var retryAttempts = 0
-        let retryResult = await manim.animate(request: "Euler's identity", speak: false, quality: "l") { _, previousError in
+        let retryResult = await manim.animate(request: "3D vector field and morph", speak: false, quality: "m") { _, previousError in
             retryAttempts += 1
             if retryAttempts == 1 {
                 return ManimSceneSpec(
                     title: "Broken Attempt",
                     narration: ["Broken first pass."],
-                    code: "from manim import *\nclass FridayScene(Scene):\n    def construct(self):\n        self.add(UndefinedManimWidget())\n"
+                    code: "from manimlib import *\nclass FridayScene(Scene):\n    def construct(self):\n        self.add(UndefinedManimWidget())\n"
                 )
             }
             guard let previousError, previousError.contains("UndefinedManimWidget") else {
                 throw FridayError("Expected stderr with UndefinedManimWidget on retry")
             }
             return ManimSceneSpec(
-                title: "Euler's Identity",
-                narration: ["Start at one on the unit circle.", "Rotate by pi radians to land at minus one."],
-                code: fixedCode
+                title: "GPU 3D Vector Field",
+                narration: ["Here is a rotating 3D vector field around a morphing torus."],
+                code: gpu3DCode
             )
         }
 
         let retryOK = (retryResult["ok"] as? Bool) == true && retryAttempts == 2
         let videoPath = retryResult["video"] as? String ?? ""
-        print("manim selftest: retry recovered=\(retryOK) attempts=\(retryAttempts) video=\(videoPath)")
+        print("manim selftest: GPU 3D + retry recovered=\(retryOK) attempts=\(retryAttempts) video=\(videoPath)")
         guard retryOK, !videoPath.isEmpty else { return false }
 
-        let shot = Config.home.appendingPathComponent("friday-manim-selftest.png")
+        let shot = Config.home.appendingPathComponent("friday-manim-gpu3d.png")
         let captured = await withCheckedContinuation { continuation in
-            manim.overlay.snapshot(at: 1.9, to: shot) { continuation.resume(returning: $0) }
+            manim.overlay.snapshot(at: 3.1, to: shot) { continuation.resume(returning: $0) }
         }
         let alphaStats = captured ? inspectAlpha(shot) : (cornerAlpha: 255, transparentPct: 0, nonZeroPct: 0)
         print("manim selftest: snapshot=\(shot.path) captured=\(captured) cornerAlpha=\(alphaStats.cornerAlpha) transparentPct=\(String(format: "%.1f", alphaStats.transparentPct))% drawnPct=\(String(format: "%.1f", alphaStats.nonZeroPct))%")
@@ -544,26 +729,48 @@ final class Manim: ObservableObject {
             return false
         }
 
-        let replayResult = await Lessons.shared.replay("Euler")
+        let replayResult = await Lessons.shared.replay("GPU 3D")
         let replayOK = (replayResult["ok"] as? Bool) == true
         print("manim selftest: replay via Lessons.replay=\(replayOK)")
         guard replayOK else { return false }
 
         manim.clear()
-        let clearedOK = !manim.overlay.isShowing
-        print("manim selftest: overlay cleared=\(clearedOK)")
-        guard clearedOK else { return false }
+        guard !manim.overlay.isShowing else { return false }
+
+        var cancelAttempts = 0
+        let cancelStart = Date()
+        let renderStarted = AsyncStream<Void>.makeStream()
+        let cancelTask = Task {
+            await manim.animate(request: "cancel check", speak: false, quality: "m") { _, _ in
+                cancelAttempts += 1
+                renderStarted.continuation.yield()
+                return ManimSceneSpec(
+                    title: "Long Wait",
+                    narration: ["Wait."],
+                    code: "from manimlib import *\nimport time\nclass FridayScene(Scene):\n    def construct(self):\n        time.sleep(20)\n        self.add(Circle())\n"
+                )
+            }
+        }
+        for await _ in renderStarted.stream { break }
+        try? await Task.sleep(for: .milliseconds(400))
+        manim.cancelActiveRender()
+        let cancelResult = await cancelTask.value
+        let cancelSeconds = Date().timeIntervalSince(cancelStart)
+        let cancelOK = (cancelResult["error"] as? String)?.localizedCaseInsensitiveContains("cancelled") == true
+            && cancelAttempts == 1 && cancelSeconds < 6.0
+        print("manim selftest: cancel aborted=\(cancelOK) attempts=\(cancelAttempts) elapsed=\(String(format: "%.2f", cancelSeconds))s")
+        guard cancelOK else { return false }
 
         if Provider.shared.isReady {
             let liveResult = await manim.animate(
-                request: "Animate the Pythagorean theorem a^2 + b^2 = c^2 on a right triangle",
+                request: "Animate a rotating 3D vector field with a morphing sphere to torus and curl equation",
                 speak: false,
-                quality: "l"
+                quality: "m"
             )
             let liveOK = (liveResult["ok"] as? Bool) == true
-            print("manim selftest: live LLM generate+render=\(liveOK) title=\(liveResult["title"] ?? "none") err=\(liveResult["error"] ?? "none")")
+            print("manim selftest: live LLM GPU 3D=\(liveOK) title=\(liveResult["title"] ?? "none") err=\(liveResult["error"] ?? "none")")
             if liveOK, let liveVideo = liveResult["video"] as? String {
-                let liveShot = Config.home.appendingPathComponent("friday-manim-live.png")
+                let liveShot = Config.home.appendingPathComponent("friday-manim-live-gpu.png")
                 _ = await ManimOverlay.captureFrame(
                     from: URL(fileURLWithPath: liveVideo),
                     at: 3.5,
@@ -571,7 +778,7 @@ final class Manim: ObservableObject {
                     brightBackdrop: true,
                     to: liveShot
                 )
-                print("manim selftest: live snapshot=\(liveShot.path)")
+                print("manim selftest: live GPU snapshot=\(liveShot.path)")
             }
             manim.clear()
             guard liveOK else { return false }

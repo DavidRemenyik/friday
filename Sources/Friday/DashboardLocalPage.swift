@@ -122,7 +122,7 @@ struct LocalPage: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                Text("Renders transparent 3Blue1Brown-style math and visual explainers directly over your desktop using Manim + Typst (no LaTeX required).")
+                Text("Renders GPU-accelerated transparent 2D and 3D math and visual explainers directly over your desktop using ManimGL + Typst (no LaTeX required).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let error = manim.lastError {
@@ -220,7 +220,7 @@ struct LocalPage: View {
             Button("Install") { Task { await manim.installRuntime() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Friday installs Manim Community with Typst math into ~/.friday-manim/.venv via uv (~200 MB, no LaTeX needed).")
+            Text("Friday installs ManimGL (GPU) with Typst math into ~/.friday-manim/.venv via uv (~200 MB, no LaTeX needed).")
         }
         .onAppear {
             downloaded = LocalServer.downloadedModels()

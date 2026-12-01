@@ -374,6 +374,7 @@ final class Agent {
         idleTimer = nil
         toolWork?.cancel()
         toolWork = nil
+        Manim.shared.cancelActiveRender()
         audio.stop()
         resumePlaybackWaiters()
         audioStarted = false

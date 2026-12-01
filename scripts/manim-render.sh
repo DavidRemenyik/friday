@@ -22,11 +22,55 @@ check_deps() {
     return 0
 }
 
+write_prelude() {
+    local target="$1/friday_manim.py"
+    cat > "$target" <<'PYEOF'
+import os
+import tempfile
+import typst
+from manimlib import *
+
+Create = ShowCreation
+
+
+def _compile_typst_svg(src: str, color=WHITE, height=None):
+    svg_bytes = typst.compile(src.encode("utf-8"), format="svg")
+    fd, path = tempfile.mkstemp(suffix=".svg")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(svg_bytes)
+        mob = SVGMobject(path)
+        mob.set_color(color)
+        if height is not None:
+            mob.set_height(height)
+        return mob
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def MathTypst(expr: str, font_size: float = 52, color=WHITE, height=None, **kwargs):
+    pt = max(12.0, float(font_size) * 0.58)
+    src = f"#set page(width: auto, height: auto, margin: 4pt, fill: none)\n#set text(fill: white, size: {pt}pt)\n$ {expr} $"
+    target_h = height if height is not None else max(0.32, float(font_size) / 88.0)
+    return _compile_typst_svg(src, color=color, height=target_h)
+
+
+def Typst(markup: str, font_size: float = 44, color=WHITE, height=None, **kwargs):
+    pt = max(12.0, float(font_size) * 0.58)
+    src = f"#set page(width: auto, height: auto, margin: 4pt, fill: none)\n#set text(fill: white, size: {pt}pt)\n{markup}"
+    target_h = height if height is not None else max(0.30, float(font_size) / 96.0)
+    return _compile_typst_svg(src, color=color, height=target_h)
+PYEOF
+}
+
 case "$CMD" in
     check)
-        if [ -x "$PYTHON" ] && "$PYTHON" -c "import manim, typst" >/dev/null 2>&1 && has_cmd ffmpeg; then
-            VERSION=$("$PYTHON" -c "import manim; print(manim.__version__)" 2>/dev/null || echo "unknown")
-            echo "ready:$VERSION"
+        if [ -x "$PYTHON" ] && "$PYTHON" -W ignore -c "import manimlib, typst" >/dev/null 2>&1 && has_cmd ffmpeg; then
+            VERSION=$("$PYTHON" -W ignore -c "import importlib.metadata; print(importlib.metadata.version('manimgl'))" 2>/dev/null || echo "gl")
+            echo "ready:gl-$VERSION"
             exit 0
         fi
         echo "missing"
@@ -39,8 +83,9 @@ case "$CMD" in
         if [ ! -x "$PYTHON" ]; then
             uv venv --python 3.12 "$RUNTIME/.venv"
         fi
-        uv pip install --python "$PYTHON" "manim[typst]"
-        "$PYTHON" -c "import manim, typst; print('ready:' + manim.__version__)"
+        uv pip install --python "$PYTHON" manimgl typst "setuptools<81"
+        VERSION=$("$PYTHON" -W ignore -c "import manimlib, typst, importlib.metadata; print(importlib.metadata.version('manimgl'))" 2>/dev/null || echo "gl")
+        echo "ready:gl-$VERSION"
         ;;
 
     render)
@@ -50,25 +95,47 @@ case "$CMD" in
         QUALITY="${5:-m}"
 
         if [ ! -x "$PYTHON" ]; then
-            echo "Manim runtime is not installed in $RUNTIME. Install it from Friday > Local Models." >&2
+            echo "ManimGL runtime is not installed in $RUNTIME. Install it from Friday > Local Models." >&2
             exit 10
         fi
         has_cmd ffmpeg || { echo "ffmpeg is required: brew install ffmpeg" >&2; exit 11; }
 
         WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/friday-manim.XXXXXX")
-        trap 'rm -rf "$WORK_DIR"' EXIT
+        CHILD_PID=""
+        cleanup() {
+            if [ -n "$CHILD_PID" ]; then
+                kill -TERM "$CHILD_PID" 2>/dev/null || true
+                wait "$CHILD_PID" 2>/dev/null || true
+            fi
+            rm -rf "$WORK_DIR"
+        }
+        trap cleanup EXIT
+        trap 'exit 143' TERM INT
+
+        write_prelude "$WORK_DIR"
+        WRAPPED_PY="$WORK_DIR/scene_run.py"
+        {
+            echo "from manimlib import *"
+            echo "from friday_manim import *"
+            sed -e 's/^from manim import \*/from manimlib import */' "$SCENE_PY"
+        } > "$WRAPPED_PY"
 
         case "$QUALITY" in
-            l|m|h) QFLAG="-q$QUALITY" ;;
-            *) QFLAG="-qm" ;;
+            l) QFLAG="-l" ;;
+            h) QFLAG="--hd" ;;
+            *) QFLAG="-m" ;;
         esac
 
-        "$PYTHON" -W ignore::SyntaxWarning -m manim render "$QFLAG" -t --disable_caching \
-            --media_dir "$WORK_DIR/media" "$SCENE_PY" "$SCENE_CLASS"
+        mkdir -p "$WORK_DIR/out"
+        PYTHONPATH="$WORK_DIR:${PYTHONPATH:-}" "$PYTHON" -W ignore -m manimlib \
+            "$WRAPPED_PY" "$SCENE_CLASS" -w -t "$QFLAG" --video_dir "$WORK_DIR/out" &
+        CHILD_PID=$!
+        wait "$CHILD_PID"
+        CHILD_PID=""
 
-        RAW_MOV=$(find "$WORK_DIR/media/videos" -type f -name "${SCENE_CLASS}.mov" | head -n 1 || true)
+        RAW_MOV=$(find "$WORK_DIR/out" -type f -name "*.mov" | head -n 1 || true)
         if [ -z "$RAW_MOV" ] || [ ! -f "$RAW_MOV" ]; then
-            echo "Manim finished but produced no transparent .mov for scene $SCENE_CLASS" >&2
+            echo "ManimGL finished but produced no transparent .mov for scene $SCENE_CLASS" >&2
             exit 12
         fi
 
@@ -76,9 +143,7 @@ case "$CMD" in
         if ! ffmpeg -y -v error -i "$RAW_MOV" \
             -c:v hevc_videotoolbox -alpha_quality 0.80 -vtag hvc1 -pix_fmt bgra \
             "$OUT_MOV" 2>/dev/null; then
-            ffmpeg -y -v error -i "$RAW_MOV" \
-                -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le \
-                "$OUT_MOV"
+            cp "$RAW_MOV" "$OUT_MOV"
         fi
 
         DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$OUT_MOV" 2>/dev/null || echo "0")
