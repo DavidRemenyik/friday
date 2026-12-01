@@ -286,7 +286,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         check(x, y), cross(x, y), highlight(x, y, w, h), write(x, y, "a few words").
 
         3D hologram — prefer this generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes, placed on a calm area of the screen:
-        const f = figure(x, y, w, h, {title: "Name", tilt: 18}); then one part per statement:
+        const f = figure(x, y, w, h, {title: "Name", tilt: 18}): x, y is the rectangle's top-left corner, and the whole rectangle stays on the screen (x + w at most \(Int(canvas.width)), y + h at most \(Int(canvas.height))). Then one part per statement:
         f.box({size: [w, h, d], at: [x, y, z], r, rot, mat}),
         f.cyl({r, top, h, at, rot, axis, mat}) or f.cyl({r, from: [x, y, z], to: [x, y, z], mat}),
         f.cone({r, h, at, rot, axis, mat}), f.sphere({r, at, dome, mat}), f.capsule({r, h, at, rot, axis, mat}),

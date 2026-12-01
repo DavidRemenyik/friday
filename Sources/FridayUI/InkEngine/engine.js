@@ -393,6 +393,12 @@
       // Stands a figure's stage in its rectangle (on paper, on a card the program drew, or floating) and pushes its
       // stage3d mark: shared by scene3d() and figure(), so both place a figure the same way. `look` marks a figure()
       // stage (absent for scene3d, whose marks stay exactly as they were).
+      // Friday: a figure's rectangle is kept on the screen (shrunk to fit, then shifted inside), so a model that
+      // aims below or beside the canvas still shows the whole figure.
+      const fitStage = (x, y, w_, h_) => {
+        w_ = Math.min(w_, w - 8); h_ = Math.min(h_, h - 8);
+        return [Math.max(4, Math.min(x, w - 4 - w_)), Math.max(4, Math.min(y, h - 4 - h_)), w_, h_];
+      };
       const standStage = (x, y, w_, h_, o, look) => {
         const sid = 'st' + (++stageCount);
         // The rectangle is the whole figure: the object framed in its middle, its labels in the margins beside it. On busy
@@ -435,6 +441,7 @@
       api.scene3d = (x, y, w_, h_, build, o) => {
         o = o || {};
         if (![x, y, w_, h_].every(fin) || w_ < 24 || h_ < 24) { warn('scene3d() needs x, y, width and height in pixels'); return null; }
+        [x, y, w_, h_] = fitStage(x, y, w_, h_);
         const { sid, ink } = standStage(x, y, w_, h_, o);
         let partCount = 0, labelCount = 0, currentParent = null;
         const motion = (target, kind, fields) => push({ do: 'motion3d', stage: sid, op: Object.assign({ target: target.id, kind }, fields) });
@@ -580,6 +587,7 @@
         }
         o = o || {};
         if (![x, y, w_, h_].every(fin) || w_ < 24 || h_ < 24) { warn('figure() needs x, y, width and height in pixels'); return null; }
+        [x, y, w_, h_] = fitStage(x, y, w_, h_);
         const { sid, ink } = standStage(x, y, w_, h_, o, 'studio');
         let partCount = 0, labelCount = 0, currentParent = null;
         const motion = (target, kind, fields) => push({ do: 'motion3d', stage: sid, op: Object.assign({ target: target.id, kind }, fields) });
