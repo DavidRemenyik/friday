@@ -43,6 +43,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
     public var spokenLines: ([String]) -> Void = { _ in }
     public var finished: (_ errors: [String]) -> Void = { _ in }
     public var dismissed: () -> Void = {}
+    public var onReady: (() -> Void)?
 
     private var panel: NSPanel?
     private var web: WKWebView?
@@ -54,6 +55,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
     private var session = 0
 
     public var isActive: Bool { active }
+    public var isReady: Bool { ready }
     var isMonitoringInput: Bool { !monitors.isEmpty }
     var isPanelVisible: Bool { panel?.isVisible ?? false }
     var fadeCompleted: (() -> Void)?
@@ -78,6 +80,12 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         let dx = event.scrollingDeltaX != 0 ? event.scrollingDeltaX : event.deltaX
         let dy = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
         return shouldDismiss(type: event.type, ownProcess: own, momentum: !event.momentumPhase.isEmpty, deltaX: dx, deltaY: dy)
+    }
+
+    public func prewarm() {
+        guard web == nil else { return }
+        guard let engine = InkEngine.text("engine.js"), let pieces = InkEngine.text("pieces.js"), let names = InkEngine.text("names.js") else { return }
+        open(engine: engine, pieces: pieces, names: names)
     }
 
     @discardableResult
@@ -199,9 +207,10 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         }
         let configuration = WKWebViewConfiguration()
         configuration.userContentController = controller
-        let web = WKWebView(frame: .zero, configuration: configuration)
+        let initial = NSRect(x: 0, y: 0, width: 1, height: 1)
+        let web = WKWebView(frame: initial, configuration: configuration)
         web.setValue(false, forKey: "drawsBackground")
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = NSPanel(contentRect: initial, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -236,6 +245,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         switch type {
         case "ready":
             ready = true
+            onReady?()
             let queued = pending
             pending = []
             queued.forEach(run)

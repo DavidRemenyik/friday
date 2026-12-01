@@ -300,7 +300,7 @@ final class Provider: ObservableObject {
     }
 
     nonisolated static func isFastModel(_ logical: String) -> Bool {
-        logical == Config.memoryModel || logical == Config.writerModel || logical == "gemini-3.8-flash"
+        logical == Config.memoryModel || logical == Config.writerModel || logical == Config.drawModel
     }
 
     nonisolated static func resolveModel(_ logical: String, snapshot: Snapshot) -> String {

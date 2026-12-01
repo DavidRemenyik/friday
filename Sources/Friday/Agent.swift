@@ -36,7 +36,16 @@ final class Agent {
     private var pushToTalk = false
     private var keyHeld = false
     private var sharp = false
-    private var drawNarration: (call: String, speaking: Bool, spoke: Bool) = ("", false, false)
+    private struct VisualNarration {
+        var call = ""
+        var tool = ""
+        var waiting: [String] = []
+        var speaking = false
+        var spoke = false
+        var done = false
+        var active: Bool { !call.isEmpty }
+    }
+    private var visualNarration = VisualNarration()
     private var cutOff = false
     private var keyPressedAt: Date?
     private var activeAtPress = false
@@ -167,7 +176,7 @@ final class Agent {
             start()
             pendingAudio = preroll
         } else {
-            drawNarration = ("", false, false)
+            visualNarration = VisualNarration()
             if pushToTalk {
                 if replying {
                     audio.flush()
@@ -379,7 +388,7 @@ final class Agent {
         timedInputAt = nil
         replying = false
         pushToTalk = false
-        drawNarration = ("", false, false)
+        visualNarration = VisualNarration()
         pendingAudio = Data()
         pendingDrawing = nil
         capturingDrawing = false
@@ -448,7 +457,7 @@ final class Agent {
             if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
             said += text
-            if drawNarration.speaking { drawNarration.spoke = true }
+            if visualNarration.speaking { visualNarration.spoke = true }
             state.caption = String(said.suffix(120))
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
@@ -459,7 +468,7 @@ final class Agent {
             }
         case .interrupted:
             TakeOver.shared.stop("you started talking")
-            drawNarration = ("", false, false)
+            visualNarration = VisualNarration()
             replying = false
             cutOff = false
             audio.flush()
@@ -469,8 +478,16 @@ final class Agent {
             replying = false
             cutOff = false
             turnComplete()
-            if drawNarration.speaking, drawNarration.spoke {
-                drawNarration = ("", false, false)
+            if visualNarration.speaking, visualNarration.spoke {
+                visualNarration.speaking = false
+                visualNarration.spoke = false
+                if !visualNarration.waiting.isEmpty {
+                    flushVisualNarration()
+                } else if visualNarration.done {
+                    visualNarration = VisualNarration()
+                }
+            } else if visualNarration.active, !visualNarration.speaking, !visualNarration.waiting.isEmpty {
+                flushVisualNarration()
             }
         case .toolCalls(let calls):
             lastActivityAt = Date()
@@ -636,7 +653,7 @@ final class Agent {
                     continue
                 }
                 let started = Date()
-                let drawing = !self.drawNarration.call.isEmpty
+                let drawing = self.visualNarration.active
                 let result: JSON
                 var silent = false
                 if let refusal = Agent.refusal(name, keyHeld: self.keyHeld, sharp: self.sharp, drawing: drawing) {
@@ -680,43 +697,74 @@ final class Agent {
         let began = Date()
         let deferred = session?.supportsDeferredToolReply ?? true
         let isAnimate = tool == "animate"
-        drawNarration = (id, false, false)
+        let streamingDraw = deferred && !isAnimate
+        visualNarration = VisualNarration(call: id, tool: tool)
         if deferred {
-            let working = isAnimate ? "Rendering the Manim animation now." : "Drawing now."
-            let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "\(working) Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
+            let started: JSON
+            if streamingDraw {
+                started = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
+            } else {
+                started = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Rendering the Manim animation now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
+            }
             session?.sendToolResponses([started])
+        }
+        let enqueue: ([String]) -> Void = { [weak self] new in
+            guard let self, self.visualNarration.call == id, !new.isEmpty else { return }
+            self.visualNarration.waiting += new
+            self.flushVisualNarration()
         }
         Task { [weak self] in
             let raw = isAnimate
                 ? await Manim.shared.animate(request: request, speak: false)
-                : await Lessons.shared.draw(request: request, speak: false)
+                : await Lessons.shared.draw(request: request, speak: false, onLines: streamingDraw ? enqueue : nil)
             let drawn = Tools.finished(raw)
-            guard let self, self.drawNarration.call == id else { return }
+            guard let self, self.visualNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
             if !failed, !isAnimate { Onboarding.shared.noteGesture("draw") }
             Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): \(tool) \(failed ? "failed" : "finished")")
             if failed {
-                self.drawNarration = ("", false, false)
+                self.visualNarration = VisualNarration()
                 let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": drawn]
                 self.session?.sendToolResponses([reply], screenshot: nil)
                 return
             }
-            let script = ((drawn["lines"] as? [String]) ?? []).joined(separator: " ")
-            guard !script.isEmpty else {
-                self.drawNarration = ("", false, false)
+            self.visualNarration.done = true
+            if streamingDraw {
+                if !self.visualNarration.speaking {
+                    if !self.visualNarration.waiting.isEmpty {
+                        self.flushVisualNarration()
+                    } else {
+                        self.visualNarration = VisualNarration()
+                    }
+                }
+                return
+            }
+            let lines = (drawn["lines"] as? [String]) ?? []
+            guard !lines.isEmpty else {
+                self.visualNarration = VisualNarration()
                 if !deferred {
                     let reply: JSON = ["id": id, "name": tool, "response": ["status": "ok"] as JSON]
                     self.session?.sendToolResponses([reply], screenshot: nil)
                 }
                 return
             }
-            self.drawNarration.speaking = true
-            self.drawNarration.spoke = false
-            Log.write("\(tool): script to Live: \(script)")
-            let readyLine = isAnimate ? "The animation is playing on screen now." : "The drawing is on screen now."
-            let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
-            self.session?.sendToolResponses([reply], screenshot: nil)
+            self.visualNarration.waiting = lines
+            self.flushVisualNarration()
         }
+    }
+
+    private func flushVisualNarration() {
+        guard visualNarration.active, !visualNarration.speaking, !replying, !visualNarration.waiting.isEmpty else { return }
+        let script = visualNarration.waiting.joined(separator: " ")
+        visualNarration.waiting = []
+        visualNarration.speaking = true
+        visualNarration.spoke = false
+        let tool = visualNarration.tool
+        let id = visualNarration.call
+        Log.write("\(tool): script to Live: \(script)")
+        let readyLine = tool == "animate" ? "The animation is playing on screen now." : "The drawing is on screen now."
+        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
+        session?.sendToolResponses([reply], screenshot: nil)
     }
 
     static func refusal(_ name: String, keyHeld: Bool, sharp: Bool, drawing: Bool = false) -> String? {
@@ -800,7 +848,7 @@ enum Persona {
             - If an action did not do what you meant, never repeat it on the same spot: try one different approach on the new screenshot, and if that fails too, stop and say what you see.
             - When a request needs more than two actions, first say in a few words what you are going to do, so the user is never left in silence while you work.
             - A job with several steps that the user wants done for them: call offer_takeover with the goal in their words and ask in one short line. After their yes, call start_takeover; a driver then works the screen while you stay quiet, and you tell them the result. Keep doing single quick actions yourself.
-            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw, wait silently until its explanation arrives, and speak it smoothly in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. When they ask for a Manim animation, math visual, equation transform, graph, or animated algorithm/physics explainer, call animate instead and narrate it smoothly when playback begins. A plain factual question gets a spoken answer, not a drawing.
+            - When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw, say a brief 2 to 4 word intro as it starts, and speak each explanation line smoothly as it arrives without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. When they ask for a Manim animation, math visual, equation transform, graph, or animated algorithm/physics explainer, call animate instead and narrate it smoothly when playback begins. A plain factual question gets a spoken answer, not a drawing.
             - When the answer needs exact reading of the screen (long text, small print, a table, code), call ask_screen and answer from what it returns.
             """)
             - Messages to a person or to another agent (chat, email, a comment, an agent's terminal prompt): type the text into the field without sending it, tell the user it is there or read it back, and press send or return only after they have seen it and explicitly told you to send. Being asked to write, reply or tell someone something is not permission to send.

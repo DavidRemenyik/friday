@@ -22,6 +22,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
     private var spoken: [ObjectIdentifier: Int] = [:]
     private var linesWaiter: (([String]) -> Void)?
     private(set) var heard: [String] = []
+    private var lineHook: (shown: Int, hook: ([String]) -> Void)?
     private var finishWaiter: (([String]) -> Void)?
     private var errors: [String]?
     private var showing = 0
@@ -37,6 +38,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         overlay.spokenLines = { [weak self] lines in
             guard let self else { return }
             self.heard += lines
+            if let hooked = self.lineHook, hooked.shown == self.showing { hooked.hook(lines) }
             self.linesWaiter?(self.heard)
             self.linesWaiter = nil
         }
@@ -65,7 +67,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func draw(request: String, speak: Bool, shot: Data? = nil) async -> JSON {
+    func draw(request: String, speak: Bool, shot: Data? = nil, onLines: (([String]) -> Void)? = nil) async -> JSON {
         guard InkEngine.available else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         guard let screen = Self.screenInView else { return ["error": "No screen to draw on."] }
         let canvas = InkEngine.canvas(for: screen, width: Self.grid)
@@ -77,10 +79,12 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         guard let picture, let square = Self.square(picture, canvas) else { return ["error": "I can't see the screen right now."] }
         guard open(on: screen, speak: speak, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         let shown = self.showing
+        if let onLines { lineHook = (shown, onLines) }
+        defer { if lineHook?.shown == shown { lineHook = nil } }
         var program = "", fed = 0, first = 0.0
         let asked = Date()
         do {
-            _ = try await Vertex.stream(model: Config.workerModel, body: [
+            _ = try await Vertex.stream(model: Config.drawModel, body: [
                 "systemInstruction": ["parts": [["text": Self.guide(canvas)]]],
                 "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
                 "contents": [["role": "user", "parts": [["text": request], ["inlineData": ["mimeType": "image/jpeg", "data": square.base64EncodedString()]]]]],
@@ -240,7 +244,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let lesson = Lesson(id: UUID().uuidString, createdAt: Date(), title: title, question: question, canvasWidth: Int(canvas.width),
-                            canvasHeight: Int(canvas.height), lines: lines, model: Config.workerModel)
+                            canvasHeight: Int(canvas.height), lines: lines, model: Config.drawModel)
         do {
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
             try encoder.encode(lesson).write(to: target.appendingPathComponent("lesson.json"))
@@ -310,6 +314,19 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         let lessons = Lessons.shared
         lessons.overlay.invisible = true
         defer { lessons.overlay.invisible = false }
+        let warmBegan = Date()
+        let warmed: Bool
+        if lessons.overlay.isReady {
+            warmed = true
+        } else {
+            warmed = await lessons.wait(5) { done in
+                lessons.overlay.onReady = { done(true) }
+                lessons.overlay.prewarm()
+            } ?? lessons.overlay.isReady
+            lessons.overlay.onReady = nil
+        }
+        print("lessons: prewarm ready=\(warmed) in \(Int(Date().timeIntervalSince(warmBegan) * 1000)) ms, visible=\(lessons.overlay.isActive)")
+        guard warmed else { return false }
         let scratch = FileManager.default.temporaryDirectory
         let program = """
         step(1); say("First I circle the button and name it.");
@@ -386,18 +403,25 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         print("lessons: \(aimed) of \(buttons.count) rings on their button, canvas \(Int(size.width)) x \(Int(size.height))")
         let began = Date()
         lessons.volume = 0
-        let solid = await lessons.draw(request: "Make a 3D model of a cube standing on a flat base.", speak: true, shot: jpeg)
+        var streamedLines: [String] = []
+        var firstBeat = 0.0
+        let solid = await lessons.draw(request: "Make a 3D model of a cube standing on a flat base.", speak: true, shot: jpeg) { chunk in
+            if streamedLines.isEmpty, !chunk.isEmpty { firstBeat = Date().timeIntervalSince(began) }
+            streamedLines += chunk
+        }
         let seconds = Date().timeIntervalSince(began)
         let fourth = await lessons.finished(within: 90)
+        let savedSolid = saved().last.flatMap(read)
         let model = saved().last.flatMap { try? String(contentsOf: $0.appendingPathComponent("program.js"), encoding: .utf8) } ?? ""
         let shotC = scratch.appendingPathComponent("lesson-3d.png")
         let savedC = await lessons.wait(10) { lessons.overlay.snapshot(to: shotC, done: $0) } ?? false
         let filled = savedC ? distance(shotC, nil) : 0
         lessons.volume = 1
-        print("lessons: 3D in \(String(format: "%.1f", seconds)) s, figure \(model.contains("figure(")), parts \(model.components(separatedBy: "f.box(").count - 1) boxes, errors=\(String(describing: fourth)), drawn area \(String(format: "%.4f", filled)), shot \(shotC.path)")
+        print("lessons: 3D model=\(savedSolid?.model ?? "none") firstBeat=\(String(format: "%.1f", firstBeat)) s total=\(String(format: "%.1f", seconds)) s streamedLines=\(streamedLines.count), figure \(model.contains("figure(")), parts \(model.components(separatedBy: "f.box(").count - 1) boxes, errors=\(String(describing: fourth)), drawn area \(String(format: "%.4f", filled)), shot \(shotC.path)")
         lessons.overlay.clear()
         return (drawn["ok"] as? Bool) == true && third == [] && aimed == buttons.count
-            && (solid["ok"] as? Bool) == true && fourth == [] && model.contains("figure(") && filled > 0.004 && saved().count == before + 3
+            && (solid["ok"] as? Bool) == true && fourth == [] && model.contains("figure(") && filled > 0.004
+            && savedSolid?.model == Config.drawModel && !streamedLines.isEmpty && saved().count == before + 3
     }
 
     private static func distance(_ a: URL, _ b: URL?) -> Double {
