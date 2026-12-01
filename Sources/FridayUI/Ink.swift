@@ -154,16 +154,28 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         run("fridayInk.stop()")
         dismissed()
         if let panel, dismissFadeDuration > 0, !invisible {
+            var completed = false
+            var fallback: DispatchWorkItem?
+            let finish: @MainActor () -> Void = { [weak self] in
+                guard !completed else { return }
+                completed = true
+                fallback?.cancel()
+                fallback = nil
+                guard let self else { return }
+                defer { self.fadeCompleted?() }
+                guard self.session == token else { return }
+                panel.alphaValue = 0
+                self.run("fridayInk.clear()")
+                panel.orderOut(nil)
+            }
+            let work = DispatchWorkItem { MainActor.assumeIsolated { finish() } }
+            fallback = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + dismissFadeDuration + 0.05, execute: work)
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = self.dismissFadeDuration
                 panel.animator().alphaValue = 0
             }) {
-                MainActor.assumeIsolated {
-                    defer { self.fadeCompleted?() }
-                    guard self.session == token else { return }
-                    self.run("fridayInk.clear()")
-                    panel.orderOut(nil)
-                }
+                MainActor.assumeIsolated { finish() }
             }
         } else {
             run("fridayInk.clear()")
