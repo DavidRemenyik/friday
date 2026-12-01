@@ -99,12 +99,9 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         session += 1
         active = true
         if let panel {
-            panel.alphaValue = invisible ? 0 : 1
-            if let web {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0
-                    web.animator().alphaValue = 1
-                }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().alphaValue = invisible ? 0 : 1
             }
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
@@ -156,10 +153,10 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         let token = session
         run("fridayInk.stop()")
         dismissed()
-        if let panel, let web, dismissFadeDuration > 0, !invisible {
+        if let panel, dismissFadeDuration > 0, !invisible {
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = self.dismissFadeDuration
-                web.animator().alphaValue = 0
+                panel.animator().alphaValue = 0
             }) {
                 MainActor.assumeIsolated {
                     defer { self.fadeCompleted?() }

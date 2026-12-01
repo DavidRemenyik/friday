@@ -227,6 +227,7 @@ struct LocalManimBackend: ManimRenderBackend {
                 process.arguments = [script.path] + arguments
                 var env = ProcessInfo.processInfo.environment
                 env["FRIDAY_MANIM_RUNTIME"] = runtime.path
+                env["TMPDIR"] = FileManager.default.temporaryDirectory.path
                 process.environment = env
 
                 if let controller, !controller.begin(process) {
