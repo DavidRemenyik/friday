@@ -965,8 +965,12 @@ final class Updater: ObservableObject {
         let merge = await runProcess("/usr/bin/git", ["-C", repoPath, "merge", "--no-edit", upstreamRef])
         guard merge.succeeded else {
             _ = await runProcess("/usr/bin/git", ["-C", repoPath, "merge", "--abort"])
-            if stashed { _ = await runProcess("/usr/bin/git", ["-C", repoPath, "stash", "pop"]) }
-            return .failure(FridayError("Merge failed: \(merge.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"))
+            var note = ""
+            if stashed {
+                let pop = await runProcess("/usr/bin/git", ["-C", repoPath, "stash", "pop"])
+                if !pop.succeeded { note = " Local edits remain saved in git stash." }
+            }
+            return .failure(FridayError("Merge failed: \(merge.stderr.trimmingCharacters(in: .whitespacesAndNewlines))\(note)"))
         }
 
         var stashConflict = false
@@ -1095,13 +1099,13 @@ final class Updater: ObservableObject {
         return fmt.string(from: Date())
     }
 
-    static func runProcess(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil) async -> ProcessResult {
+    static func runProcess(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, timeout: Double = 45) async -> ProcessResult {
         await Task.detached(priority: .utility) {
-            runSync(executable, args, cwd: cwd, env: env)
+            runSync(executable, args, cwd: cwd, env: env, timeout: timeout)
         }.value
     }
 
-    nonisolated private static func runSync(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil) -> ProcessResult {
+    nonisolated private static func runSync(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, timeout: Double = 45) -> ProcessResult {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
         proc.arguments = args
@@ -1130,12 +1134,33 @@ final class Updater: ObservableObject {
             errData = errPipe.fileHandleForReading.readDataToEndOfFile()
             group.leave()
         }
+        let flagLock = NSLock()
+        var didTimeout = false
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + timeout)
+        timer.setEventHandler {
+            flagLock.lock()
+            didTimeout = true
+            flagLock.unlock()
+            if proc.isRunning { proc.terminate() }
+        }
+        timer.resume()
         proc.waitUntilExit()
+        timer.cancel()
         group.wait()
+        flagLock.lock()
+        let timedOut = didTimeout
+        flagLock.unlock()
+        let stdout = String(data: outData, encoding: .utf8) ?? ""
+        var stderr = String(data: errData, encoding: .utf8) ?? ""
+        if timedOut {
+            let note = "Command timed out after \(Int(timeout))s."
+            stderr = stderr.isEmpty ? note : "\(stderr)\n\(note)"
+        }
         return ProcessResult(
-            status: proc.terminationStatus,
-            stdout: String(data: outData, encoding: .utf8) ?? "",
-            stderr: String(data: errData, encoding: .utf8) ?? ""
+            status: timedOut ? 124 : proc.terminationStatus,
+            stdout: stdout,
+            stderr: stderr
         )
     }
 
