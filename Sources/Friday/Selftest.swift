@@ -406,11 +406,12 @@ final class Selftest {
         if Config.speechEngine == .parakeet {
             do { _ = try await Parakeet.shared.prepare() } catch { print("parakeet: \(error)"); return false }
         }
+        let gateOK = WakeWord.gateSelftest()
         let woke = await wakes(on: call, phrase: Config.defaultWakePhrase)
         let stray = await wakes(on: other, phrase: Config.defaultWakePhrase)
         let changed = await wakes(on: custom, phrase: "Hello Computer")
-        print("\"\(Config.defaultWakePhrase)\" heard: \(woke), triggered by \"on Friday\": \(stray), custom phrase heard: \(changed)")
-        return woke && !stray && changed
+        print("\"\(Config.defaultWakePhrase)\" heard: \(woke), triggered by \"on Friday\": \(stray), custom phrase heard: \(changed), gate: \(gateOK)")
+        return gateOK && woke && !stray && changed
     }
 
     private func dictation() async -> Bool {

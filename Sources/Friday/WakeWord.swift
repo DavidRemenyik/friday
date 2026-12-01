@@ -57,23 +57,77 @@ final class WakeWord {
         text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
     }
 
+    struct ParakeetGate {
+        static let minSpeechRMS: Float = 0.010
+        static let floorMultiplier: Float = 2.2
+        static let maxNoiseFloor: Float = 0.018
+
+        private(set) var noiseFloor: Float = 0.004
+        private var trailing = 0
+
+        mutating func reset() {
+            trailing = 0
+        }
+
+        mutating func shouldTranscribe(hopRMS: Float) -> Bool {
+            let threshold = max(Self.minSpeechRMS, noiseFloor * Self.floorMultiplier)
+            if hopRMS >= threshold {
+                trailing = 1
+                let sample = min(hopRMS, Self.maxNoiseFloor)
+                noiseFloor = min(Self.maxNoiseFloor, noiseFloor * 0.92 + sample * 0.08)
+                return true
+            }
+            let alpha: Float = hopRMS < noiseFloor ? 0.25 : 0.12
+            noiseFloor = min(Self.maxNoiseFloor, max(0.001, noiseFloor * (1 - alpha) + hopRMS * alpha))
+            if trailing > 0 {
+                trailing -= 1
+                return true
+            }
+            return false
+        }
+
+        static func rms(_ samples: [Float]) -> Float {
+            guard !samples.isEmpty else { return 0 }
+            let energy = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+            return energy.squareRoot()
+        }
+    }
+
+    static func gateSelftest() -> Bool {
+        var gate = ParakeetGate()
+        let steadyAmbient = (0..<20).filter { _ in gate.shouldTranscribe(hopRMS: 0.005) }.count
+        let quietTriggers = gate.shouldTranscribe(hopRMS: 0.020)
+        let trailingTriggers = gate.shouldTranscribe(hopRMS: 0.004)
+        let silenceStops = !gate.shouldTranscribe(hopRMS: 0.004)
+        var loudGate = ParakeetGate()
+        var loudRuns = 0
+        for _ in 0..<20 {
+            if loudGate.shouldTranscribe(hopRMS: 0.015) { loudRuns += 1 }
+        }
+        let loudAdapts = loudRuns > 0 && loudRuns <= 8 && !loudGate.shouldTranscribe(hopRMS: 0.015)
+        let speechAfterLoud = loudGate.shouldTranscribe(hopRMS: 0.060)
+        return steadyAmbient == 0 && quietTriggers && trailingTriggers && silenceStops && loudAdapts && speechAfterLoud
+    }
+
     private static func listenWithParakeet(for phrase: String, to audio: AsyncStream<Data>, heard: @escaping @MainActor () -> Void) async throws {
         _ = try await Parakeet.shared.prepare()
         Log.write("wake: listening for \"\(phrase)\" (Parakeet)")
         let span = 16000 * 3, hop = 8000
-        var window: [Float] = [], fresh = 0
+        var window: [Float] = [], hopSamples: [Float] = []
+        var gate = ParakeetGate()
         for await pcm in audio {
             let samples = Parakeet.samples(pcm)
             window += samples
-            fresh += samples.count
+            hopSamples += samples
             if window.count > span { window.removeFirst(window.count - span) }
-            guard fresh >= hop else { continue }
-            fresh = 0
-            let energy = window.reduce(0) { $0 + $1 * $1 } / Float(window.count)
-            guard energy > 0.000004 else { continue }
+            guard hopSamples.count >= hop else { continue }
+            let hopRMS = ParakeetGate.rms(hopSamples)
+            hopSamples.removeAll(keepingCapacity: true)
+            guard gate.shouldTranscribe(hopRMS: hopRMS) else { continue }
             let text = try await Parakeet.shared.transcribe(window)
             if matches(text, phrase: phrase) {
                 window = []
+                gate.reset()
                 await heard()
             }
         }
