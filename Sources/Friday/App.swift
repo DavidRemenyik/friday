@@ -435,6 +435,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static let restartNote = "Screen Recording is on. Restart Friday so she can see your screen. [Restart Friday](friday://restart)"
+    private static let autoRestartKey = "friday.lastAutoRestartAt"
+    private static let autoRestartCooldown: TimeInterval = 60
+
+    static func shouldAutoRestart(now: Date = Date(), lastRestart: Date?) -> Bool {
+        guard let lastRestart else { return true }
+        return now.timeIntervalSince(lastRestart) >= autoRestartCooldown
+    }
 
     private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) {
         Log.write("permissions: \(kind.rawValue) \(state.rawValue)")
@@ -443,7 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if [Self.warning(kind), Self.restartNote].contains(agent.state.nudge) { agent.state.nudge = "" }
         case .restart:
             guard !Onboarding.shared.isNeeded else { return }
-            if agent.isActive { agent.state.nudge = Self.restartNote } else { restart() }
+            let last = UserDefaults.standard.object(forKey: Self.autoRestartKey) as? Date
+            if !agent.isActive, Self.shouldAutoRestart(lastRestart: last) {
+                UserDefaults.standard.set(Date(), forKey: Self.autoRestartKey)
+                restart()
+            } else {
+                agent.state.nudge = Self.restartNote
+            }
         case .missing:
             guard !Onboarding.shared.isNeeded else { return }
             if registered.insert(kind).inserted { Permissions.shared.register(kind) }
@@ -455,8 +468,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.write("app: restarting")
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done"
-        relaunch.arguments = ["-c", "\(wait); open \"$0\"", Bundle.main.bundlePath]
+        let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done; sleep 0.3"
+        let launch = "open -n \"$0\" || { sleep 1; open -n \"$0\"; }"
+        relaunch.arguments = ["-c", "\(wait); \(launch)", Bundle.main.bundlePath]
         do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
         NSApp.terminate(nil)
     }

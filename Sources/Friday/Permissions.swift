@@ -42,10 +42,16 @@ final class Permissions: ObservableObject {
     init(watchActivation: Bool = true) {
         guard watchActivation else { return }
         let appObs = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in
+                guard let self, self.keepPolling || !self.missing.isEmpty else { return }
+                await self.refresh()
+            }
         }
         let wsObs = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in
+                guard let self, self.keepPolling || !self.missing.isEmpty else { return }
+                await self.refresh()
+            }
         }
         observers = [appObs, wsObs]
     }
@@ -64,7 +70,7 @@ final class Permissions: ObservableObject {
             needsRefresh = false
             let screen = await Self.screen()
             set(.microphone, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? .granted : .missing)
-            set(.screen, screen)
+            if let screen { set(.screen, screen) }
             set(.accessibility, Computer.isTrusted ? .granted : .missing)
         } while needsRefresh
         if missing.isEmpty && !keepPolling {
@@ -150,20 +156,34 @@ final class Permissions: ObservableObject {
         changed(kind, state)
     }
 
-    nonisolated static func resolveScreenState(sckWorks: Bool, preflight: Bool, windowTitlesVisible: Bool) -> State {
+    enum ScreenProbe: Equatable { case granted, emptyDisplays, failed }
+
+    nonisolated static var screenAvailable: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey as String] as? Bool == true,
+              session["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+        return CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
+    nonisolated static func resolveScreenState(sck: ScreenProbe, preflight: Bool, windowTitlesVisible: Bool, screenAvailable: Bool = true) -> State? {
+        guard screenAvailable else { return nil }
+        if sck == .emptyDisplays && preflight { return nil }
+        let sckWorks = sck == .granted
         if sckWorks && preflight { return .granted }
         if sckWorks || preflight || windowTitlesVisible { return .restart }
         return .missing
     }
 
-    private nonisolated static func screen() async -> State {
+    private nonisolated static func screen() async -> State? {
+        guard screenAvailable else { return nil }
         let preflight = Screen.hasPermission
-        let sckWorks = (try? await withDeadline(seconds: 3) {
+        let sck: ScreenProbe = (try? await withDeadline(seconds: 3) {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            return !content.displays.isEmpty
-        }) == true
-        let titles = (sckWorks && preflight) ? false : grantedSinceLaunch
-        return resolveScreenState(sckWorks: sckWorks, preflight: preflight, windowTitlesVisible: titles)
+            return content.displays.isEmpty ? ScreenProbe.emptyDisplays : .granted
+        }) ?? .failed
+        guard screenAvailable else { return nil }
+        let titles = (sck == .granted && preflight) ? false : grantedSinceLaunch
+        return resolveScreenState(sck: sck, preflight: preflight, windowTitlesVisible: titles)
     }
 
     // This process keeps the answer it got at launch; other apps' window titles show up as soon as the grant exists.
@@ -188,11 +208,20 @@ final class Permissions: ObservableObject {
         print("screen capture works: \(captured)")
         let truthful = (permissions[.screen] == .granted) == captured && seen == permissions.states
         let matrix =
-            resolveScreenState(sckWorks: true, preflight: true, windowTitlesVisible: false) == .granted &&
-            resolveScreenState(sckWorks: false, preflight: true, windowTitlesVisible: false) == .restart &&
-            resolveScreenState(sckWorks: false, preflight: false, windowTitlesVisible: true) == .restart &&
-            resolveScreenState(sckWorks: true, preflight: false, windowTitlesVisible: false) == .restart &&
-            resolveScreenState(sckWorks: false, preflight: false, windowTitlesVisible: false) == .missing
+            resolveScreenState(sck: .granted, preflight: true, windowTitlesVisible: false) == .granted &&
+            resolveScreenState(sck: .failed, preflight: true, windowTitlesVisible: false) == .restart &&
+            resolveScreenState(sck: .failed, preflight: false, windowTitlesVisible: true) == .restart &&
+            resolveScreenState(sck: .granted, preflight: false, windowTitlesVisible: false) == .restart &&
+            resolveScreenState(sck: .failed, preflight: false, windowTitlesVisible: false) == .missing &&
+            resolveScreenState(sck: .emptyDisplays, preflight: true, windowTitlesVisible: false) == nil &&
+            resolveScreenState(sck: .emptyDisplays, preflight: false, windowTitlesVisible: false) == .missing &&
+            resolveScreenState(sck: .failed, preflight: true, windowTitlesVisible: false, screenAvailable: false) == nil
+
+        let now = Date()
+        let restartGuard =
+            AppDelegate.shouldAutoRestart(now: now, lastRestart: nil) &&
+            !AppDelegate.shouldAutoRestart(now: now, lastRestart: now.addingTimeInterval(-10)) &&
+            AppDelegate.shouldAutoRestart(now: now, lastRestart: now.addingTimeInterval(-61))
 
         let responses: [JSON] = [["name": "click", "response": ["status": "ok"]], ["name": "look_at_screen", "response": ["status": "ok"]]]
         let blind = Agent.withoutScreen(responses)
@@ -203,7 +232,7 @@ final class Permissions: ObservableObject {
         let kept = action?["status"] as? String == "ok" && action?["screen"] != nil
 
         let account = Account.selftest()
-        print("truthful: \(truthful), matrix: \(matrix), model told: \(told && kept), account file: \(account)")
-        return truthful && matrix && told && kept && account
+        print("truthful: \(truthful), matrix: \(matrix), restart guard: \(restartGuard), model told: \(told && kept), account file: \(account)")
+        return truthful && matrix && restartGuard && told && kept && account
     }
 }
