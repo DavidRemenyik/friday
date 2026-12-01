@@ -30,6 +30,7 @@ final class Selftest {
         case "startup": passed = LaunchAtLogin.selftest()
         case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
+        case "friday-onboarding": passed = FridayOnboardingState.selftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()

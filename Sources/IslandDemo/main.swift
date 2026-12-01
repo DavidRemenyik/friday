@@ -49,6 +49,12 @@ private struct DemoOptions {
     var takeOverCard: String?
     var demoThrow = false
     var demoHoop = false
+    var fridayOnboarding = false
+    var fridayStep: FridayJumpStep?
+    var fridayVideoTime: Double?
+    var fridayClean = false
+    var fridayShot: String?
+    var fridayShotsDir: String?
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -60,7 +66,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -177,6 +183,39 @@ private struct DemoOptions {
                 opts.demoThrow = true
             case "--hoop":
                 opts.demoHoop = true
+            case "--friday-onboarding":
+                opts.fridayOnboarding = true
+            case "--friday-step":
+                if let name = next, let step = FridayJumpStep(rawValue: name) {
+                    opts.fridayOnboarding = true
+                    opts.fridayStep = step
+                    i += 1
+                } else {
+                    let valid = FridayJumpStep.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown friday step. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--friday-clean":
+                opts.fridayClean = true
+            case "--friday-video-time":
+                if let raw = next, let seconds = Double(raw) {
+                    opts.fridayOnboarding = true
+                    opts.fridayStep = .introVideo
+                    opts.fridayVideoTime = seconds
+                    i += 1
+                }
+            case "--friday-shot":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayShot = path
+                    i += 1
+                }
+            case "--friday-shots-dir":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayShotsDir = path
+                    i += 1
+                }
             case "--ink-hidden":
                 opts.inkHidden = true
             case "--shot":
@@ -384,7 +423,35 @@ MainActor.assumeIsolated {
         fflush(stdout)
     }
 
-    IslandController.shared.install(state: state)
+    if options.fridayOnboarding {
+        if !options.fridayClean {
+            app.setActivationPolicy(.regular)
+        }
+        if let dir = options.fridayShotsDir {
+            Task { @MainActor in
+                let ok = await FridayOnboardingCoordinator.shared.captureAllMatrix(into: URL(fileURLWithPath: dir))
+                FridayOnboardingCoordinator.shared.close()
+                exit(ok ? 0 : 1)
+            }
+        } else {
+            if let videoTime = options.fridayVideoTime {
+                FridayOnboardingCoordinator.shared.state.introVideoTimeSeconds = videoTime
+            }
+            FridayOnboardingCoordinator.shared.show(initialStep: options.fridayStep, clean: options.fridayClean)
+            if let shot = options.fridayShot {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(550))
+                    let ok = await FridayOnboardingCoordinator.shared.captureCurrentWindow(to: URL(fileURLWithPath: shot))
+                    print("FRIDAY_SHOT \(ok ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(shot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(ok ? 0 : 1)
+                }
+            }
+        }
+    } else {
+        IslandController.shared.install(state: state)
+    }
 
     if let edge = options.edge {
         IslandController.shared.setEdge(edge, fraction: options.fraction, persist: false)
