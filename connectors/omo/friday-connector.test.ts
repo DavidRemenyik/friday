@@ -236,4 +236,54 @@ describe("FridayBridgeClient + question bridge round-trip", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("coalesces queued session_update events and drops resolved questions while disconnected", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "friday-queue-test-"));
+    const sockPath = join(dir, "agent-bridge.sock");
+    const received: Record<string, unknown>[] = [];
+    let resolveDone: (() => void) | null = null;
+    const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+    let serverConn: Socket | null = null;
+
+    const client = new FridayBridgeClient(sockPath);
+    client.send({ type: "session_update", session_id: "s1", state: "working", title: "Old" });
+    client.send({ type: "question_opened", request_id: "q-stale", session_id: "s1", questions: [] });
+    client.send({ type: "question_resolved", request_id: "q-stale", session_id: "s1", status: "cancelled" });
+    client.send({ type: "session_update", session_id: "s1", state: "idle", title: "Latest" });
+
+    const server = createServer((conn) => {
+      serverConn = conn;
+      let buf = "";
+      conn.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        while (buf.includes("\n")) {
+          const i = buf.indexOf("\n");
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line) as Record<string, unknown>;
+          received.push(msg);
+          if (msg.type === "session_update" && msg.title === "Latest") resolveDone?.();
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+    try {
+      client.start({ type: "hello", version: 1, agent: "omo", session_id: "s1", surface: "tui", interactive: true, pid: process.pid });
+      await Promise.race([
+        done,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out waiting for flushed update")), 2000)),
+      ]);
+      const updates = received.filter((m) => m.type === "session_update");
+      expect(updates).toHaveLength(1);
+      expect(updates[0]?.title).toBe("Latest");
+      expect(received.some((m) => m.request_id === "q-stale")).toBe(false);
+    } finally {
+      client.close();
+      serverConn?.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

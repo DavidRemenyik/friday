@@ -343,6 +343,24 @@ export class FridayBridgeClient {
         return;
       } catch {}
     }
+    if (payload.type === "session_update") {
+      const idx = this.pendingQueue.findIndex(
+        (m) => m.type === "session_update" && m.session_id === payload.session_id,
+      );
+      if (idx !== -1) {
+        this.pendingQueue[idx] = payload;
+        return;
+      }
+    }
+    if (payload.type === "question_resolved" && typeof payload.request_id === "string") {
+      const idx = this.pendingQueue.findIndex(
+        (m) => m.type === "question_opened" && m.request_id === payload.request_id,
+      );
+      if (idx !== -1) {
+        this.pendingQueue.splice(idx, 1);
+        return;
+      }
+    }
     if (this.pendingQueue.length >= 20) this.pendingQueue.shift();
     this.pendingQueue.push(payload);
   }

@@ -489,6 +489,10 @@ final class AgentBridge: ObservableObject {
             state: "idle",
             capabilities: payload["capabilities"] as? [String] ?? ["prompt", "question"]
         )
+        let staleFDs = connToSession.filter { $0.value == sessionID && $0.key != fd }.map(\.key)
+        for oldFD in staleFDs {
+            connToSession.removeValue(forKey: oldFD)
+        }
         connToSession[fd] = sessionID
         sessions.removeAll { $0.sessionID == sessionID || $0.connID == fd }
         sessions.append(session)
@@ -498,7 +502,7 @@ final class AgentBridge: ObservableObject {
 
     private func handleSessionUpdate(fd: Int32, payload: JSON) {
         guard let sessionID = connToSession[fd],
-              let idx = sessions.firstIndex(where: { $0.sessionID == sessionID }) else { return }
+              let idx = sessions.firstIndex(where: { $0.sessionID == sessionID && $0.connID == fd }) else { return }
         if let title = payload["title"] as? String { sessions[idx].title = title }
         if let cwd = payload["cwd"] as? String { sessions[idx].cwd = cwd }
         if let state = payload["state"] as? String {
@@ -513,7 +517,7 @@ final class AgentBridge: ObservableObject {
     private func handleTurnFinished(fd: Int32, payload: JSON) {
         guard Config.agentBridgeEnabled,
               let sessionID = connToSession[fd],
-              let session = sessions.first(where: { $0.sessionID == sessionID }) else { return }
+              let session = sessions.first(where: { $0.sessionID == sessionID && $0.connID == fd }) else { return }
         clearSessionPrompts(sessionID: sessionID, onlyFinished: true)
 
         let eventID = (payload["event_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString.lowercased()
@@ -583,7 +587,7 @@ final class AgentBridge: ObservableObject {
     private func handleQuestionOpened(fd: Int32, payload: JSON) {
         guard Config.agentBridgeEnabled,
               let sessionID = connToSession[fd],
-              let session = sessions.first(where: { $0.sessionID == sessionID }) else { return }
+              let session = sessions.first(where: { $0.sessionID == sessionID && $0.connID == fd }) else { return }
         guard let requestID = payload["request_id"] as? String, !requestID.isEmpty else { return }
         clearSessionPrompts(sessionID: sessionID, onlyFinished: true)
         let rawQuestions = payload["questions"] as? [JSON] ?? []
@@ -1339,6 +1343,25 @@ final class AgentBridge: ObservableObject {
         }
         guard !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) else {
             print("agent-bridge: working state did not clear stale prompt")
+            return false
+        }
+
+        let tuiFD2 = connectClient()
+        guard tuiFD2 >= 0 else { print("agent-bridge: failed to connect replacement tui"); return false }
+        defer { Darwin.close(tuiFD2) }
+        sendLine(tuiFD2, [
+            "type": "hello", "version": 1, "agent": "omo", "session_id": "tui-1",
+            "title": "FRIDAY-2", "cwd": "/tmp/FRIDAY", "surface": "tui", "interactive": true, "pid": 1235,
+        ])
+        let tuiAck2 = await readLine(tuiFD2)
+        guard (tuiAck2?["accepted"] as? Bool) == true else { print("agent-bridge: replacement tui rejected"); return false }
+        sendLine(tuiFD, [
+            "type": "turn_finished", "event_id": "fin-from-stale-fd", "session_id": "tui-1",
+            "last_user_message": "Old", "last_assistant_message": "Stale.",
+        ])
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        guard !state.prompts.contains(where: { $0.id == "fin-from-stale-fd" }) else {
+            print("agent-bridge: stale replaced connection injected a prompt")
             return false
         }
         guard Chat.shared.engine.chat.messages.count == chatCountBefore else {
