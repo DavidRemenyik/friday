@@ -518,7 +518,7 @@ struct ConnectionsPage: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Friday Desktop folder")
+                        Text("Friday Complex folder")
                             .font(.body)
                         Text("Tasks Friday hands off run here as threads. She starts it when it is closed.")
                             .font(.caption)
