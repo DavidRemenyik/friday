@@ -78,7 +78,7 @@ for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
 cp site-v2/fonts/Doto-latin.woff2 site-v2/fonts/Doto-OFL.txt scripts/local-server.sh scripts/manim-render.sh "$APP/Contents/Resources/"
-for film in films-onboarding/renders/{eyes,screen,hologram,animation,person}.mp4 film-v2/renders/friday-demo.mp4; do
+for film in films-onboarding/renders/{eyes,screen,hologram,animation}.mp4 film-v2/renders/friday-demo.mp4; do
     [ -f "$film" ] || continue
     cp "$film" "$APP/Contents/Resources/onboarding-film.mp4"
     break

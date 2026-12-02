@@ -92,7 +92,7 @@ Each variant shares the master `117.76 s` audio timing, beat boundaries, and `cu
   - **HyperFrames UI compositions (`93.76 s`)**:
     - **Beats 03, 04, 05, 06, 07, 09, 10, 11, 12, 13, 15, 16** (plus exact cue lockups on `02`, `08`, `14`): Deterministic `friday-face.js` hero character rig (oversized `360 px` obsidian island stage that shrinks into the top bar during screen demos), Maya zero-input reply (`03`), lasso + 2D/3D ink + Today + Friday Cloud off-by-default toggle (`04`), gliding pointer (`05-06`), three-agent face lineup (`07`), Ariane 6 browser card + Scout launch/progress (`09-11`), Loom pixel-eye launch + welcome page assembly (`12-13`), three-face notch dock reveal (`15`), and unsent mail draft end card (`16`).
 
-### Variant B: `person` (Fictional Presenter at a Studio Desk with a Mac)
+### Variant B: `person` (Fictional Presenter at a Studio Desk with a Mac), scrapped 2026-12-02
 
 - **Creative direction**: A warm, grounded desk talk-to-camera film featuring **Nora**, an entirely fictional late-20s industrial designer in an olive chore jacket sitting at a sunlit birch studio desk with an open MacBook and studio mic (invented character design, resembling no real founder or public figure). Nora voices/performs Friday's lines directly to the viewer in crisp A-roll cuts during hook, hands-off challenge, and sign-off, cutting cleanly to full-bleed HyperFrames Mac UI whenever a feature or agent executes.
 - **Veo vs. HyperFrames allocation** (**Veo total: `41.0 s`**, **HyperFrames total: `76.76 s`**):

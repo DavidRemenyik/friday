@@ -108,7 +108,7 @@ public final class FridayAssetLoader {
             candidates.append(URL(fileURLWithPath: envFilm))
         }
         candidates.append(resolvedHome.appendingPathComponent("onboarding-film.mp4"))
-        for variant in ["eyes", "screen", "hologram", "animation", "person"] {
+        for variant in ["eyes", "screen", "hologram", "animation"] {
             candidates.append(repo.appendingPathComponent("films-onboarding/renders/\(variant).mp4"))
         }
         if let bundled = bundle.url(forResource: "onboarding-film", withExtension: "mp4") {
