@@ -113,9 +113,6 @@ public struct FridayIntroVideoView: View {
                         .padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 999, style: .circular).fill(Color.white.opacity(0.08)))
                     }
-                    Text("\(formatTime(state.introVideoTimeSeconds)) / 1:58")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.72))
                 }
                 .foregroundStyle(Color.white.opacity(0.85))
                 .padding(.horizontal, 16)
@@ -171,27 +168,14 @@ public struct FridayIntroVideoView: View {
         case .topRight: alignment = .topTrailing
         }
         return VStack(spacing: 6) {
-            ZStack(alignment: .topLeading) {
-                videoPlayerSurface(cornerRadius: 10)
-                    .frame(width: size.width, height: size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-                    )
-                    .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 7)
-
-                HStack(spacing: 5) {
-                    FridayBrandMark(color: accent, size: 13, blinking: false, glowing: false)
-                    Text("\(currentPose.label) · \(formatTime(state.introVideoTimeSeconds))")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 999, style: .circular).fill(Color.black.opacity(0.72)))
-                .padding(8)
-            }
+            videoPlayerSurface(cornerRadius: 10)
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 7)
 
             if state.showVideoSkipHint {
                 Text("Press Esc or shake your mouse to skip")
@@ -258,11 +242,6 @@ public struct FridayIntroVideoView: View {
                     .foregroundStyle(Color.white.opacity(0.58))
             }
         }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        let clamped = max(0, Int(seconds.rounded()))
-        return String(format: "%d:%02d", clamped / 60, clamped % 60)
     }
 }
 
@@ -489,6 +468,7 @@ private struct FridayIntroAVPlayerContainer: NSViewRepresentable {
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .none
+        view.allowsVideoFrameAnalysis = false
         view.videoGravity = .resizeAspectFill
         view.showsFullScreenToggleButton = false
         view.allowsPictureInPicturePlayback = false

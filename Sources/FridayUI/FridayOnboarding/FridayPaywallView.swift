@@ -370,6 +370,7 @@ private struct FridayPaywallAVPlayerRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> AVPlayerView {
         let playerView = AVPlayerView()
         playerView.controlsStyle = .none
+        playerView.allowsVideoFrameAnalysis = false
         playerView.videoGravity = .resizeAspectFill
         playerView.showsFullScreenToggleButton = false
         playerView.updatesNowPlayingInfoCenter = false
