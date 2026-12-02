@@ -53,7 +53,6 @@ final class Agent {
     private var pendingDrawing: Data?
     private var capturingDrawing = false
     private var pendingStreamEnd = false
-    private var fieldApp: String?
     private static let drawingNote = "[user drawing] The user drew on this screen while speaking. Look directly at the bright blue hand-drawn mark and answer about what they drew on, pointed at, underlined, or surrounded."
     private static let holdThreshold: TimeInterval = 0.4
     private static let pendingLimit = 16000 * 2 * 10
@@ -156,7 +155,7 @@ final class Agent {
         state.micClosed = isActive && !micOpen
     }
 
-    func talkKeyDown(field: AXUIElement? = nil) {
+    func talkKeyDown() {
         guard !keyHeld else { return }
         TakeOver.shared.stop("you started talking")
         Lasso.shared.begin()
@@ -171,10 +170,6 @@ final class Agent {
         let preroll = Data(recentAudio.suffix(Agent.keyPreroll))
         recentAudio = Data()
         if !isActive {
-            var pid: pid_t = 0
-            if let field, AXUIElementGetPid(field, &pid) == .success {
-                fieldApp = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "an app"
-            }
             start()
             pendingAudio = preroll
         } else {
@@ -307,8 +302,6 @@ final class Agent {
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIdle() }
         }
-        let field = fieldApp.map { "\n\nThis conversation began with the talk key held in a text field in \($0). Unless the user clearly asks for something else, what they say is what belongs in that field: write it the way they would (their language and tone, without filler words, as a reply if they describe one), type it there with type_text, never press return or send, and confirm in a few words." } ?? ""
-        fieldApp = nil
         recalledIDs = []
         var recalled = ""
         if !headless, let front = Capture.front() {
@@ -316,7 +309,7 @@ final class Agent {
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
         }
-        let instruction = Persona.instruction() + field + recalled
+        let instruction = Persona.instruction() + recalled
         let declarations = Tools.declarations(live: true)
         let session: any VoiceSession = Provider.shared.usesLocal
             ? LocalSession(instruction: instruction, declarations: declarations)
