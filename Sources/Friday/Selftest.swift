@@ -51,6 +51,7 @@ final class Selftest {
         case "cloud-context": passed = await CloudContext.selftest()
         case "agent-bridge": passed = await AgentBridge.selftest()
         case "subagents": passed = await Subagents.selftest()
+        case "subagents-live": passed = await Subagents.liveSelftest(folder: arguments.dropFirst().first)
         case "dashboard": passed = await DashboardSelftest.selftest()
         case "dashboard-shot": passed = await DashboardSelftest.shot(Array(arguments.dropFirst()))
         case "chat-shots": passed = await ChatWindow.shots(Array(arguments.dropFirst()))

@@ -47,8 +47,12 @@ struct Desk: Sendable {
         }
     }
 
+    func cli(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
+        await Updater.runProcess(command[0], Array(command.dropFirst()) + arguments, timeout: timeout)
+    }
+
     func thread(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
-        await Updater.runProcess(command[0], Array(command.dropFirst()) + ["thread"] + arguments, timeout: timeout)
+        await cli(["thread"] + arguments, timeout: timeout)
     }
 
     private static func serverDown(_ result: ProcessResult) -> Bool {
@@ -70,19 +74,27 @@ struct Desk: Sendable {
         }
         for _ in 0..<180 {
             try? await Task.sleep(for: .milliseconds(500))
-            if !Desk.serverDown(await thread(["list", "--json"])) { return true }
+            if await providers().contains(where: { $0["ready"] as? Bool == true }) { return true }
         }
         return false
     }
 
-    func agents() async -> [String] {
+    private func providers() async -> [JSON] {
         let result = await thread(["providers", "--json"])
-        let rows = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] ?? []
-        return rows.compactMap { $0["providerInstanceId"] as? String }
+        return (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] ?? []
+    }
+
+    func agents() async -> [String: String] {
+        await providers().reduce(into: [:]) { models, row in
+            if let id = row["providerInstanceId"] as? String { models[id] = row["defaultModel"] as? String ?? "" }
+        }
     }
 
     @MainActor func turn(_ arguments: [String]) async -> Turn {
-        Turn(await thread(arguments + ["--wait", "--json"], timeout: Desk.turnLimit))
+        let first = Turn(await thread(arguments + ["--wait", "--json"], timeout: Desk.turnLimit))
+        guard arguments.first == "start", first.error.contains("project matches") else { return first }
+        _ = await cli(["project", "add", arguments[1]])
+        return Turn(await thread(arguments + ["--wait", "--json"], timeout: Desk.turnLimit))
     }
 }
 
@@ -123,7 +135,7 @@ final class Subagents {
         let picked = ((answer["answers"] as? JSON)?["start"] as? JSON)?["selected"] as? [String]
         return picked == ["Start"]
     }
-    var summarizer: ((String) async -> String?)?
+    var summarizer: (@MainActor (String) async -> String?)?
 
     init(file: URL) {
         self.file = file
@@ -145,20 +157,27 @@ final class Subagents {
     func handOff(goal: String, folder: String, agent: String) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
-        let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "omo" : agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
-        guard await consent(goal, agent) else { return ["started": false, "message": "The user said not now."] }
+        guard await consent(goal, agent.isEmpty ? "new" : agent) else { return ["started": false, "message": "The user said not now."] }
         let desk = desk ?? .configured
         guard await desk.ready() else {
             return ["error": "Friday Desktop did not start. Its folder is set in the dashboard under Connections."]
         }
-        let known = await desk.agents()
-        guard known.contains(agent) else {
-            return ["error": "No agent named \(agent) in Friday Desktop. Available: \(known.joined(separator: ", "))."]
+        var choice: [String] = []
+        if !agent.isEmpty {
+            let known = await desk.agents()
+            guard let model = known[agent] else {
+                return ["error": "No agent named \(agent) in Friday Desktop. Available: \(known.keys.sorted().joined(separator: ", "))."]
+            }
+            guard !model.isEmpty else {
+                return ["error": "\(agent) has no default model in Friday Desktop. Leave the agent out to use Friday Desktop's own default."]
+            }
+            choice = ["--provider", agent, "--model", model]
         }
         let context = Self.context(folder: folder, goal: goal)
         let brief = """
@@ -168,11 +187,11 @@ final class Subagents {
         Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
         """
         let title = goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
-        let job = Job(title: title, agent: agent, goal: goal, folder: folder, lastAsk: goal)
+        let job = Job(title: title, agent: agent.isEmpty ? "Friday Desktop" : agent, goal: goal, folder: folder, lastAsk: goal)
         jobs.append(job)
         save()
         show(job)
-        run(job.id, ["start", folder, brief, "--provider", agent, "--title", title])
+        run(job.id, ["start", folder, brief, "--title", title] + choice)
         return ["started": true, "message": "Running in Friday Desktop. A second Friday on the screen edge brings its questions and results."]
     }
 
@@ -254,17 +273,20 @@ final class Subagents {
             text = turn.error.isEmpty ? "The agent stopped (\(turn.status))." : turn.error
         }
         Log.write("subagents: \(job.title) -> \(stage.rawValue)")
-        let summary = await summarize(job, stage: stage, text: text)
-        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        let plain = stage == .result ? AgentBridge.fallbackSummary(assistant: text, title: job.title) : (stage == .question ? "" : String(text.prefix(360)))
         jobs[index].stage = stage
         jobs[index].questions = turn.questions
-        jobs[index].summary = summary
+        jobs[index].summary = plain
         save()
         show(jobs[index])
+        guard let summary = await summarize(job, stage: stage, text: text),
+              let shown = jobs.firstIndex(where: { $0.id == id }), jobs[shown].stage == stage, jobs[shown].summary == plain else { return }
+        jobs[shown].summary = summary
+        save()
+        show(jobs[shown])
     }
 
-    private func summarize(_ job: Job, stage: Stage, text: String) async -> String {
-        let fallback = stage == .result ? AgentBridge.fallbackSummary(assistant: text, title: job.title) : (stage == .question ? "" : String(text.prefix(360)))
+    private func summarize(_ job: Job, stage: Stage, text: String) async -> String? {
         let context = Self.context(folder: job.folder, goal: job.goal)
         let prompt = """
         Kind: \(stage.rawValue)
@@ -276,8 +298,8 @@ final class Subagents {
         What the agent sent:
         \(text.prefix(6000))
         """
-        if let summarizer { return await summarizer(prompt) ?? fallback }
-        guard Config.ready else { return fallback }
+        if let summarizer { return await summarizer(prompt) }
+        guard Config.ready else { return nil }
         let instruction = """
         You are Friday's sub-agent. You watch a coding agent that works on a job for the user and tell the user only what matters, in very simple and direct words.
         - result: what got done, what was checked, and what is left or needs them. One sentence for small work, at most five short "- " bullets for more.
@@ -287,12 +309,12 @@ final class Subagents {
         Return JSON {"summary":"..."}.
         """
         do {
-            let result = try await Vertex.structured(model: Config.memoryModel, instruction: instruction, prompt: prompt)
+            let result = try await Vertex.structured(model: Config.subagentModel, instruction: instruction, prompt: prompt)
             let summary = (result["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return summary.isEmpty ? fallback : summary
+            return summary.isEmpty ? nil : summary
         } catch {
-            Log.write("subagents: summary fallback: \(error.localizedDescription)")
-            return fallback
+            Log.write("subagents: summary failed: \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -363,11 +385,27 @@ final class Subagents {
             "properties": [
                 "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
                 "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
-                "agent": ["type": "STRING", "description": "Which agent in Friday Desktop runs it: omo (default) or another one the user names, such as pi, muse, grok, kiro or opencode"],
+                "agent": ["type": "STRING", "description": "Leave empty for Friday Desktop's default. Only when the user names one: its id in Friday Desktop, such as omo, pi, muse, grok, kiro or opencode"],
             ],
             "required": ["goal", "folder"],
         ],
     ] }
+
+    static func liveSelftest(folder: String?) async -> Bool {
+        guard let folder else {
+            print("subagents-live: pass a scratch project folder")
+            return false
+        }
+        let subagents = Subagents(file: Config.home.appendingPathComponent("subagents.json"))
+        subagents.consent = { _, _ in true }
+        let started = await subagents.handOff(goal: "Reply with the single word READY. Do not read or change any file.", folder: folder, agent: "")
+        print("subagents-live: \(started)")
+        await subagents.idle()
+        guard let job = subagents.jobs.first, let card = subagents.state(for: job.id)?.prompts.first else { return false }
+        print("subagents-live: thread=\(job.threadID) stage=\(job.stage.rawValue) summary=\(card.summary)")
+        subagents.dismiss(job.id)
+        return job.stage == .result
+    }
 
     static func selftest() async -> Bool {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-subagents-\(getpid())")
@@ -381,12 +419,14 @@ final class Subagents {
         #!/bin/zsh
         dir=${0:h}
         if [[ $1 == launch ]]; then print launch >> $dir/calls.log; rm -f $dir/down; exit 0; fi
+        if [[ $1 == project ]]; then print -r -- "$@" >> $dir/calls.log; touch $dir/added; exit 0; fi
         if [[ -e $dir/down ]]; then print -u2 "No running T3 Code server uses /tmp/home. Start T3 Code, then retry."; exit 1; fi
         print -r -- "$@" >> $dir/calls.log
         case $2 in
           list) print '[]' ;;
-          providers) print '[{"providerInstanceId":"omo","ready":true},{"providerInstanceId":"pi","ready":false}]' ;;
-          start) print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
+          providers) print '[{"providerInstanceId":"omo","defaultModel":null,"ready":true},{"providerInstanceId":"pi","defaultModel":"auto","ready":false}]' ;;
+          start) [[ -e $dir/added ]] || { print -u2 "No T3 Code project matches '$3'. Pass a project id or a path inside a project."; exit 1; }
+            print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
           answer) print '{"threadId":"t1","status":"completed","reply":"Fixed the scroll. Tests pass.","error":null}' ;;
           send) print '{"threadId":"t1","status":"failed","reply":null,"error":"Provider is signed out."}'; exit 1 ;;
         esac
@@ -405,7 +445,11 @@ final class Subagents {
         let subagents = Subagents(file: folder.appendingPathComponent("subagents.json"))
         subagents.showsHeads = false
         subagents.desk = Desk(command: [stub.path], launch: [stub.path, "launch"])
-        subagents.summarizer = { prompt in "S: " + (prompt.components(separatedBy: "What the agent sent:\n").last ?? "") }
+        var shownBeforeSummary: [Bool] = []
+        subagents.summarizer = { prompt in
+            shownBeforeSummary.append(subagents.jobs.contains { subagents.state(for: $0.id)?.prompts.isEmpty == false })
+            return "S: " + (prompt.components(separatedBy: "What the agent sent:\n").last ?? "")
+        }
         subagents.start()
         var allowed = false
         subagents.consent = { _, _ in allowed }
@@ -435,8 +479,8 @@ final class Subagents {
         let afterStart = log()
         guard started["started"] as? Bool == true,
               afterStart.components(separatedBy: "launch\n").count == 2,
-              afterStart.contains("thread start \(project.path)"), afterStart.contains(goal), afterStart.contains("docs/scroll.md"),
-              !afterStart.contains("docs/billing.md"), afterStart.contains("--provider omo"),
+              afterStart.contains("thread start \(project.path)"), afterStart.contains("project add \(project.path)\n"), afterStart.contains(goal), afterStart.contains("docs/scroll.md"),
+              !afterStart.contains("docs/billing.md"), !afterStart.contains("--provider"),
               subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
               let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary == "S: Which fix?" else {
@@ -475,6 +519,19 @@ final class Subagents {
         head.dismissPrompt(asked.id)
         guard subagents.jobs.isEmpty, subagents.state(for: id) == nil else {
             print("subagents: dismiss left the task")
+            return false
+        }
+
+        let unset = await subagents.handOff(goal: goal, folder: project.path, agent: "omo")
+        let named = await subagents.handOff(goal: goal, folder: project.path, agent: "pi")
+        await subagents.idle()
+        guard shownBeforeSummary.count == 4, !shownBeforeSummary.contains(false) else {
+            print("subagents: a card waited for its summary: \(shownBeforeSummary)")
+            return false
+        }
+        guard unset["error"] != nil, named["started"] as? Bool == true, subagents.jobs.map(\.agent) == ["pi"],
+              log().contains("--provider pi --model auto") else {
+            print("subagents: a named agent did not run on its own default model: \(unset) | \(named) | \(log())")
             return false
         }
         return true
