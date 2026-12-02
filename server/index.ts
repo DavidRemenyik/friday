@@ -12,6 +12,7 @@ import { createApnsSender, FirestoreDevices, hashUser, MemoryDevices, readApnsCo
 import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
 import { CloudSessions, LocalBox, handleCloud } from "./cloud";
 import type { BoxFactory } from "./cloud";
+import { E2BBox } from "./provider";
 
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
@@ -628,6 +629,9 @@ if (import.meta.main) {
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
       devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
       apns: readApnsConfig(env),
+      boxFactory: env.E2B_API_KEY
+        ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
+        : undefined,
       allowance: limit("INVITES_PER_USER", 3),
       owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
       budget: Math.round(budget * 1_000_000),
