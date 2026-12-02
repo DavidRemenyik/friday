@@ -1,3 +1,5 @@
+import AppKit
+import FridayUI
 import Foundation
 
 @MainActor
@@ -17,11 +19,12 @@ final class CascadeSession: VoiceSession {
     private static let minSpeechBytes = 16000 * 2 * 3 / 10
     private static let maxSpeechBytes = 16000 * 2 * 60
     private static let prerollBytes = 16000 * 2 * 4 / 10
-    private static let note = "\n\nYour reply is read aloud by a separate voice: write only the words to say, as plain sentences, with no markdown, lists or stage directions."
+    private static let note = "\n\nYour reply is read aloud by a separate voice: write your reply as a small program, one say(\"...\"); statement per spoken sentence, each on its own line, and nothing else. For example: say(\"Sure, opening it now.\"); Keep each sentence short and plain, with no markdown or lists. To show, point at, sketch or explain something visually, call draw and say nothing yourself: the drawing explains itself aloud."
     private static let thinkHarder: JSON = [
         "name": "think_harder",
         "description": "Hand this turn to a stronger, slower model. Use it when the answer needs careful reasoning, a long or precise explanation, exact reading of dense text on the screen, or a plan with several steps. Say one short line first, such as \"Let me think about that.\", then call it. Answer everyday questions and do simple actions yourself.",
     ]
+    private static let handed = "\n\nThis turn was handed to you as the stronger model. Answer it now yourself; think_harder is not available to you."
     private(set) var escalations = 0
     private static var mouthDownUntil = Date.distantPast
 
@@ -50,6 +53,8 @@ final class CascadeSession: VoiceSession {
     private var phases: [LatencyTracker.Phase] = []
     private var firstSentenceAt: Date?
     private var recorded = false
+    private var drawnLines = 0
+    private var sentences = 0
 
     init(instruction: String, declarations: [JSON], sees: Bool = true) {
         self.instruction = instruction + CascadeSession.note
@@ -237,10 +242,12 @@ final class CascadeSession: VoiceSession {
         do {
             var model = Config.brainModel
             for _ in 0..<CascadeSession.maxRounds {
+                let saidBefore = sentences
                 let reply = try await respond(gen: gen, model: model)
                 guard gen == generation else { return }
                 let calls = ((reply["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
-                if model != Config.workerModel, calls.contains(where: { ($0["name"] as? String) == "think_harder" }) {
+                let silent = calls.isEmpty && sentences == saidBefore
+                if model != Config.workerModel, silent || calls.contains(where: { ($0["name"] as? String) == "think_harder" }) {
                     escalations += 1
                     Log.write("cascade: thinking harder on \(Config.workerModel)")
                     model = Config.workerModel
@@ -248,6 +255,22 @@ final class CascadeSession: VoiceSession {
                 }
                 contents.append(reply)
                 guard !calls.isEmpty else { break }
+                if let wanted = calls.first(where: { ($0["name"] as? String) == "draw" }) {
+                    let lines = await draw(((wanted["args"] as? JSON)?["request"] as? String) ?? "", gen: gen)
+                    guard gen == generation else { return }
+                    contents.append(["role": "user", "parts": calls.map { call -> JSON in
+                        let drew = (call["name"] as? String) == "draw"
+                        var answer: JSON = ["name": call["name"] ?? "", "response": [
+                            "status": drew && !lines.isEmpty ? "ok" : "error",
+                            "message": !drew ? "Not run: the drawing took this turn." : lines.isEmpty ? "The drawing failed." : "The drawing is on screen and its explanation was spoken.",
+                        ] as JSON]
+                        if let given = call["id"] { answer["id"] = given }
+                        return ["functionResponse": answer]
+                    }])
+                    if lines.isEmpty { continue }
+                    contents.append(["role": "model", "parts": [["text": lines.map { "say(\(CascadeSession.quoted($0)));" }.joined(separator: "\n")]]])
+                    break
+                }
                 let asked = calls.enumerated().map { index, call -> JSON in
                     ["id": (call["id"] as? String) ?? "call-\(index)", "name": call["name"] ?? "", "args": call["args"] ?? JSON()]
                 }
@@ -285,46 +308,39 @@ final class CascadeSession: VoiceSession {
     }
 
     private func respond(gen: Int, model: String) async throws -> JSON {
-        let (lines, feed) = AsyncStream<(String, AsyncStream<Data>)>.makeStream()
-        let speaker = Task { [weak self] in
-            for await (sentence, audio) in lines {
-                var first = true
-                for await chunk in audio {
-                    guard let self, gen == self.generation, !Task.isCancelled else { return }
-                    if first {
-                        first = false
-                        self.heardFirstAudio()
-                        self.onEvent(.outputText(sentence + " "))
-                    }
-                    self.onEvent(.audio(chunk))
-                }
-            }
-        }
+        let (lines, feed) = AsyncStream<Line>.makeStream()
+        let speaker = speak(lines, gen: gen)
         var body: JSON = [
-            "systemInstruction": ["parts": [["text": instruction]]],
+            "systemInstruction": ["parts": [["text": instruction + (model == Config.brainModel ? "" : CascadeSession.handed)]]],
             "contents": contents,
             "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
         ]
         let tools = model == Config.workerModel ? declarations : declarations + [CascadeSession.thinkHarder]
         if !tools.isEmpty { body["tools"] = [["functionDeclarations": tools]] }
-        var chunker = SpeechChunker()
+        var program = SpokenProgram()
+        let spokenBefore = sentences
         let asked = Date(), askedMs = CascadeSession.ms(since: speechEndedAt)
         let say = { [weak self] (sentence: String) in
             guard let self else { return }
             let clean = SpeechChunker.speakable(sentence)
             guard !clean.isEmpty else { return }
+            self.sentences += 1
             if self.firstSentenceAt == nil {
                 self.firstSentenceAt = Date()
                 self.phases.append(.init(kind: .llm, startMs: askedMs, durationMs: CascadeSession.ms(since: asked)))
             }
-            feed.yield((sentence, CascadeSession.voice(clean)))
+            feed.yield(Line(text: sentence, audio: CascadeSession.voice(clean), index: nil))
         }
         do {
             let reply = try await Vertex.stream(model: model, body: body) { piece in
                 guard gen == self.generation else { return }
-                chunker.push(piece).forEach(say)
+                program.push(piece).forEach(say)
             }
-            if gen == generation, let tail = chunker.flush() { say(tail) }
+            if gen == generation { program.flush().forEach(say) }
+            let parts = (reply["parts"] as? [JSON]) ?? []
+            if sentences == spokenBefore, !parts.contains(where: { $0["functionCall"] != nil }) {
+                Log.write("cascade: \(model) gave nothing to say: \(Vertex.text(of: reply).prefix(300))")
+            }
             feed.finish()
             await speaker.value
             return reply
@@ -333,6 +349,57 @@ final class CascadeSession: VoiceSession {
             speaker.cancel()
             throw error
         }
+    }
+
+    private struct Line {
+        let text: String
+        let audio: AsyncStream<Data>
+        let index: Int?
+    }
+
+    private func speak(_ lines: AsyncStream<Line>, gen: Int) -> Task<Void, Never> {
+        Task { [weak self] in
+            for await line in lines {
+                var started = false
+                for await chunk in line.audio {
+                    guard let self, gen == self.generation, !Task.isCancelled else { return }
+                    if !started { self.begin(line) }
+                    started = true
+                    self.onEvent(.audio(chunk))
+                }
+                guard let self, gen == self.generation, !Task.isCancelled else { return }
+                if !started { self.begin(line) }
+                if let index = line.index { self.onEvent(.cue { Lessons.shared.lineEnd(index) }) }
+            }
+        }
+    }
+
+    private func begin(_ line: Line) {
+        heardFirstAudio()
+        if let index = line.index { onEvent(.cue { Lessons.shared.lineStart(index) }) }
+        onEvent(.outputText(line.text + " "))
+    }
+
+    private func draw(_ request: String, gen: Int, shot: Data? = nil) async -> [String] {
+        let (lines, feed) = AsyncStream<Line>.makeStream()
+        let speaker = speak(lines, gen: gen)
+        drawnLines = 0
+        firstSentenceAt = firstSentenceAt ?? Date()
+        let result = await Lessons.shared.draw(request: request, speak: false, shot: shot, paced: true) { [weak self] new in
+            guard let self else { return }
+            for line in new {
+                feed.yield(Line(text: line, audio: CascadeSession.voice(SpeechChunker.speakable(line)), index: self.drawnLines))
+                self.drawnLines += 1
+            }
+        }
+        feed.finish()
+        await speaker.value
+        if let failure = result["error"] { Log.write("cascade: drawing failed: \(failure)") }
+        return (result["lines"] as? [String]) ?? []
+    }
+
+    private static func quoted(_ text: String) -> String {
+        String(data: (try? JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed)) ?? Data("\"\"".utf8), encoding: .utf8) ?? "\"\""
     }
 
     private func heardFirstAudio() {
@@ -412,6 +479,52 @@ final class CascadeSession: VoiceSession {
 
     private static func ms(since date: Date) -> Int {
         Int(Date().timeIntervalSince(date) * 1000)
+    }
+}
+
+struct SpokenProgram {
+    private var text = ""
+    private var said = 0
+    private var plain: Bool?
+    private var chunker = SpeechChunker()
+    private static let line = try! NSRegularExpression(pattern: #"say\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`([^`]*)`)\s*\)"#)
+
+    mutating func push(_ piece: String) -> [String] {
+        text += piece
+        switch plain {
+        case true?: return chunker.push(piece)
+        case false?: return lines()
+        case nil:
+            let head = text.drop { $0.isWhitespace }
+            if head.hasPrefix("say(") || head.hasPrefix("```") {
+                plain = false
+                return lines()
+            }
+            guard head.count >= 4 else { return [] }
+            plain = true
+            return chunker.push(text)
+        }
+    }
+
+    mutating func flush() -> [String] {
+        if plain == false { return lines() }
+        let early = plain == nil ? chunker.push(text) : []
+        return early + (chunker.flush().map { [$0] } ?? [])
+    }
+
+    private mutating func lines() -> [String] {
+        let whole = text as NSString
+        let matches = SpokenProgram.line.matches(in: text, range: NSRange(location: 0, length: whole.length))
+        defer { said = max(said, matches.count) }
+        return matches.dropFirst(said).map { match in
+            if match.range(at: 1).location != NSNotFound {
+                let raw = whole.substring(with: match.range(at: 1))
+                let decoded = try? JSONSerialization.jsonObject(with: Data("\"\(raw)\"".utf8), options: .fragmentsAllowed) as? String
+                return decoded ?? raw
+            }
+            if match.range(at: 2).location != NSNotFound { return whole.substring(with: match.range(at: 2)).replacingOccurrences(of: "\\'", with: "'") }
+            return whole.substring(with: match.range(at: 3))
+        }
     }
 }
 
@@ -618,6 +731,41 @@ extension CascadeSession {
         let hard = await ask(pcm, also: " For this question, call think_harder before you answer.")
         print("cascade, thinking harder: said=\(hard.said) | hand-ups=\(hard.escalations) | failure=\(hard.failure)")
         guard hard.failure.isEmpty, hard.escalations == 1, hard.said.lowercased().contains("oslo") else { return false }
+
+        var script = SpokenProgram(), scripted: [String] = []
+        for piece in ["```js\nsay(\"Hel", "lo, \\\"there\\\".\");\nring(10, 20, 30, 40, \"Sa", "ve\");\nsay('Second ", "line.');\nlessonTitle(\"Two lines\");\n```"] { scripted += script.push(piece) }
+        scripted += script.flush()
+        var talk = SpokenProgram(), talked: [String] = []
+        for piece in ["Hi the", "re. How are", " you?"] { talked += talk.push(piece) }
+        talked += talk.flush()
+        print("cascade, scripted program: \(scripted) | plain text: \(talked)")
+        guard scripted == ["Hello, \"there\".", "Second line."], talked == ["Hi there.", "How are you?"] else { return false }
+
+        InkOverlay.shared.invisible = true
+        defer { InkOverlay.shared.invisible = false }
+        let artist = CascadeSession(instruction: "", declarations: [], sees: false)
+        var spoken: [String] = [], cues = 0, sound = 0
+        artist.onEvent = { event in
+            switch event {
+            case .outputText(let text): spoken.append(text.trimmingCharacters(in: .whitespaces))
+            case .cue(let work):
+                cues += 1
+                work()
+            case .audio(let chunk): sound += chunk.count
+            default: break
+            }
+        }
+        let paper = NSImage(size: NSSize(width: 1280, height: 800), flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            NSColor.darkGray.setFill()
+            NSRect(x: 560, y: 360, width: 160, height: 80).fill()
+            return true
+        }
+        let shot = paper.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) }
+        let drawn = await artist.draw("Draw a ring around the grey box in the middle and say what it is in two short lines.", gen: artist.generation, shot: shot)
+        print("cascade, drawing: lines=\(drawn) | spoken=\(spoken) | cues=\(cues) | audio=\(sound) bytes")
+        guard !drawn.isEmpty, spoken == drawn, cues == drawn.count * 2, sound > 24000 else { return false }
 
         let liveBase = Provider.shared.geminiLiveBase
         Provider.shared.geminiLiveBase = "ws://127.0.0.1:1"

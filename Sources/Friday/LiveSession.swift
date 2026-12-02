@@ -5,6 +5,7 @@ final class LiveSession {
     enum Event {
         case ready(resumed: Bool)
         case audio(Data)
+        case cue(@MainActor () -> Void)
         case inputText(String)
         case outputText(String)
         case userStoppedSpeaking

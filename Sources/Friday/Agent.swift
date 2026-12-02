@@ -468,6 +468,8 @@ final class Agent {
             guard !cutOff else { return }
             if !headless { audio.play(pcm) }
             if toolWork == nil { state.phase = .speaking }
+        case .cue(let work):
+            if headless || cutOff { work() } else { audio.cue { MainActor.assumeIsolated(work) } }
         case .inputText(let text):
             heard += text
             lastActivityAt = Date()

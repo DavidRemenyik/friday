@@ -67,7 +67,11 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func draw(request: String, speak: Bool, shot: Data? = nil, onLines: (([String]) -> Void)? = nil) async -> JSON {
+    func lineStart(_ index: Int) { overlay.lineStart(index) }
+
+    func lineEnd(_ index: Int) { overlay.lineEnd(index) }
+
+    func draw(request: String, speak: Bool, shot: Data? = nil, paced: Bool = false, onLines: (([String]) -> Void)? = nil) async -> JSON {
         guard InkEngine.available else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         guard let screen = Self.screenInView else { return ["error": "No screen to draw on."] }
         let canvas = InkEngine.canvas(for: screen, width: Self.grid)
@@ -77,7 +81,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
                 ?? NSBitmapImageRep(cgImage: captured.image).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
         }
         guard let picture, let square = Self.square(picture, canvas) else { return ["error": "I can't see the screen right now."] }
-        guard open(on: screen, speak: speak, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
+        guard open(on: screen, speak: speak || paced, picture: picture, width: Self.grid) else { return ["error": "Drawing is off: Friday's drawing engine is not installed on this Mac."] }
         let shown = self.showing
         if let onLines { lineHook = (shown, onLines) }
         defer { if lineHook?.shown == shown { lineHook = nil } }
