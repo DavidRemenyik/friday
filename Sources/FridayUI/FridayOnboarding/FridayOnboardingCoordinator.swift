@@ -46,9 +46,9 @@ public final class FridayOnboardingCoordinator {
         }
     }
 
-    public func show(initialStep: FridayJumpStep? = nil, clean: Bool = false) {
+    public func show(initialStep: FridayJumpStep? = nil, clean: Bool = false, jumper: Bool = true) {
         state.cleanCaptureMode = clean
-        state.showStepJumper = !clean
+        state.showStepJumper = jumper && !clean
         if let step = initialStep {
             state.jump(to: step)
         }

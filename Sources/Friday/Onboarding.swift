@@ -84,7 +84,7 @@ final class Onboarding {
                let secs = Double(args[timeIdx + 1]) {
                 coordinator.state.introVideoTimeSeconds = secs
             }
-            coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"))
+            coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"), jumper: forced)
         }
     }
 
@@ -92,7 +92,7 @@ final class Onboarding {
         reset()
         FridayOnboardingCoordinator.shared.state.replayFromBeginning()
         if presents {
-            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false)
+            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false, jumper: false)
         }
     }
 
