@@ -424,7 +424,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 seenSessions = next
             }
             .store(in: &chatWatch)
-        Today.shared.start(state: agent.state)
         Capture.shared.start()
         CloudContext.shared.start()
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in
@@ -472,8 +471,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state.chatStreaming = engine.replying && writing && engine.action.isEmpty
             state.chatAction = engine.action
         }.store(in: &chatWatch)
-        state.addTodo = { Today.shared.add($0) }
-        state.editTodo = { Today.shared.update($0, text: $1) }
         Onboarding.shared.start(
             state: agent.state,
             signIn: { Account.shared.signIn() },
@@ -706,9 +703,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             state.nudge = ""
             IslandController.shared.openCompose()
         case .dashboard: DashboardWindow.shared.show(page: .home)
-        case .today:
-            Today.shared.clearNudge()
-            TodayPanelController.shared.toggle(state: state)
         }
     }
 

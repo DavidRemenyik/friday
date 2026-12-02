@@ -27,7 +27,6 @@ private struct DemoOptions {
     var draftOverride: String?
     var animateHoverDelay: TimeInterval?
     var animateComposeDelay: TimeInterval?
-    var today = false
     var nudge = false
     var agentNotice = false
     var agentQuestion = false
@@ -69,7 +68,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -136,8 +135,6 @@ private struct DemoOptions {
                 } else {
                     opts.animateComposeDelay = 1.5
                 }
-            case "--today":
-                opts.today = true
             case "--nudge":
                 opts.nudge = true
             case "--agent-notice":
@@ -365,9 +362,7 @@ MainActor.assumeIsolated {
     state.perform = { action in
         print("DEMO_ACTION \(action.rawValue)")
         fflush(stdout)
-        if action == .today {
-            TodayPanel.shared.toggle(state: state)
-        } else if action == .chat && !state.nudge.isEmpty {
+        if action == .chat && !state.nudge.isEmpty {
             state.nudge = ""
         }
     }
@@ -393,22 +388,6 @@ MainActor.assumeIsolated {
         state.chat = []
         state.chatReplying = false
         state.chatAction = ""
-    }
-
-    state.toggleTodo = { id in
-        if let idx = state.today.firstIndex(where: { $0.id == id }) {
-            state.today[idx].done.toggle()
-        }
-    }
-
-    state.addTodo = { text in
-        state.today.append(TodoItem(id: UUID().uuidString, text: text, source: "Manual", done: false))
-    }
-
-    state.editTodo = { id, text in
-        if let idx = state.today.firstIndex(where: { $0.id == id }) {
-            state.today[idx].text = text
-        }
     }
 
     state.submitPrompt = { submission in
@@ -774,15 +753,6 @@ MainActor.assumeIsolated {
         }
     }
 
-    if options.today {
-        state.today = [
-            TodoItem(id: "t1", text: "Reply to Sara about Thursday launch notes", source: "Mail: Sara Berg", done: true),
-            TodoItem(id: "t2", text: "Review Q2 pricing sheet before 3 PM", source: "Slack: #product", done: false),
-            TodoItem(id: "t3", text: "Book dentist follow-up for next week", source: "Conversation", done: false),
-            TodoItem(id: "t4", text: "Send updated flight receipt to finance", source: "Mail: Travel", done: false),
-        ]
-    }
-
     let stages: [DemoStage] = [
         DemoStage(phase: .idle, duration: 2.2, caption: "", actionText: "", errorText: ""),
         DemoStage(phase: .connecting, duration: 2.6, caption: "", actionText: "", errorText: ""),
@@ -949,13 +919,6 @@ MainActor.assumeIsolated {
             IslandController.shared.setForcedPromptExpanded(false)
         } else if options.hover {
             IslandController.shared.setForcedHover(true, action: options.hoverAction ?? .chat, showTooltip: true)
-        }
-        if options.today {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                MainActor.assumeIsolated {
-                    TodayPanel.shared.show(state: state)
-                }
-            }
         }
         if options.demoHoop {
             let hoopEdge: DropEdge = options.edge == .left ? .left : .right

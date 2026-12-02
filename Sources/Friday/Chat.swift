@@ -128,7 +128,6 @@ final class Chat {
         Log.write("chat: user=\(asked.text) | friday=\(reply.text.prefix(300))")
         Task {
             await Memory.shared.learn(user: asked.text, assistant: reply.text, actions: reply.actions)
-            await Today.shared.noteExchange(user: asked.text, assistant: reply.text)
         }
     }
 

@@ -205,7 +205,6 @@ struct AgentHomeView: View {
             case .talk: return "Talk"
             case .chat: return "Chat"
             case .dashboard: return "Dashboard"
-            case .today: return "Today"
             }
         }()
 

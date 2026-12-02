@@ -7,7 +7,7 @@ struct CloudContextConfirmSheet: View {
 
     private let unlocks: [(symbol: String, title: String, detail: String)] = [
         ("iphone", "iPhone app & shared memory",
-         "Use the same notes, Today list, daily summaries, and synced chats on your phone."),
+         "Use the same notes, daily summaries, and synced chats on your phone."),
         ("macbook.and.iphone", "Control your Mac from your phone",
          "Send tasks and screen actions from your iPhone for Friday to run on this Mac."),
         ("point.3.connected.trianglepath.dotted", "External agents",
@@ -51,7 +51,7 @@ struct CloudContextConfirmSheet: View {
                 Label("End-to-end encrypted to Confidential Space", systemImage: "lock.shield")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("Syncs Core Memory, Markdown notes and people, Today, daily summaries, and a rolling 7-day window of snapshots. Sealed on this Mac with a local vault key released only after hardware attestation. Turn it off anytime to erase all cloud data and revoke agent tokens.")
+                Text("Syncs Core Memory, Markdown notes and people, daily summaries, and a rolling 7-day window of snapshots. Sealed on this Mac with a local vault key released only after hardware attestation. Turn it off anytime to erase all cloud data and revoke agent tokens.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

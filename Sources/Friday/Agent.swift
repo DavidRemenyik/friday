@@ -693,9 +693,6 @@ final class Agent {
         let actionsText = taken.isEmpty ? "" : " | actions=\(joinedActions)"
         Log.write("exchange\(ending ? " (last before the conversation ended)" : ""): user=\(user)\(actionsText) | friday=\(assistant)")
         background.append(Task { await Memory.shared.learn(user: user, assistant: assistant, actions: taken) })
-        if !headless && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            background.append(Task { await Today.shared.noteExchange(user: user, assistant: assistant) })
-        }
         if !ending,
            FridayOnboardingCoordinator.shared.state.stage == .tutorial(.fridayInterview),
            !FridayOnboardingCoordinator.shared.state.interviewDone {

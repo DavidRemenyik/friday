@@ -27,22 +27,7 @@ public enum AgentPhase: String, CaseIterable, Sendable {
 }
 
 public enum DropAction: String, CaseIterable, Sendable {
-    case talk, chat, dashboard, today
-}
-
-public struct TodoItem: Identifiable, Equatable, Sendable {
-    public let id: String
-    public var text: String
-    /// Where it came from, e.g. "Mail: Sara Berg" or "Conversation".
-    public var source: String
-    public var done: Bool
-
-    public init(id: String, text: String, source: String, done: Bool = false) {
-        self.id = id
-        self.text = text
-        self.source = source
-        self.done = done
-    }
+    case talk, chat, dashboard
 }
 
 public struct ChatLine: Identifiable, Equatable, Sendable {
@@ -244,7 +229,6 @@ public final class AppState: ObservableObject {
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false
     public var wakePhrase = "Hey Friday"
-    @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
     /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
@@ -306,10 +290,6 @@ public final class AppState: ObservableObject {
     public var sendChat: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}
     public var openChatWindow: () -> Void = {}
-    /// Called with a TodoItem id when it is ticked or unticked.
-    public var toggleTodo: (String) -> Void = { _ in }
-    public var addTodo: (String) -> Void = { _ in }
-    public var editTodo: (String, String) -> Void = { _, _ in }
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }

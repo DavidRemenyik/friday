@@ -1103,9 +1103,8 @@ struct HelpPage: View {
         [
             ("waveform", "Talk", "Hold right ⌥ to talk, tap to end. Or say “\(Config.wakePhrase)”."),
             ("pencil", "Write", "In any text field, tap right ⌥ to draft, fix or rewrite. Tap twice to edit."),
-            ("drop", "The drop", "Drag it to any edge. Hover for Talk, Chat, Dashboard and Today."),
+            ("drop", "The drop", "Drag it to any edge. Hover for Talk, Chat, and Dashboard."),
             ("macwindow", "Your Mac", "Ask her to open apps, switch tabs, type or click. She asks before anything risky."),
-            ("checkmark.circle", "Today", "To-dos picked up from your screen and conversations."),
             ("stop.circle", "Stop", "Hold right ⌥ and press Esc to stop everything."),
             ("questionmark.bubble", "Anything else", "Just ask Friday how something works."),
         ]

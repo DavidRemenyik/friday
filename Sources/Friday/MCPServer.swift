@@ -161,8 +161,6 @@ final class MCPServer {
             let kind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = (args["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return ["stored": Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: args["text"] as? String ?? "", title: title.isEmpty ? nil : title)]
-        case "friday_today":
-            return ["today": Today.storedEntries()]
         case "friday_snapshots":
             let result = Chronicle.readSnapshots(ids: args["ids"] as? String ?? "")
             if let error = result["error"] as? String { throw FridayError(error) }
@@ -197,7 +195,6 @@ final class MCPServer {
                       "days": "Days back for activity search, default 30"]),
         Tool(name: "friday_remember", description: "Save a durable note to Friday's Markdown memory, or kind 'core' to add a standing core note.",
              fields: ["text": "One self-contained note", "kind": "fact, preference, procedure, person, or core; defaults to fact", "title": "Optional short title"], required: ["text"]),
-        Tool(name: "friday_today", description: "Read Friday's current Today list, including done items."),
         Tool(name: "friday_snapshots", description: "Read the full captured text of activity snapshots by comma-separated id.",
              fields: ["ids": "Comma-separated snapshot ids from friday_recall"], required: ["ids"]),
         Tool(name: "friday_chronicle", description: "Read Friday's daily summaries of what the user did in a period.",

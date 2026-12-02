@@ -50,9 +50,6 @@ Tap <kbd>right ⌥</kbd> in any text field. An empty field gets a reply drafted 
 ### <a id="memory"></a>🧠 Open-source context layer
 Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `sessions/`) plus `activity.sqlite` on your Mac for recent snapshots and daily summaries. Turn on optional end-to-end encrypted **Cloud Context** to sync your context and chats between your Mac, your iPhone, and remote agents.
 
-### <a id="today"></a>✅ Today across Mac &amp; iPhone
-Your top three to-dos from voice, chat, and manual entry, synced between the Mac notch widget and the native iPhone app.
-
 ### 🔌 Plugs into any agent (Context API &amp; MCP)
 Friday registers herself locally with Claude Code, Codex, VS Code, Claude Desktop, and Cursor — and exposes the same encrypted **Context API** remotely with OAuth 2.1 and scoped tokens so any agent you use shares your context.
 
@@ -88,8 +85,8 @@ flowchart LR
         Tools["🛠️ Tools<br/><sub>Accessibility, input, AppleScript</sub>"]
         Screen["📸 Screen<br/><sub>frames on demand</sub>"]
         Memory[("🗄️ core.md<br/>memory.sqlite<br/>activity.sqlite")]
-        Capture["👁️ Capture + Chronicle<br/><sub>timeline, wiki, Today</sub>"]
-        Island["🏝️ Notch island<br/>Dashboard · Today"]
+        Capture["👁️ Capture + Chronicle<br/><sub>timeline, wiki</sub>"]
+        Island["🏝️ Notch island<br/>Dashboard"]
         MCP["🔌 MCP server"]
     end
 
@@ -160,7 +157,6 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 - Password managers, private windows, sign-in pages, banking and payment sites are **never captured**, and secrets are masked before anything is stored.
 - She never reads or writes password fields.
 - Pause capture or manage the ignore list in **Dashboard → Privacy**.
-- Today has no direct Mail or Calendar access; items come only from what was on screen, conversations, and what you add.
 
 ---
 
@@ -168,9 +164,9 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 
 Other AI apps on your Mac can call:
 
-`friday_core_memory` · `friday_recall` · `friday_remember` · `friday_today` · `friday_snapshots` · `friday_chronicle`
+`friday_core_memory` · `friday_recall` · `friday_remember` · `friday_snapshots` · `friday_chronicle`
 
-**Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, Today, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a service that proves, through Google Confidential Space attestation, that it runs a released Friday build. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
+**Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a service that proves, through Google Confidential Space attestation, that it runs a released Friday build. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
 
 ---
 
@@ -179,7 +175,7 @@ Other AI apps on your Mac can call:
 ```
 Sources/
 ├── Friday/       the Mac app: agent, Live session, tools, ink lessons, lasso, take-over, memory, capture, dashboard, selftests
-├── FridayUI/     notch island, drop composer, Today widget, InkOverlay + InkEngine, TakeOverCard, shared Liquid Glass
+├── FridayUI/     notch island, drop composer, InkOverlay + InkEngine, TakeOverCard, shared Liquid Glass
 └── IslandDemo/   render any island, cursor, takeover, or ink state without the agent
 FridayChat/       shared Swift package for full-screen chat, streaming, markdown, and Context API sync (macOS + iOS)
 ios/              native iPhone companion app (SwiftUI: chat, voice, Context browser, Share, widget, App Intents)
@@ -203,7 +199,7 @@ swift build --product Friday
 FRIDAY_HOME=/tmp/friday-check .build/debug/Friday --selftest doctor
 ```
 
-`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `open-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `today` · `reminders` · `guide` · `onboarding` · `provider` · `local` · `local-routing` · `local-server` · `soak`
+`doctor` · `live` · `voice` · `audio` · `wake` · `dictation` · `idle` · `noise` · `push-to-talk` · `open-talk` · `end-mid-turn` · `chat` · `mcp` · `action` · `scroll` · `open-apps` · `memory` · `memory-write` · `memory-read` · `capture` · `capture-live` · `writer` · `reminders` · `guide` · `onboarding` · `provider` · `local` · `local-routing` · `local-server` · `soak`
 
 Preview the notch overlay without the agent:
 
