@@ -127,18 +127,22 @@ final class Subagents {
     private let file: URL
     var desk: Desk?
     var showsHeads = true
-    var consent: @MainActor (String, String) async -> Bool = { goal, agent in
-        let answer = await AgentBridge.shared.askQuestion(questions: [PromptQuestion(
-            id: "start", header: "Hand off", question: "Start this as a \(agent) thread in Friday Desktop?\n\(goal)",
-            options: [PromptOption(label: "Start", description: "A second Friday watches it and comes to you."), PromptOption(label: "Not now")]
-        )])
-        let picked = ((answer["answers"] as? JSON)?["start"] as? JSON)?["selected"] as? [String]
-        return picked == ["Start"]
-    }
+    var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
 
     init(file: URL) {
         self.file = file
+    }
+
+    static func consent(through bridge: AgentBridge) -> @MainActor (String, String) async -> Bool {
+        { goal, agent in
+            let answer = await bridge.askQuestion(questions: [PromptQuestion(
+                id: "start", header: "Hand off", question: "Start this as a \(agent) thread in Friday Desktop?\n\(goal)",
+                options: [PromptOption(label: "Start", description: "A second Friday watches it and comes to you."), PromptOption(label: "Not now")]
+            )])
+            let picked = ((answer["answers"] as? JSON)?["start"] as? JSON)?["selected"] as? [String]
+            return picked == ["Start"]
+        }
     }
 
     func start() {
@@ -397,6 +401,26 @@ final class Subagents {
         ],
     ] }
 
+    static func headsSelftest() -> Bool {
+        IslandController.shared.install(state: AppState())
+        let subagents = Subagents(file: FileManager.default.temporaryDirectory.appendingPathComponent("friday-heads-\(getpid()).json"))
+        defer {
+            subagents.jobs.map(\.id).forEach(subagents.dismiss)
+            try? FileManager.default.removeItem(at: subagents.file)
+        }
+        for title in ["First", "Second"] {
+            let job = Job(title: title, agent: "omo", stage: .result, summary: "Done.", goal: title, folder: "/", lastAsk: title)
+            subagents.jobs.append(job)
+            subagents.show(job)
+        }
+        let islands = subagents.jobs.compactMap { subagents.heads[$0.id]?.island }
+        let friday = IslandController.shared
+        let frames = islands.map(\.currentFrame) + [friday.currentFrame]
+        let apart = frames.indices.allSatisfy { a in frames.indices.allSatisfy { b in a == b || !frames[a].intersects(frames[b]) } }
+        print("subagents-heads: friday \(friday.placement.edge) \(friday.currentFrame) heads \(islands.map { "\($0.placement.edge) \($0.currentFrame)" })")
+        return islands.count == 2 && apart && frames.allSatisfy { !$0.isEmpty } && islands.allSatisfy { $0.placement.edge != friday.placement.edge }
+    }
+
     static func liveSelftest(folder: String?) async -> Bool {
         guard let folder else {
             print("subagents-live: pass a scratch project folder")
@@ -548,6 +572,47 @@ final class Subagents {
         guard subagents.jobs.count == 2, Set(subagents.jobs.compactMap { subagents.slot(for: $0.id) }) == [0, 1] else {
             print("subagents: two heads share a position: \(subagents.jobs.map { subagents.slot(for: $0.id) })")
             return false
+        }
+
+        let cardState = AppState()
+        let bridge = AgentBridge()
+        let socket = "/tmp/friday-sa-\(getpid()).sock"
+        let idle = IdleMonitor.shared.inputIdleProvider
+        IdleMonitor.shared.inputIdleProvider = { 0 }
+        IdleMonitor.shared.setLockedForTest(false)
+        bridge.start(state: cardState, customSocketPath: socket)
+        defer {
+            bridge.stop()
+            unlink(socket)
+            IdleMonitor.shared.inputIdleProvider = idle
+        }
+        let ask = Subagents.consent(through: bridge)
+        for (label, expected) in [("Start", true), ("Not now", false)] {
+            let answer = Task { await ask(goal, "omo") }
+            let card = await withTaskGroup(of: IslandPromptItem?.self) { group in
+                group.addTask { @MainActor in
+                    for await prompts in cardState.$prompts.values {
+                        if let card = prompts.first(where: { $0.kind == .fridayQuestion }) { return card }
+                    }
+                    return nil
+                }
+                group.addTask {
+                    try? await Task.sleep(for: .seconds(5))
+                    return nil
+                }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }
+            guard let card, card.questions.first?.options.map(\.label) == ["Start", "Not now"] else {
+                print("subagents: the start card did not show")
+                return false
+            }
+            bridge.handleSubmission(PromptSubmission(itemID: card.id, mode: .direct, answers: ["start": PromptAnswer(selected: [label])]))
+            guard await answer.value == expected else {
+                print("subagents: the start card's answer \(label) was read wrong")
+                return false
+            }
         }
         return true
     }
