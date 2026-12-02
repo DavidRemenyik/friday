@@ -15,62 +15,64 @@
 
 ## Master Beat Table (0.00 s to 117.76 s)
 
+> Narration trimmed 2026-12-02 to ~2.3 words/s (was 3.8): read every line at natural pace, tempo 1.0, never sped up to fit.
+
 Every variant renders this exact `117.76 s` timeline and voiceover track so the app's live desktop choreography fires in lockstep with Friday's words.
 
 | Beat | Start-End (s) | Dur (s) | Live Cue Supported | On-Screen Action (Inside the Film Frame) | Narration / Dialogue (Friday, First-Person) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **01** | `0.00 - 5.00` | `5.00` | *(Leads into `t=5.0`)* | Obsidian notch island drops into the top edge of frame. Sleeping white LED eyes (`z`) wake with a playful blink, glance down at the viewer's desktop, and brighten into sky blue. | "Hey. I'm Friday. Look up at the top of your screen. Those two little eyes in the notch? That's me." |
-| **02** | `5.00 - 11.50` | `6.50` | **`t=5.0` `skipHint`** *(App fades in Esc / mouse-shake skip pill beneath player)* | Tactile close-up of the **right Option** (`⌥`) keycap pressing down once. Sound wave ripples through the island as Friday's eyes shift to listening pink, then warm white. | "Hold right Option anytime to talk to me, or just say 'Hey Friday.' If you're in a rush, press Escape to skip ahead." |
-| **03** | `11.50 - 19.50` | `8.00` | None | Split view of a real Mac workspace: a message from Maya arrives (`"Still on for 2pm?"`). One tap of right Option on the empty reply box drafts `"Running ten minutes late. See you at 2:10, usual cafe?"` pulled from Calendar and local memory. | "You never have to copy-paste your life into a chat box. Tap right Option in any text field and I'll write the reply straight from what's on screen and what I remember." |
-| **04** | `19.50 - 27.50` | `8.00` | None | Quick three-cut showcase: (1) blue lasso circle around an equation triggers Friday's live 2D ink callouts and a rotating 3D shape right over Safari; (2) double-tap edit bar rewrites a rough line warmer; (3) Today list ticks off an item in the notch. | "Circle anything on screen and I'll sketch right over your window in 2D ink or 3D shapes to walk you through it. I keep your Today list tidy and your memory local on your Mac, synced through Friday Cloud only if you ask." |
-| **05** | `27.50 - 35.50` | `8.00` | *(Sets up `t=36.0`)* | Camera pushes toward the island and Friday's gliding pointer icon. Her eyes narrow playfully and track toward the bottom-right corner just before the floating video window slides out of the center of the user's screen. | "Better yet, I have hands too. With your say-so, I move the mouse, click, and point things out right on your real desktop. Watch your screen for a second." |
-| **06** | `35.50 - 44.50` | `9.00` | **`t=36.0` `typeAndPoint`** *(Player slides bottom-right; island types request; live cursor glides to a real window on the user's Mac)* | Inside the film frame, Friday's island composer echoes the typed prompt while her eyes look up and left toward the user's actual desktop, nodding as the live floating cursor lands on an open window. | "See my cursor gliding across your Mac right now? Whenever a messy window or tiny button slows you down, ask me to point at it, or let me take the wheel." |
-| **07** | `44.50 - 53.50` | `9.00` | None | Around Friday's central white eyes in the notch, three smaller companions pop open with distinct faces: **Scout** (sky `sparkle` eyes), **Loom** (mint `pixel` eyes), and **Tempo** (amber `beads` eyes). Each blinks with its own personality. | "Now for my favorite trick. When a job takes real legwork, I don't freeze up your screen. I send out little agents, each with its own pair of eyes, to run the errand in the background." |
-| **08** | `53.50 - 60.00` | `6.50` | *(Sets up `t=60.0`)* | Hands lift cleanly away from a MacBook keyboard. Friday's eyes widen with a mischievous grin pose (`happy` cheek arc) as a browser icon illuminates. | "Take your hands off the keyboard and mouse for thirty seconds. Don't touch a thing. Let me show you how this feels live on your Mac." |
-| **09** | `60.00 - 67.00` | `7.00` | **`t=60.0` `openURL`** *(Player slides bottom-left; default browser opens the live European Space Agency Ariane 6 page on the user's Mac)* | Film frame shows a crisp browser card sliding open to an orbital launch vehicle spec page while Friday scans the figures with rapid left-right eye darts (`searching` phase). | "First, I'm pulling up a real rocket page in your browser right now. Pretend we're running flight ops and need a sharp brief on every rival launcher." |
-| **10** | `67.00 - 72.00` | `5.00` | **`t=67.0` `launchAgent`** *(App spawns **Scout** with sky `sparkle` eyes on a 4-step launcher comparison brief)* | In the film's top bar, **Scout** (sky `sparkle` eyes) splits off from Friday's island in a glowing arc and latches onto the top screen edge with a 4-step checklist pulsing beside its eyes. | "Scout, take that page, compare the heavy-lift rivals, pull payload numbers, and put together a clean two-page brief." |
-| **11** | `72.00 - 80.00` | `8.00` | **`t=72.0` `progress`** *(Player shifts top-left; live pointer highlights Scout's active progress card on the user's screen)* | Zoomed callout on Scout's sky `sparkle` eyes blinking briskly through steps 1 and 2 (`Map rival heavy-lift rockets`, `Compare payload and cost specs`) while the rest of the desktop stays free. | "Look up at the edge of your screen. Scout's own sky-blue eyes are already combing through specs on the side, and you can hover anytime to peek at each step." |
-| **12** | `80.00 - 85.00` | `5.00` | *(Sets up `t=85.0`)* | A second companion capsule warms up inside the island: **Loom**, sporting mint `pixel` eyes that bounce once on wake. | "While Scout crunches numbers, let's spin up a second pair of eyes to build something personal for you." |
-| **13** | `85.00 - 95.00` | `10.00` | **`t=85.0` `launchAgent`** *(App spawns **Loom** with mint `pixel` eyes to build and open a custom `welcome.html` from the Mac's `/Applications`)* | **Loom** (mint `pixel` eyes) zips onto the top edge beside Scout. Code blocks, app icons from `/Applications`, and daylight-glass layout cards assemble at speed into a tailored single-screen welcome page. | "Loom, check which apps live on this Mac, design a one-screen welcome page made just for the person watching right now, and pop it open when it's ready." |
-| **14** | `95.00 - 104.00` | `9.00` | *(Leads into `t=104.0`)* | Both agents tick through their final steps on the top bar (`Scout 4/4`, `Loom 4/4`), then curl back toward Friday's central notch island like fireflies coming home. | "Two agents running at once, zero tabs for you to babysit. Whenever an agent finishes or has a quick question for you, its eyes fly right back and dock beside mine." |
-| **15** | `104.00 - 110.00` | `6.00` | **`t=104.0` `showDock`** *(Player slides bottom-right; the real top-edge island opens to show Scout and Loom docked and finished)* | Full hero view of the expanded notch dock: Friday's white classic eyes sit center, flanked by docked **Scout** (`Done · Brief ready`) and **Loom** (`Done · Welcome page live`), both giving a cheerful `heart` / `wink` trick. | "There they are, docked up top with your finished work. Everything stays right where you can see it, ready whenever you tap." |
-| **16** | `110.00 - 117.76` | `7.76` | **`t=110.0` `mailDraft`** *(App opens a pre-addressed mail draft to say hi to the Friday team, unsent so the user decides)* | Clean mail compose card appears addressed to `hi@friday.example` with a friendly draft waiting unsent; Friday's eyes settle in the obsidian island, give one warm wink, and hold on `"Hey Friday"`. | "Here's a quick draft to the Friday team if you want to say hi. Sending is always your call. Whenever you're ready, tap right Option, and let's get to work." |
+| **01** | `0.00 - 5.00` | `5.00` | *(Leads into `t=5.0`)* | Obsidian notch island drops into the top edge of frame. Sleeping white LED eyes (`z`) wake with a playful blink, glance down at the viewer's desktop, and brighten into sky blue. | "Hey, I'm Friday. Those two eyes up in the notch? That's me." |
+| **02** | `5.00 - 11.50` | `6.50` | **`t=5.0` `skipHint`** *(App fades in Esc / mouse-shake skip pill beneath player)* | Tactile close-up of the **right Option** (`⌥`) keycap pressing down once. Sound wave ripples through the island as Friday's eyes shift to listening pink, then warm white. | "Hold right Option to talk, or just say 'Hey Friday.' In a rush? Press Escape." |
+| **03** | `11.50 - 19.50` | `8.00` | None | Split view of a real Mac workspace: a message from Maya arrives (`"Still on for 2pm?"`). One tap of right Option on the empty reply box drafts `"Running ten minutes late. See you at 2:10, usual cafe?"` pulled from Calendar and local memory. | "Skip the copy-paste. Tap right Option in any field and I'll write from your screen and my memory." |
+| **04** | `19.50 - 27.50` | `8.00` | None | Quick three-cut showcase: (1) blue lasso circle around an equation triggers Friday's live 2D ink callouts and a rotating 3D shape right over Safari; (2) double-tap edit bar rewrites a rough line warmer; (3) Today list ticks off an item in the notch. | "Circle anything and I'll draw right over it, in ink or 3D. Your memory stays on your Mac." |
+| **05** | `27.50 - 35.50` | `8.00` | *(Sets up `t=36.0`)* | Camera pushes toward the island and Friday's gliding pointer icon. Her eyes narrow playfully and track toward the bottom-right corner just before the floating video window slides out of the center of the user's screen. | "And I have hands. With your okay, I move the mouse, click, and point. Watch your screen." |
+| **06** | `35.50 - 44.50` | `9.00` | **`t=36.0` `typeAndPoint`** *(Player slides bottom-right; island types request; live cursor glides to a real window on the user's Mac)* | Inside the film frame, Friday's island composer echoes the typed prompt while her eyes look up and left toward the user's actual desktop, nodding as the live floating cursor lands on an open window. | "See my cursor gliding? When a tiny button slows you down, I'll point at it, or take the wheel." |
+| **07** | `44.50 - 53.50` | `9.00` | None | Around Friday's central white eyes in the notch, three smaller companions pop open with distinct faces: **Scout** (sky `sparkle` eyes), **Loom** (mint `pixel` eyes), and **Tempo** (amber `beads` eyes). Each blinks with its own personality. | "My favorite trick: for bigger jobs, I send little agents, each with its own eyes, to work in the background." |
+| **08** | `53.50 - 60.00` | `6.50` | *(Sets up `t=60.0`)* | Hands lift cleanly away from a MacBook keyboard. Friday's eyes widen with a mischievous grin pose (`happy` cheek arc) as a browser icon illuminates. | "Now take your hands off the keyboard and mouse. Let me show you, live." |
+| **09** | `60.00 - 67.00` | `7.00` | **`t=60.0` `openURL`** *(Player slides bottom-left; default browser opens the live European Space Agency Ariane 6 page on the user's Mac)* | Film frame shows a crisp browser card sliding open to an orbital launch vehicle spec page while Friday scans the figures with rapid left-right eye darts (`searching` phase). | "I'm opening a real rocket page. Say we need a brief on its rivals." |
+| **10** | `67.00 - 72.00` | `5.00` | **`t=67.0` `launchAgent`** *(App spawns **Scout** with sky `sparkle` eyes on a 4-step launcher comparison brief)* | In the film's top bar, **Scout** (sky `sparkle` eyes) splits off from Friday's island in a glowing arc and latches onto the top screen edge with a 4-step checklist pulsing beside its eyes. | "Scout, compare the heavy-lift rivals and write a two-page brief." |
+| **11** | `72.00 - 80.00` | `8.00` | **`t=72.0` `progress`** *(Player shifts top-left; live pointer highlights Scout's active progress card on the user's screen)* | Zoomed callout on Scout's sky `sparkle` eyes blinking briskly through steps 1 and 2 (`Map rival heavy-lift rockets`, `Compare payload and cost specs`) while the rest of the desktop stays free. | "Look at the top edge. Scout's sky-blue eyes are working, and you can hover to peek at each step." |
+| **12** | `80.00 - 85.00` | `5.00` | *(Sets up `t=85.0`)* | A second companion capsule warms up inside the island: **Loom**, sporting mint `pixel` eyes that bounce once on wake. | "Let's send a second pair of eyes to build something for you." |
+| **13** | `85.00 - 95.00` | `10.00` | **`t=85.0` `launchAgent`** *(App spawns **Loom** with mint `pixel` eyes to build and open a custom `welcome.html` from the Mac's `/Applications`)* | **Loom** (mint `pixel` eyes) zips onto the top edge beside Scout. Code blocks, app icons from `/Applications`, and daylight-glass layout cards assemble at speed into a tailored single-screen welcome page. | "Loom, see which apps live on this Mac, design a one-screen welcome page for whoever's watching, and open it when it's ready." |
+| **14** | `95.00 - 104.00` | `9.00` | *(Leads into `t=104.0`)* | Both agents tick through their final steps on the top bar (`Scout 4/4`, `Loom 4/4`), then curl back toward Friday's central notch island like fireflies coming home. | "Two agents at once, nothing to babysit. When one finishes or has a question, its eyes fly back beside mine." |
+| **15** | `104.00 - 110.00` | `6.00` | **`t=104.0` `showDock`** *(Player slides bottom-right; the real top-edge island opens to show Scout and Loom docked and finished)* | Full hero view of the expanded notch dock: Friday's white classic eyes sit center, flanked by docked **Scout** (`Done · Brief ready`) and **Loom** (`Done · Welcome page live`), both giving a cheerful `heart` / `wink` trick. | "There they are, docked up top with your finished work, ready when you tap." |
+| **16** | `110.00 - 117.76` | `7.76` | **`t=110.0` `mailDraft`** *(App opens a pre-addressed mail draft to say hi to the Friday team, unsent so the user decides)* | Clean mail compose card appears addressed to `hi@friday.example` with a friendly draft waiting unsent; Friday's eyes settle in the obsidian island, give one warm wink, and hold on `"Hey Friday"`. | "A draft to say hi to the team. Sending's your call. Tap right Option. Let's get to work." |
 
 **Duration check**: `5.00 + 6.50 + 8.00 + 8.00 + 8.00 + 9.00 + 9.00 + 6.50 + 7.00 + 5.00 + 8.00 + 5.00 + 10.00 + 9.00 + 6.00 + 7.76 = 117.76 s`.
 
 ### Clean Voiceover Read-Through (Exact Text for Audio Generation)
 
-> **[01 | 0.00-5.00]** Hey. I'm Friday. Look up at the top of your screen. Those two little eyes in the notch? That's me.
+> **[01 | 0.00-5.00]** Hey, I'm Friday. Those two eyes up in the notch? That's me.
 >
 > **[02 | 5.00-11.50]** Hold right Option anytime to talk to me, or just say "Hey Friday." If you're in a rush, press Escape to skip ahead.
 >
-> **[03 | 11.50-19.50]** You never have to copy-paste your life into a chat box. Tap right Option in any text field and I'll write the reply straight from what's on screen and what I remember.
+> **[03 | 11.50-19.50]** Skip the copy-paste. Tap right Option in any field and I'll write from your screen and my memory.
 >
-> **[04 | 19.50-27.50]** Circle anything on screen and I'll sketch right over your window in 2D ink or 3D shapes to walk you through it. I keep your Today list tidy and your memory local on your Mac, synced through Friday Cloud only if you ask.
+> **[04 | 19.50-27.50]** Circle anything and I'll draw right over it, in ink or 3D. Your memory stays on your Mac.
 >
-> **[05 | 27.50-35.50]** Better yet, I have hands too. With your say-so, I move the mouse, click, and point things out right on your real desktop. Watch your screen for a second.
+> **[05 | 27.50-35.50]** And I have hands. With your okay, I move the mouse, click, and point. Watch your screen.
 >
-> **[06 | 35.50-44.50]** See my cursor gliding across your Mac right now? Whenever a messy window or tiny button slows you down, ask me to point at it, or let me take the wheel.
+> **[06 | 35.50-44.50]** See my cursor gliding? When a tiny button slows you down, I'll point at it, or take the wheel.
 >
-> **[07 | 44.50-53.50]** Now for my favorite trick. When a job takes real legwork, I don't freeze up your screen. I send out little agents, each with its own pair of eyes, to run the errand in the background.
+> **[07 | 44.50-53.50]** My favorite trick: for bigger jobs, I send little agents, each with its own eyes, to work in the background.
 >
-> **[08 | 53.50-60.00]** Take your hands off the keyboard and mouse for thirty seconds. Don't touch a thing. Let me show you how this feels live on your Mac.
+> **[08 | 53.50-60.00]** Now take your hands off the keyboard and mouse. Let me show you, live.
 >
-> **[09 | 60.00-67.00]** First, I'm pulling up a real rocket page in your browser right now. Pretend we're running flight ops and need a sharp brief on every rival launcher.
+> **[09 | 60.00-67.00]** I'm opening a real rocket page. Say we need a brief on its rivals.
 >
-> **[10 | 67.00-72.00]** Scout, take that page, compare the heavy-lift rivals, pull payload numbers, and put together a clean two-page brief.
+> **[10 | 67.00-72.00]** Scout, compare the heavy-lift rivals and write a two-page brief.
 >
-> **[11 | 72.00-80.00]** Look up at the edge of your screen. Scout's own sky-blue eyes are already combing through specs on the side, and you can hover anytime to peek at each step.
+> **[11 | 72.00-80.00]** Look at the top edge. Scout's sky-blue eyes are working, and you can hover to peek at each step.
 >
-> **[12 | 80.00-85.00]** While Scout crunches numbers, let's spin up a second pair of eyes to build something personal for you.
+> **[12 | 80.00-85.00]** Let's send a second pair of eyes to build something for you.
 >
-> **[13 | 85.00-95.00]** Loom, check which apps live on this Mac, design a one-screen welcome page made just for the person watching right now, and pop it open when it's ready.
+> **[13 | 85.00-95.00]** Loom, see which apps live on this Mac, design a one-screen welcome page for whoever's watching, and open it when it's ready.
 >
-> **[14 | 95.00-104.00]** Two agents running at once, zero tabs for you to babysit. Whenever an agent finishes or has a quick question for you, its eyes fly right back and dock beside mine.
+> **[14 | 95.00-104.00]** Two agents at once, nothing to babysit. When one finishes or has a question, its eyes fly back beside mine.
 >
-> **[15 | 104.00-110.00]** There they are, docked up top with your finished work. Everything stays right where you can see it, ready whenever you tap.
+> **[15 | 104.00-110.00]** There they are, docked up top with your finished work, ready when you tap.
 >
-> **[16 | 110.00-117.76]** Here's a quick draft to the Friday team if you want to say hi. Sending is always your call. Whenever you're ready, tap right Option, and let's get to work.
+> **[16 | 110.00-117.76]** A draft to say hi to the team. Sending's your call. Tap right Option. Let's get to work.
 
 ---
 
