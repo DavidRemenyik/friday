@@ -92,7 +92,7 @@ enum Tools {
                 return await TakeOver.shared.startUnattended(text("goal"))
             }
             return await TakeOver.shared.offerAndWait(text("goal"))
-        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"))
+        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual")
         case "hand_off_task_cloud": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), cloud: true)
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":

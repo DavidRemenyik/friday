@@ -28,7 +28,7 @@ struct Desk: Sendable {
         @MainActor init(_ result: ProcessResult) {
             guard let json = decodeJSON(Data(result.stdout.utf8)) else {
                 error = String((result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
-                if error.isEmpty { error = "Friday Desktop gave no answer." }
+                if error.isEmpty { error = "Friday Complex gave no answer." }
                 return
             }
             threadID = json["threadId"] as? String ?? ""
@@ -61,7 +61,7 @@ struct Desk: Sendable {
 
     func ready() async -> Bool {
         guard Desk.serverDown(await thread(["list", "--json"])) else { return true }
-        Log.write("subagents: starting Friday Desktop")
+        Log.write("subagents: starting Friday Complex")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launch[0])
         process.arguments = Array(launch.dropFirst())
@@ -131,16 +131,21 @@ final class Subagents {
     var showsHeads = true
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
+    var quick: @Sendable (String, String, String) async -> ProcessResult = { command, folder, brief in
+        await Updater.runProcess("/bin/zsh", ["-lc", "exec \(command) \"$0\"", brief], cwd: folder, timeout: 900)
+    }
+
+    nonisolated static let oneShot = ["pi": "pi -p", "omo": "omo -p", "claude": "claude -p", "codex": "codex exec"]
 
     init(file: URL) {
         self.file = file
     }
 
     static func consent(through bridge: AgentBridge) -> @MainActor (String, String) async -> Bool {
-        { goal, agent in
+        { question, note in
             let answer = await bridge.askQuestion(questions: [PromptQuestion(
-                id: "start", header: "Hand off", question: "Start this as a \(agent) thread in Friday Desktop?\n\(goal)",
-                options: [PromptOption(label: "Start", description: "A second Friday watches it and comes to you."), PromptOption(label: "Not now")]
+                id: "start", header: "Hand off", question: question,
+                options: [PromptOption(label: "Start", description: note), PromptOption(label: "Not now")]
             )])
             let picked = ((answer["answers"] as? JSON)?["start"] as? JSON)?["selected"] as? [String]
             return picked == ["Start"]
@@ -151,7 +156,7 @@ final class Subagents {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Job].self, from: data) { jobs = saved }
         for index in jobs.indices where jobs[index].stage == .working {
             jobs[index].stage = .problem
-            jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Desktop to see where it is, or tell it what to do next."
+            jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Complex to see where it is, or tell it what to do next."
         }
         jobs.forEach(show)
     }
@@ -164,7 +169,7 @@ final class Subagents {
         heads[id]?.slot
     }
 
-    func handOff(goal: String, folder: String, agent: String, cloud: Bool = false) async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,7 +178,10 @@ final class Subagents {
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
-        guard await consent(goal, agent.isEmpty ? "new" : agent) else { return ["started": false, "message": "The user said not now."] }
+        if casual { return await quickJob(goal: goal, folder: folder, agent: agent) }
+        guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Complex?\n\(goal)", "A second Friday watches it and comes to you.") else {
+            return ["started": false, "message": "The user said not now."]
+        }
         var choice: [String] = []
         if cloud {
             guard Account.shared.isSignedIn, Config.gatewayURL != nil else {
@@ -183,15 +191,15 @@ final class Subagents {
         } else {
             let desk = desk ?? .configured
             guard await desk.ready() else {
-                return ["error": "Friday Desktop did not start. Its folder is set in the dashboard under Connections."]
+                return ["error": "Friday Complex did not start. Its folder is set in the dashboard under Connections."]
             }
             if !agent.isEmpty {
                 let known = await desk.agents()
                 guard let model = known[agent] else {
-                    return ["error": "No agent named \(agent) in Friday Desktop. Available: \(known.keys.sorted().joined(separator: ", "))."]
+                    return ["error": "No agent named \(agent) in Friday Complex. Available: \(known.keys.sorted().joined(separator: ", "))."]
                 }
                 guard !model.isEmpty else {
-                    return ["error": "\(agent) has no default model in Friday Desktop. Leave the agent out to use Friday Desktop's own default."]
+                    return ["error": "\(agent) has no default model in Friday Complex. Leave the agent out to use Friday Complex's own default."]
                 }
                 choice = ["--provider", agent, "--model", model]
             }
@@ -204,14 +212,36 @@ final class Subagents {
         Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
         """
         let title = goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
-        let job = Job(title: title, agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Desktop") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
+        let job = Job(title: title, agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
         jobs.append(job)
         save()
         show(job)
         run(job.id, ["start", folder, brief, "--title", title] + choice)
         return ["started": true, "message": cloud
             ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
-            : "Running in Friday Desktop. A second Friday on the screen edge brings its questions and results."]
+            : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
+    }
+
+    private func quickJob(goal: String, folder: String, agent: String) async -> JSON {
+        let name = agent.isEmpty ? "pi" : agent
+        guard let command = Self.oneShot[name] else {
+            return ["error": "\(name) cannot take quick jobs. Quick jobs run on: \(Self.oneShot.keys.sorted().joined(separator: ", "))."]
+        }
+        guard await consent("Ask \(name) to do this now?\n\(goal)", "The answer comes back here.") else {
+            return ["started": false, "message": "The user said not now."]
+        }
+        let brief = """
+        Task from the user, handed to you by Friday: \(goal)
+
+        Do it now and reply in plain text with the result in a few sentences. If a decision belongs to the user, stop and say what you need to know.
+        """
+        let result = await quick(command, folder, brief)
+        let reply = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard result.succeeded, !reply.isEmpty else {
+            let detail = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            return ["error": "\(name) did not finish: \(detail.prefix(400))"]
+        }
+        return ["agent": name, "reply": String(reply.suffix(4000))]
     }
 
     func reply(_ id: String, answers: [String: PromptAnswer], text: String) {
@@ -408,13 +438,14 @@ final class Subagents {
             "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
             "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
             "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
+            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job the agent can finish in one go; its answer comes back to you. complex: a big, long-running job in its own thread."],
         ],
         "required": ["goal", "folder"],
     ] }
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Hand a big, long-running job in a project (build or fix something, research across a codebase) to a sub-agent. It runs as a thread in Friday Desktop on a coding agent, and a second Friday on the screen edge brings the user its questions and results. A card asks the user first. Not for quick or casual asks: answer those yourself.",
+        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) runs as a thread in Friday Complex, and a second Friday on the screen edge brings the user its questions and results. kind casual (look something up in the code, a small fix, run a check) runs once on the agent, pi by default, and its answer comes back to you to tell the user. A card asks the user first either way. Answer questions you can answer yourself without it.",
         "parameters": handOffParameters,
     ] }
 
@@ -508,6 +539,10 @@ final class Subagents {
         var allowed = false
         subagents.consent = { _, _ in allowed }
         let goal = "Fix the slow chat scroll"
+        let projectPath = project.path
+        subagents.quick = { command, folder, brief in
+            ProcessResult(status: command == "pi -p" && folder == projectPath && brief.contains(goal) ? 0 : 1, stdout: "Done: scroll fixed.", stderr: "bad call")
+        }
 
         let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "")
         guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty else {
@@ -515,6 +550,12 @@ final class Subagents {
             return false
         }
         allowed = true
+        let casual = await subagents.handOff(goal: goal, folder: project.path, agent: "", casual: true)
+        let casualRefused = await subagents.handOff(goal: goal, folder: project.path, agent: "kiro", casual: true)
+        guard casual["reply"] as? String == "Done: scroll fixed.", casualRefused["error"] != nil, subagents.jobs.isEmpty, log().isEmpty else {
+            print("subagents: casual hand-off wrong: \(casual) | \(casualRefused) | \(log())")
+            return false
+        }
         let unknown = await subagents.handOff(goal: goal, folder: project.path, agent: "nope")
         guard (unknown["error"] as? String ?? "").contains("omo, pi"), !log().contains("start") else {
             print("subagents: unknown agent not refused with the list: \(unknown)")
@@ -612,7 +653,7 @@ final class Subagents {
         }
         let ask = Subagents.consent(through: bridge)
         for (label, expected) in [("Start", true), ("Not now", false)] {
-            let answer = Task { await ask(goal, "omo") }
+            let answer = Task { await ask(goal, "A second Friday watches it and comes to you.") }
             let card = await withTaskGroup(of: IslandPromptItem?.self) { group in
                 group.addTask { @MainActor in
                     for await prompts in cardState.$prompts.values {
