@@ -114,9 +114,9 @@ enum Guide {
             idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections. \
             Big, long-running jobs can be handed off: Friday asks first, then starts the job as a thread in Friday \
             Desktop on omo or another agent set up there (she opens Friday Desktop when it is closed; its folder is set \
-            in Dashboard > Connections). A second Friday face on another screen edge watches the thread and shows \
-            every question and every result in simple words: hover it to answer, say what to do next, open the \
-            thread, or close the task.
+            in Dashboard > Connections). Each job gets a second Friday on another screen edge that watches the thread \
+            and shows every question and every result in simple words in the same mini chat: hover it to answer or \
+            to say what to do next. Closing a card closes that task; the thread stays in Friday Desktop.
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \

@@ -696,6 +696,22 @@ public final class IslandController {
         startDockTracking()
     }
 
+    public func remove() {
+        cancelTimers()
+        stopSpring()
+        stopFlight()
+        dockTimer?.invalidate()
+        noticeGlanceTask?.cancel()
+        hoop.hide(animated: false)
+        [globalMouseMonitor, globalClickMonitor, localClickMonitor, localMouseMonitor, localKeyMonitor].compactMap { $0 }.forEach(NSEvent.removeMonitor)
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        cancellables.removeAll()
+        panel?.orderOut(nil)
+        panel = nil
+        model = nil
+        state = nil
+    }
+
     public func setPlacement(_ placement: DropPlacement, animated: Bool = false, persist: Bool = true) {
         self.persistPlacement = persist
         guard let model else { return }

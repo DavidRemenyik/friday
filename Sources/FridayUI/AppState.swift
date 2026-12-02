@@ -193,29 +193,6 @@ public struct PromptSubmission: Equatable, Sendable {
     }
 }
 
-public enum SubagentState: String, Codable, Equatable, Sendable {
-    case working, question, result, problem
-}
-
-/// One handed-off task as its own face on the screen edge.
-public struct SubagentCard: Identifiable, Codable, Equatable, Sendable {
-    public let id: String
-    public var title: String
-    public var agent: String
-    public var state: SubagentState
-    public var summary: String
-    public var questions: [PromptQuestion]
-
-    public init(id: String, title: String, agent: String, state: SubagentState, summary: String, questions: [PromptQuestion] = []) {
-        self.id = id
-        self.title = title
-        self.agent = agent
-        self.state = state
-        self.summary = summary
-        self.questions = questions
-    }
-}
-
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -252,8 +229,6 @@ public final class AppState: ObservableObject {
     @Published public var nudge: String = ""
     /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
     @Published public var prompts: [IslandPromptItem] = []
-    /// Tasks handed off to sub-agents; each shows as a second face away from the drop.
-    @Published public var subagents: [SubagentCard] = []
     /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
     @Published public var fullScreenVideo = false
 
@@ -287,10 +262,6 @@ public final class AppState: ObservableObject {
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }
-    /// Card id, answers per question id, free text: an answer to a question or the next instruction.
-    public var replySubagent: (String, [String: PromptAnswer], String) -> Void = { _, _, _ in }
-    public var dismissSubagent: (String) -> Void = { _ in }
-    public var openSubagent: (String) -> Void = { _ in }
 
     public init() {}
 }

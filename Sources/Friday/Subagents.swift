@@ -89,8 +89,17 @@ struct Desk: Sendable {
 final class Subagents {
     static let shared = Subagents(file: Config.home.appendingPathComponent("subagents.json"))
 
+    enum Stage: String, Codable {
+        case working, question, result, problem
+    }
+
     struct Job: Codable {
-        var card: SubagentCard
+        var id = UUID().uuidString.lowercased()
+        var title: String
+        var agent: String
+        var stage = Stage.working
+        var summary = ""
+        var questions: [PromptQuestion] = []
         var threadID = ""
         var requestID = ""
         var approval = false
@@ -100,10 +109,11 @@ final class Subagents {
     }
 
     private(set) var jobs: [Job] = []
+    private var heads: [String: (state: AppState, island: IslandController?)] = [:]
     private var work: [Task<Void, Never>] = []
-    private weak var state: AppState?
     private let file: URL
     var desk: Desk?
+    var showsHeads = true
     var consent: @MainActor (String, String) async -> Bool = { goal, agent in
         let answer = await AgentBridge.shared.askQuestion(questions: [PromptQuestion(
             id: "start", header: "Hand off", question: "Start this as a \(agent) thread in Friday Desktop?\n\(goal)",
@@ -118,20 +128,17 @@ final class Subagents {
         self.file = file
     }
 
-    func start(state: AppState) {
-        self.state = state
+    func start() {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Job].self, from: data) { jobs = saved }
-        state.replySubagent = { [weak self] id, answers, text in self?.reply(id, answers: answers, text: text) }
-        state.dismissSubagent = { [weak self] id in self?.dismiss(id) }
-        state.openSubagent = { [weak self] _ in
-            guard let self else { return }
-            Task { _ = await (self.desk ?? .configured).ready() }
+        for index in jobs.indices where jobs[index].stage == .working {
+            jobs[index].stage = .problem
+            jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Desktop to see where it is, or tell it what to do next."
         }
-        for index in jobs.indices where jobs[index].card.state == .working {
-            jobs[index].card.state = .problem
-            jobs[index].card.summary = "Friday restarted while this was running. Open the thread to see where it is, or tell it what to do next."
-        }
-        sync()
+        jobs.forEach(show)
+    }
+
+    func state(for id: String) -> AppState? {
+        heads[id]?.state
     }
 
     func handOff(goal: String, folder: String, agent: String) async -> JSON {
@@ -160,19 +167,19 @@ final class Subagents {
         Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
         """
         let title = goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
-        let job = Job(card: SubagentCard(id: UUID().uuidString.lowercased(), title: title, agent: agent, state: .working, summary: ""),
-                      goal: goal, folder: folder, lastAsk: goal)
+        let job = Job(title: title, agent: agent, goal: goal, folder: folder, lastAsk: goal)
         jobs.append(job)
-        sync()
-        run(job.card.id, ["start", folder, brief, "--provider", agent, "--title", title])
-        return ["started": true, "message": "Running in Friday Desktop. It shows up on the screen edge when it has a question or a result."]
+        save()
+        show(job)
+        run(job.id, ["start", folder, brief, "--provider", agent, "--title", title])
+        return ["started": true, "message": "Running in Friday Desktop. A second Friday on the screen edge brings its questions and results."]
     }
 
     func reply(_ id: String, answers: [String: PromptAnswer], text: String) {
-        guard let index = jobs.firstIndex(where: { $0.card.id == id }), jobs[index].card.state != .working else { return }
+        guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].stage != .working else { return }
         let job = jobs[index]
         var arguments: [String]
-        if job.card.state == .question, !job.requestID.isEmpty {
+        if job.stage == .question, !job.requestID.isEmpty {
             arguments = ["answer", job.threadID, "--request", job.requestID]
             if job.approval {
                 arguments += ["--decision", answers["decision"]?.selected.first == "Approve" ? "accept" : "decline"]
@@ -186,16 +193,18 @@ final class Subagents {
             arguments = ["send", job.threadID, text]
             jobs[index].lastAsk = text
         }
-        jobs[index].card.state = .working
-        jobs[index].card.questions = []
-        jobs[index].card.summary = ""
-        sync()
+        jobs[index].stage = .working
+        jobs[index].questions = []
+        jobs[index].summary = ""
+        save()
+        show(jobs[index])
         run(id, arguments)
     }
 
     func dismiss(_ id: String) {
-        jobs.removeAll { $0.card.id == id }
-        sync()
+        jobs.removeAll { $0.id == id }
+        heads.removeValue(forKey: id)?.island?.remove()
+        save()
     }
 
     func idle() async {
@@ -214,37 +223,38 @@ final class Subagents {
     }
 
     private func finish(_ id: String, _ turn: Desk.Turn) async {
-        guard let index = jobs.firstIndex(where: { $0.card.id == id }) else { return }
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         if !turn.threadID.isEmpty { jobs[index].threadID = turn.threadID }
         jobs[index].requestID = turn.requestID
         jobs[index].approval = turn.approval
         let job = jobs[index]
-        let state: SubagentState
+        let stage: Stage
         let text: String
         if !turn.questions.isEmpty {
-            state = .question
+            stage = .question
             text = turn.questions.map(\.question).joined(separator: "\n")
         } else if turn.status == "completed" {
-            state = .result
+            stage = .result
             text = turn.reply
         } else {
-            state = .problem
+            stage = .problem
             text = turn.error.isEmpty ? "The agent stopped (\(turn.status))." : turn.error
         }
-        Log.write("subagents: \(job.card.title) -> \(state.rawValue)")
-        let summary = await summarize(job, state: state, text: text)
-        guard let index = jobs.firstIndex(where: { $0.card.id == id }) else { return }
-        jobs[index].card.state = state
-        jobs[index].card.questions = turn.questions
-        jobs[index].card.summary = summary
-        sync()
+        Log.write("subagents: \(job.title) -> \(stage.rawValue)")
+        let summary = await summarize(job, stage: stage, text: text)
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].stage = stage
+        jobs[index].questions = turn.questions
+        jobs[index].summary = summary
+        save()
+        show(jobs[index])
     }
 
-    private func summarize(_ job: Job, state: SubagentState, text: String) async -> String {
-        let fallback = state == .result ? AgentBridge.fallbackSummary(assistant: text, title: job.card.title) : (state == .question ? "" : String(text.prefix(360)))
+    private func summarize(_ job: Job, stage: Stage, text: String) async -> String {
+        let fallback = stage == .result ? AgentBridge.fallbackSummary(assistant: text, title: job.title) : (stage == .question ? "" : String(text.prefix(360)))
         let context = Self.context(folder: job.folder, goal: job.goal)
         let prompt = """
-        Kind: \(state.rawValue)
+        Kind: \(stage.rawValue)
         The job the user handed off: \(job.goal.prefix(1500))
         The latest instruction to the agent: \(job.lastAsk.prefix(1200))
         Project notes:
@@ -295,8 +305,36 @@ final class Subagents {
         return (picked, sections.joined(separator: "\n\n"))
     }
 
-    private func sync() {
-        state?.subagents = jobs.map(\.card)
+    private func show(_ job: Job) {
+        let head = heads[job.id] ?? makeHead(job.id)
+        heads[job.id] = head
+        head.state.phase = job.stage == .working ? .thinking : .idle
+        guard job.stage != .working else {
+            head.state.prompts = []
+            return
+        }
+        let line = job.stage == .question ? (job.questions.first?.question ?? job.summary) : job.summary
+        head.state.prompts = [IslandPromptItem(
+            id: job.id, kind: job.stage == .question ? .agentQuestion : .agentFinished, agent: job.agent,
+            sessionID: job.threadID, sessionTitle: job.title, cwd: job.folder, surface: "desktop",
+            preview: String(line.prefix(140)), summary: job.summary, questions: job.questions
+        )]
+    }
+
+    private func makeHead(_ id: String) -> (state: AppState, island: IslandController?) {
+        let state = AppState()
+        state.submitPrompt = { [weak self] in self?.reply(id, answers: $0.answers, text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
+        guard showsHeads else { return (state, nil) }
+        let island = IslandController()
+        island.install(state: state)
+        let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
+        island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(heads.count)), persist: false)
+        return (state, island)
+    }
+
+    private func save() {
         do {
             try JSONEncoder().encode(jobs).write(to: file, options: .atomic)
         } catch {
@@ -351,17 +389,17 @@ final class Subagents {
             return false
         }
         let log = { (try? String(contentsOf: calls, encoding: .utf8)) ?? "" }
-        let state = AppState()
         let subagents = Subagents(file: folder.appendingPathComponent("subagents.json"))
+        subagents.showsHeads = false
         subagents.desk = Desk(command: [stub.path], launch: [stub.path, "launch"])
         subagents.summarizer = { prompt in "S: " + (prompt.components(separatedBy: "What the agent sent:\n").last ?? "") }
-        subagents.start(state: state)
+        subagents.start()
         var allowed = false
         subagents.consent = { _, _ in allowed }
         let goal = "Fix the slow chat scroll"
 
         let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "")
-        guard declined["started"] as? Bool == false, log().isEmpty, state.subagents.isEmpty else {
+        guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty else {
             print("subagents: a declined hand-off still did something: \(declined) \(log())")
             return false
         }
@@ -386,39 +424,44 @@ final class Subagents {
               afterStart.components(separatedBy: "launch\n").count == 2,
               afterStart.contains("thread start \(project.path)"), afterStart.contains(goal), afterStart.contains("docs/scroll.md"),
               !afterStart.contains("docs/billing.md"), afterStart.contains("--provider omo"),
-              let asked = state.subagents.first, state.subagents.count == 1, asked.state == .question,
+              subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
+              let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary == "S: Which fix?" else {
-            print("subagents: start or question card wrong: \(started) | \(afterStart) | \(state.subagents)")
+            print("subagents: start or question card wrong: \(started) | \(afterStart) | \(subagents.jobs)")
             return false
         }
 
-        state.replySubagent(asked.id, ["q1": PromptAnswer(selected: ["Cache"])], "")
+        head.submitPrompt(PromptSubmission(itemID: asked.id, mode: .direct, answers: ["q1": PromptAnswer(selected: ["Cache"])]))
+        guard head.phase == .thinking, head.prompts.isEmpty else {
+            print("subagents: the head does not look busy while the agent works")
+            return false
+        }
         await subagents.idle()
         guard log().contains("thread answer t1 --request req-1 --answers {\"q1\":{"), log().contains("\"selected\":[\"Cache\"]"),
-              state.subagents.first?.state == .result, state.subagents.first?.summary == "S: Fixed the scroll. Tests pass.",
-              state.subagents.first?.questions.isEmpty == true else {
-            print("subagents: answer or result card wrong: \(log()) | \(state.subagents)")
+              head.prompts.first?.kind == .agentFinished, head.prompts.first?.summary == "S: Fixed the scroll. Tests pass.",
+              head.prompts.first?.questions.isEmpty == true else {
+            print("subagents: answer or result card wrong: \(log()) | \(head.prompts)")
             return false
         }
 
-        state.replySubagent(asked.id, [:], "Now check the iPhone")
+        head.submitPrompt(PromptSubmission(itemID: asked.id, mode: .direct, text: "Now check the iPhone"))
         await subagents.idle()
-        guard log().contains("thread send t1 Now check the iPhone"), state.subagents.first?.state == .problem,
-              state.subagents.first?.summary == "S: Provider is signed out." else {
-            print("subagents: follow-up or problem card wrong: \(log()) | \(state.subagents)")
+        guard log().contains("thread send t1 Now check the iPhone"), subagents.jobs.first?.stage == .problem,
+              head.prompts.first?.summary == "S: Provider is signed out." else {
+            print("subagents: follow-up or problem card wrong: \(log()) | \(head.prompts)")
             return false
         }
 
         let reloaded = Subagents(file: folder.appendingPathComponent("subagents.json"))
-        let second = AppState()
-        reloaded.start(state: second)
-        guard second.subagents.map(\.id) == [asked.id] else {
+        reloaded.showsHeads = false
+        reloaded.start()
+        guard reloaded.jobs.map(\.id) == [id], reloaded.state(for: id)?.prompts.first?.summary == "S: Provider is signed out." else {
             print("subagents: tasks did not survive a restart")
             return false
         }
-        state.dismissSubagent(asked.id)
-        guard state.subagents.isEmpty else {
-            print("subagents: dismiss left the card")
+        head.dismissPrompt(asked.id)
+        guard subagents.jobs.isEmpty, subagents.state(for: id) == nil else {
+            print("subagents: dismiss left the task")
             return false
         }
         return true
