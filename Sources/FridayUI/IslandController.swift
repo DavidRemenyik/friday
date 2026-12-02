@@ -585,6 +585,7 @@ public final class IslandController {
     private var hoverCloseTimer: Timer?
     private var promptHoverExpandTimer: Timer?
     private var suppressPromptHoverUntilExit = false
+    private var restingHead: CGRect = .zero
     private var seenPromptIDs: Set<String> = []
     private var noticeGlanceTask: Task<Void, Never>?
     private var tooltipTimer: Timer?
@@ -1165,6 +1166,7 @@ public final class IslandController {
 
     public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil) {
         guard let panel, let model, let state, !model.isOrb else { return }
+        if !model.isComposing { restingHead = currentFrame }
         hoop.hide(animated: true)
         cancelTimers()
         forcedAgentHome = false
@@ -1382,7 +1384,11 @@ public final class IslandController {
         let submission = model.buildPromptSubmission(for: item)
         if item.isAgentPrompt {
             let backToWork = item.kind == .agentQuestion || !submission.text.isEmpty
-            AgentEyesController.shared.prepareDeparture(itemID: item.id, backToWork: backToWork)
+            if self === Self.shared {
+                AgentEyesController.shared.prepareDeparture(itemID: item.id, backToWork: backToWork)
+            } else if backToWork {
+                AgentEyesController.shared.sendOff(id: item.agentKey, trackRunning: false, from: CGPoint(x: restingHead.midX, y: restingHead.midY))
+            }
         }
         model.resetPromptDrafts(for: nil)
         state.handlePromptSubmission(submission)
