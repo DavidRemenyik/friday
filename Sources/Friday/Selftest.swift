@@ -270,7 +270,7 @@ final class Selftest {
 
         let animJSON = """
         [
-          { "t": 2.0, "cue": "draw", "detail": { "playerCorner": "topRight", "program": "ring(320, 200, 120, 50, \\"Focus\\");", "description": "Circle target" } },
+          { "t": 2.0, "cue": "draw", "detail": { "playerCorner": "topRight", "program": "ring(320, 200, 120, 50, \\"Focus\\");", "label": "Circle target" } },
           { "t": 4.0, "cue": "writer", "detail": { "playerCorner": "bottomLeft", "text": "Hello from writer", "targetLabel": "Reply field" } },
           { "t": 6.0, "cue": "today", "detail": { "playerCorner": "bottomRight", "action": "open" } }
         ]

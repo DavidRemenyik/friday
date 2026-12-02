@@ -260,10 +260,8 @@ public enum FridayIntroVideoSchedule {
                     action: .openURLInDefaultBrowser(url: mailto, label: label)
                 ))
             case "draw":
-                let program = (detail["program"] as? String) ?? ""
-                let label = (detail["description"] as? String)
-                    ?? (detail["label"] as? String)
-                    ?? (program.isEmpty ? "Screen callout" : program)
+                let program = (detail["program"] as? String) ?? (detail["description"] as? String) ?? ""
+                let label = (detail["label"] as? String) ?? "Screen callout"
                 parsed.append(FridayVideoDemoCue(
                     id: "draw-\(idx)",
                     triggerTimeSeconds: t,
