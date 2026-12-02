@@ -18,17 +18,13 @@ export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/se
 const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
-const earsModel = "gemini-3.5-transcribe-live";
-const speechModel = "gemini-3.8-flash-lite-tts";
 const imageModel = "gemini-3.1-flash-image";
-const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", speechModel, imageModel]);
+const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
 
 type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
 // USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
 const prices: Readonly<Record<string, Rates>> = {
   [liveModel]: { input: { TEXT: 0.75, AUDIO: 3, IMAGE: 1, VIDEO: 1 }, output: { TEXT: 4.5, AUDIO: 12 } },
-  [earsModel]: { input: { AUDIO: 3.5 }, output: { TEXT: 21 } },
-  [speechModel]: { input: { TEXT: 1 }, output: { AUDIO: 12 } },
   "gemini-4-neon": { input: { TEXT: 3 }, output: { TEXT: 15 } },
   "gemini-4-hydrogen": { input: { TEXT: 1.5 }, output: { TEXT: 7.5 } },
   "gemini-3.8-flash": { input: { TEXT: 0.75 }, output: { TEXT: 3.75 } },
@@ -134,7 +130,7 @@ const readJSON = async (request: Request): Promise<unknown> => {
   return text.length <= 2000 ? parseJSON(text) : null;
 };
 const spentOut = "You've used today's Friday Cloud usage. It resets at midnight UTC.";
-type Relay = { readonly uid: string; readonly model: string; spent: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
+type Relay = { readonly uid: string; spent: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
 type Turn = { readonly uid: string; readonly events: string[]; done: boolean; expires: number; readonly waiting: Set<() => void> };
 const turnLifetime = 5 * 60_000;
 const turnPath = /^\/v1\/turns\/([0-9a-f-]{36})$/;
@@ -439,8 +435,7 @@ export function gateway(config: Gateway) {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
       if (request.method === "POST") return open(await invite(request));
     }
-    const ears = path === "/v1/ears";
-    const live = ears || path === "/v1/live";
+    const live = path === "/v1/live";
     const starting = path === "/v1/turns";
     const turnID = turnPath.exec(path)?.[1];
     const previewing = path === "/v1/preview";
@@ -523,7 +518,7 @@ export function gateway(config: Gateway) {
     }
     if (spent >= config.budget) return fail(spentOut, 429);
     if (!generation) {
-      const relay: Relay = { uid, model: ears ? earsModel : liveModel, spent, setup: false, pending: [] };
+      const relay: Relay = { uid, spent, setup: false, pending: [] };
       return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
     }
     try {
@@ -571,7 +566,7 @@ export function gateway(config: Gateway) {
         client.send(message);
         if (!message.includes("\"usageMetadata\"")) return;
         const reply = parseJSON(message);
-        const amount = isObject(reply) ? cost(client.data.model, reply.usageMetadata) : 0;
+        const amount = isObject(reply) ? cost(liveModel, reply.usageMetadata) : 0;
         client.data.spent += amount;
         void charge(client.data.uid, amount);
         if (client.data.spent >= config.budget) client.close(1008, spentOut);
@@ -584,7 +579,7 @@ export function gateway(config: Gateway) {
         const first = parseJSON(message);
         if (!isObject(first) || !isObject(first.setup)) return client.close(1008, "Expected a setup message first");
         client.data.setup = true;
-        message = JSON.stringify({ ...first, setup: { ...first.setup, model: `models/${client.data.model}` } });
+        message = JSON.stringify({ ...first, setup: { ...first.setup, model: `models/${liveModel}` } });
       }
       const upstream = client.data.upstream;
       if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);

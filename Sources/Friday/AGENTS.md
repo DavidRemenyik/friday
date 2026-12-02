@@ -7,10 +7,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 |------|----------|-------|
 | Add or change a tool | `Tools.swift` | see "Adding a tool" below |
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
-| Which voice session opens | `Agent.swift` `start(woken:)` | wake word: `LiveSession`; talk key, menu and text: `CascadeSession`; Incognito: `LocalSession` |
-| Talk-key voice turn | `CascadeSession.swift` `run`, `respond`, `speak` | `Ears` (socket from `Provider.liveRequest(ears:)`), brain stream through `Vertex.stream`, speech through `CascadeSession.voice` (`Vertex.chunks`); `draw`, `click` and `start_takeover` are handled in `run`, every other tool goes to `Agent.runTools` |
-| Driving the screen | `TakeOver.swift` `begin`, `step`, `end` | the guard rails and one action; `TakeOver.drive` (chat, wake word) and `CascadeSession.drive` (talk key) are the two loops on top |
-| Session event handling | `Agent.swift` `handle`, `runTools` | results go back via `sendToolResponses`; `.cue` runs when the audio queued before it has played (`AudioIO.cue`) |
+| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
 | Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` and `Today.noteExchange` run after replies; `Memory.consolidate` runs on new chat / idle / quit |
 | Chat window | `ChatWindow.swift` | `ChatWindow.shared.show(fullScreen:activate:)`, opened by the island's arrows button (full screen), the menu's Chat Window and the dashboard's Chat page; `chat-shots [dir]` is its visual review tool (it enters full screen for a few seconds and makes one model call) |

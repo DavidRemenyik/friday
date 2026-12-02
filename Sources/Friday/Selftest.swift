@@ -36,8 +36,6 @@ final class Selftest {
         case "issue": passed = await IssueReporter.selftest()
         case "keyboard": passed = await Computer.selftest()
         case "chat": passed = await Chat.selftest()
-        case "cascade": passed = await CascadeSession.selftest()
-        case "cascade-drive": passed = await CascadeSession.driveSelftest()
         case "local": passed = await LocalSession.selftest()
         case "local-routing": passed = await LocalSession.routingSelftest()
         case "local-server": passed = await LocalServer.selftest()
@@ -729,13 +727,6 @@ final class Selftest {
             print("the input hold decides wrongly")
             return false
         }
-        let nudge = TakeOver.motion(travel: 23, moving: 0.2, acted: true), grab = TakeOver.motion(travel: 24, moving: 0.2, acted: true)
-        let early = TakeOver.motion(travel: 400, moving: 4, acted: false), taken = TakeOver.motion(travel: 150, moving: 3, acted: true)
-        let long = TakeOver.motion(travel: 30, moving: 8, acted: false)
-        guard nudge == (false, false), grab == (true, false), early == (true, false), taken == (true, true), long == (true, true) else {
-            print("the mouse-movement rule decides wrongly")
-            return false
-        }
 
         let drive = TakeOver.shared
         let practice = PracticeDesk()
@@ -781,6 +772,7 @@ final class Selftest {
             }
         }
         _ = drive.offer(endless)
+        drive.answered(true)
         let escaped = await drive.start(spokenYes: false)
         print("escape: pressed after action \(pressedAt), stopped after action \(drive.actions): \(escaped["note"] ?? "")")
         guard ((escaped["note"] as? String) ?? "").contains("you pressed Escape"), drive.actions <= pressedAt + 1, !drive.driving else { return false }

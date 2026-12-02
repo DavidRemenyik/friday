@@ -142,7 +142,7 @@ final class Agent {
     private func woke() {
         guard session == nil else { return }
         let preroll = recentAudio
-        start(woken: true)
+        start()
         pendingAudio = preroll
     }
 
@@ -275,7 +275,7 @@ final class Agent {
         pendingAudio = Data()
     }
 
-    func start(woken: Bool = false) {
+    func start() {
         guard session == nil else { return }
         guard Provider.shared.canTalk else {
             fail(Provider.shared.usesCloud
@@ -318,14 +318,9 @@ final class Agent {
         }
         let instruction = Persona.instruction() + field + recalled
         let declarations = Tools.declarations(live: true)
-        let session: any VoiceSession
-        if Provider.shared.usesLocal {
-            session = LocalSession(instruction: instruction, declarations: declarations)
-        } else if woken {
-            session = LiveSession(instruction: instruction, declarations: declarations)
-        } else {
-            session = CascadeSession(instruction: instruction, declarations: declarations, sees: !headless)
-        }
+        let session: any VoiceSession = Provider.shared.usesLocal
+            ? LocalSession(instruction: instruction, declarations: declarations)
+            : LiveSession(instruction: instruction, declarations: declarations)
         session.holdsTurns = { [weak self] in
             guard let self else { return false }
             return self.pushToTalk || (self.keyHeld && !self.activeAtPress)
@@ -468,8 +463,6 @@ final class Agent {
             guard !cutOff else { return }
             if !headless { audio.play(pcm) }
             if toolWork == nil { state.phase = .speaking }
-        case .cue(let work):
-            if headless || cutOff { work() } else { audio.cue { MainActor.assumeIsolated(work) } }
         case .inputText(let text):
             heard += text
             lastActivityAt = Date()
@@ -595,7 +588,7 @@ final class Agent {
         timedInputAt = input
         let total = Int(Date().timeIntervalSince(input) * 1000)
         Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(Int(toolTime * 1000)) ms of that in tools)")
-        if session is LiveSession {
+        if !Provider.shared.usesLocal {
             LatencyTracker.shared.record(.init(mode: "cloud", model: Provider.shared.liveModelName, totalMs: total, phases: [.init(kind: .cloud, startMs: 0, durationMs: total)]))
         }
         toolTime = 0

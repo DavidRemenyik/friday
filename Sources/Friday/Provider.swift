@@ -255,8 +255,8 @@ final class Provider: ObservableObject {
         )
     }
 
-    func liveRequest(ears: Bool = false) async throws -> URLRequest {
-        if usesCloud { return try await Account.shared.liveRequest(ears ? "ears" : "live") }
+    func liveRequest() async throws -> URLRequest {
+        if usesCloud { return try await Account.shared.liveRequest() }
         let key = effectiveGeminiKey
         guard !key.isEmpty else {
             throw FridayError("Voice needs Friday Cloud or a Gemini API key in Account settings.")
@@ -304,7 +304,6 @@ final class Provider: ObservableObject {
     }
 
     nonisolated static func resolveModel(_ logical: String, snapshot: Snapshot) -> String {
-        if logical == Config.speechModel { return logical }
         switch snapshot.backend {
         case .cloud, .gemini:
             if isFastModel(logical) { return snapshot.fastModel.isEmpty ? logical : snapshot.fastModel }
@@ -322,7 +321,7 @@ final class Provider: ObservableObject {
     }
 
     nonisolated static func needsGeminiOnly(_ logical: String, body: JSON) -> Bool {
-        if logical == "gemini-3.1-flash-image" || logical == Config.speechModel { return true }
+        if logical == "gemini-3.1-flash-image" { return true }
         if let tools = body["tools"] as? [JSON], tools.contains(where: { $0["computerUse"] != nil }) { return true }
         return false
     }

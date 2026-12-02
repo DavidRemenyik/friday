@@ -7,42 +7,29 @@ enum Vertex {
     }
 
     static func stream(model: String, body: JSON, timeout: Double = 120, onText: @MainActor (String) -> Void) async throws -> JSON {
+        let snapshot = await Provider.shared.snapshot()
         var parts: [JSON] = []
-        for try await data in chunks(model: model, body: body, timeout: timeout) {
-            guard let chunk = decodeJSON(data) else { continue }
-            try check(chunk, model)
-            let new = content(of: chunk)?["parts"] as? [JSON] ?? []
-            parts += new
-            let piece = text(of: ["parts": new])
-            if !piece.isEmpty { await onText(piece) }
+        if snapshot.backend == .cloud && !snapshot.isLocal {
+            let bytes = try await Account.shared.stream("generate", body: encodeJSON(["model": model, "body": body, "stream": true]), timeout: timeout)
+            for try await line in bytes.lines {
+                guard line.hasPrefix("data:"), let chunk = decodeJSON(Data(line.dropFirst(5).utf8)) else { continue }
+                try check(chunk, model)
+                let new = content(of: chunk)?["parts"] as? [JSON] ?? []
+                parts += new
+                let piece = text(of: ["parts": new])
+                if !piece.isEmpty { await onText(piece) }
+            }
+        } else {
+            for try await data in Provider.streamEvents(snapshot: snapshot, model: model, body: body, timeout: timeout) {
+                guard let chunk = decodeJSON(data) else { continue }
+                try check(chunk, model)
+                let new = content(of: chunk)?["parts"] as? [JSON] ?? []
+                parts += new
+                let piece = text(of: ["parts": new])
+                if !piece.isEmpty { await onText(piece) }
+            }
         }
         return ["role": "model", "parts": parts]
-    }
-
-    static func chunks(model: String, body: JSON, timeout: Double = 120) -> AsyncThrowingStream<Data, Error> {
-        let request = encodeJSON(["model": model, "body": body, "stream": true])
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let snapshot = await Provider.shared.snapshot()
-                    if snapshot.backend == .cloud && !snapshot.isLocal {
-                        let bytes = try await Account.shared.stream("generate", body: request, timeout: timeout)
-                        for try await line in bytes.lines where line.hasPrefix("data:") {
-                            continuation.yield(Data(line.dropFirst(5).utf8))
-                        }
-                    } else {
-                        let body = (decodeJSON(request)?["body"] as? JSON) ?? [:]
-                        for try await data in Provider.streamEvents(snapshot: snapshot, model: model, body: body, timeout: timeout) {
-                            continuation.yield(data)
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
     }
 
     private static func check(_ reply: JSON, _ model: String) throws {

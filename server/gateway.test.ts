@@ -41,12 +41,6 @@ const upstream = Bun.serve({
           candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }, { modality: "TEXT", tokenCount: 10 }] },
       });
     }
-    if (path === "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent" && body.contents?.[0] === "say this") {
-      return Response.json({
-        candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/l16; rate=24000; channels=1", data: "AAAA" } }] } }],
-        usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 87, candidatesTokensDetails: [{ modality: "AUDIO", tokenCount: 87 }] },
-      });
-    }
     if (path === "/v1beta/models/gemini-4-hydrogen:streamGenerateContent" && body.contents?.[0] === "test prompt") {
       return new Response(streamed, { headers: { "content-type": "text/event-stream" } });
     }
@@ -106,7 +100,7 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user", "ears-user", "speech-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user"]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -310,27 +304,6 @@ test("Live is relayed with the model pinned, charged from real usage and cut off
   expect(received).toEqual([{ setupComplete: {} }, { serverContent: { turnComplete: true }, usageMetadata: liveUsage }]);
   expect(await quota.spent("bob")).toBe(1590);
   expect((await liveRequest(keyed.url, bob)).status).toBe(429);
-});
-
-test("ears are relayed with the transcription model pinned and charged at its audio-in, text-out rates", async () => {
-  const url = new URL("/v1/ears", keyed.url);
-  url.protocol = "ws:";
-  const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
-  const socket = new BunWebSocket(url.href, { headers: { Authorization: `Bearer ${await sign("ears-user")}` } });
-  const closed = new Promise<CloseEvent>((resolve) => { socket.onclose = resolve; });
-  socket.onmessage = (event) => {
-    if (JSON.parse(String(event.data)).setupComplete) socket.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
-  };
-  socket.onopen = () => socket.send(JSON.stringify({ setup: { model: "models/other", inputAudioTranscription: {} } }));
-  expect((await closed).code).toBe(1008);
-  expect(liveSetups.at(-1)).toEqual({ model: "models/gemini-3.5-transcribe-live", inputAudioTranscription: {} });
-  expect(await quota.spent("ears-user")).toBe(200 * 3.5 + 50 * 21 + 20 * 21);
-});
-
-test("the speech model is allowlisted and its audio output is charged at the audio rate", async () => {
-  const response = await post(keyed.url, generate, await sign("speech-user"), { model: "gemini-3.8-flash-lite-tts", body: { contents: ["say this"] } });
-  expect(response.status).toBe(200);
-  expect(await quota.spent("speech-user")).toBe(15 * 1 + 87 * 12);
 });
 
 test("generation allowlists models, forwards the body, charges real usage and stops at the daily budget", async () => {
