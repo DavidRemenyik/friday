@@ -1966,7 +1966,8 @@ public final class IslandController {
         if inside {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
-            if !state.fridayPrompts.isEmpty && !model.isHovered {
+            let opensPromptOnHover = self === Self.shared ? !state.fridayPrompts.isEmpty : !state.prompts.isEmpty
+            if opensPromptOnHover && !model.isHovered {
                 if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
