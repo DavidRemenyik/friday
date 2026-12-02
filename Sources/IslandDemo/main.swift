@@ -35,6 +35,8 @@ private struct DemoOptions {
     var agentFinished = false
     var agentShortFinished = false
     var agents = false
+    var agentHome = false
+    var agentHomeEmpty = false
     var agentLaunch = false
     var agentLaunchNotify = false
     var agentOpen: Int?
@@ -68,7 +70,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -151,6 +153,10 @@ private struct DemoOptions {
                 opts.agentShortFinished = true
             case "--agents":
                 opts.agents = true
+            case "--agent-home":
+                opts.agentHome = true
+            case "--agent-home-empty":
+                opts.agentHomeEmpty = true
             case "--agent-launch":
                 opts.agentLaunch = true
             case "--agent-launch-notify":
@@ -710,7 +716,37 @@ MainActor.assumeIsolated {
         )
     ]
 
-    if options.agents || options.agentOpen != nil {
+    let runningDemoAgents: [RunningAgentJob] = [
+        RunningAgentJob(
+            id: "agent-run-tests",
+            name: "Test suite",
+            step: "Running MiniChatTests and layout checks",
+            stepIndex: 1,
+            totalSteps: 3,
+            progress: 0.62,
+            startedAt: Date().addingTimeInterval(-18)
+        ),
+        RunningAgentJob(
+            id: "agent-run-notes",
+            name: "Docs sync",
+            step: "Updating FridayUI layout notes",
+            stepIndex: 0,
+            totalSteps: 2,
+            progress: 0.35,
+            startedAt: Date().addingTimeInterval(-42)
+        )
+    ]
+
+    if options.agentHome {
+        AgentEyesController.shared.setStaticMode(true)
+        state.runningAgents = runningDemoAgents
+        state.prompts = dockedDemoAgents
+    } else if options.agentHomeEmpty {
+        AgentEyesController.shared.setStaticMode(true)
+        state.runningAgents = []
+        state.prompts = []
+        state.localAgentPrompts = []
+    } else if options.agents || options.agentOpen != nil {
         AgentEyesController.shared.setStaticMode(true)
         state.prompts = dockedDemoAgents
     } else if options.agentQuestion {
@@ -873,6 +909,8 @@ MainActor.assumeIsolated {
             fflush(stdout)
         } else if let openIndex = options.agentOpen {
             IslandController.shared.setForcedAgentPromptOpen(index: openIndex - 1)
+        } else if options.agentHome || options.agentHomeEmpty {
+            IslandController.shared.setForcedAgentHome(true)
         } else if options.agentLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 MainActor.assumeIsolated {

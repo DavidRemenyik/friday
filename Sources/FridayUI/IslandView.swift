@@ -51,6 +51,10 @@ struct IslandRootView: View {
     let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
+    let onCloseAgentHome: () -> Void
+    let onAgentHomeQuickAction: (DropAction) -> Void
+    let onOpenAgentPrompt: (String) -> Void
+    let onOpenFridayPrompt: (String) -> Void
     let onPromptFocus: () -> Void
     let onPromptSelectIndex: (Int) -> Void
     let onPromptStepBack: () -> Void
@@ -117,7 +121,7 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying || model.noticeGlanceStage != .none,
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isAgentHome || model.isFlying || model.noticeGlanceStage != .none,
             cheer: model.throwCheer
         )
     }
@@ -182,6 +186,7 @@ struct IslandRootView: View {
     }
 
     private var showsBubbleStack: Bool {
+        if model.isAgentHome { return false }
         if model.isComposing || model.bubblesExiting {
             return activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
         }
@@ -190,7 +195,7 @@ struct IslandRootView: View {
 
     private var activeMorphAnimation: Animation {
         if reduceMotion { return IslandTheme.Motion.reducedMotion }
-        if model.isComposing { return IslandTheme.Motion.composeOpenSpring }
+        if model.isComposing || model.isAgentHome { return IslandTheme.Motion.composeOpenSpring }
         if model.lastTransitionWasClose && !model.isHovered { return IslandTheme.Motion.composeCloseSpring }
         return IslandTheme.Motion.hoverSpring
     }
@@ -205,6 +210,9 @@ struct IslandRootView: View {
         if model.placement.edge == .bottom {
             return .bottom
         }
+        if model.canvasMode == .agentHome {
+            return model.placement.edge == .right ? .topTrailing : .topLeading
+        }
         let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge
             ? layout.stackUp
             : layout.hoverGrowsUp
@@ -215,6 +223,9 @@ struct IslandRootView: View {
     }
 
     private var dropEdgePadding: EdgeInsets {
+        if layout.isVerticalEdge && model.canvasMode == .agentHome {
+            return EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0)
+        }
         if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge) {
             let pad: CGFloat = model.canvasMode == .hover ? 12 : (model.canvasMode == .compose ? 6 : 4)
             let anchorBottom = model.canvasMode == .hover ? layout.hoverGrowsUp : layout.stackUp
@@ -226,7 +237,7 @@ struct IslandRootView: View {
     }
 
     private var dropContentAlignment: Alignment {
-        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing {
+        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing && !model.isAgentHome {
             return .bottom
         }
         return .top
@@ -234,11 +245,15 @@ struct IslandRootView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.isComposing {
+            if model.isComposing || model.isAgentHome {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        onCloseCompose()
+                        if model.isAgentHome {
+                            onCloseAgentHome()
+                        } else {
+                            onCloseCompose()
+                        }
                     }
             }
 
@@ -326,10 +341,10 @@ struct IslandRootView: View {
         .clipShape(clipShape)
         .scaleEffect(x: scale.width, y: scale.height)
         .shadow(
-            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : (model.isComposing ? 0.42 : 0.28)),
-            radius: model.isOrb ? 7 : (model.isComposing ? 12 : 6),
+            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : ((model.isComposing || model.isAgentHome) ? 0.42 : 0.28)),
+            radius: model.isOrb ? 7 : ((model.isComposing || model.isAgentHome) ? 12 : 6),
             x: 0,
-            y: model.isOrb ? 3 : (model.isComposing ? 4 : 2)
+            y: model.isOrb ? 3 : ((model.isComposing || model.isAgentHome) ? 4 : 2)
         )
         .frame(width: layout.dropWidth, height: layout.dropHeight, alignment: dropContentAlignment)
     }
@@ -366,7 +381,7 @@ struct IslandRootView: View {
             ZStack {
                 shape.fill(IslandTheme.Colors.surface)
 
-                if accentColor != .clear && !model.isComposing {
+                if accentColor != .clear && !model.isComposing && !model.isAgentHome {
                     shape.fill(
                         RadialGradient(
                             colors: [accentColor.opacity(state.phase == .error ? 0.16 : 0.10), Color.clear],
@@ -377,7 +392,7 @@ struct IslandRootView: View {
                     )
                 }
 
-                if model.isComposing || layout.isHardwareNotch {
+                if model.isComposing || model.isAgentHome || layout.isHardwareNotch {
                     contour.stroke(
                         LinearGradient(
                             stops: [
@@ -403,6 +418,8 @@ struct IslandRootView: View {
     private var contentLayer: some View {
         if model.isOrb {
             draggingDropContent
+        } else if model.isAgentHome {
+            agentHomeContent
         } else if model.isComposing {
             composeContent
         } else if model.isHovered {
@@ -412,6 +429,28 @@ struct IslandRootView: View {
         } else {
             dockedCompactContent
         }
+    }
+
+    private var agentHomeContent: some View {
+        AgentHomeView(
+            state: state,
+            model: model,
+            layout: layout,
+            faceInputs: faceInputs,
+            reduceMotion: reduceMotion,
+            onClose: onCloseAgentHome,
+            onQuickAction: onAgentHomeQuickAction,
+            onOpenAgentPrompt: onOpenAgentPrompt,
+            onOpenFridayPrompt: onOpenFridayPrompt,
+            onDismissPrompt: onPromptDismiss,
+            onMeasuredHeight: { height in
+                let clamped = max(IslandTheme.Size.agentHomeMinBodyHeight, min(layout.agentHomeMaxBodyHeight, ceil(height)))
+                if abs(model.measuredAgentHomeHeight - clamped) > 1 {
+                    model.measuredAgentHomeHeight = clamped
+                    onLayoutNeeded()
+                }
+            }
+        )
     }
 
     private var draggingDropContent: some View {

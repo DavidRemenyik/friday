@@ -6,8 +6,10 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Task | Location | Notes |
 |------|----------|-------|
 | Agent <-> UI contract | `AppState.swift` | `AgentPhase` (idle, connecting, listening, thinking, speaking, acting, error), published fields, callback closures (`perform`, `sendChat`, `toggleTodo`, ...) |
-| Panel, frames, hover/compose/drag | `IslandController.swift` | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel` spring |
-| Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, nudge, dragging |
+| Panel, frames, hover/compose/home/drag | `IslandController.swift` | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel` spring |
+| Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, agentHome, nudge, dragging |
+| Agent eyes & wall | `AgentEyes.swift`, `AgentEyesWall.swift` | `AgentEyesController`, `AgentWallLayout`, flying & docked agent eye pods |
+| Agent home | `AgentHome.swift` | `AgentHomeView`, `AgentHomeFilter`, opens on face click; shows running, waiting, finished, empty state & quick actions |
 | Tokens | `IslandTheme.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`, `DropEdge`, `DropPlacement`, `ScreenMetrics` |
 | Glass shared with the dashboard | `IslandTheme.swift` | `GlassSettings`, `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface` (macOS 26, solid fallback below) |
 | Chat blue (drop) | `IslandTheme.swift` `FridayChatColors` | dashboard mint is `FridayStyle` in the app target |
@@ -19,7 +21,8 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Onboarding flow | `FridayOnboarding/` | 27-screen onboarding flow (`FridayOnboardingCoordinator`, pre-sign-in modal, notch permissions, chromeless cursor-following intro film with live cues, welcome tour, skip win-back, paywall, and modal-to-island mark flight) |
 
 ## CONVENTIONS
-- The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat) and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose` and `triggerAnimated*` exist for `IslandDemo`.
+- The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat) and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose`, `setForcedAgentHome` and `triggerAnimated*` exist for `IslandDemo`.
+- Clicking Friday's face (compact or hover) toggles Agent Home; quick actions (`Talk`, `Chat`, `Dashboard`, `Today`) and any pending Friday question remain reachable inside Agent Home, and hovering still opens the hover menu. Holding + dragging >= 5 pt keeps its orb drag/throw meaning.
 - Rest mode precedence: nudge > compact.
 - Hover opens after `Motion.hoverOpenDelay` (0.35 s) and closes 0.26 s after the pointer leaves. A drag starts after 5 pt. Placement persists under `friday.drop.placement.v1`, with the fraction clamped to 0.08...0.92.
 - SwiftUI springs live in `IslandTheme.Motion`. Panel frame moves use the custom damped spring in `animatePanel`, which is skipped under reduce motion.

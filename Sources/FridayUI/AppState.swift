@@ -189,6 +189,44 @@ public struct PromptSubmission: Equatable, Sendable {
     }
 }
 
+public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var step: String
+    public var stepIndex: Int
+    public var totalSteps: Int
+    public var progress: Double?
+    public var startedAt: Date
+
+    public init(
+        id: String,
+        name: String,
+        step: String = "Working…",
+        stepIndex: Int = 0,
+        totalSteps: Int = 0,
+        progress: Double? = nil,
+        startedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.step = step
+        self.stepIndex = stepIndex
+        self.totalSteps = totalSteps
+        self.progress = progress
+        self.startedAt = startedAt
+    }
+
+    public var agentKey: String {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? name : trimmed
+    }
+
+    public var clampedProgress: Double? {
+        guard let progress else { return nil }
+        return min(1, max(0, progress))
+    }
+}
+
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -212,6 +250,7 @@ public final class AppState: ObservableObject {
     /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
     @Published public var prompts: [IslandPromptItem] = []
     @Published public var localAgentPrompts: [IslandPromptItem] = []
+    @Published public var runningAgents: [RunningAgentJob] = []
 
     public var allPrompts: [IslandPromptItem] {
         (prompts + localAgentPrompts).sorted { $0.createdAt > $1.createdAt }
@@ -219,6 +258,25 @@ public final class AppState: ObservableObject {
 
     public var dockedAgentPrompts: [IslandPromptItem] {
         allPrompts.filter(\.isAgentPrompt)
+    }
+
+    public var waitingAgentPrompts: [IslandPromptItem] {
+        dockedAgentPrompts.filter(\.isQuestion)
+    }
+
+    public var finishedAgentPrompts: [IslandPromptItem] {
+        dockedAgentPrompts.filter { $0.kind == .agentFinished }
+    }
+
+    public var activeRunningAgents: [RunningAgentJob] {
+        let dockedKeys = Set(dockedAgentPrompts.map(\.agentKey))
+        return runningAgents
+            .filter { !dockedKeys.contains($0.agentKey) }
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public var hasAnyAgents: Bool {
+        !activeRunningAgents.isEmpty || !dockedAgentPrompts.isEmpty
     }
 
     public var fridayPrompts: [IslandPromptItem] {
@@ -257,6 +315,7 @@ public final class AppState: ObservableObject {
     public var markPromptInteracted: (String) -> Void = { _ in }
 
     public func upsertLocalAgentPrompt(_ item: IslandPromptItem) {
+        removeRunningAgent(id: item.agentKey)
         if let idx = localAgentPrompts.firstIndex(where: { $0.id == item.id }) {
             localAgentPrompts[idx] = item
         } else {
@@ -266,6 +325,18 @@ public final class AppState: ObservableObject {
 
     public func removeLocalAgentPrompt(id: String) {
         localAgentPrompts.removeAll { $0.id == id }
+    }
+
+    public func upsertRunningAgent(_ job: RunningAgentJob) {
+        if let idx = runningAgents.firstIndex(where: { $0.id == job.id }) {
+            runningAgents[idx] = job
+        } else {
+            runningAgents.append(job)
+        }
+    }
+
+    public func removeRunningAgent(id: String) {
+        runningAgents.removeAll { $0.id == id || $0.agentKey == id }
     }
 
     public func handlePromptSubmission(_ submission: PromptSubmission) {

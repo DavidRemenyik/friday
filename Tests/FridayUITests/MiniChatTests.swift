@@ -168,4 +168,57 @@ final class MiniChatTests: XCTestCase {
             }
         }
     }
+
+    func testAgentHomeStateCategorizationAndDeduplication() {
+        let state = AppState()
+        XCTAssertFalse(state.hasAnyAgents)
+
+        let runningA = RunningAgentJob(id: "sess-run", name: "Build", step: "Compiling", stepIndex: 0, totalSteps: 2, progress: 0.4)
+        let runningB = RunningAgentJob(id: "sess-q", name: "Review", step: "Checking", stepIndex: 1, totalSteps: 2, progress: 0.8)
+        let waiting = IslandPromptItem(id: "p1", kind: .agentQuestion, agent: "omo", sessionID: "sess-q", preview: "Retry on 503?", summary: "")
+        let finished = IslandPromptItem(id: "p2", kind: .agentFinished, agent: "omo", sessionID: "sess-fin", preview: "All tests green.", summary: "All tests green.")
+
+        state.runningAgents = [runningA, runningB]
+        state.prompts = [waiting, finished]
+
+        XCTAssertTrue(state.hasAnyAgents)
+        XCTAssertEqual(state.activeRunningAgents.map(\.id), ["sess-run"])
+        XCTAssertEqual(state.waitingAgentPrompts.map(\.id), ["p1"])
+        XCTAssertEqual(state.finishedAgentPrompts.map(\.id), ["p2"])
+    }
+
+    func testAgentHomeSurfaceLayoutNotchAndEdges() {
+        let state = AppState()
+        let notchScreen = ScreenMetrics(
+            screenID: "notch-1",
+            hasNotch: true,
+            notchWidth: 196,
+            notchHeight: 34,
+            screenFrame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1083),
+            notchCenterX: 864
+        )
+        let notchModel = IslandModel(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: "notch-1"), screen: notchScreen)
+        notchModel.canvasMode = .agentHome
+        notchModel.isAgentHome = true
+        notchModel.measuredAgentHomeHeight = 280
+
+        let notchLayout = IslandSurfaceLayout.resolve(state: state, model: notchModel)
+        XCTAssertTrue(notchLayout.isHardwareNotch)
+        XCTAssertGreaterThanOrEqual(notchLayout.dropWidth - notchLayout.earRadius * 2, notchScreen.notchWidth + IslandTheme.Size.hoverWingWidth * 2)
+        XCTAssertEqual(notchLayout.dropHeight, 34 + 280)
+        XCTAssertGreaterThan(notchLayout.panelSize.width, notchLayout.dropWidth)
+
+        for edge in [DropEdge.top, .bottom, .left, .right] {
+            let model = IslandModel(placement: DropPlacement(edge: edge, fraction: 0.5), screen: .fallback)
+            model.canvasMode = .agentHome
+            model.isAgentHome = true
+            model.measuredAgentHomeHeight = 260
+            let layout = IslandSurfaceLayout.resolve(state: state, model: model)
+            XCTAssertGreaterThanOrEqual(layout.dropWidth, IslandTheme.Size.agentHomeMinWidth)
+            XCTAssertGreaterThanOrEqual(layout.dropHeight, 260)
+            XCTAssertGreaterThanOrEqual(layout.panelSize.width, layout.dropWidth)
+            XCTAssertGreaterThanOrEqual(layout.panelSize.height, layout.dropHeight)
+        }
+    }
 }

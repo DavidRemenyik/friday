@@ -227,11 +227,18 @@ public final class AgentEyesController {
     public func sendOff(
         id: String,
         name: String = "",
+        step: String = "Working…",
+        trackRunning: Bool = true,
         from origin: CGPoint? = nil,
         duration: TimeInterval = 0.95,
         completion: (() -> Void)? = nil
     ) {
-        _ = name
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trackRunning {
+            let displayName = trimmedName.isEmpty ? "Agent" : trimmedName
+            let displayStep = step.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Working…" : step
+            state?.upsertRunningAgent(RunningAgentJob(id: id, name: displayName, step: displayStep))
+        }
         let screen = resolvedWallScreen()
         let look = AgentEyeLook.derive(from: id)
         let start = origin ?? defaultLaunchOrigin(on: screen)
@@ -267,18 +274,38 @@ public final class AgentEyesController {
         let agentName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Agent" : name.trimmingCharacters(in: .whitespacesAndNewlines)
         let stepList = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let clampedStep = max(0.35, min(15.0, stepDuration))
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let initialStep = stepList.first ?? (trimmedPrompt.isEmpty ? "Working…" : trimmedPrompt)
+        let total = max(1, stepList.count)
 
         scriptedTasks[agentID]?.cancel()
-        sendOff(id: agentID, name: agentName)
+        sendOff(id: agentID, name: agentName, step: initialStep, trackRunning: false)
+        state?.upsertRunningAgent(RunningAgentJob(
+            id: agentID,
+            name: agentName,
+            step: initialStep,
+            stepIndex: 0,
+            totalSteps: total,
+            progress: 1.0 / Double(total + 1)
+        ))
 
         scriptedTasks[agentID] = Task { @MainActor [weak self] in
-            let count = max(1, stepList.count)
-            for _ in 0..<count {
+            for idx in 0..<total {
+                if let self, let state = self.state {
+                    let currentStep = idx < stepList.count ? stepList[idx] : initialStep
+                    state.upsertRunningAgent(RunningAgentJob(
+                        id: agentID,
+                        name: agentName,
+                        step: currentStep,
+                        stepIndex: idx,
+                        totalSteps: total,
+                        progress: Double(idx + 1) / Double(total + 1)
+                    ))
+                }
                 try? await Task.sleep(nanoseconds: UInt64(clampedStep * 1_000_000_000))
                 if Task.isCancelled { return }
             }
             guard let self, let state = self.state else { return }
-            let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             let resultLine: String
             if let last = stepList.last {
                 resultLine = stepList.count > 1
@@ -299,6 +326,7 @@ public final class AgentEyesController {
                 preview: preview,
                 summary: resultLine
             )
+            state.removeRunningAgent(id: agentID)
             state.upsertLocalAgentPrompt(item)
             self.scriptedTasks.removeValue(forKey: agentID)
         }
@@ -340,6 +368,10 @@ public final class AgentEyesController {
         guard let state else { return }
         let screen = resolvedWallScreen()
         let items = state.dockedAgentPrompts
+        let dockedKeys = Set(items.map(\.agentKey))
+        if state.runningAgents.contains(where: { dockedKeys.contains($0.agentKey) }) {
+            state.runningAgents.removeAll { dockedKeys.contains($0.agentKey) }
+        }
         let avoid = AgentWallLayout.avoidSpan(
             islandRect: islandRect,
             islandEdge: islandEdge,
