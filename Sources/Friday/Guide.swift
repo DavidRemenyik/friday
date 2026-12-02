@@ -130,7 +130,8 @@ enum Guide {
             Timeline, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
-            repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
+            repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone. \
+            If something in Friday breaks or misbehaves, tell her and she can open a GitHub issue for you after you confirm (uses the local gh CLI).
             """,
     ]
 

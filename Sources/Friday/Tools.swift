@@ -3,7 +3,7 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let list = shared + [Guide.declaration, Subagents.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
+        let list = shared + [Guide.declaration, Subagents.declaration, IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
@@ -50,6 +50,7 @@ enum Tools {
         case "agent_answer_question": return "Answering your agent"
         case "hand_off_task": return "Handing it off"
         case "hand_off_task_cloud": return "Handing it to the cloud"
+        case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
         }
     }
@@ -122,6 +123,7 @@ enum Tools {
             Capture.shared.pause(minutes: minutes)
             return ["paused": Capture.shared.paused]
         case Guide.name: return Guide.run(arguments)
+        case IssueReporter.name: return await IssueReporter.shared.report(title: text("title"), description: text("description"), labels: text("labels"))
         default:
             return ["error": "Unknown tool \(name)"]
         }

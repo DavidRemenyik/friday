@@ -33,6 +33,7 @@ final class Selftest {
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
+        case "issue": passed = await IssueReporter.selftest()
         case "keyboard": passed = await Computer.selftest()
         case "chat": passed = await Chat.selftest()
         case "cascade": passed = await CascadeSession.selftest()
