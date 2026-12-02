@@ -125,16 +125,21 @@ struct IslandRootView: View {
         )
     }
 
-    private func face() -> some View {
+    @ViewBuilder private func face() -> some View {
         let glanceStage = model.noticeGlanceStage
         let isNotch = layout.isHardwareNotch
-        return FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion) { local in
+        let gaze: (CGRect) -> CGPoint = { local in
             switch glanceStage {
             case .dotFirst, .dotSecond:
                 return CGPoint(x: 1.0, y: isNotch ? 0.0 : -0.35)
             case .cursor, .none:
                 return IslandPointerGaze.vector(for: local)
             }
+        }
+        if let agent = state.prompts.first(where: \.isAgentPrompt) {
+            AgentFaceView(look: AgentEyeLook.derive(from: agent.agentKey), inputs: faceInputs, reduceMotion: reduceMotion, gaze: gaze)
+        } else {
+            FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: gaze)
         }
     }
 

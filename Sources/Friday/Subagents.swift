@@ -345,6 +345,7 @@ final class Subagents {
             heads[id] = head
             head.state.phase = .idle
             if head.state.prompts != items { head.state.prompts = items }
+            place(id)
         }
     }
 
@@ -505,6 +506,7 @@ final class Subagents {
         let head = heads[job.id] ?? makeHead(job.id)
         heads[job.id] = head
         head.state.phase = job.stage == .working ? .thinking : .idle
+        defer { place(job.id) }
         guard job.stage != .working else {
             head.state.prompts = []
             return
@@ -535,12 +537,22 @@ final class Subagents {
         }
         let taken = Set(heads.values.map(\.slot))
         let slot = (0...taken.count).first { !taken.contains($0) } ?? taken.count
-        guard showsHeads else { return (state, nil, slot) }
-        let island = IslandController()
-        island.install(state: state)
-        let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
-        island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(slot)), persist: false)
-        return (state, island, slot)
+        return (state, nil, slot)
+    }
+
+    private func place(_ id: String) {
+        guard showsHeads, var head = heads[id] else { return }
+        if head.state.prompts.isEmpty {
+            head.island?.remove()
+            head.island = nil
+        } else if head.island == nil {
+            let island = IslandController()
+            island.install(state: head.state)
+            let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
+            island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), persist: false)
+            head.island = island
+        }
+        heads[id] = head
     }
 
     private func save() {

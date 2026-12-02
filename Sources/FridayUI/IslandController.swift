@@ -762,11 +762,13 @@ public final class IslandController {
         panel.orderFrontRegardless()
         self.panel = panel
 
-        AgentEyesController.shared.install(state: state)
-        AgentEyesController.shared.onSelectAgent = { [weak self] id in
-            self?.toggleAgentPrompt(id: id)
+        if self === Self.shared {
+            AgentEyesController.shared.install(state: state)
+            AgentEyesController.shared.onSelectAgent = { [weak self] id in
+                self?.toggleAgentPrompt(id: id)
+            }
+            syncAgentWallAnchor()
         }
-        syncAgentWallAnchor()
 
         bindState(state, model: model)
         installMonitors()
@@ -2100,7 +2102,11 @@ public final class IslandController {
         guard let model else { return }
         guard !model.isOrb && !model.isComposing else { return }
         IslandHaptics.play(.optionSelected)
-        toggleAgentHome(animated: true)
+        if self !== Self.shared, let agent = state?.prompts.first(where: \.isAgentPrompt) {
+            toggleAgentPrompt(id: agent.id)
+        } else {
+            toggleAgentHome(animated: true)
+        }
     }
 
     private func handleAgentHomeQuickAction(_ action: DropAction) {
@@ -2496,7 +2502,7 @@ public final class IslandController {
     }
 
     private func syncAgentWallAnchor(targetPanelFrame: CGRect? = nil, layout: IslandSurfaceLayout? = nil) {
-        guard let state, let model else { return }
+        guard self === Self.shared, let state, let model else { return }
         let resolvedLayout = layout ?? IslandSurfaceLayout.resolve(state: state, model: model)
         let frame = targetPanelFrame ?? panel?.frame ?? computeFrame(layout: resolvedLayout, placement: model.placement, screen: model.screen)
         let dropRect = dropScreenRect(panelFrame: frame, layout: resolvedLayout)
