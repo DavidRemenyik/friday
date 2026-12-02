@@ -47,6 +47,39 @@ final class TakeOver {
     private static let spokenWindow = 30.0
     private static let recentDrive = 600.0
 
+    nonisolated static func standardSize(width: Double, height: Double) -> CGSize {
+        let sizes = [CGSize(width: 1024, height: 768), CGSize(width: 1280, height: 800), CGSize(width: 1366, height: 768)]
+        guard width > 0, height > 0 else { return sizes[1] }
+        return sizes.min { abs($0.width / $0.height - width / height) < abs($1.width / $1.height - width / height) } ?? sizes[1]
+    }
+
+    nonisolated static func fitted(_ jpeg: Data) -> Data {
+        guard let image = NSBitmapImageRep(data: jpeg)?.cgImage else { return jpeg }
+        let size = standardSize(width: Double(image.width), height: Double(image.height))
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return jpeg }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .jpeg, properties: [.compressionFactor: 0.75]) } ?? jpeg
+    }
+
+    static func aim(_ target: String, on jpeg: Data) async -> CGPoint? {
+        let reply = try? await Vertex.generate(model: Config.workerModel, body: [
+            "contents": [["role": "user", "parts": [["text": "Click \(target)."], image(fitted(jpeg))]]],
+            "tools": [["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]]],
+        ], timeout: 30)
+        let arguments = (((reply.flatMap(Vertex.content)?["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }.first?["args"] as? JSON) ?? [:]
+        guard let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+
+    func point(_ target: String, right: Bool, double: Bool) async -> JSON {
+        guard let shot = await desk.capture(Self.shotWidth, 0.7) else { return ["status": "error", "message": "I can't see the screen right now."] }
+        guard let spot = await Self.aim(target, on: shot) else { return ["status": "error", "message": "Could not find \(target) on the screen. Describe it differently or look again."] }
+        Log.write("take-over: aimed at \(target): \(Int(spot.x)),\(Int(spot.y))")
+        return await Tools.run("click", ["x": spot.x, "y": spot.y, "right": right, "double": double])
+    }
+
     static func motion(travel: Double, moving: TimeInterval, acted: Bool) -> (pause: Bool, handBack: Bool) {
         (travel >= pauseTravel, moving >= 8 || (acted && moving >= 3 && travel >= 150))
     }
@@ -201,7 +234,7 @@ final class TakeOver {
             conclude()
             return (nil, "I can't see the screen right now.")
         }
-        return (shot, "")
+        return (Self.fitted(shot), "")
     }
 
     var overdue: String? {
@@ -232,7 +265,7 @@ final class TakeOver {
             await desk.settle()
             if let stopped { return (nil, stopped) }
             guard let fresh = await desk.capture(Self.shotWidth, 0.7) else { return (nil, "I couldn't see the screen after that step") }
-            picture = fresh
+            picture = Self.fitted(fresh)
         }
         result["url"] = "desktop"
         var response: JSON = ["name": name, "response": result]

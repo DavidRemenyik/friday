@@ -24,6 +24,15 @@ final class CascadeSession: VoiceSession {
         "name": "think_harder",
         "description": "Hand this turn to a stronger, slower model. Use it when the answer needs careful reasoning, a long or precise explanation, exact reading of dense text on the screen, or a plan with several steps. Say one short line first, such as \"Let me think about that.\", then call it. Answer everyday questions and do simple actions yourself.",
     ]
+    private static let click: JSON = [
+        "name": "click",
+        "description": "Click one thing on the screen. Describe it in words so it cannot be confused with anything else: its label or icon, and where it is. A pointing model finds it and the pointer glides there. The result names what was under the point; a new screenshot follows.",
+        "parameters": ["type": "OBJECT", "properties": [
+            "target": ["type": "STRING", "description": "What to click, for example \"the blue Save button at the bottom right of the dialog\""],
+            "right": ["type": "BOOLEAN", "description": "Right click"],
+            "double": ["type": "BOOLEAN", "description": "Double click: opens a file or app icon"],
+        ] as JSON, "required": ["target"]] as JSON,
+    ]
     private static let handed = "\n\nThis turn was handed to you as the stronger model. Answer it now yourself; think_harder is not available to you."
     private static let driving = "\n\nYou are driving their screen now. Before each group of actions write one short say() line telling them what you are doing; the first one also asks them to keep their hands off the mouse. Then call the computer actions. When you are done or stopped, call finish."
     private(set) var escalations = 0
@@ -59,7 +68,7 @@ final class CascadeSession: VoiceSession {
 
     init(instruction: String, declarations: [JSON], sees: Bool = true) {
         self.instruction = instruction + CascadeSession.note
-        self.declarations = declarations.map { $0.filter { $0.key != "behavior" } }
+        self.declarations = declarations.map { ($0["name"] as? String) == "click" ? CascadeSession.click : $0.filter { $0.key != "behavior" } }
         self.sees = sees
     }
 
@@ -256,6 +265,27 @@ final class CascadeSession: VoiceSession {
                 }
                 contents.append(reply)
                 guard !calls.isEmpty else { break }
+                if calls.contains(where: { ($0["name"] as? String) == "click" }) {
+                    var answers: [JSON] = []
+                    for call in calls {
+                        let arguments = (call["args"] as? JSON) ?? [:]
+                        let clicks = (call["name"] as? String) == "click" && answers.isEmpty
+                        let result: JSON = clicks
+                            ? await TakeOver.shared.point((arguments["target"] as? String) ?? "", right: (arguments["right"] as? Bool) ?? false, double: (arguments["double"] as? Bool) ?? false)
+                            : ["status": "error", "message": "Not run: one screen action at a time."]
+                        guard gen == generation else { return }
+                        var answer: JSON = ["name": call["name"] ?? "", "response": result]
+                        if let given = call["id"] { answer["id"] = given }
+                        answers.append(["functionResponse": answer])
+                    }
+                    contents.append(["role": "user", "parts": answers])
+                    if sees, let shot = try? await Screen.capture(maxWidth: 1280, quality: 0.6) {
+                        guard gen == generation else { return }
+                        forgetPictures()
+                        contents.append(["role": "user", "parts": [CascadeSession.image(shot), ["text": LiveSession.screenshotCaption]]])
+                    }
+                    continue
+                }
                 if calls.contains(where: { ($0["name"] as? String) == "start_takeover" }) {
                     if try await drive(calls, gen: gen) { model = Config.workerModel }
                     guard gen == generation else { return }
@@ -836,6 +866,13 @@ extension CascadeSession {
         let drawn = await artist.draw("Draw a ring around the grey box in the middle and say what it is in two short lines.", gen: artist.generation, shot: shot)
         print("cascade, drawing: lines=\(drawn) | spoken=\(spoken) | cues=\(cues) | audio=\(sound) bytes")
         guard !drawn.isEmpty, spoken == drawn, cues == drawn.count * 2, sound > 24000 else { return false }
+
+        let wide = TakeOver.standardSize(width: 1920, height: 1080), book = TakeOver.standardSize(width: 1728, height: 1117), old = TakeOver.standardSize(width: 1600, height: 1200)
+        let fit = shot.flatMap { NSBitmapImageRep(data: TakeOver.fitted($0)) }
+        let spot = shot == nil ? nil : await TakeOver.aim("the grey box", on: shot ?? Data())
+        print("cascade, pointing: sizes \(Int(wide.width))x\(Int(wide.height)), \(Int(book.width))x\(Int(book.height)), \(Int(old.width))x\(Int(old.height)) | fitted \(fit?.pixelsWide ?? 0)x\(fit?.pixelsHigh ?? 0) | aimed at \(spot.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nothing")")
+        guard wide == CGSize(width: 1366, height: 768), book == CGSize(width: 1280, height: 800), old == CGSize(width: 1024, height: 768),
+              fit?.pixelsWide == 1280, fit?.pixelsHigh == 800, let spot, abs(spot.x - 500) < 70, abs(spot.y - 500) < 70 else { return false }
 
         let liveBase = Provider.shared.geminiLiveBase
         Provider.shared.geminiLiveBase = "ws://127.0.0.1:1"
