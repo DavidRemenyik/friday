@@ -167,6 +167,7 @@ final class TakeOver {
                 "systemInstruction": ["parts": [["text": Self.instruction]]],
                 "contents": contents,
                 "tools": Self.tools,
+                "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
             ]
             let model = Config.workerModel
             var said = false, heard = ""
