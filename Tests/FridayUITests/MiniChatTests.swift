@@ -144,4 +144,28 @@ final class MiniChatTests: XCTestCase {
         XCTAssertEqual(submission.answers["extras"]?.selected, ["Logs", "Haptics"])
         XCTAssertEqual(submission.text, "ship it")
     }
+
+    func testDeterministicAgentEyeLookDerivation() {
+        let a1 = AgentEyeLook.derive(from: "sess-auth-review", avoiding: .white)
+        let a2 = AgentEyeLook.derive(from: "sess-auth-review", avoiding: .white)
+        XCTAssertEqual(a1, a2)
+
+        let ids = ["sess-auth-review", "sess-search-idx", "sess-ui-polish", "sess-ci-watch"]
+        let looks = ids.map { AgentEyeLook.derive(from: $0, avoiding: .white) }
+        XCTAssertEqual(Set(looks.map(\.swatch)).count, 4)
+        XCTAssertGreaterThanOrEqual(Set(looks.map(\.avatar)).count, 3)
+        for look in looks {
+            XCTAssertGreaterThanOrEqual(look.blinkInterval, 2.2)
+            XCTAssertLessThanOrEqual(look.blinkInterval, 5.0)
+            XCTAssertGreaterThanOrEqual(look.blinkPhase, 0.0)
+            XCTAssertLessThanOrEqual(look.blinkPhase, 1.0)
+        }
+
+        for fridayColor in EyeColor.allCases where fridayColor != .white {
+            for sampleID in (0..<32).map({ "agent-\($0)" }) {
+                let look = AgentEyeLook.derive(from: sampleID, avoiding: fridayColor)
+                XCTAssertNotEqual(look.swatch.resemblesFridayColor, fridayColor)
+            }
+        }
+    }
 }

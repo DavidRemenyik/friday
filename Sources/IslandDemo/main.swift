@@ -38,6 +38,10 @@ private struct DemoOptions {
     var agentLongQuestion = false
     var agentFinished = false
     var agentShortFinished = false
+    var agents = false
+    var agentLaunch = false
+    var agentLaunchNotify = false
+    var agentOpen: Int?
     var localLoading = false
     var micClosed = false
     var cursor = false
@@ -66,7 +70,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -160,6 +164,19 @@ private struct DemoOptions {
                 opts.agentFinished = true
             case "--agent-short-finished":
                 opts.agentShortFinished = true
+            case "--agents":
+                opts.agents = true
+            case "--agent-launch":
+                opts.agentLaunch = true
+            case "--agent-launch-notify":
+                opts.agentLaunchNotify = true
+            case "--agent-open":
+                if let num = next.flatMap(Int.init) {
+                    opts.agentOpen = max(1, num)
+                    i += 1
+                } else {
+                    opts.agentOpen = 1
+                }
             case "--local-loading":
                 opts.localLoading = true
             case "--mic-closed":
@@ -591,15 +608,102 @@ MainActor.assumeIsolated {
         ]
     )
 
-    if options.agentQuestion {
+    let dockedDemoAgents: [IslandPromptItem] = [
+        IslandPromptItem(
+            id: "agent-dock-1",
+            kind: .agentQuestion,
+            agent: "omo",
+            sessionID: "sess-auth-review",
+            sessionTitle: "Auth review",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "tui",
+            preview: "Question: Should token refresh retry on 503?",
+            summary: "Deciding retry backoff policy for gateway token refresh.",
+            questions: [
+                PromptQuestion(
+                    id: "retry",
+                    header: "Retry",
+                    question: "Should token refresh retry automatically on transient 503 responses?",
+                    options: [
+                        PromptOption(label: "Exponential backoff", description: "Retry up to 3 times with jitter before surfacing an error."),
+                        PromptOption(label: "Single immediate retry", description: "Retry once right away, then fall back to offline notice."),
+                        PromptOption(label: "Fail fast", description: "Surface the outage immediately without background retries.")
+                    ],
+                    multiSelect: false
+                )
+            ],
+            createdAt: Date().addingTimeInterval(-10)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-2",
+            kind: .agentFinished,
+            agent: "omo",
+            sessionID: "sess-search-idx",
+            sessionTitle: "Search index",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "desktop",
+            preview: "Rebuilt BM25 index across 142 notes in 18 ms.",
+            summary: """
+            - Rebuilt local BM25 recall index across 142 notes in 18 ms.
+            - Verified top-5 recall precision on memory fixtures.
+            """,
+            createdAt: Date().addingTimeInterval(-20)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-3",
+            kind: .agentQuestion,
+            agent: "omo",
+            sessionID: "sess-ui-polish",
+            sessionTitle: "Island motion",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "tui",
+            preview: "Question: Keep spring bounce on wall dock shift?",
+            summary: "Tuning docked eye pod animation when the island widens.",
+            questions: [
+                PromptQuestion(
+                    id: "motion",
+                    header: "Motion",
+                    question: "How should docked pods move when Friday's island widens?",
+                    options: [
+                        PromptOption(label: "Crisp ease-out", description: "260 ms smooth glide without overshoot."),
+                        PromptOption(label: "Light spring", description: "Match the island's hover spring feel.")
+                    ],
+                    multiSelect: false
+                )
+            ],
+            createdAt: Date().addingTimeInterval(-30)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-4",
+            kind: .agentFinished,
+            agent: "Friday",
+            sessionID: "sess-ci-watch",
+            sessionTitle: "Release build",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "mac",
+            preview: "macOS build green and MiniChatTests passed.",
+            summary: "macOS build green and all MiniChatTests passed cleanly.",
+            createdAt: Date().addingTimeInterval(-40)
+        )
+    ]
+
+    if options.agents || options.agentOpen != nil {
+        AgentEyesController.shared.setStaticMode(true)
+        state.prompts = dockedDemoAgents
+    } else if options.agentQuestion {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
     } else if options.agentLongQuestion {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [longQuestionItem]
     } else if options.agentShortFinished {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleShortFinishedItem]
     } else if options.agentFinished {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleFinishedItem]
     } else if options.agentNotice {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
     }
 
@@ -757,6 +861,50 @@ MainActor.assumeIsolated {
             IslandController.shared.triggerAnimatedCompose(after: delay, draft: options.draftOverride ?? "")
             print("DEMO_ARMED")
             fflush(stdout)
+        } else if let openIndex = options.agentOpen {
+            IslandController.shared.setForcedAgentPromptOpen(index: openIndex - 1)
+        } else if options.agentLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    print("DEMO_AGENT_LAUNCH_START")
+                    fflush(stdout)
+                    AgentEyesController.shared.sendOff(id: "demo-agent-launch", name: "Research", duration: 1.0)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                MainActor.assumeIsolated {
+                    let item = IslandPromptItem(
+                        id: "demo-agent-launch",
+                        kind: .agentFinished,
+                        agent: "Research",
+                        sessionID: "demo-agent-launch",
+                        sessionTitle: "Flight check",
+                        preview: "Found two nonstop departures tomorrow morning.",
+                        summary: "Found two nonstop departures tomorrow morning with seats open."
+                    )
+                    state.upsertLocalAgentPrompt(item)
+                    print("DEMO_AGENT_LAUNCH_DOCKED")
+                    fflush(stdout)
+                }
+            }
+        } else if options.agentLaunchNotify {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    print("DEMO_AGENT_NOTIFY_POST")
+                    fflush(stdout)
+                    NotificationCenter.default.post(
+                        name: Notification.Name("FridayAgentLaunch"),
+                        object: nil,
+                        userInfo: [
+                            "id": "demo-notify-agent",
+                            "name": "Build Check",
+                            "prompt": "Verify targets and tests",
+                            "steps": ["Compiled Friday and IslandDemo", "Ran MiniChatTests green"],
+                            "stepDuration": 1.1
+                        ]
+                    )
+                }
+            }
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
         } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished || options.agentShortFinished {

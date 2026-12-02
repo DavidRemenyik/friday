@@ -165,6 +165,19 @@ public struct IslandPromptItem: Identifiable, Codable, Equatable, Sendable {
         kind == .agentQuestion || kind == .fridayQuestion
     }
 
+    public var isAgentPrompt: Bool {
+        kind == .agentQuestion || kind == .agentFinished
+    }
+
+    public var isFridayQuestion: Bool {
+        kind == .fridayQuestion
+    }
+
+    public var agentKey: String {
+        let trimmed = sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
     public var allowsAskFridayToggle: Bool {
         kind == .agentQuestion || kind == .agentFinished
     }
@@ -229,6 +242,19 @@ public final class AppState: ObservableObject {
     @Published public var nudge: String = ""
     /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
     @Published public var prompts: [IslandPromptItem] = []
+    @Published public var localAgentPrompts: [IslandPromptItem] = []
+
+    public var allPrompts: [IslandPromptItem] {
+        (prompts + localAgentPrompts).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    public var dockedAgentPrompts: [IslandPromptItem] {
+        allPrompts.filter(\.isAgentPrompt)
+    }
+
+    public var fridayPrompts: [IslandPromptItem] {
+        allPrompts.filter(\.isFridayQuestion)
+    }
     /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
     @Published public var fullScreenVideo = false
 
@@ -262,6 +288,47 @@ public final class AppState: ObservableObject {
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }
+
+    public func upsertLocalAgentPrompt(_ item: IslandPromptItem) {
+        if let idx = localAgentPrompts.firstIndex(where: { $0.id == item.id }) {
+            localAgentPrompts[idx] = item
+        } else {
+            localAgentPrompts.append(item)
+        }
+    }
+
+    public func removeLocalAgentPrompt(id: String) {
+        localAgentPrompts.removeAll { $0.id == id }
+    }
+
+    public func handlePromptSubmission(_ submission: PromptSubmission) {
+        if let idx = localAgentPrompts.firstIndex(where: { $0.id == submission.itemID }) {
+            let item = localAgentPrompts.remove(at: idx)
+            let trimmed = submission.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if submission.mode == .askFriday {
+                let promptText = trimmed.isEmpty
+                    ? "About \(item.sourceLabel): \(item.summary)"
+                    : "About \(item.sourceLabel): \(item.summary)\n\n\(trimmed)"
+                sendChat(promptText)
+            } else if !trimmed.isEmpty {
+                sendChat(trimmed)
+            }
+            return
+        }
+        submitPrompt(submission)
+    }
+
+    public func handlePromptDismissal(_ id: String) {
+        if localAgentPrompts.contains(where: { $0.id == id }) {
+            localAgentPrompts.removeAll { $0.id == id }
+            return
+        }
+        dismissPrompt(id)
+    }
+
+    public func launchAgentEyes(id: String, name: String = "") {
+        AgentEyesController.shared.sendOff(id: id, name: name)
+    }
 
     public init() {}
 }

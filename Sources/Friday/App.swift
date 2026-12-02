@@ -323,6 +323,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
         AgentBridge.shared.start(state: agent.state)
+        var seenSessions: [String: String] = [:]
+        AgentBridge.shared.$sessions
+            .receive(on: RunLoop.main)
+            .sink { sessions in
+                var next: [String: String] = [:]
+                for session in sessions {
+                    let prev = seenSessions[session.sessionID]
+                    if prev == nil || (prev != "working" && session.state == "working") {
+                        let name = session.title.isEmpty ? session.agent : session.title
+                        AgentEyesController.shared.sendOff(id: session.sessionID, name: name)
+                    }
+                    next[session.sessionID] = session.state
+                }
+                seenSessions = next
+            }
+            .store(in: &chatWatch)
         Today.shared.start(state: agent.state)
         Capture.shared.start()
         CloudContext.shared.start()

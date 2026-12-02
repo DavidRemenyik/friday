@@ -34,9 +34,8 @@ struct DropComposerBar: View {
     @State private var hoveredTool: String?
 
     private var activePrompt: IslandPromptItem? {
-        guard model.composeShowsPrompt, !state.prompts.isEmpty else { return nil }
-        let idx = min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
-        return state.prompts[idx]
+        guard model.composeShowsPrompt else { return nil }
+        return model.activePrompt(in: state)
     }
 
     private var hasQuestions: Bool {
@@ -124,9 +123,21 @@ struct DropComposerBar: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(alignment: .bottom, spacing: 6) {
-                FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: IslandPointerGaze.vector)
-                    .frame(width: 28, height: 28)
-                    .padding(.bottom, 4)
+                Group {
+                    if let prompt = activePrompt, prompt.isAgentPrompt {
+                        AgentFaceView(
+                            look: AgentEyeLook.derive(from: prompt.agentKey),
+                            inputs: faceInputs,
+                            isLight: false,
+                            reduceMotion: reduceMotion,
+                            gaze: IslandPointerGaze.vector
+                        )
+                    } else {
+                        FridayFace(inputs: faceInputs, isLight: false, reduceMotion: reduceMotion, gaze: IslandPointerGaze.vector)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .padding(.bottom, 4)
 
                 ZStack(alignment: .leading) {
                     if currentText.isEmpty {

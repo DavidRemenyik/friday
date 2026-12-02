@@ -56,6 +56,7 @@ struct IslandRootView: View {
     let onPromptStepBack: () -> Void
     let onPromptStepNext: () -> Void
     let onPromptSubmit: () -> Void
+    let onPromptDismiss: (String) -> Void
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -84,18 +85,16 @@ struct IslandRootView: View {
     }
 
     private var activePromptIndex: Int {
-        guard !state.prompts.isEmpty else { return 0 }
-        return min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
+        model.activePromptIndex(in: state)
     }
 
-    private var activePrompt: IslandPromptItem? {
-        guard !state.prompts.isEmpty else { return nil }
-        return state.prompts[activePromptIndex]
+    private var activeFridayPrompt: IslandPromptItem? {
+        state.fridayPrompts.first
     }
 
     private var activeComposePrompt: IslandPromptItem? {
         guard model.composeShowsPrompt else { return nil }
-        return activePrompt
+        return model.activePrompt(in: state)
     }
 
     private var trimmedError: String {
@@ -157,7 +156,7 @@ struct IslandRootView: View {
         if state.phase != .idle {
             return palette.accent(for: state.phase, micClosed: state.micClosed)
         }
-        if let prompt = activePrompt {
+        if let prompt = activeFridayPrompt {
             return PromptVisualTokens.dotColor(for: prompt, palette: palette)
         }
         if hasNudge {
@@ -522,7 +521,7 @@ struct IslandRootView: View {
             DropBubbleStackView(
                 items: rows,
                 prompt: promptForStack,
-                promptCount: state.prompts.count,
+                promptCount: state.allPrompts.count,
                 promptIndex: activePromptIndex,
                 model: model,
                 isReplying: (isNudgeOnly || promptForStack != nil) ? false : (state.chatReplying && !state.chatStreaming),
@@ -545,7 +544,7 @@ struct IslandRootView: View {
                 },
                 onSelectPromptIndex: onPromptSelectIndex,
                 onDismissPrompt: { id in
-                    state.dismissPrompt(id)
+                    onPromptDismiss(id)
                 },
                 onPromptFocus: onPromptFocus,
                 onMeasuredHeight: { height in
@@ -892,7 +891,7 @@ struct IslandRootView: View {
                             }
                         }
                         .overlay(alignment: .topTrailing) {
-                            if state.phase == .idle, let prompt = activePrompt {
+                            if state.phase == .idle, let prompt = activeFridayPrompt {
                                 NudgeDotView(
                                     reduceMotion: reduceMotion,
                                     size: 6.5,
@@ -927,7 +926,7 @@ struct IslandRootView: View {
     private var trailingWing: some View {
         switch state.phase {
         case .idle:
-            if let prompt = activePrompt {
+            if let prompt = activeFridayPrompt {
                 NudgeDotView(
                     reduceMotion: reduceMotion,
                     palette: palette,
