@@ -18,6 +18,11 @@ final class CascadeSession: VoiceSession {
     private static let maxSpeechBytes = 16000 * 2 * 60
     private static let prerollBytes = 16000 * 2 * 4 / 10
     private static let note = "\n\nYour reply is read aloud by a separate voice: write only the words to say, as plain sentences, with no markdown, lists or stage directions."
+    private static let thinkHarder: JSON = [
+        "name": "think_harder",
+        "description": "Hand this turn to a stronger, slower model. Use it when the answer needs careful reasoning, a long or precise explanation, exact reading of dense text on the screen, or a plan with several steps. Say one short line first, such as \"Let me think about that.\", then call it. Answer everyday questions and do simple actions yourself.",
+    ]
+    private(set) var escalations = 0
     private static var mouthDownUntil = Date.distantPast
 
     private let instruction: String
@@ -230,11 +235,18 @@ final class CascadeSession: VoiceSession {
         if contents.count > 60 { contents.removeFirst(contents.count - 60) }
         while let first = contents.first, (first["role"] as? String) != "user" || CascadeSession.answersTool(first) { contents.removeFirst() }
         do {
+            var model = Config.brainModel
             for _ in 0..<CascadeSession.maxRounds {
-                let reply = try await respond(gen: gen)
+                let reply = try await respond(gen: gen, model: model)
                 guard gen == generation else { return }
-                contents.append(reply)
                 let calls = ((reply["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
+                if model != Config.workerModel, calls.contains(where: { ($0["name"] as? String) == "think_harder" }) {
+                    escalations += 1
+                    Log.write("cascade: thinking harder on \(Config.workerModel)")
+                    model = Config.workerModel
+                    continue
+                }
+                contents.append(reply)
                 guard !calls.isEmpty else { break }
                 let asked = calls.enumerated().map { index, call -> JSON in
                     ["id": (call["id"] as? String) ?? "call-\(index)", "name": call["name"] ?? "", "args": call["args"] ?? JSON()]
@@ -272,7 +284,7 @@ final class CascadeSession: VoiceSession {
         }
     }
 
-    private func respond(gen: Int) async throws -> JSON {
+    private func respond(gen: Int, model: String) async throws -> JSON {
         let (lines, feed) = AsyncStream<(String, AsyncStream<Data>)>.makeStream()
         let speaker = Task { [weak self] in
             for await (sentence, audio) in lines {
@@ -293,7 +305,8 @@ final class CascadeSession: VoiceSession {
             "contents": contents,
             "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
         ]
-        if !declarations.isEmpty { body["tools"] = [["functionDeclarations": declarations]] }
+        let tools = model == Config.workerModel ? declarations : declarations + [CascadeSession.thinkHarder]
+        if !tools.isEmpty { body["tools"] = [["functionDeclarations": tools]] }
         var chunker = SpeechChunker()
         let asked = Date(), askedMs = CascadeSession.ms(since: speechEndedAt)
         let say = { [weak self] (sentence: String) in
@@ -307,7 +320,7 @@ final class CascadeSession: VoiceSession {
             feed.yield((sentence, CascadeSession.voice(clean)))
         }
         do {
-            let reply = try await Vertex.stream(model: Config.brainModel, body: body) { piece in
+            let reply = try await Vertex.stream(model: model, body: body) { piece in
                 guard gen == self.generation else { return }
                 chunker.push(piece).forEach(say)
             }
@@ -534,8 +547,8 @@ final class Ears {
 }
 
 extension CascadeSession {
-    private static func ask(_ pcm: Data) async -> (heard: String, said: String, audio: Int, failure: String) {
-        let session = CascadeSession(instruction: "You are Friday, a voice assistant. Answer in one short sentence.", declarations: [], sees: false)
+    private static func ask(_ pcm: Data, also rule: String = "") async -> (heard: String, said: String, audio: Int, failure: String, escalations: Int) {
+        let session = CascadeSession(instruction: "You are Friday, a voice assistant. Answer in one short sentence." + rule, declarations: [], sees: false)
         var heard = "", said = "", audio = 0, failure = ""
         let (done, signal) = AsyncStream<Void>.makeStream()
         session.holdsTurns = { true }
@@ -566,7 +579,7 @@ extension CascadeSession {
         for await _ in done { break }
         watchdog.cancel()
         session.close()
-        return (heard, said, audio, failure)
+        return (heard, said, audio, failure, session.escalations)
     }
 
     static func selftest() async -> Bool {
@@ -601,6 +614,10 @@ extension CascadeSession {
         let timed = turn?.id != before && turn?.mode == "cascade"
         print("cascade: heard=\(cloud.heard) | said=\(cloud.said) | audio=\(cloud.audio) bytes | first audio \(turn?.totalMs ?? 0) ms (\(turn?.phases.map { "\($0.kind.rawValue) \($0.durationMs)" }.joined(separator: ", ") ?? "")) | failure=\(cloud.failure)")
         guard cloud.failure.isEmpty, cloud.heard.lowercased().contains("norway"), cloud.said.lowercased().contains("oslo"), cloud.audio > 24000, timed else { return false }
+
+        let hard = await ask(pcm, also: " For this question, call think_harder before you answer.")
+        print("cascade, thinking harder: said=\(hard.said) | hand-ups=\(hard.escalations) | failure=\(hard.failure)")
+        guard hard.failure.isEmpty, hard.escalations == 1, hard.said.lowercased().contains("oslo") else { return false }
 
         let liveBase = Provider.shared.geminiLiveBase
         Provider.shared.geminiLiveBase = "ws://127.0.0.1:1"
