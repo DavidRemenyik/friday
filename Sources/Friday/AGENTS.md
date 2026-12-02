@@ -9,10 +9,10 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
 | Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
-| Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` and `Today.noteExchange` run after replies; `Memory.consolidate` runs on new chat / idle / quit |
+| Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` runs after replies; `Memory.consolidate` runs on new chat / idle / quit |
 | Chat window | `ChatWindow.swift` | `ChatWindow.shared.show(fullScreen:activate:)`, opened by the island's arrows button (full screen), the menu's Chat Window and the dashboard's Chat page; `chat-shots [dir]` is its visual review tool (it enters full screen for a few seconds and makes one model call) |
 | Tasks from the iPhone | `Chat.swift` `Relay`, `CloudContext.pullInbox` | an inbox item `friday_task` waits in `Relay.shared.pending` (banner with Run and Dismiss in the chat window, island note) unless `Config.relayAutomatic`; the inbox is checked every 20 s while cloud context is on |
-| Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `contextURL`, `firebaseAPIKey`, `voice`, `wakeWord`, `wakePhrase`; debug only: `contextDigests`, `contextAttestationJWKS`, `contextTestIdentity` |
+| Settings | `Support.swift` `enum Config` | UserDefaults: `gatewayURL`, `contextURL`, `firebaseAPIKey`, `voice`, `appLanguage`, `voiceLanguage`, `wakeWord`, `wakePhrase`; debug only: `contextDigests`, `contextAttestationJWKS`, `contextTestIdentity` |
 | Feature settings files | `Capture.swift` (`capture.json`) | JSON under `Config.home`, not UserDefaults |
 | Storage root | `Config.home` | `FRIDAY_HOME` or `~/Library/Application Support/Friday` |
 | Errors, logging, JSON | `Support.swift` | `FridayError`, `Log.write` -> `friday.log`, `JSON` typealias |
@@ -21,11 +21,12 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Cloud context | `CloudContext.swift` | off by default (`cloudContext`); seals records with `vault.key`, pushes changes per `cloud-sync.json` to `Config.contextURL` through `Account.contextRequest`, releases the key only after verifying the attestation JWT (digests from `scripts/context-digests.txt`); contract in `.omo/plans/cloud-context.md`. `chat:<uuid>` records are written by the user's devices through the service, never by this sync, so it never seeds them into its state and never deletes them |
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
+| Skills | `Skills.swift` | `skills.json`, built-in snippets only (hosted MCP skills unavailable) |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
-| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
+| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** and **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
 | Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
-| Entry / CLI modes | `main.swift` (`--selftest`), `MCPServer.swift` (`--mcp`) | |
+| Entry / CLI modes | `main.swift` (`--selftest`, `--friday-onboarding`), `MCPServer.swift` (`--mcp`) | |
 | Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |
 
 ## Adding a tool
@@ -39,7 +40,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 ## CONVENTIONS
 - `@MainActor` on agent and UI classes (Agent, LiveSession, Account, Chat, Onboarding, Selftest, App). `Chronicle.Runner` is an actor. Stores (`ActivityStore`, `Computer`, `Capture`) are `@unchecked Sendable` with their own lock or serial queue.
 - Tools return JSON error payloads and never throw across the Live boundary. Background passes log and retry on the next tick.
-- Singletons via `.shared` (`Memory`, `Capture`, `Today`, `ActivityStore`, `Computer`, `Account`, `Chat`, `Onboarding`).
+- Singletons via `.shared` (`Memory`, `Capture`, `ActivityStore`, `Computer`, `Account`, `Chat`, `Onboarding`).
 - Hotspots: `DashboardSettingsPages.swift` 1059, `Dashboard.swift` 850, `DashboardMemoryPages.swift` 743, `DashboardPages.swift` 653, `Agent.swift` 594, `Selftest.swift` 562.
 
 ## ANTI-PATTERNS

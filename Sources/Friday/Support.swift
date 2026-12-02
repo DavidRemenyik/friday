@@ -190,6 +190,29 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "voice") }
     }
 
+    static var appLanguage: String {
+        get { UserDefaults.standard.string(forKey: "appLanguage") ?? "en" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(trimmed.isEmpty ? "en" : trimmed, forKey: "appLanguage")
+        }
+    }
+
+    static var voiceLanguage: String {
+        get { UserDefaults.standard.string(forKey: "voiceLanguage") ?? "auto" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(trimmed.isEmpty ? "auto" : trimmed, forKey: "voiceLanguage")
+            NotificationCenter.default.post(name: wakeChanged, object: nil)
+        }
+    }
+
+    static func languageName(for code: String) -> String? {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.lowercased() != "auto" else { return nil }
+        return Locale(identifier: "en").localizedString(forIdentifier: trimmed) ?? trimmed
+    }
+
     static let wakeChanged = Notification.Name("FridayWakeChanged")
     static let defaultWakePhrase = "Hey Friday"
 

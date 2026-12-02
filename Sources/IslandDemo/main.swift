@@ -27,17 +27,18 @@ private struct DemoOptions {
     var draftOverride: String?
     var animateHoverDelay: TimeInterval?
     var animateComposeDelay: TimeInterval?
-    var onboarding = false
-    var lesson: String?
-    var cheer = false
-    var splash = false
-    var today = false
     var nudge = false
     var agentNotice = false
     var agentQuestion = false
     var agentLongQuestion = false
     var agentFinished = false
     var agentShortFinished = false
+    var agents = false
+    var agentHome = false
+    var agentHomeEmpty = false
+    var agentLaunch = false
+    var agentLaunchNotify = false
+    var agentOpen: Int?
     var localLoading = false
     var micClosed = false
     var cursor = false
@@ -49,6 +50,13 @@ private struct DemoOptions {
     var takeOverCard: String?
     var demoThrow = false
     var demoHoop = false
+    var fridayOnboarding = false
+    var fridayStep: FridayJumpStep?
+    var fridayClean = false
+    var fridayShot: String?
+    var fridayShotsDir: String?
+    var fridayFlightAt: Double?
+    var fridayScreenShot: String?
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -60,7 +68,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -127,21 +135,6 @@ private struct DemoOptions {
                 } else {
                     opts.animateComposeDelay = 1.5
                 }
-            case "--onboarding":
-                opts.onboarding = true
-            case "--lesson":
-                if let step = next, ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"].contains(step) {
-                    opts.lesson = step
-                    i += 1
-                } else {
-                    opts.lesson = "tap"
-                }
-            case "--cheer":
-                opts.cheer = true
-            case "--splash":
-                opts.splash = true
-            case "--today":
-                opts.today = true
             case "--nudge":
                 opts.nudge = true
             case "--agent-notice":
@@ -154,6 +147,23 @@ private struct DemoOptions {
                 opts.agentFinished = true
             case "--agent-short-finished":
                 opts.agentShortFinished = true
+            case "--agents":
+                opts.agents = true
+            case "--agent-home":
+                opts.agentHome = true
+            case "--agent-home-empty":
+                opts.agentHomeEmpty = true
+            case "--agent-launch":
+                opts.agentLaunch = true
+            case "--agent-launch-notify":
+                opts.agentLaunchNotify = true
+            case "--agent-open":
+                if let num = next.flatMap(Int.init) {
+                    opts.agentOpen = max(1, num)
+                    i += 1
+                } else {
+                    opts.agentOpen = 1
+                }
             case "--local-loading":
                 opts.localLoading = true
             case "--mic-closed":
@@ -177,6 +187,46 @@ private struct DemoOptions {
                 opts.demoThrow = true
             case "--hoop":
                 opts.demoHoop = true
+            case "--friday-onboarding":
+                opts.fridayOnboarding = true
+            case "--friday-step":
+                if let name = next, let step = FridayJumpStep(rawValue: name) {
+                    opts.fridayOnboarding = true
+                    opts.fridayStep = step
+                    i += 1
+                } else {
+                    let valid = FridayJumpStep.allCases.map(\.rawValue).joined(separator: ", ")
+                    fputs("Unknown friday step. Valid values: \(valid)\n", stderr)
+                    exit(2)
+                }
+            case "--friday-clean":
+                opts.fridayClean = true
+            case "--friday-shot":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayShot = path
+                    i += 1
+                }
+            case "--friday-shots-dir":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayShotsDir = path
+                    i += 1
+                }
+            case "--friday-flight":
+                opts.fridayOnboarding = true
+                if let raw = next, let t = Double(raw) {
+                    opts.fridayFlightAt = t
+                    i += 1
+                } else {
+                    opts.fridayFlightAt = 0.48
+                }
+            case "--friday-screen-shot":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayScreenShot = path
+                    i += 1
+                }
             case "--ink-hidden":
                 opts.inkHidden = true
             case "--shot":
@@ -312,9 +362,7 @@ MainActor.assumeIsolated {
     state.perform = { action in
         print("DEMO_ACTION \(action.rawValue)")
         fflush(stdout)
-        if action == .today {
-            TodayPanel.shared.toggle(state: state)
-        } else if action == .chat && !state.nudge.isEmpty {
+        if action == .chat && !state.nudge.isEmpty {
             state.nudge = ""
         }
     }
@@ -342,31 +390,6 @@ MainActor.assumeIsolated {
         state.chatAction = ""
     }
 
-    state.onboardingAction = { id in
-        print("DEMO_ONBOARDING \(id)")
-        fflush(stdout)
-        let targetID = id == "memory-skip" ? "memory" : id
-        if let idx = state.onboarding.firstIndex(where: { $0.id == targetID }) {
-            state.onboarding[idx].done.toggle()
-        }
-    }
-
-    state.toggleTodo = { id in
-        if let idx = state.today.firstIndex(where: { $0.id == id }) {
-            state.today[idx].done.toggle()
-        }
-    }
-
-    state.addTodo = { text in
-        state.today.append(TodoItem(id: UUID().uuidString, text: text, source: "Manual", done: false))
-    }
-
-    state.editTodo = { id, text in
-        if let idx = state.today.firstIndex(where: { $0.id == id }) {
-            state.today[idx].text = text
-        }
-    }
-
     state.submitPrompt = { submission in
         print("DEMO_PROMPT_SUBMIT id=\(submission.itemID) mode=\(submission.mode.rawValue) answers=\(submission.answers.count) text=\(submission.text)")
         fflush(stdout)
@@ -384,7 +407,64 @@ MainActor.assumeIsolated {
         fflush(stdout)
     }
 
-    IslandController.shared.install(state: state)
+    if options.fridayOnboarding {
+        if !options.fridayClean {
+            app.setActivationPolicy(.regular)
+            IslandController.shared.install(state: state)
+        }
+        if let dir = options.fridayShotsDir {
+            Task { @MainActor in
+                let ok = await FridayOnboardingCoordinator.shared.captureAllMatrix(into: URL(fileURLWithPath: dir))
+                FridayOnboardingCoordinator.shared.close()
+                exit(ok ? 0 : 1)
+            }
+        } else if let flightAt = options.fridayFlightAt {
+            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                FridayOnboardingCoordinator.shared.flyMarkToIsland(pausedAt: flightAt)
+                if let screenShot = options.fridayScreenShot {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    proc.arguments = ["-x", screenShot]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") flight \(screenShot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                }
+            }
+        } else {
+            FridayOnboardingCoordinator.shared.show(initialStep: options.fridayStep, clean: options.fridayClean)
+            if let screenShot = options.fridayScreenShot {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    proc.arguments = ["-x", screenShot]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(screenShot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                }
+            } else if let shot = options.fridayShot {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(550))
+                    let ok = await FridayOnboardingCoordinator.shared.captureCurrentWindow(to: URL(fileURLWithPath: shot))
+                    print("FRIDAY_SHOT \(ok ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(shot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(ok ? 0 : 1)
+                }
+            }
+        }
+    } else {
+        IslandController.shared.install(state: state)
+    }
 
     if let edge = options.edge {
         IslandController.shared.setEdge(edge, fraction: options.fraction, persist: false)
@@ -524,15 +604,132 @@ MainActor.assumeIsolated {
         ]
     )
 
-    if options.agentQuestion {
+    let dockedDemoAgents: [IslandPromptItem] = [
+        IslandPromptItem(
+            id: "agent-dock-1",
+            kind: .agentQuestion,
+            agent: "omo",
+            sessionID: "sess-auth-review",
+            sessionTitle: "Auth review",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "tui",
+            preview: "Question: Should token refresh retry on 503?",
+            summary: "Deciding retry backoff policy for gateway token refresh.",
+            questions: [
+                PromptQuestion(
+                    id: "retry",
+                    header: "Retry",
+                    question: "Should token refresh retry automatically on transient 503 responses?",
+                    options: [
+                        PromptOption(label: "Exponential backoff", description: "Retry up to 3 times with jitter before surfacing an error."),
+                        PromptOption(label: "Single immediate retry", description: "Retry once right away, then fall back to offline notice."),
+                        PromptOption(label: "Fail fast", description: "Surface the outage immediately without background retries.")
+                    ],
+                    multiSelect: false
+                )
+            ],
+            createdAt: Date().addingTimeInterval(-10)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-2",
+            kind: .agentFinished,
+            agent: "omo",
+            sessionID: "sess-search-idx",
+            sessionTitle: "Search index",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "desktop",
+            preview: "Rebuilt BM25 index across 142 notes in 18 ms.",
+            summary: """
+            - Rebuilt local BM25 recall index across 142 notes in 18 ms.
+            - Verified top-5 recall precision on memory fixtures.
+            """,
+            createdAt: Date().addingTimeInterval(-20)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-3",
+            kind: .agentQuestion,
+            agent: "omo",
+            sessionID: "sess-ui-polish",
+            sessionTitle: "Island motion",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "tui",
+            preview: "Question: Keep spring bounce on wall dock shift?",
+            summary: "Tuning docked eye pod animation when the island widens.",
+            questions: [
+                PromptQuestion(
+                    id: "motion",
+                    header: "Motion",
+                    question: "How should docked pods move when Friday's island widens?",
+                    options: [
+                        PromptOption(label: "Crisp ease-out", description: "260 ms smooth glide without overshoot."),
+                        PromptOption(label: "Light spring", description: "Match the island's hover spring feel.")
+                    ],
+                    multiSelect: false
+                )
+            ],
+            createdAt: Date().addingTimeInterval(-30)
+        ),
+        IslandPromptItem(
+            id: "agent-dock-4",
+            kind: .agentFinished,
+            agent: "Friday",
+            sessionID: "sess-ci-watch",
+            sessionTitle: "Release build",
+            cwd: "/Users/kristianvastveit/projects/FRIDAY",
+            surface: "mac",
+            preview: "macOS build green and MiniChatTests passed.",
+            summary: "macOS build green and all MiniChatTests passed cleanly.",
+            createdAt: Date().addingTimeInterval(-40)
+        )
+    ]
+
+    let runningDemoAgents: [RunningAgentJob] = [
+        RunningAgentJob(
+            id: "agent-run-tests",
+            name: "Test suite",
+            step: "Running MiniChatTests and layout checks",
+            stepIndex: 1,
+            totalSteps: 3,
+            progress: 0.62,
+            startedAt: Date().addingTimeInterval(-18)
+        ),
+        RunningAgentJob(
+            id: "agent-run-notes",
+            name: "Docs sync",
+            step: "Updating FridayUI layout notes",
+            stepIndex: 0,
+            totalSteps: 2,
+            progress: 0.35,
+            startedAt: Date().addingTimeInterval(-42)
+        )
+    ]
+
+    if options.agentHome {
+        AgentEyesController.shared.setStaticMode(true)
+        state.runningAgents = runningDemoAgents
+        state.prompts = dockedDemoAgents
+    } else if options.agentHomeEmpty {
+        AgentEyesController.shared.setStaticMode(true)
+        state.runningAgents = []
+        state.prompts = []
+        state.localAgentPrompts = []
+    } else if options.agents || options.agentOpen != nil {
+        AgentEyesController.shared.setStaticMode(true)
+        state.prompts = dockedDemoAgents
+    } else if options.agentQuestion {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
     } else if options.agentLongQuestion {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [longQuestionItem]
     } else if options.agentShortFinished {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleShortFinishedItem]
     } else if options.agentFinished {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleFinishedItem]
     } else if options.agentNotice {
+        AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
     }
 
@@ -554,28 +751,6 @@ MainActor.assumeIsolated {
         } else {
             state.chat.append(ChatLine(fromUser: false, text: "Yes — it’s open in your second Chrome tab right next to GitHub."))
         }
-    }
-
-    if options.onboarding {
-        state.onboarding = [
-            OnboardingItem(id: "accessibility", title: "Accessibility", detail: "", done: false, actionTitle: "Allow"),
-            OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
-        ]
-    }
-    LessonWindow.shared.install(state: state)
-    state.onboardingLesson = options.lesson
-    state.onboardingCheer = options.cheer
-    if options.splash {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Splash.show() }
-    }
-
-    if options.today {
-        state.today = [
-            TodoItem(id: "t1", text: "Reply to Sara about Thursday launch notes", source: "Mail: Sara Berg", done: true),
-            TodoItem(id: "t2", text: "Review Q2 pricing sheet before 3 PM", source: "Slack: #product", done: false),
-            TodoItem(id: "t3", text: "Book dentist follow-up for next week", source: "Conversation", done: false),
-            TodoItem(id: "t4", text: "Send updated flight receipt to finance", source: "Mail: Travel", done: false),
-        ]
     }
 
     let stages: [DemoStage] = [
@@ -690,6 +865,52 @@ MainActor.assumeIsolated {
             IslandController.shared.triggerAnimatedCompose(after: delay, draft: options.draftOverride ?? "")
             print("DEMO_ARMED")
             fflush(stdout)
+        } else if let openIndex = options.agentOpen {
+            IslandController.shared.setForcedAgentPromptOpen(index: openIndex - 1)
+        } else if options.agentHome || options.agentHomeEmpty {
+            IslandController.shared.setForcedAgentHome(true)
+        } else if options.agentLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    print("DEMO_AGENT_LAUNCH_START")
+                    fflush(stdout)
+                    AgentEyesController.shared.sendOff(id: "demo-agent-launch", name: "Research", duration: 1.0)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                MainActor.assumeIsolated {
+                    let item = IslandPromptItem(
+                        id: "demo-agent-launch",
+                        kind: .agentFinished,
+                        agent: "Research",
+                        sessionID: "demo-agent-launch",
+                        sessionTitle: "Flight check",
+                        preview: "Found two nonstop departures tomorrow morning.",
+                        summary: "Found two nonstop departures tomorrow morning with seats open."
+                    )
+                    state.upsertLocalAgentPrompt(item)
+                    print("DEMO_AGENT_LAUNCH_DOCKED")
+                    fflush(stdout)
+                }
+            }
+        } else if options.agentLaunchNotify {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    print("DEMO_AGENT_NOTIFY_POST")
+                    fflush(stdout)
+                    NotificationCenter.default.post(
+                        name: Notification.Name("FridayAgentLaunch"),
+                        object: nil,
+                        userInfo: [
+                            "id": "demo-notify-agent",
+                            "name": "Build Check",
+                            "prompt": "Verify targets and tests",
+                            "steps": ["Compiled Friday and IslandDemo", "Ran MiniChatTests green"],
+                            "stepDuration": 1.1
+                        ]
+                    )
+                }
+            }
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
         } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished || options.agentShortFinished {
@@ -698,13 +919,6 @@ MainActor.assumeIsolated {
             IslandController.shared.setForcedPromptExpanded(false)
         } else if options.hover {
             IslandController.shared.setForcedHover(true, action: options.hoverAction ?? .chat, showTooltip: true)
-        }
-        if options.today {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                MainActor.assumeIsolated {
-                    TodayPanel.shared.show(state: state)
-                }
-            }
         }
         if options.demoHoop {
             let hoopEdge: DropEdge = options.edge == .left ? .left : .right

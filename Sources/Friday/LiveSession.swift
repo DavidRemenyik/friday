@@ -24,6 +24,7 @@ final class LiveSession {
 
     private let instruction: String
     private let declarations: [JSON]
+    private let voice: String?
     private var socket: URLSessionWebSocketTask?
     private var handle: String?
     private var wanted = false
@@ -31,9 +32,10 @@ final class LiveSession {
     private var failures = 0
     private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
 
-    init(instruction: String, declarations: [JSON]) {
+    init(instruction: String, declarations: [JSON], voice: String? = nil) {
         self.instruction = instruction
         self.declarations = declarations
+        self.voice = voice
     }
 
     func open() {
@@ -100,15 +102,42 @@ final class LiveSession {
 
     static let screenshotCaption = "[screenshot] The screen after your action. Check it before your next step and take coordinates only from it."
 
+    static func speechLanguageCode(for code: String) -> String? {
+        switch code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "", "auto": return nil
+        case "en", "en-us": return "en-US"
+        case "es": return "es-US"
+        case "ar": return "ar-XA"
+        case "pt", "pt-br": return "pt-BR"
+        case "hi": return "hi-IN"
+        case "fr": return "fr-FR"
+        case "de": return "de-DE"
+        case "ru": return "ru-RU"
+        case "it": return "it-IT"
+        case "zh", "zh-hans", "zh-cn": return "cmn-CN"
+        case "nl": return "nl-NL"
+        case "tr": return "tr-TR"
+        case "id": return "id-ID"
+        case "ko": return "ko-KR"
+        case "ja": return "ja-JP"
+        case "pl": return "pl-PL"
+        default: return nil
+        }
+    }
+
     private func setup() -> JSON {
         let resumption: JSON = handle.map { ["handle": $0] } ?? [:]
         var tools: [JSON] = [["googleSearch": JSON()]]
         if !declarations.isEmpty { tools.append(["functionDeclarations": declarations]) }
+        var speechConfig: JSON = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice ?? Config.voice]]]
+        if let lang = Self.speechLanguageCode(for: Config.voiceLanguage) {
+            speechConfig["languageCode"] = lang
+        }
         var setup: JSON = [
             "model": "models/\(Provider.shared.liveModelName)",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
-                "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": Config.voice]]],
+                "speechConfig": speechConfig,
             ],
             "systemInstruction": ["parts": [["text": instruction]]],
             "tools": tools,

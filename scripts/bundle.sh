@@ -137,9 +137,9 @@ codesign --verify --deep --strict "$APP"
 NEW_AUTHORITY="$(cert_authority "$APP" || true)"
 
 if [ "$RELAUNCH" = "1" ]; then
-    pkill -x Friday 2>/dev/null || true
+    pkill -f "^$INSTALL/Contents/MacOS/Friday" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -x Friday >/dev/null 2>&1 || break
+        pgrep -f "^$INSTALL/Contents/MacOS/Friday" >/dev/null 2>&1 || break
         sleep 0.2
     done
 fi

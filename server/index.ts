@@ -1,7 +1,7 @@
 import type { Server, ServerWebSocket } from "bun";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { FirestoreInvites, FirestoreQuota, MemoryInvites, MemoryQuota } from "./quota";
-import type { Invites, Meter, Quota } from "./quota";
+import { FirestoreInvites, FirestoreQuota, isPlanKey, MemoryInvites, MemoryQuota, planBudgetRatios, planBudgets } from "./quota";
+import type { Invites, Meter, PlanKey, Quota } from "./quota";
 import { inviteMail, sendMail, signInLink, signInMail } from "./email";
 import type { Mail } from "./email";
 import { allowedURL, linkPreviews } from "./preview";
@@ -130,13 +130,18 @@ const readJSON = async (request: Request): Promise<unknown> => {
   return text.length <= 2000 ? parseJSON(text) : null;
 };
 const spentOut = "You've used today's Friday Cloud usage. It resets at midnight UTC.";
-type Relay = { readonly uid: string; spent: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
+type Relay = { readonly uid: string; spent: number; readonly budget: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
 type Turn = { readonly uid: string; readonly events: string[]; done: boolean; expires: number; readonly waiting: Set<() => void> };
 const turnLifetime = 5 * 60_000;
 const turnPath = /^\/v1\/turns\/([0-9a-f-]{36})$/;
 const callerOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "local";
 const githubShape = /^[A-Za-z0-9-]{1,39}$/;
 const apnsTokenShape = /^[0-9a-fA-F]{32,256}$/;
+const uidShape = /^[\x21-\x7e]{1,128}$/;
+const discoveryChannels = new Set([
+  "instagramAd", "instagram", "youtubeAd", "youtube", "tiktok",
+  "xAd", "x", "linkedin", "reddit", "chatgpt", "claude", "google", "friend", "other",
+]);
 
 type Gateway = {
   readonly firebase: FirebaseConfig;
@@ -147,6 +152,7 @@ type Gateway = {
   readonly allowance: number;
   readonly limits: Readonly<Record<Meter, number>>;
   readonly budget: number;
+  readonly budgets?: Readonly<Record<PlanKey, number>>;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
   readonly web?: Fetcher;
@@ -163,10 +169,69 @@ type Gateway = {
 
 export function gateway(config: Gateway) {
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
+  const budgets = config.budgets ?? planBudgets(config.budget);
   const upstream = config.upstream ?? fetch;
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
   const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
+  const handlePlan = async (request: Request, uid: string) => {
+    if (request.method === "GET") {
+      try {
+        const [account, used] = await Promise.all([config.quota.account(uid), config.quota.spent(uid)]);
+        return json({ plan: account.plan, budget: budgets[account.plan], used, purchasable: false });
+      } catch {
+        return fail("Quota store unavailable", 503);
+      }
+    }
+    const input = await readJSON(request);
+    if (!isObject(input) || !isPlanKey(input.plan)) {
+      return fail("Expected {plan: free|mini|pro|max}", 400);
+    }
+    try {
+      if (input.plan === "free") {
+        await config.quota.setPlan(uid, "free", "self");
+        const used = await config.quota.spent(uid);
+        return json({ plan: "free", budget: budgets.free, used, purchasable: false });
+      }
+      await config.quota.recordPlanInterest(uid, input.plan);
+      return json({ status: "coming_soon", plan: input.plan }, 409);
+    } catch {
+      return fail("Quota store unavailable", 503);
+    }
+  };
+  const handleAdminPlan = async (request: Request, adminEmail: string) => {
+    if (!config.owners.has(adminEmail)) return fail("Admin access required", 403);
+    const input = await readJSON(request);
+    const uid = isObject(input) && typeof input.uid === "string" ? input.uid.trim() : "";
+    if (!isObject(input) || !uidShape.test(uid) || !isPlanKey(input.plan)) {
+      return fail("Expected {uid, plan: free|mini|pro|max}", 400);
+    }
+    try {
+      await config.quota.setPlan(uid, input.plan, adminEmail);
+      return json({ uid, plan: input.plan, budget: budgets[input.plan] });
+    } catch {
+      return fail("Quota store unavailable", 503);
+    }
+  };
+  const handleDiscovery = async (request: Request, uid: string) => {
+    const input = await readJSON(request);
+    if (!isObject(input) || typeof input.channel !== "string" || !discoveryChannels.has(input.channel)) {
+      return fail("Expected {channel, detail?}", 400);
+    }
+    let detail: string | undefined;
+    if (input.detail !== undefined && input.detail !== null) {
+      if (typeof input.detail !== "string") return fail("Expected detail to be a string", 400);
+      const trimmed = input.detail.trim();
+      if (trimmed.length > 200) return fail("Detail must be 200 characters or fewer", 400);
+      if (trimmed) detail = trimmed;
+    }
+    try {
+      const stored = await config.quota.recordDiscovery(uid, detail ? { channel: input.channel, detail } : { channel: input.channel });
+      return json({ ok: true, stored });
+    } catch {
+      return fail("Quota store unavailable", 503);
+    }
+  };
   const cloudSessions = config.boxFactory && new CloudSessions(
     config.boxFactory,
     async (uid, sessionId, summary) => {
@@ -442,11 +507,16 @@ export function gateway(config: Gateway) {
     const pushRegister = path === "/v1/push/register";
     const pushSend = path === "/v1/push/send";
     const pushing = pushRegister || pushSend;
+    const planning = path === "/v1/plan";
+    const adminPlan = path === "/v1/admin/plan";
+    const discovering = path === "/v1/account/discovery";
     const cloudPath = path === "/v1/cloud";
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || previewing || pushing || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    const signedIn = usage || previewing || pushing || planning || adminPlan || discovering || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
     const methodOk = pushRegister
       ? (request.method === "POST" || request.method === "DELETE")
+      : planning
+      ? (request.method === "GET" || request.method === "POST")
       : request.method === (live || turnID || previewing ? "GET" : "POST");
     if (!signedIn || !methodOk) return fail("Not found", 404);
     const caller = await verify(request);
@@ -483,6 +553,9 @@ export function gateway(config: Gateway) {
     if (!access) return fail(waitlisted, 403);
     if (previewing) return preview(url, caller.uid);
     if (pushing) return handlePush(request, path, caller.uid);
+    if (planning) return handlePlan(request, caller.uid);
+    if (adminPlan) return handleAdminPlan(request, email);
+    if (discovering) return handleDiscovery(request, caller.uid);
     if (cloudPath) return cloudSessions ? handleCloud(request, caller.uid, cloudSessions) : fail("Cloud hand-off is not available yet", 503);
     if (!usage) {
       try {
@@ -511,14 +584,17 @@ export function gateway(config: Gateway) {
       generation = { model: input.model, body: input.body, stream: input.stream === true };
     }
     let spent: number;
+    let budget: number;
     try {
-      spent = await config.quota.spent(uid);
+      const [used, account] = await Promise.all([config.quota.spent(uid), config.quota.account(uid)]);
+      spent = used;
+      budget = budgets[account.plan];
     } catch {
       return fail("Quota store unavailable", 503);
     }
-    if (spent >= config.budget) return fail(spentOut, 429);
+    if (spent >= budget) return fail(spentOut, 429);
     if (!generation) {
-      const relay: Relay = { uid, spent, setup: false, pending: [] };
+      const relay: Relay = { uid, spent, budget, setup: false, pending: [] };
       return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
     }
     try {
@@ -569,7 +645,7 @@ export function gateway(config: Gateway) {
         const amount = isObject(reply) ? cost(liveModel, reply.usageMetadata) : 0;
         client.data.spent += amount;
         void charge(client.data.uid, amount);
-        if (client.data.spent >= config.budget) client.close(1008, spentOut);
+        if (client.data.spent >= client.data.budget) client.close(1008, spentOut);
       };
       upstream.onclose = (event: CloseEvent) => client.close(closable(event.code), event.reason);
     },
@@ -615,8 +691,21 @@ if (import.meta.main) {
   if (cloud && (!projectId || !firestoreProject || env.JWKS_URL)) {
     throw new Error("Cloud Run requires project IDs and the Google JWKS");
   }
-  const budget = Number(env.DAILY_BUDGET_USD ?? 3);
-  if (!Number.isFinite(budget) || budget < 0) throw new Error("Invalid DAILY_BUDGET_USD");
+  const dailyUSD = Number(env.DAILY_BUDGET_USD ?? 3);
+  if (!Number.isFinite(dailyUSD) || dailyUSD < 0) throw new Error("Invalid DAILY_BUDGET_USD");
+  const budgetUSD = (name: string, fallback: number) => {
+    const raw = env[name];
+    const value = raw === undefined || raw === "" ? fallback : Number(raw);
+    if (!Number.isFinite(value) || value < 0) throw new Error(`Invalid ${name}`);
+    return value;
+  };
+  const freeUSD = budgetUSD("PLAN_BUDGET_FREE_USD", dailyUSD);
+  const budgets: Readonly<Record<PlanKey, number>> = {
+    free: Math.round(freeUSD * 1_000_000),
+    mini: Math.round(budgetUSD("PLAN_BUDGET_MINI_USD", freeUSD * planBudgetRatios.mini) * 1_000_000),
+    pro: Math.round(budgetUSD("PLAN_BUDGET_PRO_USD", freeUSD * planBudgetRatios.pro) * 1_000_000),
+    max: Math.round(budgetUSD("PLAN_BUDGET_MAX_USD", freeUSD * planBudgetRatios.max) * 1_000_000),
+  };
   const server = Bun.serve({
     hostname: cloud ? "0.0.0.0" : (env.HOST ?? "127.0.0.1"),
     port: Number(env.PORT ?? 8080),
@@ -634,7 +723,8 @@ if (import.meta.main) {
         : undefined,
       allowance: limit("INVITES_PER_USER", 3),
       owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
-      budget: Math.round(budget * 1_000_000),
+      budget: budgets.free,
+      budgets,
       limits: {
         invite: limit("INVITES_PER_DAY", 5),
         email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),

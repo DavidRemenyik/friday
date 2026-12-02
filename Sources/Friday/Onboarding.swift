@@ -1,5 +1,6 @@
 import AppKit
-import Carbon
+import ApplicationServices
+import AVFoundation
 import Combine
 import FridayUI
 
@@ -8,256 +9,240 @@ final class Onboarding {
     static let shared = Onboarding(file: Config.home.appendingPathComponent("onboarding.json"))
 
     private struct Progress: Codable, Equatable {
-        var steps: [String: Bool] = [:]
         var memorySeeded = false
-        var activated = false
         var completedAt: Date?
-        var splashShown: Bool?
-        var learned: [String]?
     }
 
-    static let gestures = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"]
-    private static let voiceGestures: Set<String> = ["hold", "wake", "stop", "circle", "draw", "drive"]
-
     private let file: URL
-    private let ink: Bool
-    private let openAppearance: @MainActor () -> Void
-    private var canTalk = true
+    private let presents: Bool
     private var progress: Progress
-    private weak var state: AppState?
-    private var signIn: () -> Void = {}
-    private var isSignedIn: () -> Bool = { false }
-    private var endConversation: () -> Void = {}
-    private var phaseWatch: AnyCancellable?
     private var permissionWatch: AnyCancellable?
-    private var lastPhase: AgentPhase = .idle
-    private var polling: Task<Void, Never>?
     private var seeding: Task<Void, Never>?
+    private var previewPlayer: AVAudioPlayer?
 
-    private init(file: URL, ink: Bool = InkEngine.available, openAppearance: @escaping @MainActor () -> Void = { DashboardWindow.shared.show(page: .appearance) }) {
+    init(file: URL, presents: Bool = true) {
         self.file = file
-        self.ink = ink
-        self.openAppearance = openAppearance
+        self.presents = presents
         progress = (try? JSONDecoder().decode(Progress.self, from: Data(contentsOf: file))) ?? Progress()
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
-    var practicing: Bool { isNeeded && state?.lessonNeedsField == true }
-    private var nextGesture: String? {
-        Self.gestures.first { gesture in
-            !(progress.learned ?? []).contains(gesture)
-            && (gesture != "draw" || ink)
-            && (canTalk || !Self.voiceGestures.contains(gesture))
-        }
-    }
-
-    func start(state: AppState, signIn: @escaping () -> Void, isSignedIn: @escaping () -> Bool, endConversation: @escaping () -> Void) {
-        bind(state)
-        self.signIn = signIn
-        self.isSignedIn = isSignedIn
-        self.endConversation = endConversation
-        LessonWindow.shared.install(state: state)
-        if !progress.memorySeeded { seedIdentity() }
-        if isNeeded { Account.shared.checkAccess() }
-        if isNeeded && progress.splashShown != true {
-            progress.splashShown = true
-            save()
-            Splash.show { [weak self] in self?.watch() }
-        } else {
-            watch()
-        }
-    }
-
-    private func bind(_ state: AppState) {
-        self.state = state
-        state.onboardingAction = { [weak self] in self?.act($0) }
-        phaseWatch = state.$phase.sink { [weak self] in self?.phaseChanged($0) }
-        permissionWatch = Permissions.shared.$states.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
-            self?.refresh()
-        }
-    }
+    var practicing: Bool { isNeeded && FridayOnboardingCoordinator.shared.state.stage == .tutorial(.dictation) }
 
     func allows(_ actions: [TalkKey.Action]) -> Bool {
-        guard isNeeded, let state else { return true }
-        let lesson = state.onboardingLesson
-        let allowed = actions.allSatisfy { action in
-            switch action {
-            case .release, .cancel, .submit, .discard: return true
-            case .press: return lesson == "hold" || lesson == "stop" || lesson == "circle" || lesson == "draw" || lesson == "drive"
-            case .write: return lesson == "tap"
-            case .edit: return lesson == "twice" || lesson == "dictate"
-            case .record: return lesson == "dictate"
-            }
-        }
-        if !allowed && lesson != nil { state.lessonMisses += 1 }
-        return allowed
+        guard isNeeded else { return true }
+        return FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep != nil
     }
 
     func optionKey(_ event: NSEvent) {
-        guard isNeeded, let state, state.onboardingLesson != nil else { return }
-        let flags = event.modifierFlags.rawValue
-        state.leftOptionDown = flags & UInt(NX_DEVICELALTKEYMASK) != 0
-        state.rightOptionDown = flags & UInt(NX_DEVICERALTKEYMASK) != 0
-    }
-
-    private func phaseChanged(_ phase: AgentPhase) {
-        defer { lastPhase = phase }
-        guard isNeeded, let lesson = state?.onboardingLesson else { return }
-        switch lesson {
-        case "hold", "wake":
-            guard lastPhase == .speaking, phase == .listening else { return }
-            noteGesture(lesson)
-            if lesson == "hold" { Task { [weak self] in self?.endConversation() } }
-        case "stop" where phase == .idle:
-            show("wake")
-        default: break
-        }
-    }
-
-    private func show(_ lesson: String?) {
-        guard let state, state.onboardingLesson != lesson else { return }
-        if lesson == "wake" {
-            state.wakePhrase = Config.wakePhrase
-            if !Config.wakeWord { Config.wakeWord = true }
-        }
-        state.onboardingLesson = lesson
+        guard isNeeded else { return }
+        let flags = event.modifierFlags
+        let state = FridayOnboardingCoordinator.shared.state
+        state.isControlPressed = flags.contains(.control)
+        state.isOptionPressed = flags.contains(.option)
+        state.isCommandPressed = flags.contains(.command)
+        state.isShiftPressed = flags.contains(.shift)
     }
 
     func noteGesture(_ id: String) {
-        guard isNeeded, let state, state.onboardingLesson == id else { return }
-        progress.learned = (progress.learned ?? []) + [id]
-        show(nextGesture)
-        if state.onboardingLesson == nil {
-            progress.activated = true
-            progress.completedAt = Date()
-            dismiss()
-            state.onboardingCheer = true
-            Task { [weak state] in
-                try? await Task.sleep(for: .seconds(1.6))
-                state?.onboardingCheer = false
-            }
+        _ = id
+    }
+
+    func start(
+        state: AppState,
+        signIn: @escaping () -> Void,
+        isSignedIn: @escaping () -> Bool,
+        endConversation: @escaping () -> Void,
+        startVoice: @escaping (String?) -> Void = { _ in },
+        speakPrompt: @escaping (String) -> Void = { _ in }
+    ) {
+        _ = signIn
+        if !progress.memorySeeded { seedIdentity() }
+        bindPermissions()
+        let coordinator = FridayOnboardingCoordinator.shared
+        coordinator.state.isSignedIn = isSignedIn()
+        coordinator.state.onPreviewVoice = { [weak self] voice in
+            self?.previewVoice(voice)
         }
-        save()
+        coordinator.state.onStartLiveVoice = { prompt in
+            startVoice(prompt)
+        }
+        coordinator.state.onStopLiveVoice = {
+            endConversation()
+        }
+        coordinator.state.onInterviewSpeak = { nextQuestion in
+            speakPrompt("[App] Briefly acknowledge their answer in a few words and ask this next onboarding question out loud: \"\(nextQuestion)\"")
+        }
+        coordinator.state.onIntroNarrate = { [weak state] line, first in
+            guard isSignedIn(), !Config.localEnabled, Provider.shared.canTalk, let state,
+                  !first || state.phase == .idle || state.phase == .error else { return false }
+            let prompt = "[App] Read only the following line aloud, verbatim: \(line)"
+            if first { startVoice(prompt) }
+            else { speakPrompt(prompt) }
+            return true
+        }
+        coordinator.state.onIntroWrite = { text in
+            guard let field = Writer.shared.focused() else { return }
+            var subrole: CFTypeRef?
+            AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+            guard (subrole as? String)?.contains("Secure") != true else { return }
+            AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString)
+        }
+        coordinator.state.onIntroScreenTarget = {
+            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid(),
+                  let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]],
+                  let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+                  let raw = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: raw) else { return nil }
+            return CGPoint(x: bounds.midX, y: bounds.midY)
+        }
+        coordinator.state.onInterviewFinished = { pairs in
+            Self.saveInterviewToMemory(pairs)
+        }
+        coordinator.state.unavailableSkillIDs = Skills.shared.unavailableIDs
+        coordinator.state.onSkillsChosen = { ids in
+            Skills.shared.setEnabled(ids)
+        }
+        coordinator.state.onPlanChosen = { key in
+            if key != "free" {
+                let name = key.capitalized
+                coordinator.state.paywallConfirmation = "\(name) is coming soon. You're on Free for now, and I've noted that you want \(name)."
+            }
+            Task { _ = await Account.shared.choosePlan(key) }
+        }
+        coordinator.state.onDiscoveryPicked = { [weak self] channel, detail in
+            self?.discovery = (channel, detail)
+            self?.sendDiscovery()
+        }
+        coordinator.onComplete = { [weak self] in
+            self?.sendDiscovery()
+            self?.stopVoicePreview()
+            self?.markCompleted()
+        }
+        let args = CommandLine.arguments
+        let forced = args.contains("--friday-onboarding")
+        if forced && !isNeeded { reset() }
+        guard isNeeded else { return }
+        Account.shared.checkAccess()
+        if presents {
+            let stepArg = args.firstIndex(of: "--friday-step").flatMap { idx in
+                idx + 1 < args.count ? FridayJumpStep(rawValue: args[idx + 1]) : nil
+            }
+            coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"), jumper: forced)
+        }
+    }
+
+    private var discovery: (channel: String, detail: String?)?
+
+    private func sendDiscovery() {
+        guard let discovery, Account.shared.isSignedIn else { return }
+        Task { await Account.shared.reportDiscovery(channel: discovery.channel, detail: discovery.detail) }
     }
 
     func replay() {
         reset()
-        dismiss()
-        Splash.show { [weak self] in self?.watch() }
+        let coordinator = FridayOnboardingCoordinator.shared
+        coordinator.state.replayFromBeginning()
+        if presents {
+            coordinator.show(initialStep: .whatIsFriday, clean: false, jumper: false)
+        }
     }
 
-    private func skip() {
-        progress.activated = true
+    static func saveInterviewToMemory(_ pairs: [(question: String, answer: String)], memory: Memory = .shared) {
+        guard !pairs.isEmpty else { return }
+        let labels = ["Current work", "Biggest time sink", "Daily Mac apps", "First handoff"]
+        for (idx, pair) in pairs.enumerated() {
+            let answer = pair.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !answer.isEmpty else { continue }
+            let label = idx < labels.count ? labels[idx] : "Interview \(idx + 1)"
+            memory.add(
+                kind: "fact",
+                text: "Onboarding question: \(pair.question)\nAnswer: \(answer)",
+                title: "Onboarding: \(label)"
+            )
+        }
+    }
+
+    func markCompleted() {
+        stopVoicePreview()
         progress.completedAt = Date()
-        dismiss()
         save()
+        Permissions.shared.keepPolling = false
+        Self.rememberLanguage()
+    }
+
+    static func rememberLanguage() {
+        let code = Config.voiceLanguage == "auto" ? Config.appLanguage : Config.voiceLanguage
+        guard let name = Config.languageName(for: code) else { return }
+        let memory = Memory.shared
+        memory.core = memory.core.split(separator: "\n").filter { !$0.hasPrefix("- Language:") }.joined(separator: "\n")
+        memory.add(kind: "core", text: "Language: the user speaks \(name). Always reply in \(name) and never switch languages unless they ask.")
+    }
+
+    func previewVoice(_ voice: FridayVoiceOption) {
+        guard !FridayOnboardingCoordinator.shared.state.cleanCaptureMode else { return }
+        stopVoicePreview()
+        guard let url = voice.previewURL else {
+            Log.write("voice preview: no sample for \(voice.id)")
+            return
+        }
+        playPreviewFile(url)
+    }
+
+    static func previewSelftest() -> Bool {
+        var ok = true
+        for voice in FridayOnboardingCatalog.voices {
+            shared.previewVoice(voice)
+            let seconds = shared.previewPlayer?.duration ?? 0
+            let playing = shared.previewPlayer?.isPlaying == true
+            print("voice preview: \(voice.id) \(String(format: "%.1f", seconds)) s, playing \(playing)")
+            ok = ok && seconds > 1 && playing
+        }
+        shared.stopVoicePreview()
+        return ok
+    }
+
+    func stopVoicePreview() {
+        previewPlayer?.stop()
+        previewPlayer = nil
+    }
+
+    private func playPreviewFile(_ url: URL) {
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.volume = 0.85
+            player.prepareToPlay()
+            player.play()
+            previewPlayer = player
+        } catch {
+            Log.write("voice preview: playback failed: \(error.localizedDescription)")
+        }
     }
 
     private func reset() {
-        progress.activated = false
         progress.completedAt = nil
-        progress.learned = []
         save()
     }
 
-    private func watch() {
-        polling?.cancel()
-        guard isNeeded, state != nil else { dismiss(); return }
-        Permissions.shared.keepPolling = true
-        Task { await Permissions.shared.refresh() }
-        refresh()
-        guard isNeeded else { return }
-        polling = Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, self.state != nil else { return }
-                await Permissions.shared.refresh()
-                self.refresh()
+    private func bindPermissions() {
+        permissionWatch?.cancel()
+        syncPermissionsFromSystem()
+        permissionWatch = Permissions.shared.$states
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.syncPermissionsFromSystem()
             }
-        }
     }
 
-    private func dismiss() {
-        Permissions.shared.keepPolling = false
-        polling?.cancel()
-        polling = nil
-        state?.onboarding = []
-        state?.onboardingLesson = nil
-    }
-
-    private func refresh() {
-        let permissions = Permissions.shared
-        refresh(mic: permissions[.microphone], screen: permissions[.screen],
-                accessibility: permissions[.accessibility],
-                signedIn: isSignedIn(), waitlisted: Account.shared.waitlisted,
-                ownKey: Provider.shared.usesOwnKeyReady, local: Provider.shared.usesLocal, canTalk: Provider.shared.canTalk)
-    }
-
-    private func refresh(mic: Permissions.State, screen: Permissions.State, accessibility: Permissions.State,
-                         signedIn: Bool, waitlisted: Bool = false, ownKey: Bool = false, local: Bool = false, canTalk: Bool = true) {
-        guard let state, isNeeded else { return }
-        self.canTalk = canTalk
-        let waiting = signedIn && waitlisted && !ownKey && !local
-        let account = (signedIn && !waitlisted) || ownKey || local
-        let ready = mic == .granted && screen == .granted && accessibility == .granted && account
-        var rows = [
-            permission(.microphone, mic),
-            permission(.screen, screen),
-            permission(.accessibility, accessibility),
-            OnboardingItem(id: "account", title: waiting ? "On the Friday Cloud list" : "Account", detail: "",
-                           done: account, actionTitle: account ? nil : waiting ? "Check again" : "Sign in"),
-        ]
-        if !account {
-            rows.append(OnboardingItem(id: "own-key", title: "Use your own key", detail: "",
-                                       done: false, actionTitle: "Set up"))
-        }
-        let steps = Dictionary(uniqueKeysWithValues: rows.filter { $0.id != "own-key" }.map { ($0.id, $0.done) })
-        if progress.steps != steps {
-            progress.steps = steps
-            save()
-        }
-        let shown = ready ? [] : rows.filter { !$0.done }
-        let lesson = ready ? nextGesture : nil
-        if state.onboarding != shown { state.onboarding = shown }
-        show(lesson)
-    }
-
-    private func permission(_ kind: Permissions.Kind, _ state: Permissions.State) -> OnboardingItem {
-        OnboardingItem(id: kind.rawValue, title: kind.title,
-                       detail: state == .restart ? "Allowed — restart Friday to apply" : "",
-                       done: state == .granted,
-                       actionTitle: state == .granted ? nil : state == .restart ? "Restart Friday" : "Allow")
-    }
-
-    private func act(_ id: String) {
-        guard isNeeded else { return }
-        switch id {
-        case "microphone", "screen", "accessibility":
-            guard let kind = Permissions.Kind(rawValue: id) else { return }
-            switch Permissions.shared[kind] {
-            case .granted: break
-            case .restart: if let url = URL(string: "friday://restart") { NSWorkspace.shared.open(url) }
-            case .missing: Permissions.shared.request(kind)
-            }
-            Task { await Permissions.shared.refresh() }
-        case "account":
-            if !Provider.shared.usesLocal { isSignedIn() ? Account.shared.checkAccess() : signIn() }
-        case "own-key":
-            DashboardWindow.shared.show(page: .account)
-            return
-        case "open-appearance":
-            openAppearance()
-            noteGesture("appearance")
-            return
-        case "skip-onboarding":
-            skip()
-            return
-        case _ where id.hasPrefix("lesson-"):
-            noteGesture(String(id.dropFirst("lesson-".count)))
-            return
-        default: return
-        }
-        refresh()
+    func syncPermissionsFromSystem() {
+        let p = Permissions.shared
+        var granted: Set<FridayPermissionStepKind> = []
+        if p[.microphone] == .granted { granted.insert(.microphone) }
+        if p[.screen] == .granted { granted.insert(.screenRecording) }
+        if p[.accessibility] == .granted { granted.insert(.accessibility) }
+        FridayOnboardingCoordinator.shared.state.grantedPermissions = granted
+        FridayOnboardingCoordinator.shared.state.screenRecordingNeedsReopen = (p[.screen] == .restart)
     }
 
     private func seedIdentity() {
@@ -304,99 +289,20 @@ final class Onboarding {
     static func selftest() -> Bool {
         let file = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let state = AppState()
-        var openedAppearance = false
-        let onboarding = Onboarding(file: file, ink: true, openAppearance: { openedAppearance = true })
-        onboarding.bind(state)
-        let field = AXUIElementCreateSystemWide()
-        func talk() { for phase in [AgentPhase.listening, .speaking, .listening] { state.phase = phase } }
-        onboarding.refresh(mic: .missing, screen: .missing, accessibility: .missing, signedIn: false)
-        onboarding.noteGesture("tap")
-        guard onboarding.isNeeded, state.onboarding.map(\.id) == ["microphone", "screen", "accessibility", "account", "own-key"],
-              state.onboardingLesson == nil, onboarding.progress.learned == nil, !onboarding.practicing,
-              !onboarding.allows([.press]), state.lessonMisses == 0 else { return false }
-        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true, waitlisted: true)
-        guard state.onboarding.map(\.id) == ["account", "own-key"],
-              state.onboarding.first?.actionTitle == "Check again",
-              state.onboardingLesson == nil else { return false }
-        let byokFile = Config.home.appendingPathComponent("onboarding-byok-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: byokFile) }
-        let byok = Onboarding(file: byokFile, ink: true)
-        let byokState = AppState()
-        byok.bind(byokState)
-        byok.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: false, ownKey: true, canTalk: false)
-        guard byokState.onboarding.isEmpty, byokState.onboardingLesson == "tap" else { return false }
-        byok.noteGesture("tap")
-        byok.noteGesture("twice")
-        byok.noteGesture("dictate")
-        guard byokState.onboardingLesson == "appearance" else { return false }
-        let localFile = Config.home.appendingPathComponent("onboarding-local-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: localFile) }
-        let localOnboarding = Onboarding(file: localFile, ink: true)
-        let localState = AppState()
-        localOnboarding.bind(localState)
-        localOnboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: false, local: true, canTalk: true)
-        guard localState.onboarding.isEmpty, localState.onboardingLesson == "tap" else { return false }
-        onboarding.refresh(mic: .granted, screen: .restart, accessibility: .granted, signedIn: true)
-        guard state.onboarding.map(\.id) == ["screen"], state.onboarding.first?.actionTitle == "Restart Friday",
-              state.onboarding.first?.detail == "Allowed — restart Friday to apply",
-              state.onboardingLesson == nil else { return false }
-        onboarding.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
-        guard state.onboarding.isEmpty, state.onboardingLesson == "tap", onboarding.practicing,
-              !onboarding.allows([.press]), state.lessonMisses == 1, !onboarding.allows([.edit(field)]),
-              onboarding.allows([.write(field)]), onboarding.allows([.release(true)]) else { return false }
-        onboarding.noteGesture("hold")
-        guard state.onboardingLesson == "tap" else { return false }
-        onboarding.noteGesture("tap")
-        guard state.onboardingLesson == "twice", onboarding.practicing, !onboarding.allows([.write(field)]),
-              onboarding.allows([.edit(field)]) else { return false }
-        onboarding.act("lesson-twice")
-        guard state.onboardingLesson == "dictate", onboarding.allows([.record]), onboarding.allows([.edit(field)]) else { return false }
-        onboarding.noteGesture("dictate")
-        guard state.onboardingLesson == "hold", !onboarding.practicing, onboarding.allows([.press]),
-              !onboarding.allows([.record]) else { return false }
-        state.phase = .listening
-        state.phase = .idle
-        guard state.onboardingLesson == "hold" else { return false }
-        talk()
-        guard state.onboardingLesson == "wake", !onboarding.allows([.press]) else { return false }
-        state.phase = .idle
-        talk()
-        guard state.onboardingLesson == "stop", onboarding.allows([.press, .release(false)]) else { return false }
-        state.phase = .idle
-        guard state.onboardingLesson == "wake" else { return false }
-        talk()
-        onboarding.noteGesture("stop")
-        state.phase = .idle
-        guard state.onboardingLesson == "circle", onboarding.allows([.press]) else { return false }
-        onboarding.noteGesture("circle")
-        guard state.onboardingLesson == "draw", onboarding.allows([.press]), !onboarding.allows([.record]) else { return false }
-        onboarding.noteGesture("draw")
-        guard state.onboardingLesson == "drive", onboarding.allows([.press]) else { return false }
-        onboarding.noteGesture("drive")
-        guard state.onboardingLesson == "appearance", !onboarding.allows([.press]) else { return false }
-        onboarding.act("open-appearance")
-        guard openedAppearance else { return false }
-        let plainFile = Config.home.appendingPathComponent("onboarding-selftest-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: plainFile) }
-        let plain = Onboarding(file: plainFile, ink: false)
-        let plainState = AppState()
-        plain.bind(plainState)
-        plain.progress.learned = ["tap", "twice", "dictate", "hold", "wake", "stop", "circle"]
-        plain.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
-        guard plainState.onboardingLesson == "drive" else { return false }
-        let reloaded = Onboarding(file: file, ink: true)
-        guard !reloaded.isNeeded, reloaded.progress.activated, state.onboarding.isEmpty, onboarding.allows([.press]),
-              state.onboardingLesson == nil, state.onboardingCheer, state.showsOnboarding else { return false }
-        reloaded.reset()
-        let replayed = AppState()
-        reloaded.bind(replayed)
-        reloaded.refresh(mic: .granted, screen: .granted, accessibility: .granted, signedIn: true)
-        guard reloaded.isNeeded && !reloaded.progress.activated
-            && replayed.onboarding.isEmpty && replayed.onboardingLesson == "tap" else { return false }
-        reloaded.act("skip-onboarding")
-        let skipped = Onboarding(file: file, ink: true)
-        return !reloaded.isNeeded && !skipped.isNeeded && replayed.onboarding.isEmpty
-            && replayed.onboardingLesson == nil && reloaded.allows([.press])
+        let onboarding = Onboarding(file: file, presents: false)
+        guard onboarding.isNeeded else { return false }
+        onboarding.markCompleted()
+        guard !onboarding.isNeeded else { return false }
+        let reloaded = Onboarding(file: file, presents: false)
+        guard !reloaded.isNeeded else { return false }
+        reloaded.replay()
+        guard reloaded.isNeeded else { return false }
+        reloaded.markCompleted()
+        let languageLines = Memory.shared.core.split(separator: "\n").filter { $0.hasPrefix("- Language:") }
+        guard languageLines.count == 1, languageLines[0].contains("Always reply in") else {
+            print("onboarding: language memory lines \(languageLines)")
+            return false
+        }
+        return true
     }
 }

@@ -432,7 +432,6 @@ final class CloudContext: ObservableObject {
         var items: [(String, JSON, Int?)] = [
             ("meta", ["timeZone": TimeZone.current.identifier, "weekStart": Chronicle.firstWeekday, "synced": Int(now)], nil),
             ("core", ["text": Memory.shared.core], nil),
-            ("today", ["items": Today.storedEntries()], nil),
         ]
         for note in Memory.shared.allNotes() {
             let opaque = SHA256.hash(data: Data(note.id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()

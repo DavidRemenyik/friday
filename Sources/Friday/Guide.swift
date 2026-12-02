@@ -7,7 +7,7 @@ enum Guide {
         "description": "Read Friday's own manual before answering how to use or troubleshoot Friday. Omit topic to see the available sections.",
         "parameters": [
             "type": "OBJECT",
-            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, today, memory, activity, reminders, connections, account, or settings."]],
+            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, memory, activity, reminders, connections, account, or settings."]],
         ],
     ]
 
@@ -30,7 +30,7 @@ enum Guide {
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
-            Hold right ⌥ in a field and ask her to write something: she types it there in your words and tone, without sending. \
+            Hold right ⌥ in any focused text field to dictate directly into that field using the on-device speech engine. \
             Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
             right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
@@ -59,23 +59,17 @@ enum Guide {
             animated explainers, ask her to animate it and she renders a transparent Manim animation directly over your desktop \
             (install the optional Manim runtime once in Dashboard > Local Models). Every drawing and animation is saved as a lesson; ask her to replay one.
             """,
-        "today": """
-            Open Today from the drop for a small widget with your top three open to-dos; expand it to see the rest and \
-            drag it anywhere. Items come from conversations and chats with Friday and from what you add yourself. \
-            Click an item to tick it off and click again within a few seconds to undo; use the pencil to rename it, or \
-            add one on the last line. Friday does not carry out the items automatically; a dot indicates a new nudge.
-            """,
         "drop": """
             Friday lives in a small black drop. Drag it to any screen edge or corner and it latches there; drag it into \
             the notch to dock it. It stays visible when Friday is idle, except during a full-screen video, where it fades out until you point at it \
             (Appearance, Hide during full-screen video). It moves to whichever screen your pointer is on. \
-            Rest the pointer on it, or click her eyes, and four icons fade in: Talk, Chat, Dashboard and Today. Chat \
+            Rest the pointer on it for Talk, Chat, and Dashboard, or click her eyes to open Agent Home. Chat \
             opens the drop into a line to type on; your messages and her replies appear as glass bubbles beside it, \
             and Esc or a click elsewhere closes it. While Friday works, the drop only shows a small animation. \
             A dot means Friday has something for you; click her message to read it.
             """,
         "chat": """
-            There are two places to chat, sharing one conversation. Click Friday's eyes to type right in the drop, \
+            There are two places to chat, sharing one conversation. Double-tap Control (⌃) anywhere or click Friday's eyes to type right in the drop, \
             or open the chat window: the arrows button in the drop's line opens it full screen, and Chat Window in \
             the menu (⌘O) or the dashboard's Chat page opens it as a normal window. The window keeps every earlier \
             chat in a list on the left, with search. Type and press Enter; Friday can use the same tools and memory \
@@ -106,8 +100,11 @@ enum Guide {
         "connections": """
             Friday registers herself as an MCP server in Claude Code, Codex, VS Code, Claude Desktop, and Cursor, so \
             those apps can read core.md, search Markdown notes and screen activity, open verbatim snapshots, read daily \
-            summaries, or read Today. She also uses external MCP servers: the Connections page in the Dashboard lists \
+            summaries. She also uses external MCP servers: the Connections page in the Dashboard lists \
             the ones found in your Claude configs plus any you add, and their tools work by voice and in chat. \
+            Built-in and MCP skills can also be toggled on the Connections page (saved in skills.json): ready Mac and CLI \
+            skills guide text chat through tools Friday already has, and hosted MCP skills register their server connection \
+            automatically. \
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
@@ -121,12 +118,12 @@ enum Guide {
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \
             has a daily limit. \
-            Cloud context on the Account page, off by default, keeps an encrypted copy of memory, Today and the last \
+            Cloud context on the Account page, off by default, keeps an encrypted copy of memory and the last \
             week of activity for agents off this Mac. Create an agent token there (read, or read and write), and turning \
             it off deletes the copy.
             """,
         "settings": """
-            Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and Today), Memory, \
+            Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and permissions), Memory, \
             Timeline, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
@@ -147,7 +144,7 @@ enum Guide {
         let index = run([:])["topics"] as? [String] ?? []
         let talk = run(["topic": " TALK "])
         return declaration["name"] as? String == name && properties?["topic"] != nil
-            && index.contains("today") && index.contains("setup") && index == run(["topic": "unknown"])["topics"] as? [String]
+            && index.contains("drop") && index.contains("setup") && index == run(["topic": "unknown"])["topics"] as? [String]
             && talk["topic"] as? String == "talk" && (talk["guide"] as? String)?.contains("right ⌥") == true
             && index.allSatisfy { run(["topic": $0])["guide"] as? String != nil }
     }

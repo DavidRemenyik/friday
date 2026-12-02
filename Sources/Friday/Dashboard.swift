@@ -263,7 +263,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .home: return "Status, Today’s to-dos, and quick voice ideas."
+        case .home: return "Status, permissions, and cloud context."
         case .chat: return "Your conversations with Friday."
         case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
         case .appearance: return "Friday's face, eye color and Liquid Glass style."
@@ -314,7 +314,6 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     private var deactivateObserver: NSObjectProtocol?
 
     func show(page: DashboardPage = .home, activate: Bool = true) {
-        Today.shared.attach(state: AppState.shared)
         model.page = page
         let target = ensureWindow()
         let pointer = NSEvent.mouseLocation
@@ -661,19 +660,6 @@ enum DashboardSelftest {
             return false
         }
 
-        let probeItem = Today.shared.add("Dashboard selftest probe", source: "Selftest")
-        guard let probeID = probeItem?.id,
-              AppState.shared.today.contains(where: { $0.id == probeID && !$0.done }) else {
-            print("dashboard: Today add did not surface in AppState")
-            return false
-        }
-        Today.shared.toggle(probeID)
-        guard AppState.shared.today.contains(where: { $0.id == probeID && $0.done }) else {
-            print("dashboard: Today toggle did not update AppState")
-            return false
-        }
-        Today.shared.remove(probeID)
-
         Capture.shared.ignoreList = ["Slack", "1Password"]
         guard Capture.shared.ignoreList == ["Slack", "1Password"] else {
             print("dashboard: ignoreList update failed")
@@ -746,15 +732,6 @@ enum DashboardSelftest {
     }
 
     private static func seedScratchState() async {
-        Today.shared.attach(state: AppState.shared)
-        if AppState.shared.today.isEmpty {
-            _ = Today.shared.add("Send the signed lease", source: "Conversation")
-            _ = Today.shared.add("Pay the water bill before Friday", source: "Mail: Sara Berg")
-            if let done = Today.shared.add("Book dentist appointment", source: "Manual") {
-                Today.shared.toggle(done.id)
-            }
-        }
-
         if Memory.shared.core.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Memory.shared.core = """
             - Based in Bergen, Norway.

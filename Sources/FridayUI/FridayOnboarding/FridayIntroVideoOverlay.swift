@@ -1,0 +1,300 @@
+import AppKit
+import SwiftUI
+
+public struct FridayIntroVideoView: View {
+    @ObservedObject public var state: FridayOnboardingState
+    @ObservedObject private var director = FridayLiveDesktopDirector.shared
+
+    @StateObject private var controller = FridayIntroController()
+    @State private var fallbackPulse = false
+
+    public init(state: FridayOnboardingState) {
+        self.state = state
+    }
+
+    private var accent: Color {
+        state.pickedCursorColor.color
+    }
+
+    private var currentPose: FridayIntroPose {
+        director.activePose
+    }
+
+    public var body: some View {
+        Group {
+            if state.cleanCaptureMode {
+                cleanCompositeStage
+            } else {
+                liveFloatingPiPStage
+            }
+        }
+        .onAppear {
+            director.reset()
+            if !state.cleanCaptureMode {
+                controller.installEventMonitors(state: state)
+                controller.start(state: state)
+            }
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                fallbackPulse = true
+            }
+        }
+        .onDisappear {
+            controller.stop(state: state)
+            director.reset()
+        }
+    }
+
+    private var liveFloatingPiPStage: some View {
+        let size = FridayIntroNarration.cardSize
+        return introCard
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: Color.black.opacity(0.42), radius: 14, x: 0, y: 6)
+            .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.98, blendDuration: 0.06), value: director.cursorScreenPoint)
+    }
+
+    private var cleanCompositeStage: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.055, green: 0.062, blue: 0.086),
+                    Color(red: 0.032, green: 0.036, blue: 0.052),
+                    Color(red: 0.022, green: 0.024, blue: 0.034),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "apple.logo")
+                        .font(.system(size: 11))
+                    Text("Finder")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("File  Edit  View")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                    Spacer()
+                }
+                .foregroundStyle(Color.white.opacity(0.85))
+                .padding(.horizontal, 16)
+                .frame(height: 28)
+                .background(Color.black.opacity(0.55))
+
+                Spacer()
+            }
+
+            compositeFloatingVideoOverlay
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.58), radius: 26, x: 0, y: 12)
+    }
+
+    private var compositeFloatingVideoOverlay: some View {
+        let size = currentPose == .heroCenter ? CGSize(width: 460, height: 260) : CGSize(width: 330, height: 186)
+        let alignment: Alignment
+        switch currentPose {
+        case .heroCenter: alignment = .center
+        case .bottomRight: alignment = .bottomTrailing
+        case .bottomLeft: alignment = .bottomLeading
+        }
+        return VStack(spacing: 6) {
+            introCard
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 7)
+
+            Text("Press Esc or shake your mouse to skip")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.84))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.black.opacity(0.82))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
+                        )
+                )
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 20)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+
+    private var subtitle: String {
+        if state.cleanCaptureMode { return FridayIntroNarration.lines[0].text }
+        if let caption = controller.caption {
+            return director.handoffTask.map { "\(caption)\n\($0)" } ?? caption
+        }
+        return director.handoffTask ?? "A quick introduction"
+    }
+
+    private var introCard: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.05, green: 0.06, blue: 0.09),
+                    Color(red: 0.02, green: 0.02, blue: 0.03),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Circle()
+                .fill(accent.opacity(fallbackPulse ? 0.24 : 0.12))
+                .frame(width: 220, height: 220)
+                .blur(radius: 48)
+            VStack(spacing: 8) {
+                FridayBrandMark(color: accent, size: 42, blinking: !state.cleanCaptureMode, glowing: true)
+                Text("Welcome to Friday.")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.82))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 22)
+            }
+        }
+    }
+}
+
+@MainActor
+final class FridayIntroController: ObservableObject {
+    @Published private(set) var caption: String?
+    private var lineIndex = 0
+    private var usingLive = false
+    private var timer: Task<Void, Never>?
+    private var keyMonitor: Any?
+    private var mouseMonitor: Any?
+    private var lastMouseX: CGFloat?
+    private var lastDeltaSign = 0
+    private var shakeReversals = 0
+    private var shakeWindowStart = Date.distantPast
+
+    func start(state: FridayOnboardingState) {
+        lineIndex = 0
+        usingLive = true
+        advance(state: state)
+    }
+
+    private func advance(state: FridayOnboardingState) {
+        guard state.stage == .introVideo else { return }
+        guard lineIndex < FridayIntroNarration.lines.count else {
+            stop(state: state)
+            state.finishIntroVideo(skipped: false)
+            return
+        }
+        let line = FridayIntroNarration.lines[lineIndex]
+        if usingLive {
+            state.onIntroLineFinished = { [weak self, weak state] spoken in
+                guard let self, let state, self.usingLive, state.stage == .introVideo else { return }
+                self.timer?.cancel()
+                if spoken { self.completeLine(state: state) }
+                else { self.useCaption(line.text, state: state) }
+            }
+            if state.onIntroNarrate?(line.text, lineIndex == 0) == true {
+                guard usingLive else { return }
+                caption = nil
+                timer = Task { @MainActor [weak self, weak state] in
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                    guard let self, let state, state.stage == .introVideo else { return }
+                    self.useCaption(line.text, state: state)
+                }
+                return
+            }
+            usingLive = false
+        }
+        useCaption(line.text, state: state)
+    }
+
+    private func useCaption(_ text: String, state: FridayOnboardingState) {
+        state.onIntroLineFinished = nil
+        if usingLive { state.onStopLiveVoice?() }
+        usingLive = false
+        caption = text
+        timer = Task { @MainActor [weak self, weak state] in
+            do { try await Task.sleep(for: .milliseconds(max(1700, text.count * 35))) } catch { return }
+            guard let self, let state, state.stage == .introVideo else { return }
+            self.completeLine(state: state)
+        }
+    }
+
+    private func completeLine(state: FridayOnboardingState) {
+        if let cue = FridayIntroNarration.lines[lineIndex].cue {
+            FridayLiveDesktopDirector.shared.fire(cue, state: state)
+        }
+        lineIndex += 1
+        advance(state: state)
+    }
+
+    func skip(state: FridayOnboardingState) {
+        guard state.stage == .introVideo else { return }
+        stop(state: state)
+        state.finishIntroVideo(skipped: true)
+    }
+
+    func stop(state: FridayOnboardingState) {
+        timer?.cancel()
+        timer = nil
+        state.onIntroLineFinished = nil
+        if usingLive { state.onStopLiveVoice?() }
+        usingLive = false
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        keyMonitor = nil
+        mouseMonitor = nil
+        caption = nil
+    }
+
+    func installEventMonitors(state: FridayOnboardingState) {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak state] event in
+            if event.keyCode == 53, let self, let state {
+                Task { @MainActor in
+                    self.skip(state: state)
+                }
+                return nil
+            }
+            return event
+        }
+
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self, weak state] event in
+            guard let self, let state else { return event }
+            let x = event.locationInWindow.x
+            let now = Date()
+            if let prev = self.lastMouseX {
+                let dx = x - prev
+                if abs(dx) >= 18 {
+                    let sign = dx > 0 ? 1 : -1
+                    if now.timeIntervalSince(self.shakeWindowStart) > 0.75 {
+                        self.shakeWindowStart = now
+                        self.shakeReversals = 0
+                        self.lastDeltaSign = sign
+                    } else if self.lastDeltaSign != 0 && sign != self.lastDeltaSign {
+                        self.shakeReversals += 1
+                        self.lastDeltaSign = sign
+                        if self.shakeReversals >= 4 {
+                            Task { @MainActor in
+                                self.skip(state: state)
+                            }
+                        }
+                    } else if self.lastDeltaSign == 0 {
+                        self.lastDeltaSign = sign
+                    }
+                }
+            }
+            self.lastMouseX = x
+            return event
+        }
+    }
+}

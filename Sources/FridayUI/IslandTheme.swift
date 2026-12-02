@@ -706,6 +706,7 @@ enum IslandTheme {
         static let hoverButton: CGFloat = 24
         static let hoverIconGlyph: CGFloat = 15
         static let hoverIconStep: CGFloat = 26
+        static let hoverWingWidth: CGFloat = 112
         static let composerWidth: CGFloat = 356
         static let composerMinHeight: CGFloat = 48
         static let composerButton: CGFloat = 28
@@ -713,6 +714,10 @@ enum IslandTheme {
         static let bubbleStackMaxHeight: CGFloat = 320
         static let onboardingWidth: CGFloat = 324
         static let nudgeDot: CGFloat = 8
+        static let agentHomeMinWidth: CGFloat = 340
+        static let agentHomePreferredWidth: CGFloat = 416
+        static let agentHomeMinBodyHeight: CGFloat = 156
+        static let agentHomeMaxBodyHeight: CGFloat = 488
     }
 
     enum Typography {

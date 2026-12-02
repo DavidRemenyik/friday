@@ -138,6 +138,8 @@ final class TakeOver {
         if desk.real { TakeOverCard.shared.driving(goal) }
         let state = AppState.shared
         let phaseBefore = state.phase
+        let agentID = desk.real ? "takeover-\(UUID().uuidString.lowercased())" : nil
+        if let agentID { state.launchAgentEyes(id: agentID, name: "Take over") }
         Log.write("take-over: begin: \(goal)")
         defer {
             stepRequest?.cancel()
@@ -250,6 +252,20 @@ final class TakeOver {
         if ending.isEmpty { Onboarding.shared.noteGesture("drive") }
         let seconds = Int(Date().timeIntervalSince(began))
         Log.write("take-over: \(ending.isEmpty ? "finished" : "ended: \(ending)") after \(actions) actions, \(pauses) mouse pauses, \(seconds) s: \(summary)")
+        if let agentID {
+            let text = ending.isEmpty
+                ? (summary.isEmpty ? "Finished: \(goal)" : summary)
+                : "Stopped: \(ending)."
+            state.upsertLocalAgentPrompt(IslandPromptItem(
+                id: agentID,
+                kind: .agentFinished,
+                agent: "Friday",
+                sessionID: agentID,
+                sessionTitle: String(goal.prefix(36)),
+                preview: String(text.prefix(100)),
+                summary: text
+            ))
+        }
         if !ending.isEmpty {
             return ["ok": true, "reached": false, "actions": actions, "note": "You stopped driving because \(ending). The mouse and keyboard are theirs again. Say that in one line and what is left."]
         }

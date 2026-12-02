@@ -128,7 +128,6 @@ final class Chat {
         Log.write("chat: user=\(asked.text) | friday=\(reply.text.prefix(300))")
         Task {
             await Memory.shared.learn(user: asked.text, assistant: reply.text, actions: reply.actions)
-            await Today.shared.noteExchange(user: asked.text, assistant: reply.text)
         }
     }
 
@@ -150,6 +149,7 @@ final class Relay: ObservableObject {
 
     @Published private(set) var pending: [String] = []
     private(set) var unattendedChatID: String?
+    private var relayWatch: AnyCancellable?
 
     var allowsUnattendedTakeOver: Bool {
         Config.relayAutomatic && unattendedChatID != nil && Chat.shared.engine.chat.id == unattendedChatID
@@ -182,7 +182,36 @@ final class Relay: ObservableObject {
 
     private func run(_ text: String, unattended: Bool) {
         Chat.shared.newChat()
-        unattendedChatID = unattended ? Chat.shared.engine.chat.id : nil
+        let chatID = Chat.shared.engine.chat.id
+        unattendedChatID = unattended ? chatID : nil
+        let taskID = "relay-\(chatID)"
+        AppState.shared.launchAgentEyes(id: taskID, name: "iPhone task")
+        var sawReplying = false
+        relayWatch?.cancel()
+        relayWatch = Chat.shared.engine.$replying
+            .receive(on: RunLoop.main)
+            .sink { [weak self] replying in
+                if replying {
+                    sawReplying = true
+                    return
+                }
+                guard sawReplying, Chat.shared.engine.chat.id == chatID else { return }
+                self?.relayWatch?.cancel()
+                self?.relayWatch = nil
+                let reply = Chat.shared.engine.chat.messages.last(where: { $0.role != .user })?.text
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let summary = reply.isEmpty ? "Finished: \(text)" : reply
+                let item = IslandPromptItem(
+                    id: taskID,
+                    kind: .agentFinished,
+                    agent: "Relay",
+                    sessionID: taskID,
+                    sessionTitle: String(text.prefix(36)),
+                    preview: String(summary.prefix(100)),
+                    summary: summary
+                )
+                AppState.shared.upsertLocalAgentPrompt(item)
+            }
         Chat.shared.send(text)
     }
 

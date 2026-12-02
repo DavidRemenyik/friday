@@ -1,0 +1,124 @@
+[
+  {
+    "t": 5.0,
+    "cue": "skipHint",
+    "detail": {
+      "hint": "Press Esc or shake your mouse to skip",
+      "playerCorner": "heroCenter"
+    }
+  },
+  {
+    "t": 36.0,
+    "cue": "typeAndPoint",
+    "detail": {
+      "playerCorner": "bottomRight",
+      "islandPrompt": "look around my screen and point at something interesting",
+      "targetLabel": "Active Mac window",
+      "callout": "Spotted your open window right here. Ask anytime and I'll point things out or take the wheel."
+    }
+  },
+  {
+    "t": 60.0,
+    "cue": "openURL",
+    "detail": {
+      "playerCorner": "bottomLeft",
+      "url": "https://www.esa.int/Enabling_Support/Space_Transportation/Ariane/Ariane_6_overview",
+      "label": "esa.int · Ariane 6 overview"
+    }
+  },
+  {
+    "t": 67.0,
+    "cue": "launchAgent",
+    "detail": {
+      "playerCorner": "bottomLeft",
+      "slug": "scout",
+      "agentName": "Scout",
+      "agentRole": "Research agent",
+      "eyes": {
+        "avatar": "sparkle",
+        "color": "sky",
+        "mood": "playful"
+      },
+      "jobTitle": "Heavy-Lift Launcher Brief",
+      "prompt": "Look at the rocket page on my screen, compare its heavy-lift rivals and payload numbers, and save a clean two-page brief.",
+      "commentary": "Scanning Ariane 6 payload figures and comparing rival heavy-lift launchers for your two-page brief.",
+      "planSteps": [
+        "Map rival heavy-lift rockets",
+        "Compare payload and cost specs",
+        "Pull a clean launch photo",
+        "Write the two-page brief"
+      ],
+      "dockEdge": "top",
+      "buildsWelcomeSite": false
+    }
+  },
+  {
+    "t": 72.0,
+    "cue": "progress",
+    "detail": {
+      "playerCorner": "topLeft",
+      "agentSlug": "scout",
+      "completedSteps": 2,
+      "targetLabel": "Scout on the top edge",
+      "callout": "Scout's sky-blue eyes work up on the edge while your Mac stays free. Hover anytime to check each step."
+    }
+  },
+  {
+    "t": 85.0,
+    "cue": "launchAgent",
+    "detail": {
+      "playerCorner": "topLeft",
+      "slug": "loom",
+      "agentName": "Loom",
+      "agentRole": "Web builder agent",
+      "eyes": {
+        "avatar": "pixel",
+        "color": "mint",
+        "mood": "happy"
+      },
+      "jobTitle": "Your Welcome Page",
+      "prompt": "Check which apps live on this Mac, design a one-screen welcome page made just for the person watching right now, and open it in the browser when it's ready.",
+      "commentary": "Designing a one-screen welcome page tailored to the apps on your Mac.",
+      "planSteps": [
+        "Read your Mac's first name",
+        "Spot your favorite installed apps",
+        "Design your daylight-glass welcome page",
+        "Check it fits cleanly on one screen"
+      ],
+      "dockEdge": "top",
+      "buildsWelcomeSite": true
+    }
+  },
+  {
+    "t": 104.0,
+    "cue": "showDock",
+    "detail": {
+      "playerCorner": "bottomRight",
+      "dockEdge": "top",
+      "agents": [
+        {
+          "slug": "scout",
+          "status": "done",
+          "summary": "Heavy-Lift Launcher Brief ready"
+        },
+        {
+          "slug": "loom",
+          "status": "done",
+          "summary": "Personal welcome page opened"
+        }
+      ]
+    }
+  },
+  {
+    "t": 110.0,
+    "cue": "mailDraft",
+    "detail": {
+      "playerCorner": "bottomRight",
+      "to": "hi@friday.example",
+      "subject": "hi friday team",
+      "body": "Just met Friday on my Mac. Saying hi (and keeping my hands on the send button).",
+      "mailto": "mailto:hi@friday.example?subject=hi%20friday%20team&body=Just%20met%20Friday%20on%20my%20Mac.%20Saying%20hi%20(and%20keeping%20my%20hands%20on%20the%20send%20button).",
+      "autoSend": false
+    }
+  }
+]

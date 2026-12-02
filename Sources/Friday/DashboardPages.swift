@@ -4,14 +4,9 @@ import SwiftUI
 
 struct HomePage: View {
     let navigate: (DashboardPage) -> Void
-    @ObservedObject private var appState = AppState.shared
-    @ObservedObject private var account = Account.shared
     @ObservedObject private var provider = Provider.shared
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var newTodo = ""
-    @State private var editingID: String?
-    @State private var editingText = ""
     @ObservedObject private var permissions = Permissions.shared
 
     private var isGlassActive: Bool {
@@ -52,114 +47,13 @@ struct HomePage: View {
             }
 
             HomeCloudSection(navigate: navigate)
-
-            DashboardSection {
-                HStack {
-                    Text("Today")
-                    Spacer()
-                    let openCount = appState.today.filter { !$0.done }.count
-                    Text(openCount == 0 ? "All clear" : "\(openCount) open")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } content: {
-                HStack(spacing: FridayStyle.Space.sm) {
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(FridayStyle.accent)
-                    TextField("Add a to-do…", text: $newTodo)
-                        .textFieldStyle(.plain)
-                        .onSubmit(addTodo)
-                    if !newTodo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button("Add", action: addTodo)
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                    }
-                }
-
-                if appState.today.isEmpty {
-                    DashboardDivider()
-                    Text("Nothing on Today yet. Add one above or ask Friday to remind you.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 2)
-                } else {
-                    ForEach(appState.today) { item in
-                        DashboardDivider()
-                        todoRow(item)
-                    }
-                }
-            }
         }
         .onAppear {
-            Today.shared.attach(state: AppState.shared)
             Task { await permissions.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await permissions.refresh() }
         }
-    }
-
-    @ViewBuilder
-    private func todoRow(_ item: TodoItem) -> some View {
-        HStack(spacing: FridayStyle.Space.md) {
-            Button {
-                Today.shared.toggle(item.id)
-            } label: {
-                Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(item.done ? FridayStyle.accent : .secondary)
-            }
-            .buttonStyle(.plain)
-
-            if editingID == item.id {
-                TextField("To-do", text: $editingText)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { commitEdit(item.id) }
-                    .onExitCommand { editingID = nil }
-                Button("Save") { commitEdit(item.id) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                Button("Cancel") { editingID = nil }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.text)
-                        .strikethrough(item.done, color: .secondary)
-                        .foregroundStyle(item.done ? .secondary : .primary)
-                        .onTapGesture {
-                            editingID = item.id
-                            editingText = item.text
-                        }
-                    Text(item.source)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    editingID = item.id
-                    editingText = item.text
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Edit")
-
-                Button {
-                    if editingID == item.id { editingID = nil }
-                    Today.shared.remove(item.id)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Remove")
-            }
-        }
-        .padding(.vertical, 1)
     }
 
     @ViewBuilder
@@ -205,17 +99,6 @@ struct HomePage: View {
     private var modeColor: Color {
         provider.isReady ? FridayStyle.statusOK : FridayStyle.statusWarn
     }
-
-    private func addTodo() {
-        guard Today.shared.add(newTodo) != nil else { return }
-        newTodo = ""
-    }
-
-    private func commitEdit(_ id: String) {
-        Today.shared.update(id, text: editingText)
-        editingID = nil
-    }
-
 }
 
 struct VoicePage: View {

@@ -4,7 +4,6 @@ enum DropIconKind: Equatable {
     case talk
     case chat
     case dashboard
-    case today
     case newChat
     case expand
     case sendArrow
@@ -15,7 +14,6 @@ enum DropIconKind: Equatable {
         case .talk: self = .talk
         case .chat: self = .chat
         case .dashboard: self = .dashboard
-        case .today: self = .today
         }
     }
 }
@@ -66,12 +64,6 @@ struct DropIconShape: Shape {
                     cornerSize: r
                 )
             }
-
-        case .today:
-            path.addEllipse(in: CGRect(x: rect.minX + 2.5 * sx, y: rect.minY + 2.5 * sy, width: 11 * sx, height: 11 * sy))
-            path.move(to: p(5.5, 8.2))
-            path.addLine(to: p(7.3, 10.0))
-            path.addLine(to: p(10.6, 6.2))
 
         case .expand:
             path.move(to: p(9.6, 3.2))

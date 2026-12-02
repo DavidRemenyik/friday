@@ -197,17 +197,7 @@ import SwiftUI
         if editor == nil && stop == nil { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     }
 
-    func dictateDown() {
-        guard editor?.isKeyWindow == true, recorder == nil, speech == nil else {
-            Log.write("writer: dictate ignored (key=\(editor?.isKeyWindow == true) recording=\(recorder != nil) transcribing=\(speech != nil))")
-            return
-        }
-        if Config.speechEngine == .apple, #unavailable(macOS 26) {
-            hint.stringValue = "Apple dictation needs macOS 26. Type an instruction."; return
-        }
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            hint.stringValue = "Allow Microphone access or type an instruction."; return
-        }
+    static func makeRecorder() throws -> AVAudioRecorder {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-\(UUID()).wav")
         do {
             let mic = try AVAudioRecorder(url: url, settings: [
@@ -219,10 +209,29 @@ import SwiftUI
                 AVLinearPCMIsFloatKey: false,
             ])
             guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
-            recorder = mic; hint.stringValue = "Listening · Release Right Option (⌥) to apply"
-            Log.write("writer: dictate recording")
+            return mic
         } catch {
             try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    func dictateDown() {
+        guard editor?.isKeyWindow == true, recorder == nil, speech == nil else {
+            Log.write("writer: dictate ignored (key=\(editor?.isKeyWindow == true) recording=\(recorder != nil) transcribing=\(speech != nil))")
+            return
+        }
+        if Config.speechEngine == .apple, #unavailable(macOS 26) {
+            hint.stringValue = "Apple dictation needs macOS 26. Type an instruction."; return
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            hint.stringValue = "Allow Microphone access or type an instruction."; return
+        }
+        do {
+            recorder = try Self.makeRecorder()
+            hint.stringValue = "Listening · Release Right Option (⌥) to apply"
+            Log.write("writer: dictate recording")
+        } catch {
             Log.write("writer: dictate record failed: \(error.localizedDescription)")
             hint.stringValue = "Couldn’t record. Type an instruction."
         }
@@ -258,7 +267,11 @@ import SwiftUI
     static func transcribe(_ url: URL) async throws -> String {
         if Config.speechEngine == .parakeet { return try await Parakeet.shared.transcribe(url) }
         guard #available(macOS 26, *) else { throw FridayError("Apple dictation needs macOS 26.") }
-        var locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+        var locale: Locale?
+        if Config.voiceLanguage != "auto" {
+            locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: Config.voiceLanguage))
+        }
+        if locale == nil { locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) }
         if locale == nil { locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) }
         guard let locale else {
             throw FridayError("No local speech model for this language.")

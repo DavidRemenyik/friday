@@ -27,22 +27,7 @@ public enum AgentPhase: String, CaseIterable, Sendable {
 }
 
 public enum DropAction: String, CaseIterable, Sendable {
-    case talk, chat, dashboard, today
-}
-
-public struct TodoItem: Identifiable, Equatable, Sendable {
-    public let id: String
-    public var text: String
-    /// Where it came from, e.g. "Mail: Sara Berg" or "Conversation".
-    public var source: String
-    public var done: Bool
-
-    public init(id: String, text: String, source: String, done: Bool = false) {
-        self.id = id
-        self.text = text
-        self.source = source
-        self.done = done
-    }
+    case talk, chat, dashboard
 }
 
 public struct ChatLine: Identifiable, Equatable, Sendable {
@@ -54,23 +39,6 @@ public struct ChatLine: Identifiable, Equatable, Sendable {
         self.id = id
         self.fromUser = fromUser
         self.text = text
-    }
-}
-
-public struct OnboardingItem: Identifiable, Equatable, Sendable {
-    public let id: String
-    public var title: String
-    public var detail: String
-    public var done: Bool
-    /// Button label, or nil when the row needs no button.
-    public var actionTitle: String?
-
-    public init(id: String, title: String, detail: String, done: Bool = false, actionTitle: String? = nil) {
-        self.id = id
-        self.title = title
-        self.detail = detail
-        self.done = done
-        self.actionTitle = actionTitle
     }
 }
 
@@ -165,6 +133,19 @@ public struct IslandPromptItem: Identifiable, Codable, Equatable, Sendable {
         kind == .agentQuestion || kind == .fridayQuestion
     }
 
+    public var isAgentPrompt: Bool {
+        kind == .agentQuestion || kind == .agentFinished
+    }
+
+    public var isFridayQuestion: Bool {
+        kind == .fridayQuestion
+    }
+
+    public var agentKey: String {
+        let trimmed = sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
     public var allowsAskFridayToggle: Bool {
         kind == .agentQuestion || kind == .agentFinished
     }
@@ -193,6 +174,44 @@ public struct PromptSubmission: Equatable, Sendable {
     }
 }
 
+public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var step: String
+    public var stepIndex: Int
+    public var totalSteps: Int
+    public var progress: Double?
+    public var startedAt: Date
+
+    public init(
+        id: String,
+        name: String,
+        step: String = "Working…",
+        stepIndex: Int = 0,
+        totalSteps: Int = 0,
+        progress: Double? = nil,
+        startedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.step = step
+        self.stepIndex = stepIndex
+        self.totalSteps = totalSteps
+        self.progress = progress
+        self.startedAt = startedAt
+    }
+
+    public var agentKey: String {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? name : trimmed
+    }
+
+    public var clampedProgress: Double? {
+        guard let progress else { return nil }
+        return min(1, max(0, progress))
+    }
+}
+
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -209,26 +228,44 @@ public final class AppState: ObservableObject {
     @Published public var errorText: String = ""
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false
-    /// First-run checklist; the island shows it while non-empty.
-    @Published public var onboarding: [OnboardingItem] = []
-    /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
-    public var showsOnboarding: Bool { (!onboarding.isEmpty || onboardingCheer) && phase == .idle }
-    /// The lesson shown in the lesson window once setup is done: tap, twice, dictate, hold, wake, stop, appearance.
-    @Published public var onboardingLesson: String?
-    /// The writing lessons are practised in the lesson window's message field.
-    public var lessonNeedsField: Bool { ["tap", "twice", "dictate"].contains(onboardingLesson ?? "") }
-    /// Counts gestures that do not belong to the current lesson, so the lesson can shake its instruction.
-    @Published public var lessonMisses = 0
-    @Published public var leftOptionDown = false
-    @Published public var rightOptionDown = false
     public var wakePhrase = "Hey Friday"
-    /// Brief happy eyes after the last gesture.
-    @Published public var onboardingCheer = false
-    @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
     /// Interactive agent notifications/questions and Friday ask_question cards shown by the eyes.
     @Published public var prompts: [IslandPromptItem] = []
+    @Published public var localAgentPrompts: [IslandPromptItem] = []
+    @Published public var runningAgents: [RunningAgentJob] = []
+
+    public var allPrompts: [IslandPromptItem] {
+        (prompts + localAgentPrompts).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    public var dockedAgentPrompts: [IslandPromptItem] {
+        allPrompts.filter(\.isAgentPrompt)
+    }
+
+    public var waitingAgentPrompts: [IslandPromptItem] {
+        dockedAgentPrompts.filter(\.isQuestion)
+    }
+
+    public var finishedAgentPrompts: [IslandPromptItem] {
+        dockedAgentPrompts.filter { $0.kind == .agentFinished }
+    }
+
+    public var activeRunningAgents: [RunningAgentJob] {
+        let dockedKeys = Set(dockedAgentPrompts.map(\.agentKey))
+        return runningAgents
+            .filter { !dockedKeys.contains($0.agentKey) }
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public var hasAnyAgents: Bool {
+        !activeRunningAgents.isEmpty || !dockedAgentPrompts.isEmpty
+    }
+
+    public var fridayPrompts: [IslandPromptItem] {
+        allPrompts.filter(\.isFridayQuestion)
+    }
     /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
     @Published public var fullScreenVideo = false
 
@@ -253,15 +290,63 @@ public final class AppState: ObservableObject {
     public var sendChat: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}
     public var openChatWindow: () -> Void = {}
-    /// Called with an OnboardingItem id when its button is pressed.
-    public var onboardingAction: (String) -> Void = { _ in }
-    /// Called with a TodoItem id when it is ticked or unticked.
-    public var toggleTodo: (String) -> Void = { _ in }
-    public var addTodo: (String) -> Void = { _ in }
-    public var editTodo: (String, String) -> Void = { _, _ in }
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }
+
+    public func upsertLocalAgentPrompt(_ item: IslandPromptItem) {
+        removeRunningAgent(id: item.agentKey)
+        if let idx = localAgentPrompts.firstIndex(where: { $0.id == item.id }) {
+            localAgentPrompts[idx] = item
+        } else {
+            localAgentPrompts.append(item)
+        }
+    }
+
+    public func removeLocalAgentPrompt(id: String) {
+        localAgentPrompts.removeAll { $0.id == id }
+    }
+
+    public func upsertRunningAgent(_ job: RunningAgentJob) {
+        if let idx = runningAgents.firstIndex(where: { $0.id == job.id }) {
+            runningAgents[idx] = job
+        } else {
+            runningAgents.append(job)
+        }
+    }
+
+    public func removeRunningAgent(id: String) {
+        runningAgents.removeAll { $0.id == id || $0.agentKey == id }
+    }
+
+    public func handlePromptSubmission(_ submission: PromptSubmission) {
+        if let idx = localAgentPrompts.firstIndex(where: { $0.id == submission.itemID }) {
+            let item = localAgentPrompts.remove(at: idx)
+            let trimmed = submission.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if submission.mode == .askFriday {
+                let promptText = trimmed.isEmpty
+                    ? "About \(item.sourceLabel): \(item.summary)"
+                    : "About \(item.sourceLabel): \(item.summary)\n\n\(trimmed)"
+                sendChat(promptText)
+            } else if !trimmed.isEmpty {
+                sendChat(trimmed)
+            }
+            return
+        }
+        submitPrompt(submission)
+    }
+
+    public func handlePromptDismissal(_ id: String) {
+        if localAgentPrompts.contains(where: { $0.id == id }) {
+            localAgentPrompts.removeAll { $0.id == id }
+            return
+        }
+        dismissPrompt(id)
+    }
+
+    public func launchAgentEyes(id: String, name: String = "") {
+        AgentEyesController.shared.sendOff(id: id, name: name)
+    }
 
     public init() {}
 }

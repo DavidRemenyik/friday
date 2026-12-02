@@ -4,7 +4,7 @@ import type { Mail } from "./email";
 import { gateway } from "./index";
 import { MemoryDevices } from "./push";
 import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
-import { MemoryInvites, MemoryQuota } from "./quota";
+import { MemoryInvites, MemoryQuota, planBudgets } from "./quota";
 
 const projectId = "friday-local";
 const issuer = `https://securetoken.google.com/${projectId}`;
@@ -100,7 +100,10 @@ const config = {
   ),
 };
 const invites = new MemoryInvites();
-for (const name of ["alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user"]) invites.approvals.add(`${name}@example.com`);
+for (const name of [
+  "alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user",
+  "plan-user", "free-budget-user", "pro-budget-user", "live-pro-user", "discovery-user", "other-discovery-user",
+]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
 const mail = {
   link: async (email: string, continueUrl: string) =>
@@ -481,4 +484,158 @@ test("push registration validates tokens and auth, delivers via APNs, prunes 410
   const unconfigured = await post(unkeyed.url, "/v1/push/send", token, { title: "Local", body: "No APNs" });
   expect(unconfigured.status).toBe(200);
   expect(await unconfigured.json()).toEqual({ sent: 0, failed: 0, removed: 0, configured: false });
+});
+
+test("plans default to free, refuse self-upgrades with 409 coming_soon while recording interest, and reject unauthenticated callers", async () => {
+  const getPlan = (token?: string) => fetch(new URL("/v1/plan", keyed.url), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  expect((await getPlan()).status).toBe(401);
+  expect((await post(keyed.url, "/v1/plan", undefined, { plan: "free" })).status).toBe(401);
+  expect((await post(keyed.url, "/v1/admin/plan", undefined, { uid: "plan-user", plan: "pro" })).status).toBe(401);
+  expect((await getPlan(await sign("stranger"))).status).toBe(403);
+  expect((await post(keyed.url, "/v1/plan", await sign("stranger"), { plan: "free" })).status).toBe(403);
+  expect((await getPlan(await sign("plan-user", projectId, 3600, true, false))).status).toBe(403);
+
+  const token = await sign("plan-user");
+  const initial = await getPlan(token);
+  expect(initial.status).toBe(200);
+  expect(await initial.json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false });
+
+  for (const bad of [{}, { plan: "enterprise" }, { plan: 42 }]) {
+    expect((await post(keyed.url, "/v1/plan", token, bad)).status).toBe(400);
+  }
+
+  for (const paid of ["mini", "pro", "max"] as const) {
+    const reply = await post(keyed.url, "/v1/plan", token, { plan: paid, uid: "alice", budget: 999_999 });
+    expect(reply.status).toBe(409);
+    expect(await reply.json()).toEqual({ status: "coming_soon", plan: paid });
+    expect(await quota.account("plan-user")).toMatchObject({ plan: "free", planInterest: paid });
+    expect(await (await getPlan(token)).json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false });
+  }
+  expect((await quota.account("alice")).planInterest).toBeUndefined();
+
+  const freeSet = await post(keyed.url, "/v1/plan", token, { plan: "free" });
+  expect(freeSet.status).toBe(200);
+  expect(await freeSet.json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false });
+  expect((await quota.account("plan-user")).plan).toBe("free");
+
+  const table = planBudgets(3_000_000);
+  expect(table.free).toBe(3_000_000);
+  expect(table.mini).toBeGreaterThan(table.free);
+  expect(table.pro).toBe(table.mini * 2.5);
+  expect(table.max).toBe(table.pro * 5);
+  expect(planBudgets(3_000_000, { pro: 20_000_000 }).pro).toBe(20_000_000);
+});
+
+test("admin grant sets paid plans and per-plan daily budgets are enforced without allowing quota bypass", async () => {
+  const freeToken = await sign("free-budget-user");
+  const proToken = await sign("pro-budget-user");
+  const ownerToken = await sign("owner");
+  const getPlan = (token: string) => fetch(new URL("/v1/plan", keyed.url), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  expect((await post(keyed.url, "/v1/admin/plan", proToken, { uid: "pro-budget-user", plan: "pro" })).status).toBe(403);
+  expect((await quota.account("pro-budget-user")).plan).toBe("free");
+
+  for (const bad of [{}, { uid: "", plan: "pro" }, { uid: "has space", plan: "pro" }, { uid: "pro-budget-user", plan: "ultra" }]) {
+    expect((await post(keyed.url, "/v1/admin/plan", ownerToken, bad)).status).toBe(400);
+  }
+
+  const granted = await post(keyed.url, "/v1/admin/plan", ownerToken, { uid: "pro-budget-user", plan: "pro" });
+  expect(granted.status).toBe(200);
+  expect(await granted.json()).toEqual({ uid: "pro-budget-user", plan: "pro", budget: 5000 });
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 0, purchasable: false });
+
+  const prompt = { model: "gemini-3.8-flash", body: { contents: ["test prompt"] } };
+  expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(200);
+  expect((await post(keyed.url, generate, proToken, prompt)).status).toBe(200);
+  expect(await quota.spent("free-budget-user")).toBe(1125);
+  expect(await quota.spent("pro-budget-user")).toBe(1125);
+
+  expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(429);
+  expect((await post(keyed.url, generate, proToken, prompt)).status).toBe(200);
+  expect(await quota.spent("pro-budget-user")).toBe(2250);
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 2250, purchasable: false });
+
+  expect((await post(keyed.url, "/v1/plan", freeToken, { plan: "free" })).status).toBe(200);
+  expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(429);
+
+  expect((await post(keyed.url, "/v1/plan", proToken, { plan: "free" })).status).toBe(200);
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "free", budget: 1000, used: 2250, purchasable: false });
+  expect((await post(keyed.url, generate, proToken, prompt)).status).toBe(429);
+
+  expect((await post(keyed.url, "/v1/admin/plan", ownerToken, { uid: "live-pro-user", plan: "pro" })).status).toBe(200);
+  const livePro = await sign("live-pro-user");
+  const url = new URL(live, keyed.url);
+  url.protocol = "ws:";
+  const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
+  const socket = new BunWebSocket(url.href, { headers: { Authorization: `Bearer ${livePro}` } });
+  let turns = 0;
+  await new Promise<void>((resolve, reject) => {
+    socket.onclose = (event) => {
+      if (turns < 2) reject(new Error(`closed early with ${event.code}: ${event.reason}`));
+    };
+    socket.onmessage = (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.setupComplete) socket.send(JSON.stringify({ realtimeInput: { text: "hi" } }));
+      if (message.usageMetadata) {
+        turns++;
+        if (turns === 1) socket.send(JSON.stringify({ realtimeInput: { text: "second turn" } }));
+        else resolve();
+      }
+    };
+    socket.onopen = () => socket.send(JSON.stringify({ setup: { model: "models/other" } }));
+  });
+  socket.close();
+  expect(turns).toBe(2);
+  expect(await quota.spent("live-pro-user")).toBe(3180);
+  expect((await liveRequest(keyed.url, livePro)).status).toBe(426);
+});
+
+test("discovery attribution validates channels and detail cap, enforces first-write-wins, and rejects unauthenticated callers", async () => {
+  const path = "/v1/account/discovery";
+  expect((await post(keyed.url, path, undefined, { channel: "youtube" })).status).toBe(401);
+  expect((await post(keyed.url, path, await sign("stranger"), { channel: "youtube" })).status).toBe(403);
+
+  const token = await sign("discovery-user");
+  for (const bad of [
+    {},
+    { channel: "" },
+    { channel: "facebook" },
+    { channel: "YouTube" },
+    { channel: 123 },
+    { channel: "other", detail: 42 },
+    { channel: "other", detail: "x".repeat(201) },
+  ]) {
+    expect((await post(keyed.url, path, token, bad)).status).toBe(400);
+  }
+  expect((await quota.account("discovery-user")).discovery).toBeUndefined();
+
+  const detail = "  saw the onboarding demo  ";
+  const first = await post(keyed.url, path, token, { channel: "youtube", detail, uid: "other-discovery-user", plan: "max" });
+  expect(first.status).toBe(200);
+  expect(await first.json()).toEqual({ ok: true, stored: true });
+  expect((await quota.account("discovery-user")).discovery).toMatchObject({ channel: "youtube", detail: "saw the onboarding demo" });
+  expect((await quota.account("discovery-user")).plan).toBe("free");
+  expect((await quota.account("other-discovery-user")).discovery).toBeUndefined();
+
+  const second = await post(keyed.url, path, token, { channel: "friend", detail: "overwrite attempt" });
+  expect(second.status).toBe(200);
+  expect(await second.json()).toEqual({ ok: true, stored: false });
+  expect((await quota.account("discovery-user")).discovery).toMatchObject({ channel: "youtube", detail: "saw the onboarding demo" });
+
+  const channels = [
+    "instagramAd", "instagram", "youtubeAd", "youtube", "tiktok",
+    "xAd", "x", "linkedin", "reddit", "chatgpt", "claude", "google", "friend", "other",
+  ];
+  for (const channel of channels) {
+    const uid = `chan-${channel}`;
+    invites.approvals.add(`${uid.toLowerCase()}@example.com`);
+    const reply = await post(keyed.url, path, await sign(uid), { channel, detail: "a".repeat(200) });
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toEqual({ ok: true, stored: true });
+    expect((await quota.account(uid)).discovery).toMatchObject({ channel, detail: "a".repeat(200) });
+  }
 });

@@ -16,6 +16,10 @@ final class Account: ObservableObject {
         let joined: Bool
         var id: String { email }
     }
+
+    enum PlanResult: Equatable, Sendable {
+        case set, comingSoon, failed
+    }
     var isSignedIn: Bool { refreshToken != nil || Self.testIdentity != nil }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
@@ -96,6 +100,43 @@ final class Account: ObservableObject {
         applyInvites(try await request("invites/send", body: encodeJSON(["email": address]), timeout: 30))
     }
 
+    func choosePlan(_ key: String) async -> PlanResult {
+        guard isSignedIn else { return .failed }
+        do {
+            _ = try await request("plan", body: encodeJSON(["plan": key]), timeout: 20)
+            return .set
+        } catch let error as FridayError where error.status == 409 {
+            return .comingSoon
+        } catch {
+            Log.write("account: plan update failed: \(error.localizedDescription)")
+            return .failed
+        }
+    }
+
+    func currentPlan() async -> String? {
+        guard isSignedIn else { return nil }
+        do {
+            let data = try await request("plan", method: "GET", timeout: 20)
+            return decodeJSON(data)?["plan"] as? String
+        } catch {
+            Log.write("account: plan check failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func reportDiscovery(channel: String, detail: String?) async {
+        guard isSignedIn else { return }
+        var payload: JSON = ["channel": channel]
+        if let trimmed = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            payload["detail"] = String(trimmed.prefix(200))
+        }
+        do {
+            _ = try await request("account/discovery", body: encodeJSON(payload), timeout: 20)
+        } catch {
+            Log.write("account: discovery report failed: \(error.localizedDescription)")
+        }
+    }
+
     private func applyInvites(_ data: Data) {
         guard let reply = decodeJSON(data) else { return }
         invitesLeft = reply["left"] as? Int
@@ -162,8 +203,8 @@ final class Account: ObservableObject {
         return try await task.value
     }
 
-    func request(_ path: String, body: Data? = nil, timeout: Double = 120) async throws -> Data {
-        try await send(gatewayRequest(path, body, timeout))
+    func request(_ path: String, method: String = "POST", body: Data? = nil, timeout: Double = 120) async throws -> Data {
+        try await send(gatewayRequest(path, body, timeout, method: method))
     }
 
     func contextRequest(_ path: String, method: String = "GET", body: Data? = nil, signed: Bool = true,
@@ -213,11 +254,11 @@ final class Account: ObservableObject {
         }
     }
 
-    private func gatewayRequest(_ path: String, _ body: Data?, _ timeout: Double) async throws -> URLRequest {
+    private func gatewayRequest(_ path: String, _ body: Data?, _ timeout: Double, method: String = "POST") async throws -> URLRequest {
         guard let gateway = Config.gatewayURL else { throw FridayError("Friday gateway is not configured") }
         let token = try await idToken()
         try Task.checkCancellation()
-        return try makeRequest(gateway, path, token, "POST", body, timeout)
+        return try makeRequest(gateway, path, token, method, body, timeout)
     }
 
     private func makeRequest(_ base: URL, _ path: String, _ token: String?, _ method: String, _ body: Data?,

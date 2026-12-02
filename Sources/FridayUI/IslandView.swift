@@ -21,7 +21,6 @@ private extension DropAction {
         case .talk: return "Talk"
         case .chat: return "Chat"
         case .dashboard: return "Dashboard"
-        case .today: return "Today"
         }
     }
 }
@@ -51,11 +50,16 @@ struct IslandRootView: View {
     let onNudgeClick: () -> Void
     let onHoverActionChanged: (DropAction?) -> Void
     let onCloseCompose: () -> Void
+    let onCloseAgentHome: () -> Void
+    let onAgentHomeQuickAction: (DropAction) -> Void
+    let onOpenAgentPrompt: (String) -> Void
+    let onOpenFridayPrompt: (String) -> Void
     let onPromptFocus: () -> Void
     let onPromptSelectIndex: (Int) -> Void
     let onPromptStepBack: () -> Void
     let onPromptStepNext: () -> Void
     let onPromptSubmit: () -> Void
+    let onPromptDismiss: (String) -> Void
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -84,18 +88,16 @@ struct IslandRootView: View {
     }
 
     private var activePromptIndex: Int {
-        guard !state.prompts.isEmpty else { return 0 }
-        return min(max(0, model.selectedPromptIndex), state.prompts.count - 1)
+        model.activePromptIndex(in: state)
     }
 
-    private var activePrompt: IslandPromptItem? {
-        guard !state.prompts.isEmpty else { return nil }
-        return state.prompts[activePromptIndex]
+    private var activeFridayPrompt: IslandPromptItem? {
+        state.fridayPrompts.first
     }
 
     private var activeComposePrompt: IslandPromptItem? {
         guard model.composeShowsPrompt else { return nil }
-        return activePrompt
+        return model.activePrompt(in: state)
     }
 
     private var trimmedError: String {
@@ -118,8 +120,8 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying || model.noticeGlanceStage != .none,
-            cheer: state.onboardingCheer || model.throwCheer
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isAgentHome || model.isFlying || model.noticeGlanceStage != .none,
+            cheer: model.throwCheer
         )
     }
 
@@ -157,7 +159,7 @@ struct IslandRootView: View {
         if state.phase != .idle {
             return palette.accent(for: state.phase, micClosed: state.micClosed)
         }
-        if let prompt = activePrompt {
+        if let prompt = activeFridayPrompt {
             return PromptVisualTokens.dotColor(for: prompt, palette: palette)
         }
         if hasNudge {
@@ -183,15 +185,16 @@ struct IslandRootView: View {
     }
 
     private var showsBubbleStack: Bool {
+        if model.isAgentHome { return false }
         if model.isComposing || model.bubblesExiting {
             return activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
         }
-        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isOrb
+        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !model.isOrb
     }
 
     private var activeMorphAnimation: Animation {
         if reduceMotion { return IslandTheme.Motion.reducedMotion }
-        if model.isComposing { return IslandTheme.Motion.composeOpenSpring }
+        if model.isComposing || model.isAgentHome { return IslandTheme.Motion.composeOpenSpring }
         if model.lastTransitionWasClose && !model.isHovered { return IslandTheme.Motion.composeCloseSpring }
         return IslandTheme.Motion.hoverSpring
     }
@@ -206,6 +209,9 @@ struct IslandRootView: View {
         if model.placement.edge == .bottom {
             return .bottom
         }
+        if model.canvasMode == .agentHome {
+            return model.placement.edge == .right ? .topTrailing : .topLeading
+        }
         let anchorBottom = model.canvasMode == .compose || model.canvasMode == .nudge
             ? layout.stackUp
             : layout.hoverGrowsUp
@@ -216,6 +222,9 @@ struct IslandRootView: View {
     }
 
     private var dropEdgePadding: EdgeInsets {
+        if layout.isVerticalEdge && model.canvasMode == .agentHome {
+            return EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0)
+        }
         if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge) {
             let pad: CGFloat = model.canvasMode == .hover ? 12 : (model.canvasMode == .compose ? 6 : 4)
             let anchorBottom = model.canvasMode == .hover ? layout.hoverGrowsUp : layout.stackUp
@@ -227,7 +236,7 @@ struct IslandRootView: View {
     }
 
     private var dropContentAlignment: Alignment {
-        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing && !state.showsOnboarding {
+        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing && !model.isAgentHome {
             return .bottom
         }
         return .top
@@ -235,11 +244,15 @@ struct IslandRootView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.isComposing {
+            if model.isComposing || model.isAgentHome {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        onCloseCompose()
+                        if model.isAgentHome {
+                            onCloseAgentHome()
+                        } else {
+                            onCloseCompose()
+                        }
                     }
             }
 
@@ -327,10 +340,10 @@ struct IslandRootView: View {
         .clipShape(clipShape)
         .scaleEffect(x: scale.width, y: scale.height)
         .shadow(
-            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : (model.isComposing ? 0.42 : 0.28)),
-            radius: model.isOrb ? 7 : (model.isComposing ? 12 : 6),
+            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : ((model.isComposing || model.isAgentHome) ? 0.42 : 0.28)),
+            radius: model.isOrb ? 7 : ((model.isComposing || model.isAgentHome) ? 12 : 6),
             x: 0,
-            y: model.isOrb ? 3 : (model.isComposing ? 4 : 2)
+            y: model.isOrb ? 3 : ((model.isComposing || model.isAgentHome) ? 4 : 2)
         )
         .frame(width: layout.dropWidth, height: layout.dropHeight, alignment: dropContentAlignment)
     }
@@ -367,7 +380,7 @@ struct IslandRootView: View {
             ZStack {
                 shape.fill(IslandTheme.Colors.surface)
 
-                if accentColor != .clear && !model.isComposing {
+                if accentColor != .clear && !model.isComposing && !model.isAgentHome {
                     shape.fill(
                         RadialGradient(
                             colors: [accentColor.opacity(state.phase == .error ? 0.16 : 0.10), Color.clear],
@@ -378,7 +391,7 @@ struct IslandRootView: View {
                     )
                 }
 
-                if model.isComposing || layout.isHardwareNotch || state.showsOnboarding {
+                if model.isComposing || model.isAgentHome || layout.isHardwareNotch {
                     contour.stroke(
                         LinearGradient(
                             stops: [
@@ -404,8 +417,8 @@ struct IslandRootView: View {
     private var contentLayer: some View {
         if model.isOrb {
             draggingDropContent
-        } else if state.showsOnboarding {
-            onboardingContent
+        } else if model.isAgentHome {
+            agentHomeContent
         } else if model.isComposing {
             composeContent
         } else if model.isHovered {
@@ -415,6 +428,28 @@ struct IslandRootView: View {
         } else {
             dockedCompactContent
         }
+    }
+
+    private var agentHomeContent: some View {
+        AgentHomeView(
+            state: state,
+            model: model,
+            layout: layout,
+            faceInputs: faceInputs,
+            reduceMotion: reduceMotion,
+            onClose: onCloseAgentHome,
+            onQuickAction: onAgentHomeQuickAction,
+            onOpenAgentPrompt: onOpenAgentPrompt,
+            onOpenFridayPrompt: onOpenFridayPrompt,
+            onDismissPrompt: onPromptDismiss,
+            onMeasuredHeight: { height in
+                let clamped = max(IslandTheme.Size.agentHomeMinBodyHeight, min(layout.agentHomeMaxBodyHeight, ceil(height)))
+                if abs(model.measuredAgentHomeHeight - clamped) > 1 {
+                    model.measuredAgentHomeHeight = clamped
+                    onLayoutNeeded()
+                }
+            }
+        )
     }
 
     private var draggingDropContent: some View {
@@ -522,7 +557,7 @@ struct IslandRootView: View {
             DropBubbleStackView(
                 items: rows,
                 prompt: promptForStack,
-                promptCount: state.prompts.count,
+                promptCount: state.allPrompts.count,
                 promptIndex: activePromptIndex,
                 model: model,
                 isReplying: (isNudgeOnly || promptForStack != nil) ? false : (state.chatReplying && !state.chatStreaming),
@@ -545,7 +580,7 @@ struct IslandRootView: View {
                 },
                 onSelectPromptIndex: onPromptSelectIndex,
                 onDismissPrompt: { id in
-                    state.dismissPrompt(id)
+                    onPromptDismiss(id)
                 },
                 onPromptFocus: onPromptFocus,
                 onMeasuredHeight: { height in
@@ -892,7 +927,7 @@ struct IslandRootView: View {
                             }
                         }
                         .overlay(alignment: .topTrailing) {
-                            if state.phase == .idle, let prompt = activePrompt {
+                            if state.phase == .idle, let prompt = activeFridayPrompt {
                                 NudgeDotView(
                                     reduceMotion: reduceMotion,
                                     size: 6.5,
@@ -927,7 +962,7 @@ struct IslandRootView: View {
     private var trailingWing: some View {
         switch state.phase {
         case .idle:
-            if let prompt = activePrompt {
+            if let prompt = activeFridayPrompt {
                 NudgeDotView(
                     reduceMotion: reduceMotion,
                     palette: palette,
@@ -950,131 +985,5 @@ struct IslandRootView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(palette.accentErrorLight)
         }
-    }
-
-    private var onboardingContent: some View {
-        let sidePad = layout.isVerticalEdge ? 0 : layout.earRadius
-        let topPad = layout.isHardwareNotch ? notchHeight : (layout.isVerticalEdge ? layout.earRadius : 0)
-        let botPad = layout.isVerticalEdge ? layout.earRadius : 0
-
-        return VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
-            if topPad > 0 {
-                Color.clear.frame(height: topPad)
-            }
-
-            if state.onboardingCheer {
-                face()
-                    .frame(width: 96, height: 72)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
-            } else {
-            HStack {
-                HStack(spacing: 6) {
-                    face()
-                        .frame(width: 24, height: 20)
-                    Text("Set up")
-                        .font(IslandTheme.Typography.panelTitle)
-                        .foregroundStyle(palette.textPrimary)
-                }
-
-                Spacer()
-
-                Button("Skip") { state.onboardingAction("skip-onboarding") }
-                    .buttonStyle(.plain)
-                    .font(IslandTheme.Typography.actionButton)
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-            .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
-
-            VStack(spacing: 6) {
-                ForEach(state.onboarding) { item in
-                    onboardingRow(item)
-                        .contentShape(Rectangle())
-                        .onTapGesture { state.onboardingAction(item.id) }
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                }
-            }
-            .animation(.spring(duration: 0.35, bounce: 0.15), value: state.onboarding.map(\.id))
-            .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-            }
-
-            Spacer().frame(height: botPad + IslandTheme.Spacing.sm)
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: HeightPreferenceKey.self, value: geo.size.height)
-            }
-        )
-        .onPreferenceChange(HeightPreferenceKey.self) { height in
-            if height > 20 && abs(model.measuredOnboardingHeight - height) > 1 {
-                model.measuredOnboardingHeight = ceil(height)
-                onLayoutNeeded()
-            }
-        }
-    }
-
-    private func onboardingRow(_ item: OnboardingItem) -> some View {
-        HStack(alignment: .center, spacing: IslandTheme.Spacing.sm) {
-            ZStack {
-                if item.done {
-                    Circle()
-                        .fill(palette.accentSuccess)
-                        .frame(width: 18, height: 18)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(Color.black)
-                } else {
-                    Circle()
-                        .strokeBorder(palette.rimNeutral, lineWidth: 1.5)
-                        .frame(width: 18, height: 18)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(item.title)
-                    .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(item.done ? palette.textSecondary : palette.textPrimary)
-                    .lineLimit(1)
-
-                if !item.detail.isEmpty {
-                    Text(item.detail)
-                        .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(palette.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let actionTitle = item.actionTitle, !actionTitle.isEmpty {
-                Button {
-                    state.onboardingAction(item.id)
-                } label: {
-                    Text(actionTitle)
-                        .font(IslandTheme.Typography.actionButton)
-                        .foregroundStyle(item.done ? palette.textSecondary : palette.primaryButtonText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(item.done ? palette.surfaceButton : palette.textPrimary)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(item.done ? palette.surfaceRowDone : palette.surfaceRow)
-                .overlay(
-                    RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                        .strokeBorder(
-                            item.done ? palette.accentSuccess.opacity(0.24) : palette.rimSubtle,
-                            lineWidth: 0.75
-                        )
-                )
-        )
     }
 }
