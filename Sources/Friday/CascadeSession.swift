@@ -25,6 +25,7 @@ final class CascadeSession: VoiceSession {
         "description": "Hand this turn to a stronger, slower model. Use it when the answer needs careful reasoning, a long or precise explanation, exact reading of dense text on the screen, or a plan with several steps. Say one short line first, such as \"Let me think about that.\", then call it. Answer everyday questions and do simple actions yourself.",
     ]
     private static let handed = "\n\nThis turn was handed to you as the stronger model. Answer it now yourself; think_harder is not available to you."
+    private static let driving = "\n\nYou are driving their screen now. Before each group of actions write one short say() line telling them what you are doing; the first one also asks them to keep their hands off the mouse. Then call the computer actions. When you are done or stopped, call finish."
     private(set) var escalations = 0
     private static var mouthDownUntil = Date.distantPast
 
@@ -255,6 +256,11 @@ final class CascadeSession: VoiceSession {
                 }
                 contents.append(reply)
                 guard !calls.isEmpty else { break }
+                if calls.contains(where: { ($0["name"] as? String) == "start_takeover" }) {
+                    if try await drive(calls, gen: gen) { model = Config.workerModel }
+                    guard gen == generation else { return }
+                    continue
+                }
                 if let wanted = calls.first(where: { ($0["name"] as? String) == "draw" }) {
                     let lines = await draw(((wanted["args"] as? JSON)?["request"] as? String) ?? "", gen: gen)
                     guard gen == generation else { return }
@@ -307,16 +313,80 @@ final class CascadeSession: VoiceSession {
         }
     }
 
-    private func respond(gen: Int, model: String) async throws -> JSON {
+    private func drive(_ calls: [JSON], gen: Int) async throws -> Bool {
+        let answer = { (call: JSON, status: String, message: String) -> JSON in
+            var response: JSON = ["name": call["name"] ?? "", "response": ["status": status, "message": message] as JSON]
+            if let given = call["id"] { response["id"] = given }
+            return ["functionResponse": response]
+        }
+        let agreed = TakeOver.shared.consent(spokenYes: true)
+        let begun = agreed.goal == nil ? (shot: Data?.none, error: agreed.error) : await TakeOver.shared.begin(agreed.goal ?? "")
+        guard let goal = agreed.goal, let shot = begun.shot else {
+            contents.append(["role": "user", "parts": calls.map { answer($0, "error", ($0["name"] as? String) == "start_takeover" ? begun.error : "Not run.") }])
+            return false
+        }
+        contents.append(["role": "user", "parts": calls.map {
+            ($0["name"] as? String) == "start_takeover" ? answer($0, "ok", "You are driving their screen now, toward: \(goal)") : answer($0, "error", "Not run: driving started.")
+        } + [CascadeSession.image(shot)]])
+        var ending = "", summary = "", reached = false
+        do {
+            steps: for _ in 0..<TakeOver.maxSteps {
+                if let overdue = TakeOver.shared.overdue { ending = overdue; break }
+                let reply = try await respond(gen: gen, model: Config.workerModel, driving: true)
+                guard gen == generation else { throw CancellationError() }
+                if let overdue = TakeOver.shared.overdue { ending = overdue; break }
+                let asked = ((reply["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
+                guard !asked.isEmpty else {
+                    summary = Vertex.text(of: reply)
+                    reached = true
+                    break
+                }
+                contents.append(reply)
+                var results: [JSON] = []
+                for call in asked {
+                    if !ending.isEmpty || !summary.isEmpty {
+                        results.append(answer(call, "error", "Not run: driving ended."))
+                    } else if (call["name"] as? String) == "finish" {
+                        let arguments = (call["args"] as? JSON) ?? [:]
+                        summary = (arguments["summary"] as? String) ?? "Done."
+                        reached = (arguments["reached"] as? Bool) ?? false
+                        results.append(answer(call, "ok", "Driving ended."))
+                    } else {
+                        let done = await TakeOver.shared.step(call)
+                        guard gen == generation else { throw CancellationError() }
+                        if let stop = done.ending {
+                            ending = stop
+                            results.append(answer(call, "error", "Not done: \(stop)."))
+                        } else if let part = done.part {
+                            results.append(part)
+                        }
+                    }
+                }
+                contents.append(["role": "user", "parts": results])
+                TakeOver.forgetOldPictures(&contents)
+                if !ending.isEmpty || !summary.isEmpty { break steps }
+            }
+        } catch {
+            _ = TakeOver.shared.end(TakeOver.shared.overdue ?? "you started talking", summary: "", reached: false)
+            throw error
+        }
+        let result = TakeOver.shared.end(ending, summary: summary, reached: reached)
+        let note = [(result["note"] as? String) ?? "", summary.isEmpty ? "" : "What happened: \(summary)"].filter { !$0.isEmpty }.joined(separator: " ")
+        contents.append(["role": "user", "parts": [["text": "[App] \(note)"]]])
+        return true
+    }
+
+    private func respond(gen: Int, model: String, driving: Bool = false) async throws -> JSON {
         let (lines, feed) = AsyncStream<Line>.makeStream()
         let speaker = speak(lines, gen: gen)
         var body: JSON = [
-            "systemInstruction": ["parts": [["text": instruction + (model == Config.brainModel ? "" : CascadeSession.handed)]]],
+            "systemInstruction": ["parts": [["text": instruction + (driving ? "\n\n" + TakeOver.instruction + CascadeSession.driving : model == Config.brainModel ? "" : CascadeSession.handed)]]],
             "contents": contents,
             "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
         ]
         let tools = model == Config.workerModel ? declarations : declarations + [CascadeSession.thinkHarder]
         if !tools.isEmpty { body["tools"] = [["functionDeclarations": tools]] }
+        if driving { body["tools"] = TakeOver.tools }
         var program = SpokenProgram()
         let spokenBefore = sentences
         let asked = Date(), askedMs = CascadeSession.ms(since: speechEndedAt)
@@ -777,5 +847,45 @@ extension CascadeSession {
         let local = await ask(pcm)
         print("cascade, speech services down: heard=\(local.heard) | said=\(local.said) | audio=\(local.audio) bytes | failure=\(local.failure)")
         return local.failure.isEmpty && local.heard.lowercased().contains("capital") && !local.said.isEmpty && local.audio > 24000
+    }
+
+    static func driveSelftest() async -> Bool {
+        guard Provider.shared.canUseComputerUse else {
+            print("cascade-drive: needs a signed-in home or GEMINI_API_KEY")
+            return false
+        }
+        let practice = PracticeDesk()
+        TakeOver.shared.desk = TakeOver.Desk(capture: { width, _ in practice.capture(maxWidth: width) }, act: { name, arguments in practice.act(name, arguments) }, settle: {}, real: false)
+        defer { TakeOver.shared.desk = TakeOver.Desk() }
+        _ = TakeOver.shared.offer("A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step.")
+        TakeOver.shared.answered(true)
+        let starter = Tools.declarations(live: true).filter { ($0["name"] as? String) == "start_takeover" }
+        let session = CascadeSession(instruction: "You are Friday, a voice assistant. The user has just agreed that you do the job on their screen: call start_takeover now.", declarations: starter, sees: false)
+        var said = "", sound = 0, failure = ""
+        let (done, signal) = AsyncStream<Void>.makeStream()
+        session.onEvent = { event in
+            switch event {
+            case .outputText(let text): said += text
+            case .audio(let chunk): sound += chunk.count
+            case .cue(let work): work()
+            case .turnComplete: signal.yield()
+            case .closed(let reason):
+                failure = reason
+                signal.yield()
+            default: break
+            }
+        }
+        session.open()
+        let began = Date()
+        session.sendText("Yes, go ahead.")
+        let watchdog = Task {
+            try? await Task.sleep(nanoseconds: 280_000_000_000)
+            signal.yield()
+        }
+        for await _ in done { break }
+        watchdog.cancel()
+        session.close()
+        print("cascade-drive: \(practice.passed) of 6 steps, wrong presses \(practice.wrong), \(TakeOver.shared.actions) actions, \(Int(Date().timeIntervalSince(began))) s, still driving \(TakeOver.shared.driving) | said=\(said) | audio=\(sound) bytes | failure=\(failure)")
+        return failure.isEmpty && practice.finished && practice.wrong <= 1 && !TakeOver.shared.driving && !said.isEmpty && sound > 24000
     }
 }

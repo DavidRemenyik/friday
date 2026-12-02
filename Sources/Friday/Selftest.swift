@@ -36,6 +36,7 @@ final class Selftest {
         case "keyboard": passed = await Computer.selftest()
         case "chat": passed = await Chat.selftest()
         case "cascade": passed = await CascadeSession.selftest()
+        case "cascade-drive": passed = await CascadeSession.driveSelftest()
         case "local": passed = await LocalSession.selftest()
         case "local-routing": passed = await LocalSession.routingSelftest()
         case "local-server": passed = await LocalServer.selftest()

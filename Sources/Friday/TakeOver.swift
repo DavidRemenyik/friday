@@ -93,13 +93,19 @@ final class TakeOver {
         if yes && byCard { accepted() }
     }
 
-    func start(spokenYes: Bool) async -> JSON {
-        guard !driving else { return ["error": "You are already driving."] }
+    func consent(spokenYes: Bool) -> (goal: String?, error: String) {
+        guard !driving else { return (nil, "You are already driving.") }
         guard let goal else {
-            return ["error": refused ? "They chose to do it themselves. Keep guiding them and do not act." : "Offer first with offer_takeover; take over only after their yes."]
+            return (nil, refused ? "They chose to do it themselves. Keep guiding them and do not act." : "Offer first with offer_takeover; take over only after their yes.")
         }
         if answer == nil && spokenYes && Date().timeIntervalSince(offeredAt) < Self.spokenWindow { answered(true) }
-        guard answer == true else { return ["error": "They have not said yes. Keep guiding them and do not act."] }
+        guard answer == true else { return (nil, "They have not said yes. Keep guiding them and do not act.") }
+        return (goal, "")
+    }
+
+    func start(spokenYes: Bool) async -> JSON {
+        let agreed = consent(spokenYes: spokenYes)
+        guard let goal = agreed.goal else { return ["error": agreed.error] }
         return await drive(goal)
     }
 
