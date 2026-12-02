@@ -305,6 +305,7 @@ public struct PreviewClient: Sendable {
 public final class ContextTools: ChatTools {
     private let context: ContextClient
     private var cached: [[String: Any]] = []
+    static let cloudHandoff = false
 
     public init(context: ContextClient) {
         self.context = context
@@ -348,6 +349,7 @@ public final class ContextTools: ChatTools {
                     "required": ["event_id"],
                 ],
             ])
+            if ContextTools.cloudHandoff {
             cached.append([
                 "name": "hand_off_task_cloud",
                 "description": "Run a long task in a cloud sandbox instead of on the Mac, so it keeps going when the Mac is off. Give the goal and, for a code task, the git repo URL. Use only when the user asks to run it in the cloud.",
@@ -375,6 +377,7 @@ public final class ContextTools: ChatTools {
                     "required": ["session_id"],
                 ],
             ])
+            }
         }
         return cached
     }

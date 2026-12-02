@@ -10,7 +10,7 @@ import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 import { createApnsSender, FirestoreDevices, hashUser, MemoryDevices, readApnsConfig, sendPushToUser } from "./push";
 import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
-import { CloudSessions, LocalBox, handleCloud } from "./cloud";
+import { CloudSessions, handleCloud } from "./cloud";
 import type { BoxFactory } from "./cloud";
 import { E2BBox } from "./provider";
 
@@ -171,8 +171,8 @@ export function gateway(config: Gateway) {
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
   const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
-  const cloudSessions = new CloudSessions(
-    config.boxFactory ?? ((id) => new LocalBox(id)),
+  const cloudSessions = config.boxFactory && new CloudSessions(
+    config.boxFactory,
     async (uid, sessionId, summary) => {
       await sendPushToUser(devices, pushSender, hashUser(uid), { title: "Your cloud task needs you", body: summary, kind: "cloud_question", sessionId });
     },
@@ -488,7 +488,7 @@ export function gateway(config: Gateway) {
     if (!access) return fail(waitlisted, 403);
     if (previewing) return preview(url, caller.uid);
     if (pushing) return handlePush(request, path, caller.uid);
-    if (cloudPath) return handleCloud(request, caller.uid, cloudSessions);
+    if (cloudPath) return cloudSessions ? handleCloud(request, caller.uid, cloudSessions) : fail("Cloud hand-off is not available yet", 503);
     if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
