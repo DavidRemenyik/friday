@@ -5,7 +5,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudSessions, LocalBox } from "./cloud";
-import type { Box, CloudTurn } from "./cloud";
+import type { Box, BoxSource, CloudTurn } from "./cloud";
 import { gateway } from "./index";
 import { MemoryInvites, MemoryQuota } from "./quota";
 
@@ -15,15 +15,15 @@ const turn = (threadId: string, status: string, reply: string, pending: CloudTur
 
 class FakeBox implements Box {
   readonly id: string;
-  uploaded?: Uint8Array;
+  seeded?: BoxSource;
   calls: string[][] = [];
   disposed = false;
   constructor(id: string) {
     this.id = id;
   }
   async provision() {}
-  async upload(tarGz: Uint8Array | undefined) {
-    this.uploaded = tarGz;
+  async seed(source: BoxSource) {
+    this.seeded = source;
     return "/box/project";
   }
   async thread(args: string[]) {
@@ -70,7 +70,7 @@ test("cloud session start provisions, uploads the folder, runs thread start, sur
   expect((started.turn as CloudTurn).pendingRequests[0].requestId).toBe("r1");
   expect(started.changedTarGz).toBe(Buffer.from("CHANGED").toString("base64"));
   expect(boxes[0].calls[0]).toEqual(["start", "/box/project", "fix the bug", "--provider", "omo"]);
-  expect(Buffer.from(boxes[0].uploaded!).toString()).toBe("TAR");
+  expect(Buffer.from(boxes[0].seeded!.tarGz!).toString()).toBe("TAR");
 
   const id = started.sessionId as string;
   expect(((await sessions.send("mallory", id, "hi")) as Record<string, unknown>).error).toBeTruthy();
@@ -100,6 +100,27 @@ test("cloud answer forwards an approval decision to the box as --decision", asyn
   expect(boxes[0].calls.at(-1)).toEqual(["answer", "t1", "--request", "r1", "--decision", "accept", "--feedback", "go"]);
 });
 
+test("LocalBox clones a git repo as the project source", async () => {
+  const origin = await mkdtemp(join(tmpdir(), "friday-origin-"));
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  const git = (args: string[]) =>
+    new Promise<void>((resolve, reject) => {
+      const c = spawn("git", args, { cwd: origin, env });
+      c.on("error", reject);
+      c.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`git ${code}`))));
+    });
+  await git(["init", "-q"]);
+  await writeFile(join(origin, "marker.txt"), "cloned");
+  await git(["add", "."]);
+  await git(["commit", "-qm", "init"]);
+  const box = new LocalBox("c", { runner: async () => ({ stdout: "{}", stderr: "" }) });
+  await box.provision();
+  const project = await box.seed({ repo: { url: origin } });
+  expect(await readdir(project)).toContain("marker.txt");
+  await box.dispose();
+  await rm(origin, { recursive: true, force: true });
+});
+
 test("LocalBox syncs a folder in and out through real tar and runs the bin.mjs thread command", async () => {
   const src = await mkdtemp(join(tmpdir(), "friday-src-"));
   await writeFile(join(src, "hello.txt"), "hi from mac");
@@ -112,7 +133,7 @@ test("LocalBox syncs a folder in and out through real tar and runs the bin.mjs t
     },
   });
   await box.provision();
-  const project = await box.upload(tarGz);
+  const project = await box.seed({ tarGz });
   const result = await box.thread(["start", project, "do it"]);
   expect(result.status).toBe("completed");
   expect(ran![0]).toContain("bin.mjs");

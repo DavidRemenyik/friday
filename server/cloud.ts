@@ -11,10 +11,12 @@ export type CloudTurn = {
   pendingRequests: { requestId: string; questions: unknown[]; summary: string }[];
 };
 
+export type BoxSource = { tarGz?: Uint8Array; repo?: { url: string; branch?: string } };
+
 export interface Box {
   readonly id: string;
   provision(): Promise<void>;
-  upload(tarGz: Uint8Array | undefined): Promise<string>;
+  seed(source: BoxSource): Promise<string>;
   thread(args: string[]): Promise<CloudTurn>;
   download(): Promise<Uint8Array | undefined>;
   dispose(): Promise<void>;
@@ -68,8 +70,17 @@ export class LocalBox implements Box {
     await mkdir(this.project, { recursive: true });
   }
 
-  async upload(tarGz: Uint8Array | undefined) {
-    if (tarGz && tarGz.byteLength > 0) await extractTarGz(tarGz, this.project);
+  async seed(source: BoxSource) {
+    if (source.repo?.url) {
+      const args = ["clone", "--depth", "1", ...(source.repo.branch ? ["--branch", source.repo.branch] : []), source.repo.url, this.project];
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn("git", args);
+        child.on("error", reject);
+        child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`git clone ${code}`))));
+      });
+    } else if (source.tarGz && source.tarGz.byteLength > 0) {
+      await extractTarGz(source.tarGz, this.project);
+    }
     return this.project;
   }
 
@@ -131,13 +142,14 @@ export class CloudSessions {
     this.factory = factory;
   }
 
-  async start(uid: string, input: { goal: string; agent?: string; folderTarGz?: string }) {
+  async start(uid: string, input: { goal: string; agent?: string; folderTarGz?: string; repo?: { url: string; branch?: string } }) {
     const goal = input.goal?.trim();
     if (!goal) return { error: "Say what the job is." };
     const sessionId = uuid();
     const box = this.factory(sessionId);
     await box.provision();
-    const project = await box.upload(input.folderTarGz ? unb64(input.folderTarGz) : undefined);
+    const source: BoxSource = input.repo?.url ? { repo: input.repo } : { tarGz: input.folderTarGz ? unb64(input.folderTarGz) : undefined };
+    const project = await box.seed(source);
     const choice = input.agent ? ["--provider", input.agent] : [];
     const turn = await box.thread(["start", project, goal, ...choice]);
     const changed = await box.download();
@@ -209,8 +221,13 @@ export async function handleCloud(request: Request, uid: string, sessions: Cloud
   const str = (key: string) => (typeof input![key] === "string" ? (input![key] as string) : undefined);
   try {
     switch (input.action) {
-      case "start":
-        return Response.json(await sessions.start(uid, { goal: str("goal") ?? "", agent: str("agent"), folderTarGz: str("folderTarGz") }));
+      case "start": {
+        const raw = input.action === "start" ? (input as Record<string, unknown>).repo : undefined;
+        const repo = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as Record<string, unknown>).url === "string"
+          ? { url: (raw as Record<string, unknown>).url as string, branch: typeof (raw as Record<string, unknown>).branch === "string" ? ((raw as Record<string, unknown>).branch as string) : undefined }
+          : undefined;
+        return Response.json(await sessions.start(uid, { goal: str("goal") ?? "", agent: str("agent"), folderTarGz: str("folderTarGz"), repo }));
+      }
       case "send": {
         const sessionId = str("sessionId");
         const message = str("message");

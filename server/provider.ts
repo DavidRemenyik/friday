@@ -1,5 +1,5 @@
 import { Sandbox } from "e2b";
-import type { Box } from "./cloud";
+import type { Box, BoxSource } from "./cloud";
 import { parseTurn } from "./cloud";
 
 const quote = (arg: string) => `'${arg.replace(/'/g, "'\\''")}'`;
@@ -28,10 +28,13 @@ export class E2BBox implements Box {
     await this.sandbox.commands.run(`mkdir -p ${quote(this.project)}`);
   }
 
-  async upload(tarGz: Uint8Array | undefined) {
+  async seed(source: BoxSource) {
     const box = this.require();
-    if (tarGz && tarGz.byteLength > 0) {
-      await box.files.write("/tmp/friday-up.tgz", tarGz);
+    if (source.repo?.url) {
+      const args = ["git", "clone", "--depth", "1", ...(source.repo.branch ? ["--branch", source.repo.branch] : []), source.repo.url, this.project].map(quote).join(" ");
+      await box.commands.run(args);
+    } else if (source.tarGz && source.tarGz.byteLength > 0) {
+      await box.files.write("/tmp/friday-up.tgz", source.tarGz);
       await box.commands.run(`tar xzf /tmp/friday-up.tgz -C ${quote(this.project)}`);
     }
     return this.project;
