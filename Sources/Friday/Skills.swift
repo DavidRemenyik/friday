@@ -179,20 +179,7 @@ final class Skills: ObservableObject {
             )
         ),
         Entry(id: "claude-design", kind: .unavailable),
-        Entry(
-            id: "excalidraw",
-            kind: .mcp(
-                server: Connections.Server(
-                    name: "excalidraw",
-                    command: "npx",
-                    args: ["-y", "mcp-remote", "https://api.excalidraw.com/api/v1/mcp"],
-                    skillID: "excalidraw"
-                ),
-                endpoint: "https://api.excalidraw.com/api/v1/mcp",
-                docsURL: "https://plus.excalidraw.com/docs/mcp",
-                setupNote: "Requires Node.js (npx) and Excalidraw+ sign-in when the MCP server connects."
-            )
-        ),
+        Entry(id: "excalidraw", kind: .unavailable),
         Entry(
             id: "blender",
             kind: .builtIn(
@@ -398,7 +385,7 @@ final class Skills: ObservableObject {
 
         let expectedUnavailable: Set<String> = [
             "google-workspace", "ocr-and-documents", "powerpoint",
-            "claude-design", "findmy", "youtube-content", "polymarket",
+            "claude-design", "excalidraw", "findmy", "youtube-content", "polymarket",
         ]
         guard shared.unavailableIDs == expectedUnavailable else {
             print("skills: unavailable mismatch got=\(shared.unavailableIDs)")

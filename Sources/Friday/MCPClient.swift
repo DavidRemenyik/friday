@@ -343,7 +343,10 @@ final class Connections: ObservableObject {
         let names = Set(servers.map(\.name))
         statuses = statuses.filter { names.contains($0.key) }
         for server in servers {
-            if !server.enabled { statuses[server.name] = Status(phase: .disabled) }
+            if !server.enabled {
+                statuses[server.name] = Status(phase: .disabled)
+                signInFailed.remove(server.name)
+            } else if signInFailed.contains(server.name) { continue }
             else if unsupported.contains(server.name) && (local[server.name]?.command ?? "").isEmpty {
                 statuses[server.name] = Status(phase: .failed, reason: "Only stdio is supported")
             } else if peers[server.name] == nil && retries[server.name] == nil { connect(server) }
@@ -410,10 +413,17 @@ final class Connections: ObservableObject {
         } catch { peer.stop(error.localizedDescription) }
     }
 
+    private var signInFailed: Set<String> = []
+
     private func retry(_ server: Server, _ reason: String) {
         let name = server.name
         statuses[name] = Status(phase: .failed, reason: reason)
         guard started else { return }
+        if server.args.contains("mcp-remote") {
+            signInFailed.insert(name)
+            Log.write("connections: \(name) stopped after a failed browser sign-in; turn it off and on to try again")
+            return
+        }
         let count = min((failures[name] ?? 0) + 1, 6)
         failures[name] = count
         retries[name] = Task { [weak self] in
