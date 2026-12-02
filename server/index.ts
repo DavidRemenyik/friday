@@ -16,12 +16,13 @@ const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
 const imageModel = "gemini-3.1-flash-image";
-const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
+const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
 
 type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
 // USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
 const prices: Readonly<Record<string, Rates>> = {
   [liveModel]: { input: { TEXT: 0.75, AUDIO: 3, IMAGE: 1, VIDEO: 1 }, output: { TEXT: 4.5, AUDIO: 12 } },
+  "gemini-4-neon": { input: { TEXT: 3 }, output: { TEXT: 15 } },
   "gemini-4-hydrogen": { input: { TEXT: 1.5 }, output: { TEXT: 7.5 } },
   "gemini-3.8-flash": { input: { TEXT: 0.75 }, output: { TEXT: 3.75 } },
   "gemini-3.5-flash-lite": { input: { TEXT: 0.3 }, output: { TEXT: 2.5 } },
