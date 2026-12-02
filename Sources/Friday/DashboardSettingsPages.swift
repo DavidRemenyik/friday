@@ -448,6 +448,7 @@ struct ConnectionsPage: View {
     @ObservedObject private var connections = Connections.shared
     @ObservedObject private var agentBridge = AgentBridge.shared
     @AppStorage("agentBridgeEnabled") private var bridgeEnabled = true
+    @AppStorage("cloudHandoffEnabled") private var cloudHandoff = false
     @AppStorage("deskPath") private var deskPath = "~/projects/friday-desktop"
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
     @AppStorage("phoneFallbackSeconds") private var phoneFallback = 45.0
@@ -512,6 +513,20 @@ struct ConnectionsPage: View {
                     }
                     Spacer()
                     Toggle("", isOn: $bridgeEnabled).labelsHidden().toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Run hand-offs in the cloud")
+                            .font(.body)
+                        Text("Ask Friday to run a handed-off task in a cloud sandbox instead of here. Works from your iPhone and when this Mac is off.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $cloudHandoff).labelsHidden().toggleStyle(.switch)
                 }
 
                 DashboardDivider()
