@@ -52,9 +52,7 @@ private struct DemoOptions {
     var demoThrow = false
     var demoHoop = false
     var fridayOnboarding = false
-    var fridayVariant: FridayOnboardingVariant = .default
     var fridayStep: FridayJumpStep?
-    var fridayVideoTime: Double?
     var fridayClean = false
     var fridayShot: String?
     var fridayShotsDir: String?
@@ -194,11 +192,6 @@ private struct DemoOptions {
                 opts.demoHoop = true
             case "--friday-onboarding":
                 opts.fridayOnboarding = true
-            case "--friday-variant":
-                if let name = next {
-                    opts.fridayVariant = FridayOnboardingVariant(parsing: name)
-                    i += 1
-                }
             case "--friday-step":
                 if let name = next, let step = FridayJumpStep(rawValue: name) {
                     opts.fridayOnboarding = true
@@ -211,13 +204,6 @@ private struct DemoOptions {
                 }
             case "--friday-clean":
                 opts.fridayClean = true
-            case "--friday-video-time":
-                if let raw = next, let seconds = Double(raw) {
-                    opts.fridayOnboarding = true
-                    opts.fridayStep = .introVideo
-                    opts.fridayVideoTime = seconds
-                    i += 1
-                }
             case "--friday-shot":
                 if let path = next {
                     opts.fridayOnboarding = true
@@ -443,7 +429,6 @@ MainActor.assumeIsolated {
     }
 
     if options.fridayOnboarding {
-        FridayOnboardingCoordinator.shared.state.variant = options.fridayVariant
         if !options.fridayClean {
             app.setActivationPolicy(.regular)
             IslandController.shared.install(state: state)
@@ -455,7 +440,7 @@ MainActor.assumeIsolated {
                 exit(ok ? 0 : 1)
             }
         } else if let flightAt = options.fridayFlightAt {
-            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, variant: options.fridayVariant, clean: false)
+            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(350))
                 FridayOnboardingCoordinator.shared.flyMarkToIsland(pausedAt: flightAt)
@@ -473,11 +458,7 @@ MainActor.assumeIsolated {
                 }
             }
         } else {
-            if let videoTime = options.fridayVideoTime {
-                FridayOnboardingCoordinator.shared.state.introVideoTimeSeconds = videoTime
-                FridayLiveDesktopDirector.shared.allowLiveBrowserOpens = false
-            }
-            FridayOnboardingCoordinator.shared.show(initialStep: options.fridayStep, variant: options.fridayVariant, clean: options.fridayClean)
+            FridayOnboardingCoordinator.shared.show(initialStep: options.fridayStep, clean: options.fridayClean)
             if let screenShot = options.fridayScreenShot {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(900))

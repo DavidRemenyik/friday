@@ -24,9 +24,9 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Skills | `Skills.swift` | `skills.json`, built-in snippets only (hosted MCP skills unavailable) |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
-| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** (`Animation` / `Hologram` submenu) and **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
+| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** and **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
 | Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
-| Entry / CLI modes | `main.swift` (`--selftest`, `--friday-onboarding --friday-variant animation\|hologram`), `MCPServer.swift` (`--mcp`) | |
+| Entry / CLI modes | `main.swift` (`--selftest`, `--friday-onboarding`), `MCPServer.swift` (`--mcp`) | |
 | Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |
 
 ## Adding a tool

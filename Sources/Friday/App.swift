@@ -598,12 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Chat", symbol: "bubble.left", #selector(openChat)))
         menu.addItem(item("Chat Window", symbol: "macwindow", #selector(openChatWindow), key: "o", modifiers: [.command]))
         menu.addItem(item("Dashboard", symbol: "square.grid.2x2", #selector(openDashboard), key: ",", modifiers: [.command]))
-        let onboardingItem = item("Run Onboarding", symbol: "play.circle", nil)
-        let onboardingMenu = NSMenu()
-        onboardingMenu.addItem(item("Animation", symbol: "film", #selector(runOnboardingAnimation)))
-        onboardingMenu.addItem(item("Hologram", symbol: "cube.transparent", #selector(runOnboardingHologram)))
-        onboardingItem.submenu = onboardingMenu
-        menu.addItem(onboardingItem)
+        menu.addItem(item("Run Onboarding", symbol: "play.circle", #selector(runOnboarding)))
         menu.addItem(.separator())
         let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
@@ -686,8 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openChat() { perform(.chat) }
     @objc private func openChatWindow() { ChatWindow.shared.show(fullScreen: false) }
     @objc private func openDashboard() { perform(.dashboard) }
-    @objc private func runOnboardingAnimation() { Onboarding.shared.replay(variant: .animation) }
-    @objc private func runOnboardingHologram() { Onboarding.shared.replay(variant: .hologram) }
+    @objc private func runOnboarding() { Onboarding.shared.replay() }
     @objc private func openUpdates() {
         agent.state.nudge = ""
         DashboardWindow.shared.show(page: .updates)

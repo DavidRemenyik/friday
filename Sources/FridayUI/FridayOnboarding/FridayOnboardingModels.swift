@@ -5,19 +5,6 @@ import Combine
 import CoreAudio
 import SwiftUI
 
-public enum FridayOnboardingFilmKind: String, CaseIterable, Identifiable, Sendable {
-    case intro
-    case paywall
-    case drive
-    case spatial
-
-    public var id: String { rawValue }
-
-    public var envKey: String {
-        "FRIDAY_ONBOARDING_\(rawValue.uppercased())_FILM"
-    }
-}
-
 public enum FridaySpatialStrokePhase: Equatable, Sendable {
     case none
     case drawing(progress: Double)
@@ -43,74 +30,6 @@ public enum FridaySpatialStrokePhase: Equatable, Sendable {
             return .completing(progress: (t - completeStart) / (loopDuration - completeStart))
         }
     }
-}
-
-public enum FridayOnboardingVariant: String, CaseIterable, Identifiable, Sendable {
-    case animation
-    case hologram
-
-    public static let `default`: FridayOnboardingVariant = .hologram
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .animation: return "Animation"
-        case .hologram: return "Hologram"
-        }
-    }
-
-    public init(parsing raw: String?) {
-        guard let normalized = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              let matched = FridayOnboardingVariant(rawValue: normalized) else {
-            self = .default
-            return
-        }
-        self = matched
-    }
-
-    public static func fromArguments(_ arguments: [String] = CommandLine.arguments) -> FridayOnboardingVariant {
-        guard let idx = arguments.firstIndex(of: "--friday-variant"),
-              idx + 1 < arguments.count else {
-            return .default
-        }
-        return FridayOnboardingVariant(parsing: arguments[idx + 1])
-    }
-
-    public func filmURL(
-        for kind: FridayOnboardingFilmKind,
-        repo: URL = FridayAssetLoader.repositoryRoot(),
-        bundle: Bundle = .main,
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> URL? {
-        FridayAssetLoader.resolveOnboardingFilmURL(
-            variant: self,
-            kind: kind,
-            repo: repo,
-            bundle: bundle,
-            environment: environment
-        )
-    }
-
-    public var introFilmURL: URL? { filmURL(for: .intro) }
-    public var paywallFilmURL: URL? { filmURL(for: .paywall) }
-    public var driveFilmURL: URL? { filmURL(for: .drive) }
-    public var spatialFilmURL: URL? { filmURL(for: .spatial) }
-
-    public func cuesURL(
-        repo: URL = FridayAssetLoader.repositoryRoot(),
-        bundle: Bundle = .main,
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> URL? {
-        FridayAssetLoader.resolveOnboardingCuesURL(
-            variant: self,
-            repo: repo,
-            bundle: bundle,
-            environment: environment
-        )
-    }
-
-    public var cuesURL: URL? { cuesURL() }
 }
 
 public enum FridayPreSignInStep: String, CaseIterable, Identifiable, Sendable {
@@ -295,7 +214,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .skillSelection: return "A9 Skills"
         case .readyToStart: return "A10 Sign In"
         case .notchPermissions: return "B Permissions"
-        case .introVideo: return "C Intro Video"
+        case .introVideo: return "C Intro"
         case .tourInvite: return "D Tour Invite"
         case .micCheck: return "E1 Mic"
         case .speakerCheck: return "E2 Speaker"
@@ -310,7 +229,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .dictation: return "E10 Dictate"
         case .finale: return "E11 Finale"
         case .skipWinBack: return "F Win-Back"
-        case .paywallVideo: return "G1 Pay Video"
+        case .paywallVideo: return "G1 Plans Intro"
         case .paywallPlans: return "G2 Paywall"
         case .completed: return "Done"
         }
@@ -324,7 +243,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallPlans
+            .finale, .skipWinBack, .paywallVideo, .paywallPlans, .completed
         ]
     }
 }
@@ -602,7 +521,7 @@ public enum FridayOnboardingCatalog {
         "Quiz me on the periodic table",
         "Help me think something through",
         "Test me on what's on my screen",
-        "What's happening in the world today?",
+        "Help me make sense of the latest headlines",
     ]
 
     public static let interviewQuestions: [String] = [
@@ -878,7 +797,6 @@ public enum FridaySystemAudio {
 
 @MainActor
 public final class FridayOnboardingState: ObservableObject {
-    @Published public var variant: FridayOnboardingVariant = .default
     @Published public var stage: FridayOnboardingStage = .preSignIn(.whatIsFriday)
 
     @Published public var addedToDock = false
@@ -910,10 +828,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var guideDragCompleted = false
 
     @Published public var videoSkipped = false
-    @Published public var videoCueBanner: String?
-    @Published public var videoProgress: Double = 0
-    @Published public var introVideoTimeSeconds: Double = 0
-    @Published public var showVideoSkipHint = true
 
     @Published public var tourMusicMuted = false
     @Published public var completedTutorialSteps: Set<FridayTutorialStep> = []
@@ -995,6 +909,10 @@ public final class FridayOnboardingState: ObservableObject {
     public var onStartLiveVoice: ((String?) -> Void)?
     public var onStopLiveVoice: (() -> Void)?
     public var onInterviewSpeak: ((String) -> Void)?
+    public var onIntroNarrate: ((_ line: String, _ first: Bool) -> Bool)?
+    public var onIntroLineFinished: ((Bool) -> Void)?
+    public var onIntroWrite: ((String) -> Void)?
+    public var onIntroScreenTarget: (() -> CGPoint?)?
     public var onInterviewFinished: (([(question: String, answer: String)]) -> Void)?
     public var onPlanChosen: ((String) -> Void)?
     public var onDiscoveryPicked: ((String, String?) -> Void)?
@@ -1061,8 +979,6 @@ public final class FridayOnboardingState: ObservableObject {
             showPermissionGuide = true
             stage = .notchPermissions
         case .introVideo:
-            videoProgress = 0.18
-            videoCueBanner = "Demo cue: Launching “Your Welcome Website”"
             stage = .introVideo
         case .tourInvite:
             stage = .tourInvite
@@ -1396,8 +1312,6 @@ public final class FridayOnboardingState: ObservableObject {
         activePermissionStep = .microphone
         showPermissionGuide = false
         videoSkipped = false
-        introVideoTimeSeconds = 0
-        videoProgress = 0
         completedTutorialSteps = []
         furthestTutorialStepIndex = 0
         showSkipWinBack = false
@@ -1430,6 +1344,55 @@ public final class FridayOnboardingState: ObservableObject {
         paywallConfirmation = nil
         selectedPlanKey = nil
         onToggleTourMusic?(false)
+    }
+
+    public static func introSelftest() async -> Bool {
+        let state = FridayOnboardingState()
+        state.jump(to: .introVideo)
+        state.cleanCaptureMode = true
+        let intro = FridayIntroController()
+        defer { intro.stop(state: state) }
+        let lines = FridayIntroNarration.lines
+        var spoken: [String] = []
+        state.onIntroNarrate = { line, _ in spoken.append(line); return true }
+        intro.start(state: state)
+        guard spoken == [lines[0].text], intro.caption == nil else {
+            print("friday-onboarding: Live intro did not wait for its first turn")
+            return false
+        }
+        state.onIntroLineFinished?(true)
+        guard spoken == [lines[0].text, lines[1].text], intro.caption == nil else {
+            print("friday-onboarding: Live completion did not advance one line")
+            return false
+        }
+        intro.stop(state: state)
+        state.onIntroNarrate = { _, _ in false }
+        intro.start(state: state)
+        guard intro.caption == lines[0].text else {
+            print("friday-onboarding: unavailable Live did not show a caption")
+            return false
+        }
+        try? await Task.sleep(for: .seconds(2))
+        guard intro.caption == lines[1].text else {
+            print("friday-onboarding: caption timer did not advance")
+            return false
+        }
+
+        let director = FridayLiveDesktopDirector()
+        defer { director.reset() }
+        state.cleanCaptureMode = false
+        director.fire(.handOff(task: "Research a topic"), state: state)
+        guard !director.handoffHasJobs, AppState.shared.runningAgents.isEmpty else {
+            print("friday-onboarding: hand-off created a job")
+            return false
+        }
+        try? await Task.sleep(for: .milliseconds(1800))
+        guard director.dockedHandoff == "Research a topic", !director.handoffHasJobs,
+              AppState.shared.runningAgents.isEmpty, AppState.shared.localAgentPrompts.isEmpty else {
+            print("friday-onboarding: eyes did not dock independently of job state")
+            return false
+        }
+        return true
     }
 
     public static func selftest() -> Bool {
@@ -1498,53 +1461,11 @@ public final class FridayOnboardingState: ObservableObject {
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallPlans,
+            .finale, .skipWinBack, .paywallVideo, .paywallPlans, .completed,
         ]
         guard FridayJumpStep.screenshotMatrix == expectedMatrix,
               FridayPreSignInStep.allCases.count == 10,
               FridayTutorialStep.allCases.count == 12 else { return false }
-
-        let filmTestDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-film-resolve-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: filmTestDir) }
-        let repoDir = filmTestDir.appendingPathComponent("repo", isDirectory: true)
-        let bundleRoot = filmTestDir.appendingPathComponent("Fake.bundle", isDirectory: true)
-        let bundleRes = bundleRoot.appendingPathComponent("Contents/Resources", isDirectory: true)
-        try? FileManager.default.createDirectory(at: bundleRes, withIntermediateDirectories: true)
-        let plist = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0"><dict>
-            <key>CFBundleIdentifier</key><string>com.friday.selftest.bundle</string>
-            <key>CFBundleName</key><string>Fake</string>
-            <key>CFBundlePackageType</key><string>BNDL</string>
-        </dict></plist>
-        """
-        try? Data(plist.utf8).write(to: bundleRoot.appendingPathComponent("Contents/Info.plist"))
-        guard let fakeBundle = Bundle(url: bundleRoot) else { return false }
-
-        for variant in FridayOnboardingVariant.allCases {
-            for kind in FridayOnboardingFilmKind.allCases {
-                let envFilm = filmTestDir.appendingPathComponent("env-\(variant.rawValue)-\(kind.rawValue).mp4")
-                let repoFilm = repoDir.appendingPathComponent("films-onboarding/renders/\(variant.rawValue)/\(kind.rawValue).mp4")
-                let bundleFilm = bundleRes.appendingPathComponent("onboarding/\(variant.rawValue)/\(kind.rawValue).mp4")
-                try? FileManager.default.createDirectory(at: repoFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? FileManager.default.createDirectory(at: bundleFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? Data("env".utf8).write(to: envFilm)
-                try? Data("repo".utf8).write(to: repoFilm)
-                try? Data("bundle".utf8).write(to: bundleFilm)
-
-                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [kind.envKey: envFilm.path]) == envFilm else { return false }
-                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [:]) == repoFilm else { return false }
-                try? FileManager.default.removeItem(at: repoFilm)
-                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [:])?.standardizedFileURL == bundleFilm.standardizedFileURL else { return false }
-            }
-        }
-
-        let sampleCursor = CGPoint(x: 240, y: 310)
-        let sampleFilmOrigin = FridayIntroVideoSchedule.filmOrigin(forCursor: sampleCursor)
-        guard sampleFilmOrigin.x == sampleCursor.x + 10,
-              sampleFilmOrigin.y == sampleCursor.y + 18,
-              FridayIntroVideoSchedule.floatingFilmSize == CGSize(width: 316, height: 180) else { return false }
 
         let islandRect = CGRect(x: 620, y: 860, width: 200, height: 34)
         let flightEnd = FridayOnboardingCoordinator.flightFrame(
@@ -1553,62 +1474,6 @@ public final class FridayOnboardingState: ObservableObject {
             progress: 1.0
         )
         guard islandRect.contains(CGPoint(x: flightEnd.midX, y: flightEnd.midY)) else { return false }
-
-        let expectedTimes = [5.0, 36.0, 60.0, 67.0, 72.0, 85.0, 104.0, 110.0]
-        guard FridayIntroVideoSchedule.cues.map(\.triggerTimeSeconds) == expectedTimes else { return false }
-        guard FridayIntroVideoSchedule.pose(forTime: 0) == .heroCenter,
-              FridayIntroVideoSchedule.pose(forTime: 36) == .bottomRight,
-              FridayIntroVideoSchedule.pose(forTime: 60) == .bottomLeft,
-              FridayIntroVideoSchedule.pose(forTime: 72) == .topLeft,
-              FridayIntroVideoSchedule.pose(forTime: 104) == .bottomRight else { return false }
-
-        let screenRect = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let pipSize = NSSize(width: 330, height: 214)
-        let origins = FridayVideoCornerPose.allCases.map { $0.panelOrigin(in: screenRect, panelSize: pipSize) }
-        guard Set(origins.map { "\(Int($0.x)),\(Int($0.y))" }).count == FridayVideoCornerPose.allCases.count else { return false }
-        for pt in origins {
-            guard pt.x >= 0, pt.y >= 0, pt.x + pipSize.width <= screenRect.maxX, pt.y + pipSize.height <= screenRect.maxY else { return false }
-        }
-
-        state.cleanCaptureMode = true
-        let director = FridayLiveDesktopDirector.shared
-        director.reset(tearDownPanels: true)
-        var launchedAgents: [String] = []
-        let launchObs = NotificationCenter.default.addObserver(
-            forName: .fridayAgentLaunch,
-            object: nil,
-            queue: nil
-        ) { note in
-            if let id = note.userInfo?["id"] as? String {
-                launchedAgents.append(id)
-            }
-        }
-        defer { NotificationCenter.default.removeObserver(launchObs) }
-        director.syncToPlaybackTime(66.0, state: state, liveDesktopPanels: false)
-        guard launchedAgents.isEmpty else { return false }
-        director.syncToPlaybackTime(67.0, state: state, liveDesktopPanels: false)
-        guard launchedAgents.count == 1 else { return false }
-        director.syncToPlaybackTime(85.0, state: state, liveDesktopPanels: false)
-        guard launchedAgents.count == 2 else { return false }
-        director.syncToPlaybackTime(115.0, state: state, liveDesktopPanels: false)
-        guard director.firedCueIDs.count == FridayIntroVideoSchedule.cues.count,
-              director.activePose == .bottomRight,
-              director.isShowingNotchDock,
-              director.liveJobs.count == 2,
-              director.liveJobs.contains(where: { $0.agentName == "Research Buddy" && $0.jobTitle == "SpaceX Competitor Report" }),
-              director.liveJobs.contains(where: { $0.agentName == "Shippy" && $0.jobTitle == "Your Welcome Website" }),
-              director.lastOpenedURL == FridayIntroVideoSchedule.gmailComposeURL else { return false }
-        director.syncToPlaybackTime(116.0, state: state, liveDesktopPanels: false)
-        guard director.firedCueIDs.count == FridayIntroVideoSchedule.cues.count else { return false }
-
-        let scratchDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-welcome-selftest-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: scratchDir) }
-        guard let htmlURL = FridayWelcomeSiteBuilder.buildWelcomePage(firstName: "Kristian", outputDirectory: scratchDir),
-              let html = try? String(contentsOf: htmlURL, encoding: .utf8),
-              html.contains("hello Kristian"),
-              html.contains("100vh"),
-              html.contains("you can use Friday with any app") else { return false }
-        director.reset(tearDownPanels: true)
 
         state.replayFromBeginning()
         guard case .preSignIn(.whatIsFriday) = state.stage, !state.isSignedIn, state.completedTutorialSteps.isEmpty else { return false }

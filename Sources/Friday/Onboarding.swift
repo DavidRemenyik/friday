@@ -56,7 +56,7 @@ final class Onboarding {
         startVoice: @escaping (String?) -> Void = { _ in },
         speakPrompt: @escaping (String) -> Void = { _ in }
     ) {
-        _ = (state, signIn)
+        _ = signIn
         if !progress.memorySeeded { seedIdentity() }
         bindPermissions()
         let coordinator = FridayOnboardingCoordinator.shared
@@ -72,6 +72,29 @@ final class Onboarding {
         }
         coordinator.state.onInterviewSpeak = { nextQuestion in
             speakPrompt("[App] Briefly acknowledge their answer in a few words and ask this next onboarding question out loud: \"\(nextQuestion)\"")
+        }
+        coordinator.state.onIntroNarrate = { [weak state] line, first in
+            guard isSignedIn(), !Config.localEnabled, Provider.shared.canTalk, let state,
+                  !first || state.phase == .idle || state.phase == .error else { return false }
+            let prompt = "[App] Read only the following line aloud, verbatim: \(line)"
+            if first { startVoice(prompt) }
+            else { speakPrompt(prompt) }
+            return true
+        }
+        coordinator.state.onIntroWrite = { text in
+            guard let field = Writer.shared.focused() else { return }
+            var subrole: CFTypeRef?
+            AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+            guard (subrole as? String)?.contains("Secure") != true else { return }
+            AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString)
+        }
+        coordinator.state.onIntroScreenTarget = {
+            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid(),
+                  let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]],
+                  let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
+                  let raw = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: raw) else { return nil }
+            return CGPoint(x: bounds.midX, y: bounds.midY)
         }
         coordinator.state.onInterviewFinished = { pairs in
             Self.saveInterviewToMemory(pairs)
@@ -96,29 +119,7 @@ final class Onboarding {
             self?.stopVoicePreview()
             self?.markCompleted()
         }
-        FridayLiveDesktopDirector.shared.onGlidePointer = { point in
-            CursorHalo.show(at: point)
-        }
-        FridayLiveDesktopDirector.shared.onWriterType = { text, _ in
-            if let focused = Writer.shared.focused() {
-                AXUIElementSetAttributeValue(focused, kAXSelectedTextAttribute as CFString, text as CFString)
-            }
-            coordinator.state.dictationText = text
-        }
-        FridayLiveDesktopDirector.shared.onTodayAction = { action in
-            switch action {
-            case "close", "hide":
-                TodayPanelController.shared.hide()
-            case "toggle":
-                TodayPanelController.shared.toggle(state: state)
-            default:
-                TodayPanelController.shared.show(state: state)
-            }
-        }
-
         let args = CommandLine.arguments
-        let variant = FridayOnboardingVariant.fromArguments(args)
-        coordinator.state.variant = variant
         let forced = args.contains("--friday-onboarding")
         if forced && !isNeeded { reset() }
         guard isNeeded else { return }
@@ -127,12 +128,7 @@ final class Onboarding {
             let stepArg = args.firstIndex(of: "--friday-step").flatMap { idx in
                 idx + 1 < args.count ? FridayJumpStep(rawValue: args[idx + 1]) : nil
             }
-            if let timeIdx = args.firstIndex(of: "--friday-video-time"),
-               timeIdx + 1 < args.count,
-               let secs = Double(args[timeIdx + 1]) {
-                coordinator.state.introVideoTimeSeconds = secs
-            }
-            coordinator.show(initialStep: stepArg, variant: variant, clean: forced && args.contains("--friday-clean"), jumper: forced)
+            coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"), jumper: forced)
         }
     }
 
@@ -143,15 +139,12 @@ final class Onboarding {
         Task { await Account.shared.reportDiscovery(channel: discovery.channel, detail: discovery.detail) }
     }
 
-    func replay(variant: FridayOnboardingVariant? = nil) {
+    func replay() {
         reset()
         let coordinator = FridayOnboardingCoordinator.shared
-        if let variant {
-            coordinator.state.variant = variant
-        }
         coordinator.state.replayFromBeginning()
         if presents {
-            coordinator.show(initialStep: .whatIsFriday, variant: coordinator.state.variant, clean: false, jumper: false)
+            coordinator.show(initialStep: .whatIsFriday, clean: false, jumper: false)
         }
     }
 

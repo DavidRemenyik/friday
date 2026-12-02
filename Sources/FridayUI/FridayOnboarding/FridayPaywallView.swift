@@ -1,14 +1,8 @@
 import AppKit
-import AVFoundation
-import AVKit
 import SwiftUI
 
 public struct FridayPaywallVideoView: View {
     @ObservedObject private var state: FridayOnboardingState
-    @State private var isMuted = false
-    @State private var progress: Double = 0
-    @State private var videoEnded = false
-    @State private var posterFrame: NSImage?
     @State private var appearScale: CGFloat = 0.985
 
     public init(state: FridayOnboardingState) {
@@ -19,52 +13,11 @@ public struct FridayPaywallVideoView: View {
         state.pickedCursorColor.color
     }
 
-    private var videoURL: URL? {
-        state.variant.filmURL(for: .paywall)
-    }
-
-    private var effectiveMuted: Bool {
-        state.cleanCaptureMode || isMuted
-    }
-
     public var body: some View {
         ZStack {
             Color.black
 
-            if let url = videoURL {
-                GeometryReader { geo in
-                    ZStack {
-                        if let poster = posterFrame {
-                            Image(nsImage: poster)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .clipped()
-                        } else {
-                            fallbackAtmosphere
-                        }
-
-                        if !state.cleanCaptureMode {
-                            FridayPaywallAVPlayerRepresentable(
-                                url: url,
-                                isMuted: effectiveMuted,
-                                onProgress: { fraction in
-                                    progress = fraction
-                                },
-                                onEnded: {
-                                    videoEnded = true
-                                    if !state.cleanCaptureMode {
-                                        state.stage = .paywallPlans
-                                    }
-                                }
-                            )
-                            .frame(width: geo.size.width, height: geo.size.height)
-                        }
-                    }
-                }
-            } else {
-                fallbackStage
-            }
+            fallbackStage
 
             VStack(spacing: 0) {
                 topOverlay
@@ -82,14 +35,8 @@ public struct FridayPaywallVideoView: View {
         .shadow(color: Color.black.opacity(0.62), radius: 26, y: 12)
         .scaleEffect(appearScale)
         .onAppear {
-            if let url = videoURL, posterFrame == nil {
-                posterFrame = extractPosterFrame(from: url)
-            }
             if state.cleanCaptureMode {
                 appearScale = 1
-                if progress == 0 {
-                    progress = 0.28
-                }
             } else {
                 withAnimation(.spring(duration: 0.38, bounce: 0.14)) {
                     appearScale = 1
@@ -115,25 +62,6 @@ public struct FridayPaywallVideoView: View {
             )
 
             Spacer(minLength: 0)
-
-            if videoURL != nil {
-                Button {
-                    isMuted.toggle()
-                } label: {
-                    Image(systemName: effectiveMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.88))
-                        .frame(width: 34, height: 34)
-                        .background(
-                            Circle()
-                                .fill(Color.black.opacity(0.60))
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(state.cleanCaptureMode)
-                .accessibilityLabel(effectiveMuted ? "Unmute video" : "Mute video")
-            }
 
             Button {
                 state.onPlaySound?("whoosh-1.wav")
@@ -169,23 +97,9 @@ public struct FridayPaywallVideoView: View {
 
     private var bottomOverlay: some View {
         VStack(spacing: 14) {
-            if videoURL != nil {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.16))
-                        Capsule()
-                            .fill(accent)
-                            .frame(width: max(8, geo.size.width * CGFloat(min(1, max(0, progress)))))
-                            .animation(.linear(duration: 0.12), value: progress)
-                    }
-                }
-                .frame(height: 3.5)
-            }
-
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(videoEnded ? "Ready to pick your plan?" : "Unlock the full Friday experience")
+                    Text("Unlock the full Friday experience")
                         .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(Color.white)
                     Text("More voice, screen drawings, helper agents, and unlimited dictation.")
@@ -342,128 +256,6 @@ public struct FridayPaywallVideoView: View {
         )
     }
 
-    private func extractPosterFrame(from url: URL) -> NSImage? {
-        let asset = AVURLAsset(url: url)
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 1440, height: 900)
-        for seconds in [2.5, 1.0, 0.0] {
-            let target = CMTime(seconds: seconds, preferredTimescale: 600)
-            if let cgImage = try? generator.copyCGImage(at: target, actualTime: nil) {
-                return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-            }
-        }
-        return nil
-    }
-}
-
-private struct FridayPaywallAVPlayerRepresentable: NSViewRepresentable {
-    let url: URL
-    let isMuted: Bool
-    let onProgress: @MainActor (Double) -> Void
-    let onEnded: @MainActor () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onProgress: onProgress, onEnded: onEnded)
-    }
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let playerView = AVPlayerView()
-        playerView.controlsStyle = .none
-        playerView.allowsVideoFrameAnalysis = false
-        playerView.videoGravity = .resizeAspectFill
-        playerView.showsFullScreenToggleButton = false
-        playerView.updatesNowPlayingInfoCenter = false
-        playerView.wantsLayer = true
-        playerView.layer?.backgroundColor = NSColor.clear.cgColor
-        context.coordinator.configure(playerView: playerView, url: url, isMuted: isMuted)
-        return playerView
-    }
-
-    func updateNSView(_ nsView: AVPlayerView, context: Context) {
-        context.coordinator.update(playerView: nsView, url: url, isMuted: isMuted)
-    }
-
-    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: Coordinator) {
-        coordinator.teardown(playerView: nsView)
-    }
-
-    @MainActor
-    final class Coordinator {
-        private var player: AVPlayer?
-        private var currentURL: URL?
-        private var timeObserver: Any?
-        private var endObserver: NSObjectProtocol?
-        private let onProgress: @MainActor (Double) -> Void
-        private let onEnded: @MainActor () -> Void
-
-        init(onProgress: @escaping @MainActor (Double) -> Void, onEnded: @escaping @MainActor () -> Void) {
-            self.onProgress = onProgress
-            self.onEnded = onEnded
-        }
-
-        func configure(playerView: AVPlayerView, url: URL, isMuted: Bool) {
-            teardown(playerView: playerView)
-            currentURL = url
-            let item = AVPlayerItem(url: url)
-            let avPlayer = AVPlayer(playerItem: item)
-            avPlayer.isMuted = isMuted
-            avPlayer.actionAtItemEnd = .pause
-            playerView.player = avPlayer
-            player = avPlayer
-
-            let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-            timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self, weak avPlayer] time in
-                guard let self, let avPlayer, let duration = avPlayer.currentItem?.duration else { return }
-                let totalSeconds = CMTimeGetSeconds(duration)
-                let currentSeconds = CMTimeGetSeconds(time)
-                if totalSeconds.isFinite, totalSeconds > 0, currentSeconds.isFinite {
-                    let fraction = min(1, max(0, currentSeconds / totalSeconds))
-                    Task { @MainActor in
-                        self.onProgress(fraction)
-                    }
-                }
-            }
-
-            endObserver = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: item,
-                queue: .main
-            ) { [weak self] _ in
-                guard let self else { return }
-                Task { @MainActor in
-                    self.onProgress(1)
-                    self.onEnded()
-                }
-            }
-
-            avPlayer.play()
-        }
-
-        func update(playerView: AVPlayerView, url: URL, isMuted: Bool) {
-            if currentURL != url {
-                configure(playerView: playerView, url: url, isMuted: isMuted)
-            } else {
-                player?.isMuted = isMuted
-            }
-        }
-
-        func teardown(playerView: AVPlayerView) {
-            if let observer = timeObserver, let avPlayer = player {
-                avPlayer.removeTimeObserver(observer)
-            }
-            timeObserver = nil
-            if let endObs = endObserver {
-                NotificationCenter.default.removeObserver(endObs)
-            }
-            endObserver = nil
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
-            player = nil
-            playerView.player = nil
-            currentURL = nil
-        }
-    }
 }
 
 public struct FridayPaywallPlansView: View {

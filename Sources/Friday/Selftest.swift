@@ -31,7 +31,7 @@ final class Selftest {
         case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
         case "skills": passed = await Skills.selftest()
-        case "friday-onboarding": passed = test.fridayOnboarding()
+        case "friday-onboarding": passed = await test.fridayOnboarding()
         case "voice-preview": passed = Onboarding.previewSelftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
@@ -129,7 +129,7 @@ final class Selftest {
         return (user, assistant)
     }
 
-    private func fridayOnboarding() -> Bool {
+    private func fridayOnboarding() async -> Bool {
         guard FridayOnboardingState.selftest() else {
             print("friday-onboarding: base state selftest failed")
             return false
@@ -251,129 +251,28 @@ final class Selftest {
             }
         }
 
-        guard FridayOnboardingVariant(parsing: "animation") == .animation,
-              FridayOnboardingVariant(parsing: "hologram") == .hologram,
-              FridayOnboardingVariant(parsing: "unknown") == .hologram,
-              FridayOnboardingVariant(parsing: nil) == .hologram,
-              FridayOnboardingVariant.fromArguments(["Friday"]) == .hologram,
-              FridayOnboardingVariant.fromArguments(["Friday", "--friday-variant", "animation"]) == .animation,
-              FridayOnboardingVariant.fromArguments(["Friday", "--friday-variant", "bogus"]) == .hologram else {
-            print("friday-onboarding: variant parsing/fallback failed")
+        let sourceRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let onboardingSource = sourceRoot.appendingPathComponent("FridayUI/FridayOnboarding")
+        let files = (try? FileManager.default.contentsOfDirectory(at: onboardingSource, includingPropertiesForKeys: nil)) ?? []
+        let forbidden = [".mp4", "AVPlayer", "AVURLAsset", "FilmURL", "films-onboarding/renders", "_FILM"]
+        guard !files.isEmpty, files.filter({ $0.pathExtension == "swift" }).allSatisfy({ file in
+            guard let source = try? String(contentsOf: file, encoding: .utf8) else { return false }
+            return forbidden.allSatisfy { !source.contains($0) }
+        }) else {
+            print("friday-onboarding: film resolution or playback code in an onboarding stage")
             return false
         }
 
-        let cueTestDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-variant-cues-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: cueTestDir) }
-        let cueRepo = cueTestDir.appendingPathComponent("repo", isDirectory: true)
-        let cuesDir = cueRepo.appendingPathComponent("films-onboarding/cues", isDirectory: true)
-        try? FileManager.default.createDirectory(at: cuesDir, withIntermediateDirectories: true)
-
-        let animJSON = """
-        [
-          { "t": 2.0, "cue": "draw", "detail": { "playerCorner": "topRight", "program": "ring(320, 200, 120, 50, \\"Focus\\");", "label": "Circle target" } },
-          { "t": 4.0, "cue": "writer", "detail": { "playerCorner": "bottomLeft", "text": "Hello from writer", "targetLabel": "Reply field" } },
-          { "t": 6.0, "cue": "today", "detail": { "playerCorner": "bottomRight", "action": "open" } }
-        ]
-        """
-        let holoJSON = """
-        [
-          { "t": 3.0, "cue": "today", "detail": { "playerCorner": "topLeft", "action": "toggle" } }
-        ]
-        """
-        let legacyJSON = """
-        [
-          { "t": 5.0, "cue": "skipHint", "detail": { "playerCorner": "heroCenter", "hint": "Legacy fallback" } }
-        ]
-        """
-        let animCueURL = cuesDir.appendingPathComponent("animation.json")
-        let holoCueURL = cuesDir.appendingPathComponent("hologram.json")
-        let legacyCueURL = cueRepo.appendingPathComponent("films-onboarding/cues.json")
-        try? Data(animJSON.utf8).write(to: animCueURL)
-        try? Data(holoJSON.utf8).write(to: holoCueURL)
-        try? Data(legacyJSON.utf8).write(to: legacyCueURL)
-
-        let animCues = FridayIntroVideoSchedule.resolvedCues(variant: .animation, repo: cueRepo, environment: [:])
-        let holoCues = FridayIntroVideoSchedule.resolvedCues(variant: .hologram, repo: cueRepo, environment: [:])
-        guard animCues.count == 3,
-              case .draw(let drawProg, let drawLabel) = animCues[0].action,
-              drawProg.contains("ring("), drawLabel == "Circle target",
-              case .writer(let writerText, let writerTarget) = animCues[1].action,
-              writerText == "Hello from writer", writerTarget == "Reply field",
-              case .today(let todayAct) = animCues[2].action,
-              todayAct == "open",
-              holoCues.count == 1,
-              case .today(let holoTodayAct) = holoCues[0].action,
-              holoTodayAct == "toggle" else {
-            print("friday-onboarding: per-variant cue decode mismatch")
+        let cues = FridayIntroNarration.lines.compactMap(\.cue)
+        guard cues.count == 4,
+              case .writer = cues[0],
+              case .draw(let program, let label) = cues[1], !program.isEmpty, label == "this",
+              case .typeAndPoint = cues[2],
+              case .handOff = cues[3] else {
+            print("friday-onboarding: unexpected intro cues")
             return false
         }
-
-        try? FileManager.default.removeItem(at: holoCueURL)
-        let fallbackCues = FridayIntroVideoSchedule.resolvedCues(variant: .hologram, repo: cueRepo, environment: [:])
-        guard fallbackCues.count == 1, case .showSkipHint = fallbackCues[0].action else {
-            print("friday-onboarding: legacy cues.json fallback failed")
-            return false
-        }
-
-        let director = FridayLiveDesktopDirector.shared
-        let prevExecutor = director.cueExecutor
-        let prevActiveCues = director.activeCues
-        defer {
-            director.cueExecutor = prevExecutor
-            director.activeCues = prevActiveCues
-            director.reset(tearDownPanels: true)
-        }
-        var dispatched: [FridayVideoDemoAction] = []
-        director.reset(tearDownPanels: true)
-        director.activeCues = animCues
-        director.cueExecutor = { cue, _ in
-            dispatched.append(cue.action)
-        }
-        let dispatchState = FridayOnboardingState()
-        dispatchState.variant = .animation
-        dispatchState.cleanCaptureMode = true
-        director.syncToPlaybackTime(7.0, state: dispatchState, liveDesktopPanels: false)
-        guard dispatched == animCues.map(\.action) else {
-            print("friday-onboarding: new cue kinds dispatch mismatch: \(dispatched)")
-            return false
-        }
-
-        let expectedRepoCues: [(Double, String)] = [
-            (5.0, "skipHint"),
-            (20.0, "writer"),
-            (25.5, "draw"),
-            (36.0, "typeAndPoint"),
-            (60.0, "openURL"),
-            (67.0, "launchAgent"),
-            (72.0, "progress"),
-            (85.0, "launchAgent"),
-            (95.0, "today"),
-            (104.0, "showDock"),
-            (110.0, "mailDraft"),
-        ]
-        let repoRoot = FridayAssetLoader.repositoryRoot()
-        for variant in FridayOnboardingVariant.allCases {
-            let fileURL = repoRoot.appendingPathComponent("films-onboarding/cues/\(variant.rawValue).json")
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                guard let data = try? Data(contentsOf: fileURL),
-                      let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-                    print("friday-onboarding: failed to read cue table \(fileURL.path)")
-                    return false
-                }
-                let actual: [(Double, String)] = raw.compactMap { item in
-                    guard let t = (item["t"] as? NSNumber)?.doubleValue,
-                          let kind = item["cue"] as? String else { return nil }
-                    return (t, kind)
-                }
-                let matches = actual.count == expectedRepoCues.count && zip(actual, expectedRepoCues).allSatisfy { lhs, rhs in
-                    abs(lhs.0 - rhs.0) < 0.001 && lhs.1 == rhs.1
-                }
-                guard matches else {
-                    print("friday-onboarding: cue table mismatch for \(variant.rawValue): \(actual)")
-                    return false
-                }
-            }
-        }
+        guard await FridayOnboardingState.introSelftest() else { return false }
 
         guard case .none = FridaySpatialStrokePhase.phase(at: 0.5),
               case .drawing(let drawP) = FridaySpatialStrokePhase.phase(at: 2.0), drawP > 0 && drawP < 1,

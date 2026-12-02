@@ -278,6 +278,9 @@ final class Agent {
     private var onboardingReplyLogged = false
     private var onboardingLive = false
     private var onboardingGreetingPrompt: String?
+    private var narratingIntro = false
+    private var introReceivedAudio = false
+    private var introTurnComplete = false
 
     func startOnboardingVoice(prompt: String? = nil) {
         guard Provider.shared.canTalk else { return }
@@ -287,6 +290,7 @@ final class Agent {
             }
             return
         }
+        narratingIntro = FridayOnboardingCoordinator.shared.state.stage == .introVideo
         onboardingGreetingPrompt = prompt ?? "[App] Greet the user briefly for Friday's interactive onboarding tour."
         start()
     }
@@ -314,7 +318,7 @@ final class Agent {
         endRequested = false
         pushToTalk = false
         cutOff = false
-        audio.echoCancelling = !keyHeld
+        audio.echoCancelling = !keyHeld && !narratingIntro
         pendingAudio = Data()
         pendingDrawing = nil
         capturingDrawing = false
@@ -335,7 +339,7 @@ final class Agent {
         fieldApp = nil
         recalledIDs = []
         var recalled = ""
-        if !headless, let front = Capture.front() {
+        if !headless, !narratingIntro, let front = Capture.front() {
             let cue = [front.app, front.title].filter { !$0.isEmpty }.joined(separator: " ")
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
@@ -363,8 +367,10 @@ final class Agent {
         onboardingLive = !onboardingNote.isEmpty
         onboardingReplyLogged = false
         let coaching = onboardingNote.isEmpty ? "" : "\n\nThis is Friday's interactive onboarding tour. \(onboardingNote) Reply in one or two short sentences."
-        let instruction = Persona.instruction() + (onboardingNote.isEmpty ? field : "") + recalled + coaching
-        let declarations = Tools.declarations(live: true)
+        let instruction = narratingIntro
+            ? "You are Friday. For each [App] prompt, read the given narration line verbatim, then stop. Do not add any words."
+            : Persona.instruction() + (onboardingNote.isEmpty ? field : "") + recalled + coaching
+        let declarations = narratingIntro ? [] : Tools.declarations(live: true)
         let session: any VoiceSession = Provider.shared.usesLocal
             ? LocalSession(instruction: instruction, declarations: declarations)
             : LiveSession(instruction: instruction, declarations: declarations)
@@ -374,8 +380,14 @@ final class Agent {
         }
         session.onEvent = { [weak self] event in self?.handle(event) }
         self.session = session
+        if narratingIntro && !headless {
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, (try? audio.start()) != nil else {
+                end(because: "onboarding voice audio unavailable")
+                return
+            }
+        }
         session.open()
-        startMicrophone()
+        if !narratingIntro { startMicrophone() }
         TakeOver.shared.accepted = { [weak self] in self?.session?.sendText("[App] They pressed Let Friday drive on the card. Call start_takeover now.") }
     }
 
@@ -395,6 +407,7 @@ final class Agent {
     }
 
     private func hear(_ pcm: Data, level: Float) -> Bool {
+        guard !narratingIntro else { return false }
         guard session != nil, micOpen else {
             recentAudio.append(pcm)
             if recentAudio.count > Agent.wakePreroll { recentAudio.removeFirst(recentAudio.count - Agent.wakePreroll) }
@@ -424,6 +437,11 @@ final class Agent {
 
     func end(because reason: String = "you closed it") {
         guard let session else { return }
+        let wasNarratingIntro = narratingIntro
+        narratingIntro = false
+        introReceivedAudio = false
+        introTurnComplete = false
+        onboardingGreetingPrompt = nil
         recordExchange(ending: true)
         Log.write("agent: conversation ended: \(reason)")
         frames?.cancel()
@@ -462,6 +480,7 @@ final class Agent {
         }
         observer(.ended(reason))
         listenForWakeWord()
+        if wasNarratingIntro { FridayOnboardingCoordinator.shared.state.onIntroLineFinished?(false) }
     }
 
     private func checkIdle() {
@@ -487,7 +506,7 @@ final class Agent {
     private func handle(_ event: LiveSession.Event) {
         switch event {
         case .ready(let resumed):
-            if !capturingDrawing {
+            if !narratingIntro && !capturingDrawing {
                 let endHeld = pendingStreamEnd || (pushToTalk && !keyHeld && (!pendingAudio.isEmpty || pendingDrawing != nil))
                 if let marked = pendingDrawing {
                     pendingDrawing = nil
@@ -505,6 +524,7 @@ final class Agent {
             }
             observer(.ready(resumed: resumed))
         case .audio(let pcm):
+            if narratingIntro, !pcm.isEmpty { introReceivedAudio = true }
             if onboardingLive && !onboardingReplyLogged {
                 onboardingReplyLogged = true
                 Log.write("onboarding live: reply audio")
@@ -524,6 +544,7 @@ final class Agent {
             state.caption = String(heard.suffix(120))
             if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
+            if narratingIntro { return }
             said += text
             if visualNarration.speaking { visualNarration.spoke = true }
             state.caption = String(said.suffix(120))
@@ -545,6 +566,11 @@ final class Agent {
         case .turnComplete:
             replying = false
             cutOff = false
+            if narratingIntro {
+                introTurnComplete = true
+                if !audio.isPlaying { playbackFinished() }
+                return
+            }
             turnComplete()
             if visualNarration.speaking, visualNarration.spoke {
                 visualNarration.speaking = false
@@ -573,7 +599,8 @@ final class Agent {
         case .reconnecting:
             state.phase = .connecting
         case .closed(let reason):
-            fail(reason)
+            if narratingIntro { end(because: reason) }
+            else { fail(reason) }
         }
     }
 
@@ -682,6 +709,15 @@ final class Agent {
 
     private func playbackFinished() {
         resumePlaybackWaiters()
+        if narratingIntro {
+            guard introTurnComplete else { return }
+            let spoken = introReceivedAudio
+            introReceivedAudio = false
+            introTurnComplete = false
+            state.phase = .listening
+            FridayOnboardingCoordinator.shared.state.onIntroLineFinished?(spoken)
+            return
+        }
         if endRequested {
             end(because: "Friday ended it (end_conversation)")
         } else if state.phase == .speaking || state.phase == .thinking {
