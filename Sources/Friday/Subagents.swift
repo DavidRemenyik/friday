@@ -122,7 +122,7 @@ final class Subagents {
     }
 
     private(set) var jobs: [Job] = []
-    private var heads: [String: (state: AppState, island: IslandController?)] = [:]
+    private var heads: [String: (state: AppState, island: IslandController?, slot: Int)] = [:]
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
@@ -152,6 +152,10 @@ final class Subagents {
 
     func state(for id: String) -> AppState? {
         heads[id]?.state
+    }
+
+    func slot(for id: String) -> Int? {
+        heads[id]?.slot
     }
 
     func handOff(goal: String, folder: String, agent: String) async -> JSON {
@@ -356,17 +360,19 @@ final class Subagents {
         )]
     }
 
-    private func makeHead(_ id: String) -> (state: AppState, island: IslandController?) {
+    private func makeHead(_ id: String) -> (state: AppState, island: IslandController?, slot: Int) {
         let state = AppState()
         state.submitPrompt = { [weak self] in self?.reply(id, answers: $0.answers, text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
         state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
-        guard showsHeads else { return (state, nil) }
+        let taken = Set(heads.values.map(\.slot))
+        let slot = (0...taken.count).first { !taken.contains($0) } ?? taken.count
+        guard showsHeads else { return (state, nil, slot) }
         let island = IslandController()
         island.install(state: state)
         let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
-        island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(heads.count)), persist: false)
-        return (state, island)
+        island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(slot)), persist: false)
+        return (state, island, slot)
     }
 
     private func save() {
@@ -532,6 +538,15 @@ final class Subagents {
         guard unset["error"] != nil, named["started"] as? Bool == true, subagents.jobs.map(\.agent) == ["pi"],
               log().contains("--provider pi --model auto") else {
             print("subagents: a named agent did not run on its own default model: \(unset) | \(named) | \(log())")
+            return false
+        }
+
+        _ = await subagents.handOff(goal: goal, folder: project.path, agent: "pi")
+        if let first = subagents.jobs.first { subagents.dismiss(first.id) }
+        _ = await subagents.handOff(goal: goal, folder: project.path, agent: "pi")
+        await subagents.idle()
+        guard subagents.jobs.count == 2, Set(subagents.jobs.compactMap { subagents.slot(for: $0.id) }) == [0, 1] else {
+            print("subagents: two heads share a position: \(subagents.jobs.map { subagents.slot(for: $0.id) })")
             return false
         }
         return true
