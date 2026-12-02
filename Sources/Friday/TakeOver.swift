@@ -31,15 +31,28 @@ final class TakeOver {
     private var quietUntil = Date.distantPast
     private(set) static var looks = 0
     private var movedAt = Date.distantPast
+    private var lastMoveAt = Date.distantPast
+    private var movingSince = Date.distantPast
+    private var travel = 0.0
+    private var paused = false
+    private var offeredAt = Date.distantPast
+    private var finishedAt = Date.distantPast
     private let hold = InputHold()
 
     private static let maxSteps = 40
     private static let maxSeconds = 300.0
-    private static let rest = 0.8
+    private static let rest = 1.0
+    nonisolated static let pauseTravel = 24.0
+    private static let spokenWindow = 30.0
+    private static let recentDrive = 600.0
+
+    static func motion(travel: Double, moving: TimeInterval, acted: Bool) -> (pause: Bool, handBack: Bool) {
+        (travel >= pauseTravel, moving >= 8 || (acted && moving >= 3 && travel >= 150))
+    }
 
     private init() {
         hold.escape = { [weak self] in self?.stop("you pressed Escape") }
-        hold.moved = { [weak self] in self?.tapMoved() }
+        hold.moved = { [weak self] in self?.tapMoved($0) }
     }
 
     func offer(_ wanted: String) -> JSON {
@@ -54,6 +67,12 @@ final class TakeOver {
         goal = text
         answer = nil
         refused = false
+        offeredAt = Date()
+        if Date().timeIntervalSince(finishedAt) < Self.recentDrive {
+            answer = true
+            Log.write("take-over: offered without a card, a drive finished under 10 minutes ago: \(text)")
+            return ["ok": true, "note": "They let you drive a moment ago, so no card is shown. Say in one short line what you are about to do, then call start_takeover."]
+        }
         if desk.real { TakeOverCard.shared.ask(text) { [weak self] yes in self?.answered(yes, byCard: true) } }
         Log.write("take-over: offered: \(text)")
         return ["ok": true, "note": "A card is asking them. Ask in one short line whether you should do it. When they say yes, call start_takeover. If they say no, keep guiding them instead."]
@@ -78,7 +97,7 @@ final class TakeOver {
         guard let goal else {
             return ["error": refused ? "They chose to do it themselves. Keep guiding them and do not act." : "Offer first with offer_takeover; take over only after their yes."]
         }
-        if answer == nil && spokenYes { answered(true) }
+        if answer == nil && spokenYes && Date().timeIntervalSince(offeredAt) < Self.spokenWindow { answered(true) }
         guard answer == true else { return ["error": "They have not said yes. Keep guiding them and do not act."] }
         return await drive(goal)
     }
@@ -112,18 +131,30 @@ final class TakeOver {
 
     func escapePressed() { hold.escape() }
 
-    func tapMoved() {
+    func tapMoved(_ distance: Double = TakeOver.pauseTravel) {
         guard Date() > quietUntil else { return }
-        userMoved()
+        userMoved(distance)
     }
 
-    func userMoved() {
+    func userMoved(_ distance: Double = TakeOver.pauseTravel) {
         guard driving else { return }
-        if Date().timeIntervalSince(movedAt) > Self.rest {
+        let now = Date()
+        if now.timeIntervalSince(lastMoveAt) > Self.rest {
+            travel = 0
+            movingSince = now
+            paused = false
+        }
+        lastMoveAt = now
+        travel += distance
+        let verdict = Self.motion(travel: travel, moving: now.timeIntervalSince(movingSince), acted: actions > 0)
+        guard verdict.pause else { return }
+        if !paused {
+            paused = true
             pauses += 1
             Log.write("take-over: the user moved the mouse: waiting for it to rest")
         }
-        movedAt = Date()
+        movedAt = now
+        if verdict.handBack { stop("you took the mouse back") }
     }
 
     private func drive(_ goal: String) async -> JSON {
@@ -133,6 +164,9 @@ final class TakeOver {
         actions = 0
         pauses = 0
         zooms = 0
+        travel = 0
+        paused = false
+        lastMoveAt = .distantPast
         self.goal = nil
         answer = nil
         held = desk.real && hold.start()
@@ -238,7 +272,10 @@ final class TakeOver {
             Self.forgetOldPictures(&contents)
         }
         if ending.isEmpty && summary.isEmpty { ending = "the step limit was reached" }
-        if ending.isEmpty { Onboarding.shared.noteGesture("drive") }
+        if ending.isEmpty {
+            Onboarding.shared.noteGesture("drive")
+            finishedAt = Date()
+        }
         let seconds = Int(Date().timeIntervalSince(began))
         Log.write("take-over: \(ending.isEmpty ? "finished" : "ended: \(ending)") after \(actions) actions, \(pauses) mouse pauses, \(seconds) s: \(summary)")
         if !ending.isEmpty {
@@ -494,7 +531,7 @@ final class TakeOver {
 
 final class InputHold {
     var escape: () -> Void = {}
-    var moved: () -> Void = {}
+    var moved: (Double) -> Void = { _ in }
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
 
@@ -516,11 +553,11 @@ final class InputHold {
                 if let port = hold.port { CGEvent.tapEnable(tap: port, enable: true) }
                 return Unmanaged.passUnretained(event)
             }
+            let dx = Double(event.getIntegerValueField(.mouseEventDeltaX)), dy = Double(event.getIntegerValueField(.mouseEventDeltaY))
             let verdict = InputHold.verdict(type: type, own: event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()),
-                                            key: event.getIntegerValueField(.keyboardEventKeycode),
-                                            still: event.getIntegerValueField(.mouseEventDeltaX) == 0 && event.getIntegerValueField(.mouseEventDeltaY) == 0)
+                                            key: event.getIntegerValueField(.keyboardEventKeycode), still: dx == 0 && dy == 0)
             if verdict.escape { hold.escape() }
-            if verdict.moved { hold.moved() }
+            if verdict.moved { hold.moved(hypot(dx, dy)) }
             return verdict.pass ? Unmanaged.passUnretained(event) : nil
         }
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
