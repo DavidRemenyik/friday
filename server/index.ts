@@ -10,6 +10,8 @@ import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 import { createApnsSender, FirestoreDevices, hashUser, MemoryDevices, readApnsConfig, sendPushToUser } from "./push";
 import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
+import { CloudSessions, LocalBox, handleCloud } from "./cloud";
+import type { BoxFactory } from "./cloud";
 
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
@@ -151,6 +153,7 @@ type Gateway = {
   readonly devices?: DeviceStore;
   readonly apns?: ApnsConfig;
   readonly apnsSender?: ApnsSender;
+  readonly boxFactory?: BoxFactory;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
     send(to: string, message: Mail, replyTo?: string): Promise<void>;
@@ -163,6 +166,7 @@ export function gateway(config: Gateway) {
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
   const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
+  const cloudSessions = new CloudSessions(config.boxFactory ?? ((id) => new LocalBox(id)));
   const optionalField = (input: Record<string, unknown>, key: string) => {
     const value = input[key];
     if (value === undefined) return "";
@@ -432,8 +436,9 @@ export function gateway(config: Gateway) {
     const pushRegister = path === "/v1/push/register";
     const pushSend = path === "/v1/push/send";
     const pushing = pushRegister || pushSend;
+    const cloudPath = path === "/v1/cloud";
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || previewing || pushing || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    const signedIn = usage || previewing || pushing || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
     const methodOk = pushRegister
       ? (request.method === "POST" || request.method === "DELETE")
       : request.method === (live || turnID || previewing ? "GET" : "POST");
@@ -472,6 +477,7 @@ export function gateway(config: Gateway) {
     if (!access) return fail(waitlisted, 403);
     if (previewing) return preview(url, caller.uid);
     if (pushing) return handlePush(request, path, caller.uid);
+    if (cloudPath) return handleCloud(request, caller.uid, cloudSessions);
     if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
