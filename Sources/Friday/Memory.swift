@@ -473,12 +473,12 @@ final class Memory: @unchecked Sendable {
         }
         let known = Set(existing.map(\.id))
         let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: String, keeps: String)? in
-            guard let id = entry["id"] as? String, let keeps = entry["duplicate_of"] as? String else { return nil }
-            return (id, keeps)
+            guard let id = entry["id"] as? String else { return nil }
+            return (id, (entry["duplicate_of"] as? String) ?? "")
         }
         let removed = Set(removals.map(\.id))
-        for removal in removals where known.contains(removal.id) && known.contains(removal.keeps)
-            && removal.id != removal.keeps && !removed.contains(removal.keeps) {
+        for removal in removals where known.contains(removal.id) && (removal.keeps.isEmpty
+            || (known.contains(removal.keeps) && removal.id != removal.keeps && !removed.contains(removal.keeps))) {
             if let url = resolveSafeURL(removal.id), (try? FileManager.default.removeItem(at: url)) != nil {
                 changed = true
             }
@@ -838,6 +838,7 @@ final class Memory: @unchecked Sendable {
         You maintain long-term memory for Friday, a voice and chat assistant on the user's Mac.
         From one exchange, extract only durable items that would change how Friday acts in a future conversation:
         facts about the user, preferences, procedures (which app/steps accomplished a task), or key people they mention.
+        Learn about the user only from what the user said or did. Friday's reply is not evidence about the user: she can mishear or answer in the wrong language.
         Ignore small talk, one-off requests, transient testing remarks, and anything already in core memory or stored notes.
         Return JSON: {"memories":[{"kind":"fact|preference|procedure|person","title":"short 2-5 word title","text":"one self-contained sentence"}]}.
         Return an empty list when nothing is worth keeping. Most exchanges contain nothing worth keeping.
@@ -846,10 +847,11 @@ final class Memory: @unchecked Sendable {
     private static let consolidateInstruction = """
         You run the end-of-conversation memory pass for Friday on the user's Mac.
         Return JSON: {"summary": string, "core": string, "delete": [{"id": string, "duplicate_of": string}], "rewrite": [{"id": string, "title": string, "text": string}]}.
+        Facts about the user come only from what the user said or did, never from Friday's own replies.
         summary: one to two concrete sentences on what happened, so Friday can pick up next time.
-        core: updated core.md, at most 1500 characters, crisp bullet lines covering who the user is, what they work on, and their most important stable preferences. Keep existing true lines; drop stale one-off remarks.
-        Stored notes are the source of truth; core.md is only a brief always-in-prompt summary. Never delete a note just because core.md mentions it.
-        delete: exact duplicate note ids, naming the id that stays in duplicate_of. Usually empty.
+        core: updated core.md, at most 1500 characters, crisp bullet lines covering who the user is, what they work on, and their most important stable preferences. Keep existing true lines; remove lines this conversation shows are wrong; drop stale one-off remarks.
+        Stored notes are the source of truth unless this conversation shows one is wrong (for example the user corrected Friday); core.md is only a brief always-in-prompt summary. Never delete a note just because core.md mentions it.
+        delete: exact duplicate note ids, naming the id that stays in duplicate_of; or notes this conversation shows are wrong, with duplicate_of "". Usually empty.
         rewrite: notes that should be merged or corrected, using their exact id (e.g. "notes/foo.md").
         """
 
