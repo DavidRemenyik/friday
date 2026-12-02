@@ -192,6 +192,7 @@ final class Connections: ObservableObject {
         var args: [String] = []
         var env: [String: String] = [:]
         var enabled = true
+        var skillID: String? = nil
     }
 
     enum Phase: String { case connecting, ready, failed, disabled }
@@ -260,6 +261,29 @@ final class Connections: ObservableObject {
         guard var server = local[name] ?? discovered[name] else { throw FridayError("Unknown MCP server \(name)") }
         server.enabled = enabled
         try edit(name, server)
+    }
+
+    func savedServers() -> [Server] {
+        guard let data = try? Data(contentsOf: Self.file),
+              let saved = try? JSONDecoder().decode([Server].self, from: data) else { return [] }
+        return saved
+    }
+
+    func ensureSkillServer(_ server: Server) throws {
+        guard let owner = server.skillID, !owner.isEmpty,
+              !server.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !server.command.isEmpty, !Self.isFriday(server) else {
+            throw FridayError("Invalid skill MCP server")
+        }
+        if discovered[server.name] != nil { return }
+        if let existing = savedServers().first(where: { $0.name == server.name }), existing.skillID == nil { return }
+        try edit(server.name, server)
+    }
+
+    func removeSkillServer(named name: String, skillID: String) throws {
+        guard let existing = savedServers().first(where: { $0.name == name }),
+              existing.skillID == skillID else { return }
+        try edit(name, nil)
     }
 
     nonisolated func declarations() -> [JSON] { snapshot.get() }

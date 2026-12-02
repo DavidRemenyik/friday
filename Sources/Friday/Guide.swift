@@ -108,6 +108,9 @@ enum Guide {
             those apps can read core.md, search Markdown notes and screen activity, open verbatim snapshots, read daily \
             summaries, or read Today. She also uses external MCP servers: the Connections page in the Dashboard lists \
             the ones found in your Claude configs plus any you add, and their tools work by voice and in chat. \
+            Built-in and MCP skills can also be toggled on the Connections page (saved in skills.json): ready Mac and CLI \
+            skills guide text chat through tools Friday already has, and hosted MCP skills register their server connection \
+            automatically. \
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \

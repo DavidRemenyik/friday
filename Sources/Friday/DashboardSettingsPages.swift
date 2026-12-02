@@ -446,6 +446,7 @@ private struct GlassPreviewSwatch: View {
 struct ConnectionsPage: View {
     let preview: (servers: [Connections.Server], statuses: [String: Connections.Status])?
     @ObservedObject private var connections = Connections.shared
+    @ObservedObject private var skills = Skills.shared
     @ObservedObject private var agentBridge = AgentBridge.shared
     @AppStorage("agentBridgeEnabled") private var bridgeEnabled = true
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
@@ -497,6 +498,13 @@ struct ConnectionsPage: View {
                         if idx > 0 { DashboardDivider() }
                         serverRow(server)
                     }
+                }
+            }
+
+            DashboardSection("Skills") {
+                ForEach(Array(FridayOnboardingCatalog.skills.enumerated()), id: \.element.id) { idx, skill in
+                    if idx > 0 { DashboardDivider() }
+                    skillRow(skill)
                 }
             }
 
@@ -637,6 +645,54 @@ struct ConnectionsPage: View {
                 try Connections.shared.add(server)
                 errorText = nil
             }
+        }
+    }
+
+    private func skillRow(_ skill: FridayHermesSkill) -> some View {
+        let state = skills.availability(skill.id)
+        let note = state == .needsSetup ? (skills.setupNote(skill.id) ?? skill.subtitle) : skill.subtitle
+        return HStack(spacing: FridayStyle.Space.md) {
+            StatusDot(color: skillDotColor(for: state))
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Text(skill.displayName)
+                        .font(.body.weight(.medium))
+                    Text(skillStatusLabel(state))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(
+                get: { skills.isEnabled(skill.id) },
+                set: { skills.setEnabled(skill.id, $0) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(state == .unavailable)
+        }
+        .padding(.vertical, 1)
+    }
+
+    private func skillDotColor(for availability: Skills.Availability) -> Color {
+        switch availability {
+        case .ready: return FridayStyle.statusOK
+        case .needsSetup: return FridayStyle.statusWarn
+        case .unavailable: return FridayStyle.statusMuted
+        }
+    }
+
+    private func skillStatusLabel(_ availability: Skills.Availability) -> String {
+        switch availability {
+        case .ready: return "Ready"
+        case .needsSetup: return "Needs setup"
+        case .unavailable: return "Unavailable"
         }
     }
 
