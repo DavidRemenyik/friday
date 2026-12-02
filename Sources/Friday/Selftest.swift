@@ -338,6 +338,53 @@ final class Selftest {
             return false
         }
 
+        let expectedRepoCues: [(Double, String)] = [
+            (5.0, "skipHint"),
+            (20.0, "writer"),
+            (25.5, "draw"),
+            (36.0, "typeAndPoint"),
+            (60.0, "openURL"),
+            (67.0, "launchAgent"),
+            (72.0, "progress"),
+            (85.0, "launchAgent"),
+            (95.0, "today"),
+            (104.0, "showDock"),
+            (110.0, "mailDraft"),
+        ]
+        let repoRoot = FridayAssetLoader.repositoryRoot()
+        for variant in FridayOnboardingVariant.allCases {
+            let fileURL = repoRoot.appendingPathComponent("films-onboarding/cues/\(variant.rawValue).json")
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                guard let data = try? Data(contentsOf: fileURL),
+                      let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                    print("friday-onboarding: failed to read cue table \(fileURL.path)")
+                    return false
+                }
+                let actual: [(Double, String)] = raw.compactMap { item in
+                    guard let t = (item["t"] as? NSNumber)?.doubleValue,
+                          let kind = item["cue"] as? String else { return nil }
+                    return (t, kind)
+                }
+                let matches = actual.count == expectedRepoCues.count && zip(actual, expectedRepoCues).allSatisfy { lhs, rhs in
+                    abs(lhs.0 - rhs.0) < 0.001 && lhs.1 == rhs.1
+                }
+                guard matches else {
+                    print("friday-onboarding: cue table mismatch for \(variant.rawValue): \(actual)")
+                    return false
+                }
+            }
+        }
+
+        guard case .none = FridaySpatialStrokePhase.phase(at: 0.5),
+              case .drawing(let drawP) = FridaySpatialStrokePhase.phase(at: 2.0), drawP > 0 && drawP < 1,
+              case .holding = FridaySpatialStrokePhase.phase(at: 3.5),
+              case .completing(let compP) = FridaySpatialStrokePhase.phase(at: 4.6), compP > 0 && compP < 1,
+              case .none = FridaySpatialStrokePhase.phase(at: 5.5),
+              case .drawing = FridaySpatialStrokePhase.phase(at: 7.0) else {
+            print("friday-onboarding: spatial stroke phase check failed")
+            return false
+        }
+
         return true
     }
 

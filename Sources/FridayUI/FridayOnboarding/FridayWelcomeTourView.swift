@@ -27,6 +27,12 @@ public struct FridayWelcomeTourView: View {
     @State private var textModeReplying = false
     @State private var heartPhase: Double = 0
     @State private var interviewSpeaking = false
+    @State private var spatialPlayerTime: Double = 0
+    @State private var lastSpatialPlayerTime: Double = 0
+    @State private var spatialClockStart = Date()
+    @State private var userLassoActive = false
+    @State private var isDraggingLasso = false
+    @State private var userLassoClockLoop: Int?
     @FocusState private var dictationFocused: Bool
 
     public init(state: FridayOnboardingState) {
@@ -1334,7 +1340,10 @@ public struct FridayWelcomeTourView: View {
     }
 
     private var drawToAskPage: some View {
-        VStack(spacing: 12) {
+        let spatialURL = state.variant.filmURL(for: .spatial)
+        let initialSeek = ProcessInfo.processInfo.environment["FRIDAY_ONBOARDING_SPATIAL_TIME"].flatMap(Double.init)
+
+        return VStack(spacing: 12) {
             stepHeader(
                 title: "Circle anything, ask about it",
                 body: "Hold Right Option, circle something on your screen with the cursor, and ask about it. Like this:"
@@ -1342,8 +1351,12 @@ public struct FridayWelcomeTourView: View {
 
             HStack(spacing: 14) {
                 ZStack {
-                    if let videoURL = state.variant.filmURL(for: .spatial) {
-                        FridayLoopingVideoView(url: videoURL)
+                    if let videoURL = spatialURL {
+                        FridayLoopingVideoView(
+                            url: videoURL,
+                            initialSeekSeconds: initialSeek,
+                            onTimeUpdate: handleSpatialPlayerTime
+                        )
                     } else {
                         spatialFallbackDemo
                     }
@@ -1396,18 +1409,21 @@ public struct FridayWelcomeTourView: View {
                     }
                     .padding(14)
 
-                    Canvas { ctx, _ in
-                        guard state.lassoPoints.count > 1 else { return }
-                        var path = Path()
-                        path.move(to: state.lassoPoints[0])
-                        for pt in state.lassoPoints.dropFirst() {
-                            path.addLine(to: pt)
+                    if spatialURL != nil {
+                        drawToAskCanvas(
+                            phase: FridaySpatialStrokePhase.phase(at: spatialPlayerTime),
+                            showUserLasso: userLassoActive
+                        )
+                    } else {
+                        TimelineView(.animation) { timeline in
+                            let elapsed = (initialSeek ?? 0) + max(0, timeline.date.timeIntervalSince(spatialClockStart))
+                            let loopIndex = Int(floor(elapsed / FridaySpatialStrokePhase.loopDuration))
+                            let showUser = userLassoActive && (isDraggingLasso || userLassoClockLoop == loopIndex)
+                            drawToAskCanvas(
+                                phase: FridaySpatialStrokePhase.phase(at: elapsed),
+                                showUserLasso: showUser
+                            )
                         }
-                        if state.lassoCompleted, let first = state.lassoPoints.first {
-                            path.addLine(to: first)
-                        }
-                        ctx.stroke(path, with: .color(accent.opacity(0.32)), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                        ctx.stroke(path, with: .color(accent), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1420,13 +1436,17 @@ public struct FridayWelcomeTourView: View {
                 .gesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { value in
-                            if state.lassoCompleted {
+                            if !isDraggingLasso {
+                                isDraggingLasso = true
+                                userLassoActive = true
+                                let elapsed = (initialSeek ?? 0) + max(0, Date().timeIntervalSince(spatialClockStart))
+                                userLassoClockLoop = Int(floor(elapsed / FridaySpatialStrokePhase.loopDuration))
                                 state.lassoPoints = []
-                                state.lassoCompleted = false
                             }
                             state.lassoPoints.append(value.location)
                         }
                         .onEnded { _ in
+                            isDraggingLasso = false
                             if state.lassoPoints.count >= 8 {
                                 state.lassoCompleted = true
                                 state.lassoAnswer = "exactly. marked and understood (¬‿¬)"
@@ -1469,6 +1489,101 @@ public struct FridayWelcomeTourView: View {
                 }
             }
         }
+    }
+
+    private func drawToAskCanvas(phase: FridaySpatialStrokePhase, showUserLasso: Bool) -> some View {
+        Canvas { ctx, size in
+            if showUserLasso {
+                guard state.lassoPoints.count > 1 else { return }
+                let path = smoothLassoPath(state.lassoPoints, close: !isDraggingLasso && state.lassoPoints.count >= 8)
+                strokeLassoPath(in: &ctx, path: path, opacity: 1.0)
+                return
+            }
+
+            let firstArcFraction: CGFloat = 0.78
+            let trimEnd: CGFloat
+            let opacity: Double
+            switch phase {
+            case .none:
+                return
+            case .drawing(let progress):
+                let eased = 1.0 - pow(1.0 - max(0, min(1, progress)), 1.6)
+                trimEnd = firstArcFraction * CGFloat(eased)
+                opacity = 0.85
+            case .holding:
+                trimEnd = firstArcFraction
+                opacity = 0.85
+            case .completing(let progress):
+                let clamped = max(0, min(1, progress))
+                let closeProgress = min(1.0, clamped / 0.45)
+                trimEnd = firstArcFraction + (1.0 - firstArcFraction) * CGFloat(closeProgress)
+                opacity = 0.85 * pow(1.0 - clamped, 1.25)
+            }
+            guard trimEnd > 0.01, opacity > 0.01 else { return }
+            let demoLoop = spatialDemoLoopPath(in: size).trimmedPath(from: 0, to: trimEnd)
+            strokeLassoPath(in: &ctx, path: demoLoop, opacity: opacity)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func strokeLassoPath(in ctx: inout GraphicsContext, path: Path, opacity: Double) {
+        let round = StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round)
+        let glowStyle = StrokeStyle(lineWidth: 10.5, lineCap: .round, lineJoin: .round)
+        let edgeStyle = StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round)
+        ctx.stroke(path, with: .color(Color(red: 0.03, green: 0.05, blue: 0.12).opacity(0.32 * opacity)), style: edgeStyle)
+        ctx.stroke(path, with: .color(accent.opacity(0.28 * opacity)), style: glowStyle)
+        ctx.drawLayer { layer in
+            layer.addFilter(.shadow(color: accent.opacity(0.65 * opacity), radius: 9))
+            layer.stroke(path, with: .color(accent.opacity(0.92 * opacity)), style: round)
+        }
+    }
+
+    private func smoothLassoPath(_ points: [CGPoint], close: Bool) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        if points.count == 2 {
+            path.addLine(to: points[1])
+            return path
+        }
+        for (from, to) in zip(points.dropFirst(), points.dropFirst(2)) {
+            path.addQuadCurve(to: CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), control: from)
+        }
+        if let last = points.last {
+            path.addLine(to: last)
+        }
+        if close {
+            path.addLine(to: first)
+        }
+        return path
+    }
+
+    private func spatialDemoLoopPath(in size: CGSize) -> Path {
+        let center = CGPoint(x: size.width * 0.50, y: size.height * 0.49)
+        let rx = size.width * 0.36
+        let ry = size.height * 0.24
+        let steps = 40
+        var pts: [CGPoint] = []
+        pts.reserveCapacity(steps + 1)
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let angle = -CGFloat.pi * 0.68 + t * CGFloat.pi * 2.0
+            let wobble = sin(angle * 3.0) * 3.0 + cos(angle * 2.0) * 2.0
+            pts.append(CGPoint(
+                x: center.x + cos(angle) * (rx + wobble),
+                y: center.y + sin(angle) * (ry + wobble * 0.7)
+            ))
+        }
+        return smoothLassoPath(pts, close: false)
+    }
+
+    private func handleSpatialPlayerTime(_ seconds: Double) {
+        if seconds < lastSpatialPlayerTime - 0.5, !isDraggingLasso {
+            userLassoActive = false
+            state.lassoPoints = []
+        }
+        lastSpatialPlayerTime = seconds
+        spatialPlayerTime = seconds
     }
 
     private var spatialFallbackDemo: some View {
@@ -2176,6 +2291,14 @@ public struct FridayWelcomeTourView: View {
             if state.starterAgents.count < 4 {
                 state.buildStarterCastFromInterview()
             }
+        case .drawToAsk:
+            spatialClockStart = Date()
+            let initialSeek = ProcessInfo.processInfo.environment["FRIDAY_ONBOARDING_SPATIAL_TIME"].flatMap(Double.init) ?? 0
+            spatialPlayerTime = initialSeek
+            lastSpatialPlayerTime = initialSeek
+            userLassoActive = false
+            isDraggingLasso = false
+            userLassoClockLoop = nil
         default:
             break
         }
@@ -2300,6 +2423,8 @@ public struct FridayWelcomeTourView: View {
         state.lassoPoints = pts
         state.lassoCompleted = true
         state.lassoAnswer = "exactly. marked and understood (¬‿¬)"
+        userLassoActive = true
+        userLassoClockLoop = Int(floor(max(0, Date().timeIntervalSince(spatialClockStart)) / FridaySpatialStrokePhase.loopDuration))
         state.completedTutorialSteps.insert(.drawToAsk)
         playSound("ding-2.wav")
     }
@@ -2700,6 +2825,8 @@ private struct FridayWrapLayout: Layout {
 
 private struct FridayLoopingVideoView: NSViewRepresentable {
     let url: URL
+    var initialSeekSeconds: Double? = nil
+    var onTimeUpdate: ((Double) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -2707,9 +2834,23 @@ private struct FridayLoopingVideoView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PlayerHostView {
         let view = PlayerHostView()
+        context.coordinator.onTimeUpdate = onTimeUpdate
+        configure(view: view, coordinator: context.coordinator)
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerHostView, context: Context) {
+        context.coordinator.onTimeUpdate = onTimeUpdate
+        if context.coordinator.url != url {
+            context.coordinator.tearDown()
+            configure(view: nsView, coordinator: context.coordinator)
+        }
+    }
+
+    private func configure(view: PlayerHostView, coordinator: Coordinator) {
         view.setPosterImage(Self.extractPoster(from: url))
         let item = AVPlayerItem(url: url)
-        let player = AVQueuePlayer(playerItem: item)
+        let player = AVQueuePlayer()
         player.isMuted = true
         player.actionAtItemEnd = .none
         let looper = AVPlayerLooper(player: player, templateItem: item)
@@ -2717,30 +2858,29 @@ private struct FridayLoopingVideoView: NSViewRepresentable {
         layer.videoGravity = .resizeAspectFill
         layer.backgroundColor = NSColor.clear.cgColor
         view.setPlayerLayer(layer)
-        context.coordinator.player = player
-        context.coordinator.looper = looper
-        context.coordinator.url = url
-        player.play()
-        return view
-    }
-
-    func updateNSView(_ nsView: PlayerHostView, context: Context) {
-        if context.coordinator.url != url {
-            context.coordinator.player?.pause()
-            nsView.setPosterImage(Self.extractPoster(from: url))
-            let item = AVPlayerItem(url: url)
-            let player = AVQueuePlayer(playerItem: item)
-            player.isMuted = true
-            let looper = AVPlayerLooper(player: player, templateItem: item)
-            let layer = AVPlayerLayer(player: player)
-            layer.videoGravity = .resizeAspectFill
-            layer.backgroundColor = NSColor.clear.cgColor
-            nsView.setPlayerLayer(layer)
-            context.coordinator.player = player
-            context.coordinator.looper = looper
-            context.coordinator.url = url
-            player.play()
+        coordinator.player = player
+        coordinator.looper = looper
+        coordinator.url = url
+        coordinator.pendingSeekSeconds = initialSeekSeconds
+        if let seek = initialSeekSeconds, seek >= 0 {
+            coordinator.statusObservation = looper.observe(\.status, options: [.initial, .new]) { [weak coordinator, weak player] looper, _ in
+                guard looper.status == .ready, let coordinator, let player, let targetSecs = coordinator.pendingSeekSeconds else { return }
+                coordinator.pendingSeekSeconds = nil
+                let target = CMTime(seconds: targetSecs, preferredTimescale: 600)
+                player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
         }
+        if coordinator.onTimeUpdate != nil {
+            let interval = CMTime(seconds: 1.0 / 60.0, preferredTimescale: 600)
+            coordinator.timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak coordinator] time in
+                guard let coordinator, coordinator.pendingSeekSeconds == nil else { return }
+                let secs = CMTimeGetSeconds(time)
+                if secs.isFinite && secs >= 0 {
+                    coordinator.onTimeUpdate?(secs)
+                }
+            }
+        }
+        player.play()
     }
 
     private static func extractPoster(from url: URL) -> CGImage? {
@@ -2755,15 +2895,30 @@ private struct FridayLoopingVideoView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: PlayerHostView, coordinator: Coordinator) {
-        coordinator.player?.pause()
-        coordinator.player = nil
-        coordinator.looper = nil
+        coordinator.tearDown()
     }
 
     final class Coordinator {
         var player: AVQueuePlayer?
         var looper: AVPlayerLooper?
+        var timeObserver: Any?
+        var statusObservation: NSKeyValueObservation?
+        var pendingSeekSeconds: Double?
         var url: URL?
+        var onTimeUpdate: ((Double) -> Void)?
+
+        func tearDown() {
+            statusObservation?.invalidate()
+            statusObservation = nil
+            pendingSeekSeconds = nil
+            if let observer = timeObserver, let player {
+                player.removeTimeObserver(observer)
+            }
+            timeObserver = nil
+            player?.pause()
+            player = nil
+            looper = nil
+        }
     }
 
     final class PlayerHostView: NSView {

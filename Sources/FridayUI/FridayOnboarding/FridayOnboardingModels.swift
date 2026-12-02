@@ -18,6 +18,33 @@ public enum FridayOnboardingFilmKind: String, CaseIterable, Identifiable, Sendab
     }
 }
 
+public enum FridaySpatialStrokePhase: Equatable, Sendable {
+    case none
+    case drawing(progress: Double)
+    case holding
+    case completing(progress: Double)
+
+    public static let loopDuration: Double = 5.0
+    public static let drawStart: Double = 1.00
+    public static let holdStart: Double = 2.80
+    public static let completeStart: Double = 4.13
+
+    public static func phase(at seconds: Double) -> FridaySpatialStrokePhase {
+        guard seconds.isFinite else { return .none }
+        let mod = seconds.truncatingRemainder(dividingBy: loopDuration)
+        let t = mod < 0 ? mod + loopDuration : mod
+        if t < drawStart {
+            return .none
+        } else if t < holdStart {
+            return .drawing(progress: (t - drawStart) / (holdStart - drawStart))
+        } else if t < completeStart {
+            return .holding
+        } else {
+            return .completing(progress: (t - completeStart) / (loopDuration - completeStart))
+        }
+    }
+}
+
 public enum FridayOnboardingVariant: String, CaseIterable, Identifiable, Sendable {
     case animation
     case hologram
