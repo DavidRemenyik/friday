@@ -1,17 +1,73 @@
 export type Meter = "invite" | "email" | "emailCaller" | "preview";
+export type PlanKey = "free" | "mini" | "pro" | "max";
+export type PaidPlanKey = Exclude<PlanKey, "free">;
+
+export const planKeys: readonly PlanKey[] = ["free", "mini", "pro", "max"];
+export const planBudgetRatios: Readonly<Record<PlanKey, number>> = {
+  free: 1,
+  mini: 2,
+  pro: 5,
+  max: 25,
+};
+
+export function isPlanKey(value: unknown): value is PlanKey {
+  return typeof value === "string" && (planKeys as readonly string[]).includes(value);
+}
+
+export function isPaidPlanKey(value: unknown): value is PaidPlanKey {
+  return isPlanKey(value) && value !== "free";
+}
+
+export function planBudgets(
+  freeBudget: number,
+  overrides?: Partial<Record<PlanKey, number>>,
+): Readonly<Record<PlanKey, number>> {
+  return {
+    free: overrides?.free ?? freeBudget * planBudgetRatios.free,
+    mini: overrides?.mini ?? freeBudget * planBudgetRatios.mini,
+    pro: overrides?.pro ?? freeBudget * planBudgetRatios.pro,
+    max: overrides?.max ?? freeBudget * planBudgetRatios.max,
+  };
+}
+
+export type Discovery = {
+  readonly channel: string;
+  readonly detail?: string;
+  readonly at?: string;
+};
+
+export type AccountState = {
+  readonly plan: PlanKey;
+  readonly planInterest?: PaidPlanKey;
+  readonly discovery?: Discovery;
+};
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;
   spent(uid: string): Promise<number>;
   charge(uid: string, microdollars: number): Promise<void>;
+  account(uid: string): Promise<AccountState>;
+  setPlan(uid: string, plan: PlanKey, by?: string): Promise<void>;
+  recordPlanInterest(uid: string, plan: PaidPlanKey): Promise<void>;
+  recordDiscovery(uid: string, discovery: { readonly channel: string; readonly detail?: string }): Promise<boolean>;
 }
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const expiry = (day: string) => new Date(Date.parse(day) + 2 * 86_400_000).toISOString();
 
+type AccountRecord = {
+  plan: PlanKey;
+  planUpdatedAt?: string;
+  planUpdatedBy?: string;
+  planInterest?: PaidPlanKey;
+  planInterestAt?: string;
+  discovery?: Discovery;
+};
+
 export class MemoryQuota implements Quota {
   private day = "";
   private counts = new Map<string, number>();
+  private accounts = new Map<string, AccountRecord>();
 
   private today() {
     const day = utcDay();
@@ -38,6 +94,42 @@ export class MemoryQuota implements Quota {
   async charge(uid: string, microdollars: number) {
     this.today();
     this.counts.set(`usage:${uid}`, (this.counts.get(`usage:${uid}`) ?? 0) + microdollars);
+  }
+
+  async account(uid: string): Promise<AccountState> {
+    const entry = this.accounts.get(uid);
+    return {
+      plan: entry?.plan ?? "free",
+      ...(entry?.planInterest ? { planInterest: entry.planInterest } : {}),
+      ...(entry?.discovery ? { discovery: entry.discovery } : {}),
+    };
+  }
+
+  async setPlan(uid: string, plan: PlanKey, by?: string) {
+    const entry = this.accounts.get(uid) ?? { plan: "free" };
+    entry.plan = plan;
+    entry.planUpdatedAt = new Date().toISOString();
+    if (by) entry.planUpdatedBy = by;
+    this.accounts.set(uid, entry);
+  }
+
+  async recordPlanInterest(uid: string, plan: PaidPlanKey) {
+    const entry = this.accounts.get(uid) ?? { plan: "free" };
+    entry.planInterest = plan;
+    entry.planInterestAt = new Date().toISOString();
+    this.accounts.set(uid, entry);
+  }
+
+  async recordDiscovery(uid: string, discovery: { readonly channel: string; readonly detail?: string }) {
+    const entry = this.accounts.get(uid) ?? { plan: "free" };
+    if (entry.discovery) return false;
+    entry.discovery = {
+      channel: discovery.channel,
+      ...(discovery.detail ? { detail: discovery.detail } : {}),
+      at: new Date().toISOString(),
+    };
+    this.accounts.set(uid, entry);
+    return true;
   }
 }
 
@@ -283,5 +375,104 @@ export class FirestoreQuota implements Quota {
       }),
     });
     if (!write.ok) throw new QuotaUnavailable("Usage write failed");
+  }
+
+  private accountDoc(uid: string) {
+    return `${this.database}/documents/fridayQuota/${sha256(uid)}-account`;
+  }
+
+  async account(uid: string): Promise<AccountState> {
+    const read = await fetch(`${firestore}/${this.accountDoc(uid)}`, {
+      headers: await googleHeaders(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (read.status === 404) return { plan: "free" };
+    if (!read.ok) throw new QuotaUnavailable("Account read failed");
+    const doc = await read.json() as Doc;
+    const rawPlan = doc.fields?.plan?.stringValue;
+    const plan: PlanKey = isPlanKey(rawPlan) ? rawPlan : "free";
+    const rawInterest = doc.fields?.planInterest?.stringValue;
+    const planInterest = isPaidPlanKey(rawInterest) ? rawInterest : undefined;
+    const channel = doc.fields?.discoveryChannel?.stringValue;
+    const detail = doc.fields?.discoveryDetail?.stringValue;
+    const at = doc.fields?.discoveryAt?.timestampValue;
+    const discovery = channel ? { channel, ...(detail ? { detail } : {}), ...(at ? { at } : {}) } : undefined;
+    return {
+      plan,
+      ...(planInterest ? { planInterest } : {}),
+      ...(discovery ? { discovery } : {}),
+    };
+  }
+
+  async setPlan(uid: string, plan: PlanKey, by?: string) {
+    const fields: Fields = {
+      plan: { stringValue: plan },
+      planUpdatedAt: { timestampValue: new Date().toISOString() },
+      ...(by ? { planUpdatedBy: { stringValue: by } } : {}),
+    };
+    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
+      method: "POST",
+      headers: await googleHeaders(),
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        writes: [{
+          update: { name: this.accountDoc(uid), fields },
+          updateMask: { fieldPaths: Object.keys(fields) },
+        }],
+      }),
+    });
+    if (!write.ok) throw new QuotaUnavailable("Plan write failed");
+  }
+
+  async recordPlanInterest(uid: string, plan: PaidPlanKey) {
+    const fields: Fields = {
+      planInterest: { stringValue: plan },
+      planInterestAt: { timestampValue: new Date().toISOString() },
+    };
+    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
+      method: "POST",
+      headers: await googleHeaders(),
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        writes: [{
+          update: { name: this.accountDoc(uid), fields },
+          updateMask: { fieldPaths: Object.keys(fields) },
+        }],
+      }),
+    });
+    if (!write.ok) throw new QuotaUnavailable("Plan interest write failed");
+  }
+
+  async recordDiscovery(uid: string, discovery: { readonly channel: string; readonly detail?: string }) {
+    const name = this.accountDoc(uid);
+    const headers = await googleHeaders();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const read = await fetch(`${firestore}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
+      if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Account read failed");
+      const doc = read.ok ? await read.json() as Doc : null;
+      if (doc?.fields?.discoveryChannel?.stringValue) return false;
+      const fields: Fields = {
+        discoveryChannel: { stringValue: discovery.channel },
+        discoveryAt: { timestampValue: new Date().toISOString() },
+        ...(discovery.detail ? { discoveryDetail: { stringValue: discovery.detail } } : {}),
+      };
+      const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
+        method: "POST",
+        headers,
+        signal: AbortSignal.timeout(5000),
+        body: JSON.stringify({
+          writes: [{
+            update: { name, fields },
+            updateMask: { fieldPaths: Object.keys(fields) },
+            currentDocument: doc?.updateTime ? { updateTime: doc.updateTime } : { exists: false },
+          }],
+        }),
+      });
+      if (write.ok) return true;
+      const status = (await write.json()).error?.status;
+      if (!contention.includes(status)) throw new QuotaUnavailable("Discovery write failed");
+      await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
+    }
+    throw new QuotaUnavailable("Discovery contention");
   }
 }
