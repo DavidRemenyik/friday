@@ -1627,7 +1627,13 @@ public final class IslandController {
                 if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
-                            self?.openCompose(animated: true, focus: false, forPrompt: true)
+                            guard let self else { return }
+                            self.promptHoverExpandTimer = nil
+                            if self.state?.prompts.isEmpty == false {
+                                self.openCompose(animated: true, focus: false, forPrompt: true)
+                            } else {
+                                self.openHover()
+                            }
                         }
                     }
                 }
