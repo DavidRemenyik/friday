@@ -81,7 +81,7 @@ enum Screen {
         return try await queue.next { try await withDeadline(seconds: 6) { try await shotWithDisplay(maxWidth: maxWidth, cursor: true, displayID: displayID) } }
     }
 
-    static func settle() async {
+    static func settle(limit: TimeInterval = 1.2) async {
         guard hasPermission else {
             try? await Task.sleep(nanoseconds: 350_000_000)
             return
@@ -89,7 +89,7 @@ enum Screen {
         let started = Date()
         var previous: [UInt8]?
         try? await Task.sleep(nanoseconds: 150_000_000)
-        while Date().timeIntervalSince(started) < 1.2 {
+        while Date().timeIntervalSince(started) < limit {
             guard let pixels = try? await queue.next({ try await withDeadline(seconds: 2) { try await thumbnail() } }) else { return }
             if let previous, changed(previous, pixels) < 0.002 { return }
             previous = pixels

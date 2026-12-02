@@ -20,7 +20,7 @@ public enum CursorHalo {
         let distance = hypot(target.x - from.x, target.y - from.y)
         show(at: from)
         if distance > 2 {
-            let duration = min(0.55, 0.18 + Double(distance) / 3000)
+            let duration = min(0.3, 0.12 + Double(distance) / 5000)
             let steps = max(2, Int(duration * 120))
             for step in 1...steps {
                 let t = Double(step) / Double(steps)

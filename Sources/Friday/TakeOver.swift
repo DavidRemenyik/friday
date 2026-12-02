@@ -9,7 +9,7 @@ final class TakeOver {
     struct Desk {
         var capture: (_ maxWidth: Double, _ quality: Double) async -> Data? = { try? await Screen.capture(maxWidth: $0, quality: $1) }
         var act: (_ name: String, _ arguments: JSON) async -> JSON = TakeOver.act
-        var settle: () async -> Void = { await Screen.settle() }
+        var settle: () async -> Void = { await Screen.settle(limit: 0.5) }
         var real = true
     }
 
@@ -169,7 +169,15 @@ final class TakeOver {
                 "tools": Self.tools,
             ]
             let model = Config.workerModel
-            let request = Task { try await Vertex.generate(model: model, body: body) }
+            var said = false, heard = ""
+            let request = Task {
+                try await Vertex.stream(model: model, body: body) { piece in
+                    heard += piece
+                    guard !said, let narrate, heard.contains(where: { ".!?".contains($0) }) else { return }
+                    said = true
+                    narrate(heard.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
             stepRequest = request
             let reply: JSON
             do {
@@ -181,7 +189,8 @@ final class TakeOver {
                 break
             }
             if let stopped { ending = stopped; break }
-            guard let turn = Vertex.content(of: reply) else { ending = "no answer came back"; break }
+            let turn = reply
+            guard !((turn["parts"] as? [JSON]) ?? []).isEmpty else { ending = "no answer came back"; break }
             let calls = ((turn["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
             guard !calls.isEmpty else {
                 summary = Vertex.text(of: turn)
@@ -189,7 +198,7 @@ final class TakeOver {
                 break
             }
             let line = Vertex.text(of: turn).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let narrate, !line.isEmpty { narrate(line) }
+            if let narrate, !said, !line.isEmpty { narrate(line) }
             contents.append(turn)
             var results: [JSON] = []
             for call in calls {
@@ -234,7 +243,7 @@ final class TakeOver {
                 results.append(["functionResponse": response])
             }
             contents.append(["role": "user", "parts": results])
-            Self.forgetOldPictures(&contents)
+            Self.forgetOldPictures(&contents, keep: calls.last.flatMap { $0["name"] as? String } == "zoom" ? 2 : 1)
         }
         if ending.isEmpty && summary.isEmpty { ending = "the step limit was reached" }
         if ending.isEmpty { Onboarding.shared.noteGesture("drive") }
@@ -315,18 +324,21 @@ final class TakeOver {
         ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]
     }
 
-    private static func forgetOldPictures(_ contents: inout [JSON]) {
+    private static func forgetOldPictures(_ contents: inout [JSON], keep: Int) {
+        let pictured = { (part: JSON) in part["inlineData"] != nil || (part["functionResponse"] as? JSON)?["parts"] != nil }
         var kept = 0
         for index in contents.indices.reversed() {
-            guard var parts = contents[index]["parts"] as? [JSON], parts.contains(where: { $0["functionResponse"] != nil }) else { continue }
+            guard let parts = contents[index]["parts"] as? [JSON], parts.contains(where: pictured) else { continue }
             kept += 1
-            guard kept > 3 else { continue }
-            for part in parts.indices {
-                guard var response = parts[part]["functionResponse"] as? JSON else { continue }
+            guard kept > keep else { continue }
+            contents[index]["parts"] = parts.compactMap { part -> JSON? in
+                if part["inlineData"] != nil { return nil }
+                guard var response = part["functionResponse"] as? JSON else { return part }
                 response["parts"] = nil
-                parts[part]["functionResponse"] = response
+                var stripped = part
+                stripped["functionResponse"] = response
+                return stripped
             }
-            contents[index]["parts"] = parts
         }
     }
 
