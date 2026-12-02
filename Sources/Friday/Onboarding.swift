@@ -168,6 +168,15 @@ final class Onboarding {
         progress.completedAt = Date()
         save()
         Permissions.shared.keepPolling = false
+        Self.rememberLanguage()
+    }
+
+    static func rememberLanguage() {
+        let code = Config.voiceLanguage == "auto" ? Config.appLanguage : Config.voiceLanguage
+        guard let name = Config.languageName(for: code) else { return }
+        let memory = Memory.shared
+        memory.core = memory.core.split(separator: "\n").filter { !$0.hasPrefix("- Language:") }.joined(separator: "\n")
+        memory.add(kind: "core", text: "Language: the user speaks \(name). Always reply in \(name) and never switch languages unless they ask.")
     }
 
     func previewVoice(_ voice: FridayVoiceOption) {
@@ -288,6 +297,12 @@ final class Onboarding {
         guard !reloaded.isNeeded else { return false }
         reloaded.replay()
         guard reloaded.isNeeded else { return false }
+        reloaded.markCompleted()
+        let languageLines = Memory.shared.core.split(separator: "\n").filter { $0.hasPrefix("- Language:") }
+        guard languageLines.count == 1, languageLines[0].contains("Always reply in") else {
+            print("onboarding: language memory lines \(languageLines)")
+            return false
+        }
         return true
     }
 }
