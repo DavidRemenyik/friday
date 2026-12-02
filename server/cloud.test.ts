@@ -147,6 +147,20 @@ test("LocalBox syncs a folder in and out through real tar and runs the bin.mjs t
   await rm(dst, { recursive: true, force: true });
 });
 
+test("cloud notifies when a turn surfaces a pending question, and not when it settles", async () => {
+  const notified: { uid: string; sessionId: string; summary: string }[] = [];
+  const sessions = new CloudSessions((id) => new FakeBox(id), (uid, sessionId, summary) => {
+    notified.push({ uid, sessionId, summary });
+  });
+  const started = (await sessions.start("alice", { goal: "x" })) as Record<string, unknown>;
+  expect(notified.length).toBe(1);
+  expect(notified[0].uid).toBe("alice");
+  expect(notified[0].sessionId).toBe(started.sessionId);
+  expect(notified[0].summary).toBe("pick one");
+  await sessions.answer("alice", started.sessionId as string, "r1", { answers: {} });
+  expect(notified.length).toBe(1);
+});
+
 const projectId = "friday-cloud-test";
 const keys = await generateKeyPair("RS256");
 const jwk = { ...(await exportJWK(keys.publicKey)), kid: "local", alg: "RS256" };

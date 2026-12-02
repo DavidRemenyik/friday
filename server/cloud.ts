@@ -134,12 +134,21 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const unb64 = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
 const uuid = () => crypto.randomUUID();
 
+export type CloudNotify = (uid: string, sessionId: string, summary: string) => void | Promise<void>;
+
 export class CloudSessions {
   private readonly sessions = new Map<string, Session>();
   private readonly factory: BoxFactory;
+  private readonly notify?: CloudNotify;
 
-  constructor(factory: BoxFactory) {
+  constructor(factory: BoxFactory, notify?: CloudNotify) {
     this.factory = factory;
+    this.notify = notify;
+  }
+
+  private async announce(uid: string, sessionId: string, turn: CloudTurn) {
+    const pending = turn.pendingRequests[0];
+    if (pending && this.notify) await this.notify(uid, sessionId, pending.summary || "Your cloud task needs you.");
   }
 
   async start(uid: string, input: { goal: string; agent?: string; folderTarGz?: string; repo?: { url: string; branch?: string } }) {
@@ -154,6 +163,7 @@ export class CloudSessions {
     const turn = await box.thread(["start", project, goal, ...choice]);
     const changed = await box.download();
     this.sessions.set(sessionId, { uid, box, threadId: turn.threadId, lastTurn: turn, changed });
+    await this.announce(uid, sessionId, turn);
     return this.view(sessionId, turn, changed);
   }
 
@@ -164,6 +174,7 @@ export class CloudSessions {
     const changed = await session.box.download();
     session.lastTurn = turn;
     session.changed = changed;
+    await this.announce(uid, sessionId, turn);
     return this.view(sessionId, turn, changed);
   }
 
@@ -178,6 +189,7 @@ export class CloudSessions {
     const changed = await session.box.download();
     session.lastTurn = turn;
     session.changed = changed;
+    await this.announce(uid, sessionId, turn);
     return this.view(sessionId, turn, changed);
   }
 

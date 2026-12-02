@@ -171,7 +171,12 @@ export function gateway(config: Gateway) {
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
   const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
-  const cloudSessions = new CloudSessions(config.boxFactory ?? ((id) => new LocalBox(id)));
+  const cloudSessions = new CloudSessions(
+    config.boxFactory ?? ((id) => new LocalBox(id)),
+    async (uid, sessionId, summary) => {
+      await sendPushToUser(devices, pushSender, hashUser(uid), { title: "Your cloud task needs you", body: summary, kind: "cloud_question", sessionId });
+    },
+  );
   const optionalField = (input: Record<string, unknown>, key: string) => {
     const value = input[key];
     if (value === undefined) return "";
