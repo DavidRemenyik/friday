@@ -44,7 +44,7 @@ Every variant renders this exact `117.76 s` timeline and voiceover track so the 
 
 > **[01 | 0.00-5.00]** Hey, I'm Friday. Those two eyes up in the notch? That's me.
 >
-> **[02 | 5.00-11.50]** Hold right Option anytime to talk to me, or just say "Hey Friday." If you're in a rush, press Escape to skip ahead.
+> **[02 | 5.00-11.50]** Hold right Option to talk, or just say "Hey Friday." In a rush? Press Escape.
 >
 > **[03 | 11.50-19.50]** Skip the copy-paste. Tap right Option in any field and I'll write from your screen and my memory.
 >
