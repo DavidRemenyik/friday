@@ -172,8 +172,7 @@ final class Onboarding {
     }
 
     static func rememberLanguage() {
-        let code = Config.voiceLanguage == "auto" ? Config.appLanguage : Config.voiceLanguage
-        guard let name = Config.languageName(for: code) else { return }
+        guard let name = Config.languageName(for: Config.spokenLanguage) else { return }
         let memory = Memory.shared
         memory.core = memory.core.split(separator: "\n").filter { !$0.hasPrefix("- Language:") }.joined(separator: "\n")
         memory.add(kind: "core", text: "Language: the user speaks \(name). Always reply in \(name) and never switch languages unless they ask.")

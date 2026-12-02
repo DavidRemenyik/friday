@@ -135,11 +135,7 @@ final class WakeWord {
 
     @available(macOS 26, *)
     private static func listen(for phrase: String, to audio: AsyncStream<Data>, heard: @escaping @MainActor () -> Void) async throws {
-        let preferred = Config.voiceLanguage
-        var locale: Locale?
-        if preferred != "auto" {
-            locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferred))
-        }
+        var locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: Config.spokenLanguage))
         if locale == nil {
             locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US"))
         }

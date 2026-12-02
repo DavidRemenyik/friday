@@ -130,9 +130,9 @@ final class LiveSession {
         var tools: [JSON] = [["googleSearch": JSON()]]
         if !declarations.isEmpty { tools.append(["functionDeclarations": declarations]) }
         var speechConfig: JSON = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice ?? Config.voice]]]
-        if let lang = Self.speechLanguageCode(for: Config.voiceLanguage) {
-            speechConfig["languageCode"] = lang
-        }
+        let spoken = Config.spokenLanguage
+        let voiceCode = Self.speechLanguageCode(for: spoken)
+        if let voiceCode { speechConfig["languageCode"] = voiceCode }
         var setup: JSON = [
             "model": "models/\(Provider.shared.liveModelName)",
             "generationConfig": [
@@ -141,7 +141,7 @@ final class LiveSession {
             ],
             "systemInstruction": ["parts": [["text": instruction]]],
             "tools": tools,
-            "inputAudioTranscription": JSON(),
+            "inputAudioTranscription": ["languageCodes": [voiceCode ?? spoken]],
             "outputAudioTranscription": JSON(),
             "contextWindowCompression": ["slidingWindow": JSON()],
             "sessionResumption": resumption,

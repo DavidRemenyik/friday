@@ -267,10 +267,7 @@ import SwiftUI
     static func transcribe(_ url: URL) async throws -> String {
         if Config.speechEngine == .parakeet { return try await Parakeet.shared.transcribe(url) }
         guard #available(macOS 26, *) else { throw FridayError("Apple dictation needs macOS 26.") }
-        var locale: Locale?
-        if Config.voiceLanguage != "auto" {
-            locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: Config.voiceLanguage))
-        }
+        var locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: Config.spokenLanguage))
         if locale == nil { locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) }
         if locale == nil { locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) }
         guard let locale else {

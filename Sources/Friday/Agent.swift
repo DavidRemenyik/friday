@@ -932,7 +932,7 @@ final class Agent {
 
 enum Persona {
     static func languageInstruction(chat: Bool) -> String {
-        let voiceName = Config.languageName(for: Config.voiceLanguage)
+        let voiceName = Config.languageName(for: Config.spokenLanguage)
         let appName = Config.appLanguage.lowercased() == "en" ? nil : Config.languageName(for: Config.appLanguage)
         if !chat {
             if let voiceName {

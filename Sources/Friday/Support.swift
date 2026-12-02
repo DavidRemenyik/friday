@@ -207,6 +207,10 @@ enum Config {
         }
     }
 
+    static var spokenLanguage: String {
+        voiceLanguage.lowercased() == "auto" ? appLanguage : voiceLanguage
+    }
+
     static func languageName(for code: String) -> String? {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.lowercased() != "auto" else { return nil }
