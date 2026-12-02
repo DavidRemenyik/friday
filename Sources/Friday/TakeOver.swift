@@ -9,12 +9,11 @@ final class TakeOver {
     struct Desk {
         var capture: (_ maxWidth: Double, _ quality: Double) async -> Data? = { try? await Screen.capture(maxWidth: $0, quality: $1) }
         var act: (_ name: String, _ arguments: JSON) async -> JSON = TakeOver.act
-        var settle: () async -> Void = { await Screen.settle() }
+        var settle: () async -> Void = { await Screen.settle(limit: 0.5) }
         var real = true
     }
 
     var desk = Desk()
-    var accepted: () -> Void = {}
     var acted: (Int) -> Void = { _ in }
     private(set) var driving = false
     private(set) var actions = 0
@@ -29,7 +28,6 @@ final class TakeOver {
     private var stepRequest: Task<JSON, Error>?
     private var refused = false
     private var quietUntil = Date.distantPast
-    private(set) static var looks = 0
     private var movedAt = Date.distantPast
     private let hold = InputHold()
 
@@ -54,12 +52,12 @@ final class TakeOver {
         goal = text
         answer = nil
         refused = false
-        if desk.real { TakeOverCard.shared.ask(text) { [weak self] yes in self?.answered(yes, byCard: true) } }
+        if desk.real { TakeOverCard.shared.ask(text) { [weak self] yes in self?.answered(yes) } }
         Log.write("take-over: offered: \(text)")
-        return ["ok": true, "note": "A card is asking them. Ask in one short line whether you should do it. When they say yes, call start_takeover. If they say no, keep guiding them instead."]
+        return ["ok": true, "note": "A card is asking them."]
     }
 
-    func answered(_ yes: Bool, byCard: Bool = false) {
+    func answered(_ yes: Bool) {
         guard goal != nil, answer == nil else { return }
         answer = yes
         Log.write("take-over: \(yes ? "accepted" : "declined")")
@@ -70,13 +68,12 @@ final class TakeOver {
         }
         answerWaiter?(yes)
         answerWaiter = nil
-        if yes && byCard { accepted() }
     }
 
     func start(spokenYes: Bool) async -> JSON {
         guard !driving else { return ["error": "You are already driving."] }
         guard let goal else {
-            return ["error": refused ? "They chose to do it themselves. Keep guiding them and do not act." : "Offer first with offer_takeover; take over only after their yes."]
+            return ["error": refused ? "They chose to do it themselves. Keep guiding them and do not act." : "Offer first; take over only after their yes."]
         }
         if answer == nil && spokenYes { answered(true) }
         guard answer == true else { return ["error": "They have not said yes. Keep guiding them and do not act."] }
@@ -93,12 +90,12 @@ final class TakeOver {
         return yes ? await start(spokenYes: false) : ["error": "They chose to do it themselves. Guide them instead."]
     }
 
-    func startUnattended(_ wanted: String) async -> JSON {
+    func startUnattended(_ wanted: String, narrate: ((String) -> Void)? = nil) async -> JSON {
         guard !driving else { return ["error": "You are already driving."] }
         let text = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return ["error": "Say what you would do in the goal."] }
-        Log.write("take-over: starting unattended (automatic phone relay): \(text)")
-        return await drive(text)
+        Log.write("take-over: starting without a card: \(text)")
+        return await drive(text, narrate: narrate)
     }
 
     func stop(_ reason: String) {
@@ -126,7 +123,7 @@ final class TakeOver {
         movedAt = Date()
     }
 
-    private func drive(_ goal: String) async -> JSON {
+    private func drive(_ goal: String, narrate: ((String) -> Void)? = nil) async -> JSON {
         driving = true
         stopped = nil
         quietUntil = .distantPast
@@ -172,9 +169,18 @@ final class TakeOver {
                 "systemInstruction": ["parts": [["text": Self.instruction]]],
                 "contents": contents,
                 "tools": Self.tools,
+                "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
             ]
             let model = Config.workerModel
-            let request = Task { try await Vertex.generate(model: model, body: body) }
+            var said = false, heard = ""
+            let request = Task {
+                try await Vertex.stream(model: model, body: body) { piece in
+                    heard += piece
+                    guard !said, let narrate, heard.contains(where: { ".!?".contains($0) }) else { return }
+                    said = true
+                    narrate(heard.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
             stepRequest = request
             let reply: JSON
             do {
@@ -186,13 +192,16 @@ final class TakeOver {
                 break
             }
             if let stopped { ending = stopped; break }
-            guard let turn = Vertex.content(of: reply) else { ending = "no answer came back"; break }
+            let turn = reply
+            guard !((turn["parts"] as? [JSON]) ?? []).isEmpty else { ending = "no answer came back"; break }
             let calls = ((turn["parts"] as? [JSON]) ?? []).compactMap { $0["functionCall"] as? JSON }
             guard !calls.isEmpty else {
                 summary = Vertex.text(of: turn)
                 reached = true
                 break
             }
+            let line = Vertex.text(of: turn).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let narrate, !said, !line.isEmpty { narrate(line) }
             contents.append(turn)
             var results: [JSON] = []
             for call in calls {
@@ -237,7 +246,7 @@ final class TakeOver {
                 results.append(["functionResponse": response])
             }
             contents.append(["role": "user", "parts": results])
-            Self.forgetOldPictures(&contents)
+            Self.forgetOldPictures(&contents, keep: calls.last.flatMap { $0["name"] as? String } == "zoom" ? 2 : 1)
         }
         if ending.isEmpty && summary.isEmpty { ending = "the step limit was reached" }
         if ending.isEmpty { Onboarding.shared.noteGesture("drive") }
@@ -332,18 +341,21 @@ final class TakeOver {
         ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]
     }
 
-    private static func forgetOldPictures(_ contents: inout [JSON]) {
+    private static func forgetOldPictures(_ contents: inout [JSON], keep: Int) {
+        let pictured = { (part: JSON) in part["inlineData"] != nil || (part["functionResponse"] as? JSON)?["parts"] != nil }
         var kept = 0
         for index in contents.indices.reversed() {
-            guard var parts = contents[index]["parts"] as? [JSON], parts.contains(where: { $0["functionResponse"] != nil }) else { continue }
+            guard let parts = contents[index]["parts"] as? [JSON], parts.contains(where: pictured) else { continue }
             kept += 1
-            guard kept > 3 else { continue }
-            for part in parts.indices {
-                guard var response = parts[part]["functionResponse"] as? JSON else { continue }
+            guard kept > keep else { continue }
+            contents[index]["parts"] = parts.compactMap { part -> JSON? in
+                if part["inlineData"] != nil { return nil }
+                guard var response = part["functionResponse"] as? JSON else { return part }
                 response["parts"] = nil
-                parts[part]["functionResponse"] = response
+                var stripped = part
+                stripped["functionResponse"] = response
+                return stripped
             }
-            contents[index]["parts"] = parts
         }
     }
 
@@ -460,29 +472,6 @@ final class TakeOver {
         return hits * 10 >= targets.count * 8
     }
 
-    static func look(_ question: String) async -> JSON {
-        guard let captured = try? await Screen.captureImage(maxWidth: 2560),
-              let shot = Lasso.shared.markIfRecent(captured.image, displayID: captured.displayID, quality: 0.85)
-                ?? NSBitmapImageRep(cgImage: captured.image).representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
-            return ["error": "I can't see the screen right now."]
-        }
-        do {
-            let reply = try await Vertex.generate(model: Config.workerModel, body: [
-                "systemInstruction": ["parts": [["text": "You read a screenshot of the user's Mac for a voice assistant. Answer the question from what is visible, exactly and briefly: quote text and numbers as written, name the app and window you read them from, and say plainly when the answer is not on screen. Plain sentences, no markdown."]]],
-                "contents": [["role": "user", "parts": [["text": question], image(shot)]]],
-                "generationConfig": quick,
-            ])
-            let answer = Vertex.text(of: Vertex.content(of: reply)).trimmingCharacters(in: .whitespacesAndNewlines)
-            looks += 1
-            Log.write("screen question handed to \(Config.workerModel): \(question.prefix(80)) -> \(answer.prefix(120))")
-            return answer.isEmpty ? ["error": "No answer came back."] : ["ok": true, "answer": answer]
-        } catch {
-            return ["error": error.localizedDescription]
-        }
-    }
-
-    private static let quick: JSON = ["thinkingConfig": ["thinkingLevel": "LOW"]]
-
     private static let tools: [JSON] = [
         ["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]],
         ["functionDeclarations": [
@@ -504,6 +493,7 @@ final class TakeOver {
         After each action, check on the new screenshot that it did what you meant. Never repeat an action that changed nothing: try another way.
         Stop and call finish with reached false when a dialog asks for a decision, a password or a payment, or when the goal needs a choice only the user can make.
         Do not send messages, delete things or buy anything unless the goal says so in those words.
+        With each group of actions, write one short sentence of at most eight words, in the language of the goal, saying what you are doing; it is read aloud to the user.
         Call finish as soon as the goal is reached.
         """
 }

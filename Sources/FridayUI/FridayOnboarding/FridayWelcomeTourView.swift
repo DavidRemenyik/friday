@@ -294,7 +294,7 @@ public struct FridayWelcomeTourView: View {
         case .textMode: return "tap Ctrl twice, quickly"
         case .fridayDrive: return "Esc stops driving"
         case .emailDraft: return "tap in a field to write"
-        case .dictation: return "hold in a field to dictate"
+        case .dictation: return "double-tap, then hold to dictate"
         case .drawToAsk: return "hold + drag circle"
         default: return "hold to talk"
         }
@@ -2042,7 +2042,7 @@ public struct FridayWelcomeTourView: View {
         return VStack(spacing: 13) {
             stepHeader(
                 title: "Dictate anywhere",
-                body: "I type exactly what you say, clean it up, and instantly put it into any box. Works in any program."
+                body: "Double-tap Right Option in any text box to open the edit bar, then hold it and talk. I type what you say and clean it up."
             )
 
             VStack(alignment: .leading, spacing: 0) {

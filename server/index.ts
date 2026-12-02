@@ -10,18 +10,22 @@ import { signInPage } from "./signin";
 import type { FirebaseConfig } from "./signin";
 import { createApnsSender, FirestoreDevices, hashUser, MemoryDevices, readApnsConfig, sendPushToUser } from "./push";
 import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
+import { CloudSessions, handleCloud } from "./cloud";
+import type { BoxFactory } from "./cloud";
+import { E2BBox } from "./provider";
 
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const liveModel = "gemini-3.8-live";
 const imageModel = "gemini-3.1-flash-image";
-const generateModels = new Set(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
+const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
 
 type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
 // USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
 const prices: Readonly<Record<string, Rates>> = {
   [liveModel]: { input: { TEXT: 0.75, AUDIO: 3, IMAGE: 1, VIDEO: 1 }, output: { TEXT: 4.5, AUDIO: 12 } },
+  "gemini-4-neon": { input: { TEXT: 3 }, output: { TEXT: 15 } },
   "gemini-4-hydrogen": { input: { TEXT: 1.5 }, output: { TEXT: 7.5 } },
   "gemini-3.8-flash": { input: { TEXT: 0.75 }, output: { TEXT: 3.75 } },
   "gemini-3.5-flash-lite": { input: { TEXT: 0.3 }, output: { TEXT: 2.5 } },
@@ -156,6 +160,7 @@ type Gateway = {
   readonly devices?: DeviceStore;
   readonly apns?: ApnsConfig;
   readonly apnsSender?: ApnsSender;
+  readonly boxFactory?: BoxFactory;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
     send(to: string, message: Mail, replyTo?: string): Promise<void>;
@@ -227,6 +232,12 @@ export function gateway(config: Gateway) {
       return fail("Quota store unavailable", 503);
     }
   };
+  const cloudSessions = config.boxFactory && new CloudSessions(
+    config.boxFactory,
+    async (uid, sessionId, summary) => {
+      await sendPushToUser(devices, pushSender, hashUser(uid), { title: "Your cloud task needs you", body: summary, kind: "cloud_question", sessionId });
+    },
+  );
   const optionalField = (input: Record<string, unknown>, key: string) => {
     const value = input[key];
     if (value === undefined) return "";
@@ -499,8 +510,9 @@ export function gateway(config: Gateway) {
     const planning = path === "/v1/plan";
     const adminPlan = path === "/v1/admin/plan";
     const discovering = path === "/v1/account/discovery";
+    const cloudPath = path === "/v1/cloud";
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || previewing || pushing || planning || adminPlan || discovering || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    const signedIn = usage || previewing || pushing || planning || adminPlan || discovering || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
     const methodOk = pushRegister
       ? (request.method === "POST" || request.method === "DELETE")
       : planning
@@ -544,6 +556,7 @@ export function gateway(config: Gateway) {
     if (planning) return handlePlan(request, caller.uid);
     if (adminPlan) return handleAdminPlan(request, email);
     if (discovering) return handleDiscovery(request, caller.uid);
+    if (cloudPath) return cloudSessions ? handleCloud(request, caller.uid, cloudSessions) : fail("Cloud hand-off is not available yet", 503);
     if (!usage) {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
@@ -705,6 +718,9 @@ if (import.meta.main) {
       invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
       devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
       apns: readApnsConfig(env),
+      boxFactory: env.E2B_API_KEY
+        ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
+        : undefined,
       allowance: limit("INVITES_PER_USER", 3),
       owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
       budget: budgets.free,

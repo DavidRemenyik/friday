@@ -108,7 +108,12 @@ enum Guide {
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
-            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections.
+            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections. \
+            Big, long-running jobs can be handed off: Friday asks first, then starts the job as a thread in Friday \
+            Desktop on omo or another agent set up there (she opens Friday Desktop when it is closed; its folder is set \
+            in Dashboard > Connections). Each job gets a second Friday on another screen edge that watches the thread \
+            and shows every question and every result in simple words in the same mini chat: hover it to answer or \
+            to say what to do next. Closing a card closes that task; the thread stays in Friday Desktop.
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \
@@ -122,7 +127,8 @@ enum Guide {
             Timeline, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
             (memory capture pause, ignore list, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
-            repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone.
+            repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone. \
+            If something in Friday breaks or misbehaves, tell her and she can open a GitHub issue for you after you confirm (uses the local gh CLI).
             """,
     ]
 

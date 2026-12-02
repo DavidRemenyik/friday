@@ -31,7 +31,7 @@ const upstream = Bun.serve({
       return Response.json({ error: { message: "Wrong upstream method or auth" } }, { status: 400 });
     }
     const body = await request.json();
-    if (path === "/v1beta/models/gemini-3.8-flash:generateContent" && body.contents?.[0] === "test prompt") {
+    if ((path === "/v1beta/models/gemini-3.8-flash:generateContent" || path === "/v1beta/models/gemini-4-neon:generateContent") && body.contents?.[0] === "test prompt") {
       return Response.json({ candidates: [{ content: { parts: [{ text: "answer" }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } });
     }
     if (path === "/v1beta/models/gemini-3.1-flash-image:generateContent" && body.contents?.[0] === "draw a pelican") {
@@ -101,7 +101,7 @@ const config = {
 };
 const invites = new MemoryInvites();
 for (const name of [
-  "alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user",
+  "alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user",
   "plan-user", "free-budget-user", "pro-budget-user", "live-pro-user", "discovery-user", "other-discovery-user",
 ]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
@@ -374,6 +374,12 @@ test("generation streams server-sent events when asked", async () => {
   expect(response.headers.get("content-type")).toBe("text/event-stream");
   expect(await response.text()).toBe(streamed);
   expect(await quota.spent("stream-user")).toBe(90);
+});
+
+test("Gemini 4 Neon is allowed and charged at its own rate", async () => {
+  const response = await post(keyed.url, generate, await sign("neon-user"), { model: "gemini-4-neon", body: { contents: ["test prompt"] } });
+  expect(response.status).toBe(200);
+  expect(await quota.spent("neon-user")).toBe(1000 * 3 + 100 * 15);
 });
 
 test("a turn keeps streaming after its reader drops; the owner reattaches from the last event id and is charged once", async () => {

@@ -248,10 +248,21 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "relayAutomatic") }
     }
 
+    static var deskPath: String {
+        get { UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-desktop" }
+        set { UserDefaults.standard.set(newValue, forKey: "deskPath") }
+    }
+
+    static var deskHome: String {
+        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-desktop-dev"
+    }
+
     static var agentBridgeEnabled: Bool {
         get { UserDefaults.standard.object(forKey: "agentBridgeEnabled") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "agentBridgeEnabled") }
     }
+
+    static let cloudHandoffEnabled = false
 
     static var agentIdleThresholdSeconds: TimeInterval {
         get {
@@ -296,6 +307,7 @@ enum Config {
     static let workerModel = "gemini-4-hydrogen"
     static let drawModel = "gemini-3.8-flash"
     static let memoryModel = "gemini-3.5-flash-lite"
+    static let subagentModel = "gemini-4-neon"
     static let writerModel = "gemini-3.5-flash-lite"
     static let voices = ["Aoede", "Kore", "Leda", "Puck", "Charon", "Fenrir"]
 }

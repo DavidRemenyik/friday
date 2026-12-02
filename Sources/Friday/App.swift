@@ -101,7 +101,7 @@ import ServiceManagement
         }
     }
 
-    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping (AXUIElement?) -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
         let writer = Writer.shared
         var gesture = Gesture()
         var controlDoubleTap = ControlDoubleTap()
@@ -111,7 +111,7 @@ import ServiceManagement
             for action in actions {
                 switch action {
                 case .press:
-                    if case .field(let field)? = gesture.down?.route { pressed(field) } else { pressed(nil) }
+                    pressed()
                 case .release(let held):
                     if !held { Onboarding.shared.noteGesture("stop") }
                     released(held)
@@ -369,30 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         },
                         active: { [weak self] in self?.agent.isActive ?? false },
                         stop: { [weak self] in self?.agent.stopEverything() },
-                        pressed: { [weak self] field in
-                            guard let self else { return }
-                            if let field, !self.agent.isActive {
-                                Writer.shared.dictateDown(field)
-                            } else {
-                                self.agent.talkKeyDown(field: field)
-                            }
-                        },
-                        released: { [weak self] held in
-                            guard let self else { return }
-                            if Writer.shared.isDictating {
-                                Writer.shared.dictateUp()
-                            } else {
-                                self.agent.talkKeyUp(held: held)
-                            }
-                        },
-                        cancelled: { [weak self] in
-                            guard let self else { return }
-                            if Writer.shared.isDictating {
-                                Writer.shared.dictateCancel()
-                            } else {
-                                self.agent.talkKeyCancelled()
-                            }
-                        },
+                        pressed: { [weak self] in self?.agent.talkKeyDown() },
+                        released: { [weak self] held in self?.agent.talkKeyUp(held: held) },
+                        cancelled: { [weak self] in self?.agent.talkKeyCancelled() },
                         doubleTapControl: { [weak self] in
                             guard let self else { return }
                             if Onboarding.shared.isNeeded {
@@ -404,6 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             self.agent.state.nudge = ""
                             IslandController.shared.openCompose()
                         })
+
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
@@ -424,6 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 seenSessions = next
             }
             .store(in: &chatWatch)
+        Subagents.shared.start()
         Capture.shared.start()
         CloudContext.shared.start()
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in
@@ -444,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { Chat.shared.send($0, fromIsland: true) }
         state.newChat = { Chat.shared.newChat() }
-        state.openChatWindow = { ChatWindow.shared.show(fullScreen: true) }
+        state.openChatWindow = { ChatWindow.shared.show(fullScreen: false) }
         Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
             .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
         let engine = Chat.shared.engine

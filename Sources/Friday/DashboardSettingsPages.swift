@@ -449,6 +449,7 @@ struct ConnectionsPage: View {
     @ObservedObject private var skills = Skills.shared
     @ObservedObject private var agentBridge = AgentBridge.shared
     @AppStorage("agentBridgeEnabled") private var bridgeEnabled = true
+    @AppStorage("deskPath") private var deskPath = "~/projects/friday-desktop"
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
     @AppStorage("phoneFallbackSeconds") private var phoneFallback = 45.0
     @State private var showingAdd = false
@@ -519,6 +520,22 @@ struct ConnectionsPage: View {
                     }
                     Spacer()
                     Toggle("", isOn: $bridgeEnabled).labelsHidden().toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Friday Desktop folder")
+                            .font(.body)
+                        Text("Tasks Friday hands off run here as threads. She starts it when it is closed.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    TextField("~/projects/friday-desktop", text: $deskPath)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
                 }
 
                 DashboardDivider()

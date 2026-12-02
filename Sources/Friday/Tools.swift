@@ -3,14 +3,12 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let list = shared + [Guide.declaration] + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
+        let list = shared + [Guide.declaration, Subagents.declaration, IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
-        return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
+        return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate", "use_computer"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
-    static let showsScreen: Set<String> = [
-        "look_at_screen", "click", "type_text", "press_keys", "scroll", "show_screen", "start_takeover",
-    ]
+    static let showsScreen: Set<String> = ["look_at_screen", "show_screen"]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
@@ -18,9 +16,7 @@ enum Tools {
         case "open_app": return "Opening \(text("name"))"
         case "open_url": return "Opening \(text("url"))"
         case "type_text": return "Typing"
-        case "click": return "Clicking"
         case "press_keys": return "Pressing \(text("keys"))"
-        case "scroll": return "Scrolling"
         case "list_open": return "Checking what is open"
         case "list_tabs": return "Checking your tabs"
         case "switch_tab": return "Switching tab"
@@ -30,9 +26,8 @@ enum Tools {
         case "run_shell": return "Running a command"
         case "draw": return "Drawing on your screen"
         case "animate": return "Animating on your screen"
-        case "offer_takeover", "take_over": return "Asking to take over"
-        case "start_takeover": return "Driving"
-        case "ask_screen": return "Reading the screen"
+        case "take_over": return "Asking to take over"
+        case "use_computer": return "Working on your screen"
         case "replay_lesson": return "Replaying a lesson"
         case "remember": return "Saving to memory"
         case "recall": return "Checking memory"
@@ -48,6 +43,9 @@ enum Tools {
         case "agent_read_context": return "Reading agent context"
         case "agent_send_prompt": return "Prompting your agent"
         case "agent_answer_question": return "Answering your agent"
+        case "hand_off_task": return "Handing it off"
+        case "hand_off_task_cloud": return "Handing it to the cloud"
+        case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
         }
     }
@@ -72,7 +70,6 @@ enum Tools {
     private static func dispatch(_ name: String, _ arguments: JSON) async -> JSON {
         let text = { (key: String) in (arguments[key] as? String) ?? "" }
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
-        let flag = { (key: String) in (arguments[key] as? Bool) ?? false }
         let computer = Computer.shared
         if let result = await Proactive.runTool(name, arguments) { return result }
         if let result = await AgentBridge.runTool(name, arguments) { return result }
@@ -80,11 +77,8 @@ enum Tools {
         switch name {
         case "open_app": return await input { computer.openApp(text("name")) }
         case "open_url": return await input { computer.openURL(text("url")) }
-        case "click": return await input { computer.click(x: number("x"), y: number("y"), right: flag("right"), double: flag("double")) }
         case "type_text": return await input { computer.typeText(text("text")) }
         case "press_keys": return await input { computer.pressKeys(text("keys")) }
-        case "scroll":
-            return await input { computer.scroll(x: number("x"), y: number("y"), pages: number("pages"), to: text("to"), horizontal: flag("horizontal")) }
         case "list_open": return await offMain { computer.listOpen() }
         case "list_tabs": return await offMain { ["chrome_tabs": computer.chromeTabs()] }
         case "switch_tab": return await input { computer.switchTab(text("id")) }
@@ -92,14 +86,14 @@ enum Tools {
         case "run_shell": return await offMain { computer.shell(text("command")) }
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "animate": return await Manim.shared.animate(request: text("request"), speak: false)
-        case "offer_takeover": return await TakeOver.shared.offer(text("goal"))
-        case "start_takeover": return await TakeOver.shared.start(spokenYes: true)
+        case "use_computer": return await TakeOver.shared.startUnattended(text("goal"))
         case "take_over":
             if await Relay.shared.allowsUnattendedTakeOver {
                 return await TakeOver.shared.startUnattended(text("goal"))
             }
             return await TakeOver.shared.offerAndWait(text("goal"))
-        case "ask_screen": return await TakeOver.look(text("question"))
+        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"))
+        case "hand_off_task_cloud": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), cloud: true)
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")
@@ -118,6 +112,7 @@ enum Tools {
             Capture.shared.pause(minutes: minutes)
             return ["paused": Capture.shared.paused]
         case Guide.name: return Guide.run(arguments)
+        case IssueReporter.name: return await IssueReporter.shared.report(title: text("title"), description: text("description"), labels: text("labels"))
         default:
             return ["error": "Unknown tool \(name)"]
         }
@@ -149,10 +144,6 @@ enum Tools {
     private static func boolean(_ description: String) -> JSON { ["type": "BOOLEAN", "description": description] }
 
     private static let shared: [JSON] = [
-        declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
-                    ["text": string("Text to type")], required: ["text"]),
-        declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
-                    ["keys": string("Key combination")], required: ["keys"]),
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
         declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself and starts drawing at once. In voice mode, say a brief 2 to 4 word intro as it starts, then speak each explanation line smoothly as it arrives without calling other tools.",
                     ["request": string("What to show or explain, in the user's words")], required: ["request"]),
@@ -174,6 +165,10 @@ enum Tools {
     ]
 
     private static let chatOnly: [JSON] = [
+        declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
+                    ["text": string("Text to type")], required: ["text"]),
+        declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
+                    ["keys": string("Key combination")], required: ["keys"]),
         declaration("take_over", "Do a job with several steps on the user's screen for them. A card asks the user first; after their yes a driver works the mouse and keyboard and reports back.",
                     ["goal": string("The whole job in the user's words, with every detail they gave")], required: ["goal"]),
         declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
@@ -185,11 +180,8 @@ enum Tools {
     ]
 
     private static let liveOnly: [JSON] = [
-        declaration("offer_takeover", "Offer to do a job with several steps on screen for the user. Shows a card asking them. Does nothing else.",
-                    ["goal": string("The whole job in the user's words, with every detail they gave")], required: ["goal"]),
-        declaration("start_takeover", "Start the job you offered, only after the user said yes. A driver then works the mouse and keyboard until it is done or stopped, and the result comes back here."),
-        declaration("ask_screen", "Have the screen read carefully for you when the answer needs exact text, small print, a table, code or a long page. Returns the answer to say.",
-                    ["question": string("The user's question, complete")], required: ["question"]),
+        declaration("use_computer", "Hand any action on the screen to the computer-use driver: clicking, typing, shortcuts, scrolling, opening apps or pages, or a job with several steps. It starts at once, holds the mouse and keyboard while it works, and sends you short progress lines to speak.",
+                    ["goal": string("What to do, in the user's words, with every detail they gave")], required: ["goal"]),
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
         declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
         declaration("click", "Click a point on the latest screenshot. The pointer glides there visibly first. Coordinates are 0-1000: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point and its app, and in front the app and element that have focus afterwards.",

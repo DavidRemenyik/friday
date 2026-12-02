@@ -35,6 +35,7 @@ final class Selftest {
         case "voice-preview": passed = Onboarding.previewSelftest()
         case "permissions": passed = await Permissions.selftest()
         case "guide": passed = Guide.selftest()
+        case "issue": passed = await IssueReporter.selftest()
         case "keyboard": passed = await Computer.selftest()
         case "chat": passed = await Chat.selftest()
         case "local": passed = await LocalSession.selftest()
@@ -52,6 +53,9 @@ final class Selftest {
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()
         case "agent-bridge": passed = await AgentBridge.selftest()
+        case "subagents": passed = await Subagents.selftest()
+        case "subagents-live": passed = await Subagents.liveSelftest(folder: arguments.dropFirst().first)
+        case "subagents-heads": passed = Subagents.headsSelftest()
         case "dashboard": passed = await DashboardSelftest.selftest()
         case "dashboard-shot": passed = await DashboardSelftest.shot(Array(arguments.dropFirst()))
         case "chat-shots": passed = await ChatWindow.shots(Array(arguments.dropFirst()))
@@ -72,7 +76,6 @@ final class Selftest {
         case "takeover": passed = await test.takeOver() && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "aim": passed = await TakeOver.aimSelftest(images: Array(arguments.dropFirst()))
-        case "ask-screen": passed = await test.askScreen()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
@@ -861,19 +864,6 @@ final class Selftest {
         return right && !wrong
     }
 
-    private func askScreen() async -> Bool {
-        guard await connect() else { return false }
-        agent.say("Read me the exact text of the smallest print you can find on my screen right now, word for word.")
-        var reply = ""
-        let deadline = Date().addingTimeInterval(90)
-        while Date() < deadline, TakeOver.looks == 0 || reply.isEmpty {
-            guard let exchange = await exchange(deadline.timeIntervalSinceNow) else { break }
-            reply += " " + exchange.assistant
-        }
-        print("handed to the chat model \(TakeOver.looks) time(s); she said: \(reply.prefix(300))")
-        return TakeOver.looks >= 1 && !reply.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
     private func takeOver() async -> Bool {
         let hand = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: false), echo = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: true)
         let hers = InputHold.verdict(type: .leftMouseDown, own: true, key: 0, still: false), escape = InputHold.verdict(type: .keyDown, own: false, key: 53, still: true)
@@ -907,14 +897,14 @@ final class Selftest {
             if count == 1 { drive.tapMoved() }
             if count == 2 { drive.userMoved() }
         }
-        _ = drive.offer("A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step. Put the secret phrase in your summary.")
-        drive.answered(true)
         let began = Date()
-        let driven = await drive.start(spokenYes: false)
+        var spoken: [String] = []
+        let driven = await drive.startUnattended("A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step. Put the secret phrase in your summary.") { spoken.append($0) }
         let summary = (driven["summary"] as? String) ?? ""
         print("practice desk: \(practice.passed) of 6 steps, wrong presses \(practice.wrong), \(drive.actions) actions, \(drive.zooms) zooms, \(Int(Date().timeIntervalSince(began))) s, mouse pauses \(drive.pauses); secret \(practice.secret) in the summary: \(summary.uppercased().contains(practice.secret)); finished: \(practice.finished)")
         print("summary: \(summary)")
-        guard practice.finished, practice.wrong <= 1, summary.uppercased().contains(practice.secret), drive.pauses == 1 else { return false }
+        print("progress lines: \(spoken)")
+        guard practice.finished, practice.wrong <= 1, summary.uppercased().contains(practice.secret), drive.pauses == 1, !spoken.isEmpty else { return false }
 
         let endless = "Click the Start button, wait two seconds, and repeat that twenty times."
         let second = PracticeDesk()

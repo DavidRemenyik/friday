@@ -773,6 +773,22 @@ public final class IslandController {
         startDockTracking()
     }
 
+    public func remove() {
+        cancelTimers()
+        stopSpring()
+        stopFlight()
+        dockTimer?.invalidate()
+        noticeGlanceTask?.cancel()
+        hoop.hide(animated: false)
+        [globalMouseMonitor, globalClickMonitor, localClickMonitor, localMouseMonitor, localKeyMonitor].compactMap { $0 }.forEach(NSEvent.removeMonitor)
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        cancellables.removeAll()
+        panel?.orderOut(nil)
+        panel = nil
+        model = nil
+        state = nil
+    }
+
     public func setPlacement(_ placement: DropPlacement, animated: Bool = false, persist: Bool = true) {
         self.persistPlacement = persist
         guard let model else { return }
@@ -1952,7 +1968,13 @@ public final class IslandController {
                 if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
-                            self?.openCompose(animated: true, focus: false, forPrompt: true)
+                            guard let self else { return }
+                            self.promptHoverExpandTimer = nil
+                            if self.state?.prompts.isEmpty == false {
+                                self.openCompose(animated: true, focus: false, forPrompt: true)
+                            } else {
+                                self.openHover()
+                            }
                         }
                     }
                 }
