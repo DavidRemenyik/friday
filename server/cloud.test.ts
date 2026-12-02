@@ -74,7 +74,7 @@ test("cloud session start provisions, uploads the folder, runs thread start, sur
 
   const id = started.sessionId as string;
   expect(((await sessions.send("mallory", id, "hi")) as Record<string, unknown>).error).toBeTruthy();
-  const answered = (await sessions.answer("alice", id, "r1", { q: "a" })) as Record<string, unknown>;
+  const answered = (await sessions.answer("alice", id, "r1", { answers: { q: "a" } })) as Record<string, unknown>;
   expect((answered.turn as CloudTurn).status).toBe("completed");
   expect(boxes[0].calls.at(-1)).toEqual(["answer", "t1", "--request", "r1", "--answers", JSON.stringify({ q: "a" })]);
   expect((sessions.poll("alice", id) as { turn: CloudTurn }).turn.status).toBe("completed");
@@ -86,6 +86,18 @@ test("cloud session start provisions, uploads the folder, runs thread start, sur
 test("cloud start refuses an empty goal", async () => {
   const sessions = new CloudSessions((id) => new FakeBox(id));
   expect(((await sessions.start("alice", { goal: "  " })) as Record<string, unknown>).error).toBeTruthy();
+});
+
+test("cloud answer forwards an approval decision to the box as --decision", async () => {
+  const boxes: FakeBox[] = [];
+  const sessions = new CloudSessions((id) => {
+    const box = new FakeBox(id);
+    boxes.push(box);
+    return box;
+  });
+  const started = (await sessions.start("alice", { goal: "ship it" })) as Record<string, unknown>;
+  await sessions.answer("alice", started.sessionId as string, "r1", { decision: "accept", feedback: "go" });
+  expect(boxes[0].calls.at(-1)).toEqual(["answer", "t1", "--request", "r1", "--decision", "accept", "--feedback", "go"]);
 });
 
 test("LocalBox syncs a folder in and out through real tar and runs the bin.mjs thread command", async () => {

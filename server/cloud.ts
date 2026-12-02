@@ -155,10 +155,14 @@ export class CloudSessions {
     return this.view(sessionId, turn, changed);
   }
 
-  async answer(uid: string, sessionId: string, requestId: string, answers: unknown) {
+  async answer(uid: string, sessionId: string, requestId: string, opts: { answers?: unknown; decision?: string; feedback?: string }) {
     const session = this.owned(uid, sessionId);
     if (!session) return { error: "That session is no longer available." };
-    const turn = await session.box.thread(["answer", session.threadId, "--request", requestId, "--answers", JSON.stringify(answers)]);
+    const base = ["answer", session.threadId, "--request", requestId];
+    const args = opts.decision
+      ? [...base, "--decision", opts.decision, ...(opts.feedback ? ["--feedback", opts.feedback] : [])]
+      : [...base, "--answers", JSON.stringify(opts.answers ?? {})];
+    const turn = await session.box.thread(args);
     const changed = await session.box.download();
     session.lastTurn = turn;
     session.changed = changed;
@@ -217,7 +221,7 @@ export async function handleCloud(request: Request, uid: string, sessions: Cloud
         const sessionId = str("sessionId");
         const requestId = str("requestId");
         if (!sessionId || !requestId) return bail("Expected sessionId and requestId", 400);
-        return Response.json(await sessions.answer(uid, sessionId, requestId, input.answers ?? {}));
+        return Response.json(await sessions.answer(uid, sessionId, requestId, { answers: input.answers, decision: str("decision"), feedback: str("feedback") }));
       }
       case "poll": {
         const sessionId = str("sessionId");

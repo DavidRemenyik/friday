@@ -119,6 +119,7 @@ final class Subagents {
         var goal: String
         var folder: String
         var lastAsk: String
+        var cloud = false
     }
 
     private(set) var jobs: [Job] = []
@@ -126,6 +127,7 @@ final class Subagents {
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
+    var cloudDesk: CloudDesk?
     var showsHeads = true
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
@@ -162,7 +164,7 @@ final class Subagents {
         heads[id]?.slot
     }
 
-    func handOff(goal: String, folder: String, agent: String) async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, cloud: Bool = false) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,20 +174,27 @@ final class Subagents {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
         guard await consent(goal, agent.isEmpty ? "new" : agent) else { return ["started": false, "message": "The user said not now."] }
-        let desk = desk ?? .configured
-        guard await desk.ready() else {
-            return ["error": "Friday Desktop did not start. Its folder is set in the dashboard under Connections."]
-        }
         var choice: [String] = []
-        if !agent.isEmpty {
-            let known = await desk.agents()
-            guard let model = known[agent] else {
-                return ["error": "No agent named \(agent) in Friday Desktop. Available: \(known.keys.sorted().joined(separator: ", "))."]
+        if cloud {
+            guard Account.shared.isSignedIn, Config.gatewayURL != nil else {
+                return ["error": "Sign in to Friday Cloud to run a hand-off in the cloud."]
             }
-            guard !model.isEmpty else {
-                return ["error": "\(agent) has no default model in Friday Desktop. Leave the agent out to use Friday Desktop's own default."]
+            if !agent.isEmpty { choice = ["--provider", agent] }
+        } else {
+            let desk = desk ?? .configured
+            guard await desk.ready() else {
+                return ["error": "Friday Desktop did not start. Its folder is set in the dashboard under Connections."]
             }
-            choice = ["--provider", agent, "--model", model]
+            if !agent.isEmpty {
+                let known = await desk.agents()
+                guard let model = known[agent] else {
+                    return ["error": "No agent named \(agent) in Friday Desktop. Available: \(known.keys.sorted().joined(separator: ", "))."]
+                }
+                guard !model.isEmpty else {
+                    return ["error": "\(agent) has no default model in Friday Desktop. Leave the agent out to use Friday Desktop's own default."]
+                }
+                choice = ["--provider", agent, "--model", model]
+            }
         }
         let context = Self.context(folder: folder, goal: goal)
         let brief = """
@@ -195,12 +204,14 @@ final class Subagents {
         Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
         """
         let title = goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
-        let job = Job(title: title, agent: agent.isEmpty ? "Friday Desktop" : agent, goal: goal, folder: folder, lastAsk: goal)
+        let job = Job(title: title, agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Desktop") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
         jobs.append(job)
         save()
         show(job)
         run(job.id, ["start", folder, brief, "--title", title] + choice)
-        return ["started": true, "message": "Running in Friday Desktop. A second Friday on the screen edge brings its questions and results."]
+        return ["started": true, "message": cloud
+            ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
+            : "Running in Friday Desktop. A second Friday on the screen edge brings its questions and results."]
     }
 
     func reply(_ id: String, answers: [String: PromptAnswer], text: String) {
@@ -255,9 +266,13 @@ final class Subagents {
     }
 
     private func run(_ id: String, _ arguments: [String]) {
+        let job = jobs.first(where: { $0.id == id })
+        let folder = job?.folder ?? ""
+        let useCloud = job?.cloud ?? false
         let desk = desk ?? .configured
+        let cloudDesk = cloudDesk ?? CloudDesk()
         work.append(Task { [weak self] in
-            let turn = await desk.turn(arguments)
+            let turn = useCloud ? await cloudDesk.turn(arguments, folder: folder) : await desk.turn(arguments)
             await self?.finish(id, turn)
         })
     }
@@ -387,18 +402,26 @@ final class Subagents {
         }
     }
 
+    nonisolated static var handOffParameters: JSON { [
+        "type": "OBJECT",
+        "properties": [
+            "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
+            "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
+            "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
+        ],
+        "required": ["goal", "folder"],
+    ] }
+
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
         "description": "Hand a big, long-running job in a project (build or fix something, research across a codebase) to a sub-agent. It runs as a thread in Friday Desktop on a coding agent, and a second Friday on the screen edge brings the user its questions and results. A card asks the user first. Not for quick or casual asks: answer those yourself.",
-        "parameters": [
-            "type": "OBJECT",
-            "properties": [
-                "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
-                "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
-                "agent": ["type": "STRING", "description": "Leave empty for Friday Desktop's default. Only when the user names one: its id in Friday Desktop, such as omo, pi, muse, grok, kiro or opencode"],
-            ],
-            "required": ["goal", "folder"],
-        ],
+        "parameters": handOffParameters,
+    ] }
+
+    nonisolated static var cloudDeclaration: JSON { [
+        "name": "hand_off_task_cloud",
+        "description": "Like hand_off_task, but runs the job in a cloud sandbox instead of on this Mac, so it keeps going when the Mac is off and can be followed from the iPhone. Use ONLY when the user explicitly asks to run it in the cloud; otherwise use hand_off_task.",
+        "parameters": handOffParameters,
     ] }
 
     static func headsSelftest() -> Bool {
