@@ -786,7 +786,7 @@ final class Agent {
         let id = visualNarration.call
         Log.write("\(tool): script to Live: \(script)")
         let readyLine = tool == "animate" ? "The animation is playing on screen now." : tool == "use_computer" ? "The driver is working on the screen." : "The drawing is on screen now."
-        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Speak this explanation smoothly in one turn, word for word, with nothing added and without calling any tools.", "say": script] as JSON]
+        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools.", "say": script] as JSON]
         session?.sendToolResponses([reply], screenshot: nil)
     }
 
