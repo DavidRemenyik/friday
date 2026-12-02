@@ -345,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { Chat.shared.send($0, fromIsland: true) }
         state.newChat = { Chat.shared.newChat() }
-        state.openChatWindow = { ChatWindow.shared.show(fullScreen: true) }
+        state.openChatWindow = { ChatWindow.shared.show(fullScreen: false) }
         Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
             .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
         let engine = Chat.shared.engine
