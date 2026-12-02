@@ -396,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 var next: [String: String] = [:]
                 for session in sessions {
                     let prev = seenSessions[session.sessionID]
-                    if prev == nil || (prev != "working" && session.state == "working") {
+                    if prev != "working" && session.state == "working" {
                         let name = session.title.isEmpty ? session.agent : session.title
                         AgentEyesController.shared.sendOff(id: session.sessionID, name: name)
                     }
