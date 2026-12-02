@@ -1117,13 +1117,15 @@ private struct PaywallRotatingQuote: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 6) {
-                    Text(current.name)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                    Text(current.handle)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.48))
+                if !current.name.isEmpty || !current.handle.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(current.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                        Text(current.handle)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.48))
+                    }
                 }
             }
             .id(current.id)
@@ -1144,7 +1146,7 @@ private struct PaywallRotatingQuote: View {
                             .animation(.spring(duration: 0.22, bounce: 0.15), value: index)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Show quote from \(item.name)")
+                    .accessibilityLabel(item.name.isEmpty ? "Show note \(idx + 1)" : "Show quote from \(item.name)")
                 }
             }
 
@@ -1200,7 +1202,7 @@ private struct PaywallRotatingQuote: View {
 
     @ViewBuilder
     private func portrait(for quote: FridayTestimonial) -> some View {
-        if let nsImage = FridayAssetLoader.shared.image(named: quote.assetName) {
+        if !quote.assetName.isEmpty, let nsImage = FridayAssetLoader.shared.image(named: quote.assetName) {
             Image(nsImage: nsImage)
                 .resizable()
                 .scaledToFill()
@@ -1208,19 +1210,10 @@ private struct PaywallRotatingQuote: View {
                 .clipShape(Circle())
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
         } else {
-            let initials = quote.name
-                .split(separator: " ")
-                .prefix(2)
-                .compactMap { $0.first.map(String.init) }
-                .joined()
-                .uppercased()
-
             ZStack {
                 Circle()
-                    .fill(accent.opacity(0.18))
-                Text(initials)
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(Color.white)
+                    .fill(accent.opacity(0.16))
+                FridayBrandMark(color: accent, size: 28, blinking: false, glowing: false)
             }
             .frame(width: 38, height: 38)
             .overlay(Circle().strokeBorder(accent.opacity(0.42), lineWidth: 1.2))

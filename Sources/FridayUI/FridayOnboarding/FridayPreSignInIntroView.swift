@@ -23,7 +23,7 @@ public struct FridayPreSignInIntroView: View {
     }
 
     public var body: some View {
-        FridayDarkPanelSurface(cornerRadius: 22) {
+        FridayDarkPanelSurface(cornerRadius: 22, accentGlow: accentColor) {
             OnboardingIntroLayout(
                 showBack: currentStep != .whatIsFriday,
                 onBack: {
@@ -183,7 +183,7 @@ private struct WhatIsFridayStepView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 16)
 
-            FridayBrandMark(color: .white, size: 58, blinking: true, glowing: true)
+            FridayBrandMark(color: EyeColor.mint.color, size: 62, blinking: !state.cleanCaptureMode, glowing: true)
                 .offset(y: floating && !state.cleanCaptureMode ? -4 : 0)
                 .scaleEffect(appeared ? 1.0 : 0.9)
                 .opacity(appeared ? 1.0 : 0)
@@ -1080,6 +1080,7 @@ private struct OpenFridayColorStepView: View {
                 Button {
                     withAnimation(.spring(duration: 0.28, bounce: 0.42)) {
                         state.pickedCursorColor = choice
+                        UserDefaults.standard.set(choice.eyeColor.rawValue, forKey: FaceSettings.colorKey)
                         bounceScale = 1.12
                     }
                     state.onPlaySound?("gel-pop-1.wav")
@@ -1465,6 +1466,7 @@ private struct HatchedAndVoiceStepView: View {
         withAnimation(.spring(duration: 0.22, bounce: 0.16)) {
             state.pickedVoiceID = voice.id
         }
+        UserDefaults.standard.set(voice.id, forKey: "voice")
         state.onPreviewVoice?(voice)
     }
 

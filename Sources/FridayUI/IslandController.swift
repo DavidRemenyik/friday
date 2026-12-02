@@ -7,7 +7,6 @@ enum DropCanvasMode: Equatable {
     case hover
     case compose
     case nudge
-    case onboarding
     case dragging
 }
 
@@ -57,7 +56,6 @@ final class IslandModel: ObservableObject {
 
     var isOrb: Bool { isDragging || isFlying }
     @Published var showsBriefError: Bool = false
-    @Published var measuredOnboardingHeight: CGFloat = 220
     @Published var measuredComposerHeight: CGFloat = IslandTheme.Size.composerMinHeight
     @Published var measuredBubbleStackHeight: CGFloat = 0
     @Published var lastTransitionWasClose: Bool = false
@@ -202,7 +200,6 @@ struct IslandSurfaceLayout: Equatable {
         let isHardwareNotch = isNotchEdge && screen.hasNotch
         let isFakeNotch = isNotchEdge && !screen.hasNotch
         let isVerticalEdge = (edge == .left || edge == .right) && !model.isOrb
-        let hasOnboarding = state.showsOnboarding
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -249,33 +246,6 @@ struct IslandSurfaceLayout: Equatable {
                 isHardwareNotch: false,
                 isFakeNotch: false,
                 isVerticalEdge: false,
-                stackUp: stackUp,
-                bubbleColumnWidth: bubbleColW,
-                bubbleMaxHeight: 0,
-                showsExtraHoverInfo: false,
-                hoverGrowsUp: false
-            )
-        }
-
-        if hasOnboarding {
-            let ear: CGFloat = isHardwareNotch ? IslandTheme.Radius.notchTopExpanded : 11
-            let w = IslandTheme.Size.onboardingWidth
-            let estimatedRows = state.onboardingCheer ? 60 : CGFloat(state.onboarding.count) * 40
-            let headerH: CGFloat = isHardwareNotch ? notchH + 32 : 38
-            let fallbackH = headerH + estimatedRows + 22
-            let h = min(max(fallbackH, model.measuredOnboardingHeight), screen.visibleFrame.height - 40)
-            let totalW = isVerticalEdge ? w : w + ear * 2
-            let totalH = isVerticalEdge ? h + ear * 2 : h
-            return IslandSurfaceLayout(
-                dropWidth: totalW,
-                dropHeight: totalH,
-                earRadius: ear,
-                outerCornerRadius: isHardwareNotch ? IslandTheme.Radius.bottomExpanded : IslandTheme.Radius.card,
-                panelSize: CGSize(width: ceil(totalW), height: ceil(totalH)),
-                dropOriginInPanel: .zero,
-                isHardwareNotch: isHardwareNotch,
-                isFakeNotch: isFakeNotch,
-                isVerticalEdge: isVerticalEdge,
                 stackUp: stackUp,
                 bubbleColumnWidth: bubbleColW,
                 bubbleMaxHeight: 0,
@@ -428,7 +398,7 @@ struct IslandSurfaceLayout: Equatable {
                 originY = edge == .bottom ? panelH - dropH : 0
             }
 
-        case .compact, .onboarding, .dragging:
+        case .compact, .dragging:
             panelW = dropW
             panelH = dropH
             originX = 0
@@ -640,8 +610,8 @@ public final class IslandController {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
         panel.canStartDrag = { [weak self] in
-            guard let self, let state = self.state, let model = self.model else { return true }
-            return !state.showsOnboarding && !model.isComposing
+            guard let self, let model = self.model else { return true }
+            return !model.isComposing
         }
         panel.isFlying = { [weak self] in
             self?.model?.isFlying == true
@@ -926,7 +896,7 @@ public final class IslandController {
     }
 
     public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil) {
-        guard let panel, let model, let state, !model.isOrb, !state.showsOnboarding else { return }
+        guard let panel, let model, let state, !model.isOrb else { return }
         hoop.hide(animated: true)
         cancelTimers()
 
@@ -1065,7 +1035,6 @@ public final class IslandController {
 
     private func desiredRestCanvasMode() -> DropCanvasMode {
         guard let state else { return .compact }
-        if state.showsOnboarding { return .onboarding }
         if !state.fridayPrompts.isEmpty { return .compact }
         if !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .nudge }
         return .compact
@@ -1159,7 +1128,7 @@ public final class IslandController {
     private func triggerNoticeGlance() {
         guard let model, let state,
               !model.isComposing, !model.isHovered, !model.isOrb,
-              state.phase == .idle, !state.showsOnboarding,
+              state.phase == .idle,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         noticeGlanceTask?.cancel()
         noticeGlanceTask = Task { @MainActor [weak self] in
@@ -1218,8 +1187,6 @@ public final class IslandController {
             state.$prompts.map { _ in () }.eraseToAnyPublisher(),
             state.$localAgentPrompts.map { _ in () }.eraseToAnyPublisher(),
             state.$fullScreenVideo.map { _ in () }.eraseToAnyPublisher(),
-            state.$onboarding.map { _ in () }.eraseToAnyPublisher(),
-            state.$onboardingCheer.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
             state.$chat.map { _ in () }.eraseToAnyPublisher(),
@@ -1227,7 +1194,6 @@ public final class IslandController {
             state.$chatAction.map { _ in () }.eraseToAnyPublisher(),
             state.$localMode.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             state.$localLoadingSince.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            model.$measuredOnboardingHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredComposerHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredBubbleStackHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$composeShowsPrompt.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
@@ -1236,9 +1202,6 @@ public final class IslandController {
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 guard let self, let model = self.model else { return }
-                if self.state?.showsOnboarding == true && self.hoop.isActive {
-                    self.hoop.hide(animated: true)
-                }
                 if let state = self.state {
                     let fridayPrompts = state.fridayPrompts
                     let currentFridayIDs = Set(fridayPrompts.map(\.id))
@@ -1702,7 +1665,7 @@ public final class IslandController {
             dockActiveUntil = max(dockActiveUntil, ProcessInfo.processInfo.systemUptime + 1.2)
             refreshDockFloor()
         }
-        guard let panel, let model, let state, !model.isOrb, model.travel == nil, !state.showsOnboarding, !model.isComposing, !forcedHover else { return }
+        guard let panel, let model, let state, !model.isOrb, model.travel == nil, !model.isComposing, !forcedHover else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
@@ -1772,7 +1735,7 @@ public final class IslandController {
 
     private func openHover() {
         hoverOpenTimer = nil
-        guard let panel, let model, let state, !model.isOrb, !state.showsOnboarding, !model.isComposing else { return }
+        guard let panel, let model, let state, !model.isOrb, !model.isComposing else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
@@ -1834,7 +1797,7 @@ public final class IslandController {
 
     private func handleCompactClick() {
         guard let panel, let model, let state else { return }
-        guard !model.isHovered && !model.isComposing && !state.showsOnboarding else { return }
+        guard !model.isHovered && !model.isComposing else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.contains(NSEvent.mouseLocation) else { return }

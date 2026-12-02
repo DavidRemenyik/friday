@@ -389,9 +389,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.store(in: &chatWatch)
         state.addTodo = { Today.shared.add($0) }
         state.editTodo = { Today.shared.update($0, text: $1) }
-        Onboarding.shared.start(state: agent.state, signIn: { Account.shared.signIn() },
-                                isSignedIn: { Account.shared.isSignedIn },
-                                endConversation: { [weak self] in self?.agent.end(because: "the onboarding step finished") })
+        Onboarding.shared.start(
+            state: agent.state,
+            signIn: { Account.shared.signIn() },
+            isSignedIn: { Account.shared.isSignedIn },
+            endConversation: { [weak self] in self?.agent.end(because: "the onboarding step finished") },
+            startVoice: { [weak self] prompt in self?.agent.startOnboardingVoice(prompt: prompt) }
+        )
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["FRIDAY_ONBOARDING_VOICE_QA"] == "1" {
+            agent.startOnboardingVoice(prompt: "[App] Greet the user in one short sentence for the Friday onboarding live voice check.")
+        }
+        #endif
         LaunchAtLogin.syncOnLaunch()
         Log.write("app: launched\(launchedAtLogin ? " at login" : "")\(Config.ready ? "" : ", not configured")")
         Permissions.shared.changed = { [weak self] in self?.permission($0, $1) }

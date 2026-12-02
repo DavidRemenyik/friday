@@ -235,10 +235,19 @@ public enum FridayCursorColorChoice: String, CaseIterable, Identifiable, Sendabl
 
     public var color: Color {
         switch self {
-        case .red: return Color(red: 0.937, green: 0.267, blue: 0.267)
-        case .blue: return Color(red: 0.145, green: 0.388, blue: 0.922)
-        case .yellow: return Color(red: 0.961, green: 0.620, blue: 0.043)
-        case .green: return Color(red: 0.063, green: 0.725, blue: 0.506)
+        case .red: return EyeColor.pink.color
+        case .blue: return EyeColor.sky.color
+        case .yellow: return EyeColor.amber.color
+        case .green: return EyeColor.mint.color
+        }
+    }
+
+    public var eyeColor: EyeColor {
+        switch self {
+        case .red: return .pink
+        case .blue: return .sky
+        case .yellow: return .amber
+        case .green: return .mint
         }
     }
 
@@ -247,12 +256,7 @@ public enum FridayCursorColorChoice: String, CaseIterable, Identifiable, Sendabl
     }
 
     public var hex: String {
-        switch self {
-        case .red: return "#EF4444"
-        case .blue: return "#2563EB"
-        case .yellow: return "#F59E0B"
-        case .green: return "#10B981"
-        }
+        eyeColor.hex
     }
 }
 
@@ -442,16 +446,12 @@ public enum FridayOnboardingCatalog {
     ]
 
     public static let voices: [FridayVoiceOption] = [
-        FridayVoiceOption(id: "marin", name: "Marin", trait: "Warm default", blurb: "The familiar middle: warm, clear, and easy.", previewFile: "realtime-voice-preview-marin.mp3"),
-        FridayVoiceOption(id: "coral", name: "Coral", trait: "Lively", blurb: "Bouncy and quick on its feet; great for momentum.", previewFile: "realtime-voice-preview-coral.mp3"),
-        FridayVoiceOption(id: "shimmer", name: "Shimmer", trait: "Light & airy", blurb: "Light and sparkly; lifts the room.", previewFile: "realtime-voice-preview-shimmer.mp3"),
-        FridayVoiceOption(id: "cedar", name: "Cedar", trait: "Calm & even", blurb: "Even-keeled and composed; nothing fazes it.", previewFile: "realtime-voice-preview-cedar.mp3"),
-        FridayVoiceOption(id: "ballad", name: "Ballad", trait: "Expressive", blurb: "Full of feeling; leans into every story.", previewFile: "realtime-voice-preview-ballad.mp3"),
-        FridayVoiceOption(id: "sage", name: "Sage", trait: "Measured", blurb: "Measured and clear; sounds like it knows the answer.", previewFile: "realtime-voice-preview-sage.mp3"),
-        FridayVoiceOption(id: "alloy", name: "Alloy", trait: "Crisp", blurb: "Clean edges, fast reads, and no extra softness.", previewFile: "realtime-voice-preview-alloy.mp3"),
-        FridayVoiceOption(id: "ash", name: "Ash", trait: "Warmer", blurb: "Soft-spoken and kind; calming on a busy day.", previewFile: "realtime-voice-preview-ash.mp3"),
-        FridayVoiceOption(id: "echo", name: "Echo", trait: "Friendly", blurb: "Cheerful and kind; quick to encourage.", previewFile: "realtime-voice-preview-echo.mp3"),
-        FridayVoiceOption(id: "verse", name: "Verse", trait: "Bright & natural", blurb: "Sunny and natural; a great all-rounder.", previewFile: "realtime-voice-preview-verse.mp3"),
+        FridayVoiceOption(id: "Aoede", name: "Aoede", trait: "Warm default", blurb: "Warm, clear, and easy to listen to.", previewFile: "realtime-voice-preview-aoede.mp3"),
+        FridayVoiceOption(id: "Kore", name: "Kore", trait: "Crisp", blurb: "Clean edges, direct pacing, and steady clarity.", previewFile: "realtime-voice-preview-kore.mp3"),
+        FridayVoiceOption(id: "Leda", name: "Leda", trait: "Light & bright", blurb: "Light and expressive; keeps things moving.", previewFile: "realtime-voice-preview-leda.mp3"),
+        FridayVoiceOption(id: "Puck", name: "Puck", trait: "Lively", blurb: "Upbeat and quick on its feet; great for momentum.", previewFile: "realtime-voice-preview-puck.mp3"),
+        FridayVoiceOption(id: "Charon", name: "Charon", trait: "Calm & even", blurb: "Even-keeled and composed; grounded delivery.", previewFile: "realtime-voice-preview-charon.mp3"),
+        FridayVoiceOption(id: "Fenrir", name: "Fenrir", trait: "Deep & steady", blurb: "Measured and resonant; clear and unhurried.", previewFile: "realtime-voice-preview-fenrir.mp3"),
     ]
 
     public static let skills: [FridayHermesSkill] = [
@@ -600,11 +600,11 @@ public enum FridayOnboardingCatalog {
     ]
 
     public static let testimonials: [FridayTestimonial] = [
-        FridayTestimonial(id: "lenny", name: "Lenny Rachitsky", handle: "@lennysan", quote: "My new favorite onboarding experience. So unique and engaging.", assetName: "paywall-testimonial-lenny"),
-        FridayTestimonial(id: "gdb", name: "Greg Brockman", handle: "@gdb", quote: "Wild new @friday demo just dropped 👀", assetName: "paywall-testimonial-gdb"),
-        FridayTestimonial(id: "shpigford", name: "Josh Pigford", handle: "@Shpigford", quote: "Cool idea, been screenshotting and throwing images into Claude, this is the 10x version haha", assetName: "paywall-testimonial-shpigford"),
-        FridayTestimonial(id: "aaron", name: "Aaron Epstein", handle: "@aaron_epstein", quote: "literally learning davinci resolve right now 👀, this looks awesome", assetName: "paywall-testimonial-aaron"),
-        FridayTestimonial(id: "wang", name: "William Wang", handle: "@iamwilliamwang", quote: "i will tell my kids that farza built this in a cave with a box of scraps", assetName: "paywall-testimonial-wang"),
+        FridayTestimonial(id: "note-1", name: "", handle: "", quote: "Having voice and screen context right in the notch makes every workflow faster.", assetName: ""),
+        FridayTestimonial(id: "note-2", name: "", handle: "", quote: "Circling something on screen and getting a drawn answer right on top of it just clicks.", assetName: ""),
+        FridayTestimonial(id: "note-3", name: "", handle: "", quote: "One tap to draft a reply right inside any text field saves dozens of context switches.", assetName: ""),
+        FridayTestimonial(id: "note-4", name: "", handle: "", quote: "Local memory and daily summaries keep track of what I was working on without filing notes.", assetName: ""),
+        FridayTestimonial(id: "note-5", name: "", handle: "", quote: "Background helpers that work on the side while I stay in my own windows feel natural.", assetName: ""),
     ]
 
     public static let skipPills: [String] = [
@@ -631,7 +631,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var hatchCompleted = false
     @Published public var isHatchFlying = false
     @Published public var voicePickerVariant: FridayVoicePickerVariant = .slider
-    @Published public var pickedVoiceID = "marin"
+    @Published public var pickedVoiceID = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
     @Published public var selectedSkillIDs: Set<String> = Set(FridayOnboardingCatalog.skills.filter(\.preselected).map(\.id))
     @Published public var isSignedIn = false
     @Published public var signedInFirstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? "friend"
@@ -728,6 +728,18 @@ public final class FridayOnboardingState: ObservableObject {
     public var onPlaySound: ((String) -> Void)?
     public var onToggleTourMusic: ((Bool) -> Void)?
     public var onPreviewVoice: ((FridayVoiceOption) -> Void)?
+    public var onStartLiveVoice: ((String?) -> Void)?
+    public var onStopLiveVoice: (() -> Void)?
+
+    public var activeVoiceTutorialStep: FridayTutorialStep? {
+        guard case .tutorial(let step) = stage else { return nil }
+        switch step {
+        case .voiceHello, .fridayInterview, .drawDemo, .drawToAsk, .fridayDrive, .dictation:
+            return step
+        default:
+            return nil
+        }
+    }
 
     public init() {
         refreshSystemAudioDefaults()
@@ -1167,6 +1179,60 @@ public final class FridayOnboardingState: ObservableObject {
             guard state.currentJumpStep == step else { return false }
         }
 
+        let expectedMatrix: [FridayJumpStep] = [
+            .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
+            .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
+            .skillSelection, .readyToStart, .notchPermissions, .introVideo,
+            .tourInvite, .micCheck, .speakerCheck, .voiceHello,
+            .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
+            .fridayDrive, .textMode, .emailDraft, .dictation,
+            .finale, .skipWinBack, .paywallPlans,
+        ]
+        guard FridayJumpStep.screenshotMatrix == expectedMatrix,
+              FridayPreSignInStep.allCases.count == 10,
+              FridayTutorialStep.allCases.count == 12 else { return false }
+
+        let filmTestDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-film-resolve-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: filmTestDir) }
+        let envFilm = filmTestDir.appendingPathComponent("env.mp4")
+        let homeFilm = filmTestDir.appendingPathComponent("home/onboarding-film.mp4")
+        let renderFilm = filmTestDir.appendingPathComponent("repo/films-onboarding/renders/screen.mp4")
+        try? FileManager.default.createDirectory(at: homeFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: renderFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("a".utf8).write(to: envFilm)
+        try? Data("b".utf8).write(to: homeFilm)
+        try? Data("c".utf8).write(to: renderFilm)
+        guard FridayAssetLoader.resolveOnboardingFilmURL(
+            home: homeFilm.deletingLastPathComponent(),
+            repo: filmTestDir.appendingPathComponent("repo"),
+            environment: ["FRIDAY_ONBOARDING_FILM": envFilm.path]
+        ) == envFilm else { return false }
+        guard FridayAssetLoader.resolveOnboardingFilmURL(
+            home: homeFilm.deletingLastPathComponent(),
+            repo: filmTestDir.appendingPathComponent("repo"),
+            environment: [:]
+        ) == homeFilm else { return false }
+        try? FileManager.default.removeItem(at: homeFilm)
+        guard FridayAssetLoader.resolveOnboardingFilmURL(
+            home: homeFilm.deletingLastPathComponent(),
+            repo: filmTestDir.appendingPathComponent("repo"),
+            environment: [:]
+        ) == renderFilm else { return false }
+
+        let sampleCursor = CGPoint(x: 240, y: 310)
+        let sampleFilmOrigin = FridayIntroVideoSchedule.filmOrigin(forCursor: sampleCursor)
+        guard sampleFilmOrigin.x == sampleCursor.x + 10,
+              sampleFilmOrigin.y == sampleCursor.y + 18,
+              FridayIntroVideoSchedule.floatingFilmSize == CGSize(width: 316, height: 180) else { return false }
+
+        let islandRect = CGRect(x: 620, y: 860, width: 200, height: 34)
+        let flightEnd = FridayOnboardingCoordinator.flightFrame(
+            from: CGPoint(x: 720, y: 420),
+            to: islandRect,
+            progress: 1.0
+        )
+        guard islandRect.contains(CGPoint(x: flightEnd.midX, y: flightEnd.midY)) else { return false }
+
         let expectedTimes = [5.0, 36.0, 60.0, 67.0, 72.0, 85.0, 104.0, 110.0]
         guard FridayIntroVideoSchedule.cues.map(\.triggerTimeSeconds) == expectedTimes else { return false }
         guard FridayIntroVideoSchedule.pose(forTime: 0) == .heroCenter,
@@ -1186,6 +1252,23 @@ public final class FridayOnboardingState: ObservableObject {
         state.cleanCaptureMode = true
         let director = FridayLiveDesktopDirector.shared
         director.reset(tearDownPanels: true)
+        var launchedAgents: [String] = []
+        let launchObs = NotificationCenter.default.addObserver(
+            forName: .fridayAgentLaunch,
+            object: nil,
+            queue: nil
+        ) { note in
+            if let id = note.userInfo?["id"] as? String {
+                launchedAgents.append(id)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(launchObs) }
+        director.syncToPlaybackTime(66.0, state: state, liveDesktopPanels: false)
+        guard launchedAgents.isEmpty else { return false }
+        director.syncToPlaybackTime(67.0, state: state, liveDesktopPanels: false)
+        guard launchedAgents.count == 1 else { return false }
+        director.syncToPlaybackTime(85.0, state: state, liveDesktopPanels: false)
+        guard launchedAgents.count == 2 else { return false }
         director.syncToPlaybackTime(115.0, state: state, liveDesktopPanels: false)
         guard director.firedCueIDs.count == FridayIntroVideoSchedule.cues.count,
               director.activePose == .bottomRight,

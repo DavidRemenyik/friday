@@ -119,8 +119,134 @@ public struct FridayLiveAgentJob: Identifiable, Equatable, Sendable {
 
 public enum FridayIntroVideoSchedule {
     public static let totalDurationSeconds: Double = 117.76
+    public static let floatingFilmSize = CGSize(width: 316, height: 180)
+    public static let filmCursorOffset = CGPoint(x: 10, y: 18)
     public static let spacexURL = "https://www.spacex.com/vehicles/starship"
-    public static let gmailComposeURL = "https://mail.google.com/mail/?view=cm&fs=1&to=hi@friday.com&su=hi%20friday%20team&body=%3Cjk%20my%20twitter%20dm%27s%20got%20way%20too%20crazy%2C%20so%20email%20me%20here%3E"
+    public static let gmailComposeURL = "mailto:friday@vastveit.dev?subject=hi%20friday%20team&body=Just%20met%20Friday%20on%20my%20Mac."
+
+    public static func filmOrigin(forCursor cursor: CGPoint) -> CGPoint {
+        CGPoint(x: cursor.x + filmCursorOffset.x, y: cursor.y + filmCursorOffset.y)
+    }
+
+    public static func resolvedCues(
+        repo: URL = FridayAssetLoader.repositoryRoot(),
+        bundle: Bundle = .main
+    ) -> [FridayVideoDemoCue] {
+        guard let url = FridayAssetLoader.resolveOnboardingCuesURL(repo: repo, bundle: bundle),
+              let data = try? Data(contentsOf: url),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { return cues }
+
+        var parsed: [FridayVideoDemoCue] = []
+        for (idx, item) in raw.enumerated() {
+            guard let t = item["t"] as? Double,
+                  let kind = item["cue"] as? String else { continue }
+            let detail = item["detail"] as? [String: Any] ?? [:]
+            let cornerRaw = detail["playerCorner"] as? String ?? "heroCenter"
+            let pose = FridayVideoCornerPose(rawValue: cornerRaw) ?? .heroCenter
+
+            switch kind {
+            case "skipHint":
+                parsed.append(FridayVideoDemoCue(
+                    id: "skip-hint",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Hint",
+                    debugLabel: detail["hint"] as? String ?? "Fade in skip onboarding hint",
+                    destinationCorner: pose,
+                    action: .showSkipHint
+                ))
+            case "typeAndPoint":
+                let prompt = detail["islandPrompt"] as? String ?? "look around my screen and point at something interesting"
+                let targetLabel = detail["targetLabel"] as? String ?? "Active Mac window"
+                let callout = detail["callout"] as? String ?? "I see what's on screen whenever you ask."
+                parsed.append(FridayVideoDemoCue(
+                    id: "point-screen-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Point",
+                    debugLabel: "Point at \(targetLabel)",
+                    destinationCorner: pose,
+                    action: .typeTextAndPointAtSomethingInteresting(prompt: prompt, targetLabel: targetLabel, callout: callout)
+                ))
+            case "progress":
+                let targetLabel = detail["targetLabel"] as? String ?? "Agent on top edge"
+                let callout = detail["callout"] as? String ?? "Working up on the edge while your Mac stays free."
+                parsed.append(FridayVideoDemoCue(
+                    id: "progress-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Shift",
+                    debugLabel: "Shift to \(pose.label) & highlight \(targetLabel)",
+                    destinationCorner: pose,
+                    action: .typeTextAndPointAtSomethingInteresting(
+                        prompt: "look around my screen and find something interesting to point at",
+                        targetLabel: targetLabel,
+                        callout: callout
+                    )
+                ))
+            case "openURL":
+                let urlStr = detail["url"] as? String ?? spacexURL
+                let label = detail["label"] as? String ?? urlStr
+                parsed.append(FridayVideoDemoCue(
+                    id: "open-url-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Link",
+                    debugLabel: "Open \(label) in default browser",
+                    destinationCorner: pose,
+                    action: .openURLInDefaultBrowser(url: urlStr, label: label)
+                ))
+            case "launchAgent":
+                let slug = detail["slug"] as? String ?? "agent-\(idx)"
+                let name = detail["agentName"] as? String ?? "Helper"
+                let role = detail["agentRole"] as? String ?? "Agent"
+                let jobTitle = detail["jobTitle"] as? String ?? name
+                let prompt = detail["prompt"] as? String ?? ""
+                let commentary = detail["commentary"] as? String ?? ""
+                let steps = detail["planSteps"] as? [String] ?? []
+                let buildsSite = detail["buildsWelcomeSite"] as? Bool ?? false
+                let charIdx = buildsSite ? 1 : 0
+                parsed.append(FridayVideoDemoCue(
+                    id: "launch-\(slug)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s \(name)",
+                    debugLabel: "Launch \(name): \(jobTitle)",
+                    destinationCorner: pose,
+                    action: .launchAgent(
+                        slug: slug,
+                        agentName: name,
+                        agentRole: role,
+                        jobTitle: jobTitle,
+                        prompt: prompt,
+                        commentary: commentary,
+                        planSteps: steps,
+                        characterIndex: charIdx,
+                        buildsWelcomeSite: buildsSite
+                    )
+                ))
+            case "showDock":
+                parsed.append(FridayVideoDemoCue(
+                    id: "show-notch-dock",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Dock",
+                    debugLabel: "Open Friday island & docked agents",
+                    destinationCorner: pose,
+                    action: .showNotchDock
+                ))
+            case "mailDraft":
+                let mailto = gmailComposeURL
+                let label = "Mail draft -> friday@vastveit.dev"
+                parsed.append(FridayVideoDemoCue(
+                    id: "mail-draft",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Mail",
+                    debugLabel: "Open mail draft to friday@vastveit.dev",
+                    destinationCorner: pose,
+                    action: .openURLInDefaultBrowser(url: mailto, label: label)
+                ))
+            default:
+                continue
+            }
+        }
+        return parsed.isEmpty ? cues : parsed
+    }
 
     public static let cues: [FridayVideoDemoCue] = [
         FridayVideoDemoCue(
@@ -223,12 +349,12 @@ public enum FridayIntroVideoSchedule {
         FridayVideoDemoCue(
             id: "feature-3-gmail",
             triggerTimeSeconds: 110.0,
-            shortTag: "110s Gmail",
-            debugLabel: "Feature 3 — open Gmail compose to hi@friday.com in default browser",
+            shortTag: "110s Mail",
+            debugLabel: "Feature 3 — open mail draft to friday@vastveit.dev",
             destinationCorner: .bottomRight,
             action: .openURLInDefaultBrowser(
                 url: gmailComposeURL,
-                label: "Gmail compose -> hi@friday.com"
+                label: "Mail draft -> friday@vastveit.dev"
             )
         ),
     ]

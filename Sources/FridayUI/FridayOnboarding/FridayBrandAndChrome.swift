@@ -1,31 +1,33 @@
 import AppKit
 import AVFoundation
 import CoreText
+import FridayChat
 import SwiftUI
 
 public enum FridayPaperPalette {
     public static let paper = Color(red: 0.043, green: 0.045, blue: 0.055)
     public static let paperElevated = Color(red: 0.078, green: 0.082, blue: 0.098)
-    public static let paperCard = Color.white.opacity(0.06)
-    public static let paperSubtle = Color.white.opacity(0.09)
-    public static let ink = Color.white
-    public static let inkSecondary = Color.white.opacity(0.64)
-    public static let inkTertiary = Color.white.opacity(0.42)
-    public static let border = Color.white.opacity(0.12)
-    public static let borderStrong = Color.white.opacity(0.20)
+    public static let paperCard = IslandTheme.Colors.surfaceRow
+    public static let paperSubtle = IslandTheme.Colors.surfaceButton
+    public static let ink = IslandTheme.Colors.textPrimary
+    public static let inkSecondary = IslandTheme.Colors.textSecondary
+    public static let inkTertiary = IslandTheme.Colors.textMuted
+    public static let border = IslandTheme.Colors.rimNeutral
+    public static let borderStrong = Color.white.opacity(0.22)
     public static let darkNotch = Color(red: 0.028, green: 0.030, blue: 0.038)
     public static let darkNotchSurface = Color(red: 0.075, green: 0.078, blue: 0.095)
-    public static let warmHighlight = Color(red: 0.969, green: 0.882, blue: 0.569)
-    public static let successGreen = Color(red: 0.133, green: 0.773, blue: 0.369)
-    public static let panelFill = Color.black.opacity(0.93)
-    public static let panelBorder = Color.white.opacity(0.115)
+    public static let warmHighlight = EyeColor.amber.color
+    public static let successGreen = IslandTheme.Colors.accentSuccess
+    public static let fridayMint = EyeColor.mint.color
+    public static let panelFill = Color(red: 0.045, green: 0.048, blue: 0.060).opacity(0.94)
+    public static let panelBorder = Color.white.opacity(0.14)
 }
 
 @MainActor
 public final class FridayAssetLoader {
     public static let shared = FridayAssetLoader()
 
-    private let appPath: String
+    private let externalPath: String?
     private var appBundle: Bundle?
     private var imageCache: [String: NSImage] = [:]
     private var audioPlayer: AVAudioPlayer?
@@ -33,32 +35,123 @@ public final class FridayAssetLoader {
     private var fontsRegistered = false
 
     public init() {
-        if let override = ProcessInfo.processInfo.environment["FRIDAY_RESOURCES_PATH"] {
-            self.appPath = override
+        let envPath = ProcessInfo.processInfo.environment["FRIDAY_RESOURCES_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let envPath, !envPath.isEmpty {
+            self.externalPath = envPath
+            self.appBundle = Bundle(path: envPath)
         } else {
-            self.appPath = "/Applications/Friday.app"
+            self.externalPath = nil
+            self.appBundle = Bundle.main
         }
-        self.appBundle = Bundle(path: appPath)
         registerFontsIfAvailable()
     }
 
     public var resourcesDirectory: URL {
-        let candidate = URL(fileURLWithPath: appPath)
-        let contentsRes = candidate.appendingPathComponent("Contents/Resources")
-        if FileManager.default.fileExists(atPath: contentsRes.path) {
-            return contentsRes
+        if let externalPath {
+            let candidate = URL(fileURLWithPath: externalPath)
+            let contentsRes = candidate.appendingPathComponent("Contents/Resources")
+            if FileManager.default.fileExists(atPath: contentsRes.path) {
+                return contentsRes
+            }
+            return candidate
         }
-        return candidate
+        if let bundled = Bundle.main.resourceURL {
+            return bundled
+        }
+        let installed = URL(fileURLWithPath: "/Applications/Friday.app/Contents/Resources")
+        if FileManager.default.fileExists(atPath: installed.path) {
+            return installed
+        }
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     }
 
     public var hasExternalBundle: Bool {
-        FileManager.default.fileExists(atPath: resourcesDirectory.appendingPathComponent("en.lproj").path)
+        guard externalPath != nil else { return false }
+        return FileManager.default.fileExists(atPath: resourcesDirectory.appendingPathComponent("en.lproj").path)
+    }
+
+    public nonisolated static func repositoryRoot() -> URL {
+        let fm = FileManager.default
+        let cwd = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+        let executable = Bundle.main.executableURL?.deletingLastPathComponent().resolvingSymlinksInPath()
+        for candidate in [cwd, executable].compactMap({ $0 }) {
+            var dir = candidate
+            while dir.path != "/" {
+                if fm.fileExists(atPath: dir.appendingPathComponent("Package.swift").path),
+                   fm.fileExists(atPath: dir.appendingPathComponent("Sources/FridayUI").path) {
+                    return dir
+                }
+                dir.deleteLastPathComponent()
+            }
+        }
+        return cwd
+    }
+
+    public nonisolated static func defaultHomeDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let custom = environment["FRIDAY_HOME"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Friday", isDirectory: true)
+    }
+
+    public nonisolated static func resolveOnboardingFilmURL(
+        home: URL? = nil,
+        repo: URL = repositoryRoot(),
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        let fm = FileManager.default
+        let resolvedHome = home ?? defaultHomeDirectory(environment: environment)
+        var candidates: [URL] = []
+        if let envFilm = environment["FRIDAY_ONBOARDING_FILM"], !envFilm.isEmpty {
+            candidates.append(URL(fileURLWithPath: envFilm))
+        }
+        candidates.append(resolvedHome.appendingPathComponent("onboarding-film.mp4"))
+        for variant in ["eyes", "screen", "hologram", "animation", "person"] {
+            candidates.append(repo.appendingPathComponent("films-onboarding/renders/\(variant).mp4"))
+        }
+        if let bundled = bundle.url(forResource: "onboarding-film", withExtension: "mp4") {
+            candidates.append(bundled)
+        }
+        if let envRes = environment["FRIDAY_RESOURCES_PATH"], !envRes.isEmpty {
+            let base = URL(fileURLWithPath: envRes)
+            candidates.append(base.appendingPathComponent("Contents/Resources/onboarding-intro-v2.mp4"))
+            candidates.append(base.appendingPathComponent("onboarding-intro-v2.mp4"))
+        }
+        candidates.append(repo.appendingPathComponent("film-v2/renders/friday-demo.mp4"))
+        candidates.append(repo.appendingPathComponent("site/media/friday-film.mp4"))
+        return candidates.first { url in
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue && fm.isReadableFile(atPath: url.path)
+        }
+    }
+
+    public nonisolated static func resolveOnboardingCuesURL(
+        repo: URL = repositoryRoot(),
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        let fm = FileManager.default
+        var candidates: [URL] = [
+            repo.appendingPathComponent("films-onboarding/cues.json")
+        ]
+        if let bundled = bundle.url(forResource: "onboarding-cues", withExtension: "json") {
+            candidates.append(bundled)
+        }
+        if let envRes = environment["FRIDAY_RESOURCES_PATH"], !envRes.isEmpty {
+            let base = URL(fileURLWithPath: envRes)
+            candidates.append(base.appendingPathComponent("Contents/Resources/onboarding-cues.json"))
+            candidates.append(base.appendingPathComponent("onboarding-cues.json"))
+        }
+        return candidates.first { fm.isReadableFile(atPath: $0.path) }
     }
 
     private func registerFontsIfAvailable() {
         guard !fontsRegistered else { return }
         fontsRegistered = true
         let names = [
+            "Doto-latin.woff2",
             "FridayDraw-PatrickHand.ttf",
             "FridayDraw-Barlow-Regular.ttf",
             "FridayDraw-Barlow-Medium.ttf",
@@ -159,8 +252,6 @@ public struct FridayBrandMark: View {
     public var asCursor: Bool
     public var glowing: Bool
 
-    @State private var eyeScaleY: CGFloat = 1
-
     public init(
         color: Color = FridayCursorColorChoice.blue.color,
         size: CGFloat = 44,
@@ -182,41 +273,63 @@ public struct FridayBrandMark: View {
                     .fill(color)
                     .overlay(FridayCursorArrowShape().stroke(Color.white, lineWidth: max(1.5, size * 0.06)))
             } else {
-                Canvas { ctx, sz in
-                    let strokeWidth = max(2.4, sz.width * 0.145)
-                    let style = StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round)
+                ZStack {
+                    if glowing {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [color.opacity(0.32), color.opacity(0.08), Color.clear],
+                                    center: .center,
+                                    startRadius: size * 0.08,
+                                    endRadius: size * 0.72
+                                )
+                            )
+                            .frame(width: size * 1.28, height: size * 1.28)
+                            .allowsHitTesting(false)
+                    }
 
-                    var left = Path()
-                    let yMid = sz.height * 0.44
-                    let yTop = sz.height * (0.44 - 0.19 * eyeScaleY)
-                    left.move(to: CGPoint(x: sz.width * 0.18, y: yMid))
-                    left.addLine(to: CGPoint(x: sz.width * 0.33, y: yTop))
-                    left.addLine(to: CGPoint(x: sz.width * 0.51, y: sz.height * 0.78))
-                    left.addLine(to: CGPoint(x: sz.width * 0.70, y: sz.height * 0.78))
-                    ctx.stroke(left, with: .color(color), style: style)
+                    RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.09, green: 0.10, blue: 0.13),
+                                    Color(red: 0.03, green: 0.035, blue: 0.048)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.30), color.opacity(0.45)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: max(0.8, size * 0.035)
+                                )
+                        )
+                        .frame(width: size, height: size * 0.78)
 
-                    var right = Path()
-                    right.move(to: CGPoint(x: sz.width * 0.57, y: yMid))
-                    right.addLine(to: CGPoint(x: sz.width * 0.69, y: yTop))
-                    right.addLine(to: CGPoint(x: sz.width * 0.82, y: yMid))
-                    ctx.stroke(right, with: .color(color), style: style)
+                    FridayFace(
+                        inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
+                        isLight: false,
+                        reduceMotion: !blinking,
+                        animated: blinking,
+                        avatarOverride: FaceSettings.current().avatar,
+                        colorOverride: .white,
+                        tintOverride: color,
+                        inkOverride: Color.black,
+                        moodOverride: .happy
+                    )
+                    .frame(width: size * 0.84, height: size * 0.56)
                 }
             }
         }
         .frame(width: size, height: size)
-        .shadow(color: glowing ? color.opacity(0.53) : .clear, radius: glowing ? max(8, size * 0.32) : 0, x: 0, y: 0)
-        .shadow(color: glowing ? color.opacity(0.28) : .clear, radius: glowing ? max(16, size * 0.65) : 0, x: 0, y: 0)
-        .task(id: blinking && !asCursor) {
-            guard blinking, !asCursor else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3.6))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.09)) { eyeScaleY = 0.15 }
-                try? await Task.sleep(for: .milliseconds(110))
-                if Task.isCancelled { break }
-                withAnimation(.spring(duration: 0.2, bounce: 0.3)) { eyeScaleY = 1.0 }
-            }
-        }
+        .shadow(color: glowing ? color.opacity(0.48) : .clear, radius: glowing ? max(6, size * 0.28) : 0, x: 0, y: 0)
+        .shadow(color: glowing ? color.opacity(0.22) : .clear, radius: glowing ? max(14, size * 0.55) : 0, x: 0, y: 0)
     }
 }
 
@@ -246,7 +359,15 @@ public struct FridayCharacterAvatar: View {
 
     public var body: some View {
         ZStack {
-            Circle().fill(accent.opacity(0.18))
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [accent.opacity(0.26), Color(red: 0.05, green: 0.055, blue: 0.075)],
+                        center: .center,
+                        startRadius: 2,
+                        endRadius: size * 0.6
+                    )
+                )
             if let sheet = FridayAssetLoader.shared.image(named: "FridayCharacters"),
                let cg = sheet.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                 let sliceW = cg.width / 4
@@ -260,11 +381,29 @@ public struct FridayCharacterAvatar: View {
                         .clipShape(Circle())
                 }
             } else {
-                FridayBrandMark(color: accent, size: size * 0.56, blinking: false, glowing: false)
+                AgentFaceView(
+                    look: AgentEyeLook.derive(from: "onboarding-agent-\(index)"),
+                    inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
+                    isLight: false,
+                    reduceMotion: false,
+                    animated: false
+                )
+                .frame(width: size * 0.72, height: size * 0.50)
             }
         }
         .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(accent.opacity(0.38), lineWidth: 1.5))
+        .overlay(
+            Circle()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.28), accent.opacity(0.55)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.2
+                )
+        )
+        .shadow(color: accent.opacity(0.28), radius: 8, y: 2)
     }
 }
 
@@ -513,34 +652,47 @@ public struct FridaySpokenBubble: View {
 
 public struct FridayDarkPanelSurface<Content: View>: View {
     public let cornerRadius: CGFloat
+    public let accentGlow: Color
     public let content: Content
 
-    public init(cornerRadius: CGFloat = 22, @ViewBuilder content: () -> Content) {
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
+
+    public init(cornerRadius: CGFloat = 22, accentGlow: Color = EyeColor.current.color, @ViewBuilder content: () -> Content) {
         self.cornerRadius = cornerRadius
+        self.accentGlow = accentGlow
         self.content = content()
     }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let style = GlassStyle(rawValue: glassStyleRaw) ?? GlassSettings.defaultStyle
         content
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(FridayPaperPalette.panelFill)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.055), Color.clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
+                ZStack {
+                    FridayGlassSurface(
+                        shape: shape,
+                        style: style,
+                        clarity: glassClarity,
+                        fallbackFill: FridayPaperPalette.panelFill,
+                        fallbackBorder: FridayPaperPalette.panelBorder,
+                        fallbackBorderWidth: 1,
+                        accentGlow: accentGlow,
+                        accentGlowStrength: 0.11,
+                        showsSpecularBorder: true
                     )
+                    shape
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.06), Color.clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                        .allowsHitTesting(false)
+                }
             )
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(FridayPaperPalette.panelBorder, lineWidth: 1)
-            )
+            .clipShape(shape)
             .shadow(color: Color.black.opacity(0.55), radius: 24, x: 0, y: 12)
     }
 }

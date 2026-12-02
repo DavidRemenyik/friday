@@ -275,6 +275,16 @@ final class Agent {
         pendingAudio = Data()
     }
 
+    private var onboardingReplyLogged = false
+    private var onboardingLive = false
+    private var onboardingGreetingPrompt: String?
+
+    func startOnboardingVoice(prompt: String? = nil) {
+        guard Provider.shared.canTalk, session == nil else { return }
+        onboardingGreetingPrompt = prompt ?? "[App] Greet the user briefly for Friday's interactive onboarding tour."
+        start()
+    }
+
     func start() {
         guard session == nil else { return }
         guard Provider.shared.canTalk else {
@@ -316,7 +326,30 @@ final class Agent {
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
         }
-        let instruction = Persona.instruction() + field + recalled
+        let tourStep = FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep
+        let onboardingNote: String
+        switch tourStep {
+        case .voiceHello:
+            onboardingNote = "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
+        case .fridayInterview:
+            onboardingNote = "You are asking the user a brief onboarding question about what they work on."
+        case .drawDemo:
+            onboardingNote = "The user is trying screen drawing during onboarding."
+        case .drawToAsk:
+            onboardingNote = "The user is trying circle-and-ask during onboarding."
+        case .fridayDrive:
+            onboardingNote = "The user is trying take-over during onboarding."
+        case .dictation:
+            onboardingNote = "The user is trying dictation during onboarding."
+        case nil:
+            onboardingNote = onboardingGreetingPrompt != nil ? "Greet the user briefly for Friday's onboarding tour." : ""
+        default:
+            onboardingNote = ""
+        }
+        onboardingLive = !onboardingNote.isEmpty
+        onboardingReplyLogged = false
+        let coaching = onboardingNote.isEmpty ? "" : "\n\nThis is Friday's interactive onboarding tour. \(onboardingNote) Reply in one or two short sentences."
+        let instruction = Persona.instruction() + (onboardingNote.isEmpty ? field : "") + recalled + coaching
         let declarations = Tools.declarations(live: true)
         let session: any VoiceSession = Provider.shared.usesLocal
             ? LocalSession(instruction: instruction, declarations: declarations)
@@ -452,8 +485,16 @@ final class Agent {
                 if endHeld { finishHeldSpeech() } else { flushPendingAudio() }
             }
             if toolWork == nil { state.phase = .listening }
+            if let prompt = onboardingGreetingPrompt {
+                onboardingGreetingPrompt = nil
+                session?.sendText(prompt)
+            }
             observer(.ready(resumed: resumed))
         case .audio(let pcm):
+            if onboardingLive && !onboardingReplyLogged {
+                onboardingReplyLogged = true
+                Log.write("onboarding live: reply audio")
+            }
             audioBytesReceived += pcm.count
             lastActivityAt = Date()
             if !replying {

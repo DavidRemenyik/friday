@@ -880,7 +880,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 11) {
             stepHeader(
                 title: "Meet your agents.",
-                body: "Farza made Research Buddy and Shippy, which everyone starts with. Each Friday is an AI agent with its own memory that does work for you on your Mac. And I made 2 more just for you."
+                body: "Friday includes Research Buddy and Shippy, which everyone starts with. Each agent has its own memory and does work for you on your Mac. And I made 2 more just for you."
             )
 
             LazyVGrid(
@@ -1678,7 +1678,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 14) {
             stepHeader(
                 title: "Text mode",
-                body: "Double-tap Ctrl and you can just talk to me ChatGPT style. But, just a note I use Claude in the background!"
+                body: "Double-tap Ctrl and you can just type to me anytime instead of talking."
             )
 
             HStack(spacing: 8) {
@@ -1860,9 +1860,9 @@ public struct FridayWelcomeTourView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    farzaPortraitView
+                    fridaySenderAvatar
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Farza")
+                        Text("Friday")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color(white: 0.12))
                         Text("to me")
@@ -1890,7 +1890,7 @@ public struct FridayWelcomeTourView: View {
                         Image(systemName: "arrowshape.turn.up.left")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Color(white: 0.45))
-                        Text("Farza")
+                        Text("Friday")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Color(white: 0.45))
                     }
@@ -1928,25 +1928,8 @@ public struct FridayWelcomeTourView: View {
         .shadow(color: Color.black.opacity(0.28), radius: 6, y: 2)
     }
 
-    private var farzaPortraitView: some View {
-        Group {
-            if let img = FridayAssetLoader.shared.image(named: "farza-avatar") {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 32, height: 32)
-                    .clipShape(Circle())
-            } else {
-                Circle()
-                    .fill(accent.opacity(0.18))
-                    .frame(width: 32, height: 32)
-                    .overlay(
-                        Text("F")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(accent)
-                    )
-            }
-        }
+    private var fridaySenderAvatar: some View {
+        FridayBrandMark(color: accent, size: 32, blinking: false, glowing: false)
     }
 
     private var dictationPage: some View {

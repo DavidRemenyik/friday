@@ -27,10 +27,6 @@ private struct DemoOptions {
     var draftOverride: String?
     var animateHoverDelay: TimeInterval?
     var animateComposeDelay: TimeInterval?
-    var onboarding = false
-    var lesson: String?
-    var cheer = false
-    var splash = false
     var today = false
     var nudge = false
     var agentNotice = false
@@ -59,6 +55,8 @@ private struct DemoOptions {
     var fridayClean = false
     var fridayShot: String?
     var fridayShotsDir: String?
+    var fridayFlightAt: Double?
+    var fridayScreenShot: String?
     var glassStyle: GlassStyle?
     var clarity: Double?
     var appearance: NSAppearance.Name?
@@ -70,7 +68,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -137,19 +135,6 @@ private struct DemoOptions {
                 } else {
                     opts.animateComposeDelay = 1.5
                 }
-            case "--onboarding":
-                opts.onboarding = true
-            case "--lesson":
-                if let step = next, ["tap", "twice", "dictate", "hold", "wake", "stop", "circle", "draw", "drive", "appearance"].contains(step) {
-                    opts.lesson = step
-                    i += 1
-                } else {
-                    opts.lesson = "tap"
-                }
-            case "--cheer":
-                opts.cheer = true
-            case "--splash":
-                opts.splash = true
             case "--today":
                 opts.today = true
             case "--nudge":
@@ -231,6 +216,20 @@ private struct DemoOptions {
                 if let path = next {
                     opts.fridayOnboarding = true
                     opts.fridayShotsDir = path
+                    i += 1
+                }
+            case "--friday-flight":
+                opts.fridayOnboarding = true
+                if let raw = next, let t = Double(raw) {
+                    opts.fridayFlightAt = t
+                    i += 1
+                } else {
+                    opts.fridayFlightAt = 0.48
+                }
+            case "--friday-screen-shot":
+                if let path = next {
+                    opts.fridayOnboarding = true
+                    opts.fridayScreenShot = path
                     i += 1
                 }
             case "--ink-hidden":
@@ -398,15 +397,6 @@ MainActor.assumeIsolated {
         state.chatAction = ""
     }
 
-    state.onboardingAction = { id in
-        print("DEMO_ONBOARDING \(id)")
-        fflush(stdout)
-        let targetID = id == "memory-skip" ? "memory" : id
-        if let idx = state.onboarding.firstIndex(where: { $0.id == targetID }) {
-            state.onboarding[idx].done.toggle()
-        }
-    }
-
     state.toggleTodo = { id in
         if let idx = state.today.firstIndex(where: { $0.id == id }) {
             state.today[idx].done.toggle()
@@ -443,6 +433,7 @@ MainActor.assumeIsolated {
     if options.fridayOnboarding {
         if !options.fridayClean {
             app.setActivationPolicy(.regular)
+            IslandController.shared.install(state: state)
         }
         if let dir = options.fridayShotsDir {
             Task { @MainActor in
@@ -450,12 +441,44 @@ MainActor.assumeIsolated {
                 FridayOnboardingCoordinator.shared.close()
                 exit(ok ? 0 : 1)
             }
+        } else if let flightAt = options.fridayFlightAt {
+            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                FridayOnboardingCoordinator.shared.flyMarkToIsland(pausedAt: flightAt)
+                if let screenShot = options.fridayScreenShot {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    proc.arguments = ["-x", screenShot]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") flight \(screenShot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                }
+            }
         } else {
             if let videoTime = options.fridayVideoTime {
                 FridayOnboardingCoordinator.shared.state.introVideoTimeSeconds = videoTime
+                FridayLiveDesktopDirector.shared.allowLiveBrowserOpens = false
             }
             FridayOnboardingCoordinator.shared.show(initialStep: options.fridayStep, clean: options.fridayClean)
-            if let shot = options.fridayShot {
+            if let screenShot = options.fridayScreenShot {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    proc.arguments = ["-x", screenShot]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(screenShot)")
+                    fflush(stdout)
+                    FridayOnboardingCoordinator.shared.close()
+                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                }
+            } else if let shot = options.fridayShot {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(550))
                     let ok = await FridayOnboardingCoordinator.shared.captureCurrentWindow(to: URL(fileURLWithPath: shot))
@@ -725,19 +748,6 @@ MainActor.assumeIsolated {
         } else {
             state.chat.append(ChatLine(fromUser: false, text: "Yes — it’s open in your second Chrome tab right next to GitHub."))
         }
-    }
-
-    if options.onboarding {
-        state.onboarding = [
-            OnboardingItem(id: "accessibility", title: "Accessibility", detail: "", done: false, actionTitle: "Allow"),
-            OnboardingItem(id: "account", title: "Account", detail: "", done: false, actionTitle: "Sign in"),
-        ]
-    }
-    LessonWindow.shared.install(state: state)
-    state.onboardingLesson = options.lesson
-    state.onboardingCheer = options.cheer
-    if options.splash {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Splash.show() }
     }
 
     if options.today {

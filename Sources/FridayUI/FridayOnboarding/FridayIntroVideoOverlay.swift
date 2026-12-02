@@ -70,168 +70,12 @@ public struct FridayIntroVideoView: View {
     }
 
     private var liveFloatingPiPStage: some View {
-        let videoSize = currentPose.videoSize
-        return VStack(spacing: 8) {
-            ZStack {
-                videoPlayerSurface(cornerRadius: 10)
-                    .frame(width: videoSize.width, height: videoSize.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                    )
-                    .shadow(color: Color.black.opacity(0.39), radius: 12, x: 0, y: 6)
-
-                VStack {
-                    HStack {
-                        HStack(spacing: 5) {
-                            FridayBrandMark(color: accent, size: 14, blinking: false, glowing: false)
-                            Text(currentPose.label)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white)
-                            Text("· \(formatTime(controller.currentSeconds))")
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Color.white.opacity(0.72))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 999, style: .circular)
-                                .fill(Color.black.opacity(0.68))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 999, style: .circular)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
-                                )
-                        )
-
-                        Spacer()
-
-                        Button {
-                            controller.togglePlayPause()
-                        } label: {
-                            Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(Circle().fill(Color.black.opacity(0.68)))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            controller.skip(state: state, director: director)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(Circle().fill(Color.black.opacity(0.68)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(8)
-
-                    Spacer()
-
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(Color.white.opacity(0.18))
-                            Rectangle()
-                                .fill(accent)
-                                .frame(width: max(2, geo.size.width * min(1, max(0, state.videoProgress))))
-                        }
-                    }
-                    .frame(height: 2.5)
-                }
-                .frame(width: videoSize.width, height: videoSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            if state.showVideoSkipHint {
-                HStack(spacing: 6) {
-                    Text("Press Esc or shake your mouse to skip")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.84))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.black.opacity(0.82))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
-                        )
-                )
-                .shadow(color: Color.black.opacity(0.5), radius: 6, y: 3)
-            }
-
-            interactiveCueControlsBar
-        }
-        .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.98, blendDuration: 0.06), value: currentPose)
-    }
-
-    private var interactiveCueControlsBar: some View {
-        VStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(FridayIntroVideoSchedule.cues) { cue in
-                        let fired = director.firedCueIDs.contains(cue.id)
-                        Button {
-                            controller.jumpToCue(cue, state: state, director: director)
-                        } label: {
-                            Text(cue.shortTag)
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(fired ? Color.white : Color.white.opacity(0.72))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 999, style: .circular)
-                                        .fill(fired ? accent.opacity(0.85) : Color.white.opacity(0.08))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 999, style: .circular)
-                                                .strokeBorder(fired ? accent : Color.white.opacity(0.14), lineWidth: 0.7)
-                                        )
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 6)
-            }
-
-            HStack(spacing: 8) {
-                Toggle(isOn: $director.allowLiveBrowserOpens) {
-                    Text("Live browser")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.75))
-                }
-                .toggleStyle(.checkbox)
-
-                Spacer()
-
-                Button("Skip video") {
-                    controller.skip(state: state, director: director)
-                }
-                .buttonStyle(FridaySecondaryButtonStyle())
-
-                Button("Continue") {
-                    controller.complete(state: state, director: director)
-                }
-                .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black, compact: true))
-            }
-            .padding(.horizontal, 8)
-        }
-        .padding(.vertical, 7)
-        .frame(width: max(330, currentPose.videoSize.width))
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.88))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
-                )
-        )
-        .shadow(color: Color.black.opacity(0.42), radius: 10, y: 4)
+        let filmSize = FridayIntroVideoSchedule.floatingFilmSize
+        return videoPlayerSurface(cornerRadius: 10)
+            .frame(width: filmSize.width, height: filmSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: Color.black.opacity(0.42), radius: 14, x: 0, y: 6)
+            .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.98, blendDuration: 0.06), value: director.cursorScreenPoint)
     }
 
     private var cleanCompositeStage: some View {
@@ -446,9 +290,14 @@ private final class FridayIntroVideoController: ObservableObject {
         currentSeconds = state.introVideoTimeSeconds
         state.videoProgress = min(1, max(0, state.introVideoTimeSeconds / FridayIntroVideoSchedule.totalDurationSeconds))
 
-        if let url = FridayAssetLoader.shared.resourceURL(named: "onboarding-intro-v2.mp4") {
+        if let url = FridayAssetLoader.resolveOnboardingFilmURL() {
             let asset = AVURLAsset(url: url)
-            posterImage = extractPosterFrame(from: asset, atSeconds: max(2.0, state.introVideoTimeSeconds))
+            let assetDuration = CMTimeGetSeconds(asset.duration)
+            let safeSeek: Double = {
+                guard assetDuration.isFinite && assetDuration > 1 else { return state.introVideoTimeSeconds }
+                return state.introVideoTimeSeconds.truncatingRemainder(dividingBy: max(1, assetDuration - 0.5))
+            }()
+            posterImage = extractPosterFrame(from: asset, atSeconds: max(1.0, safeSeek))
 
             if !state.cleanCaptureMode {
                 let item = AVPlayerItem(asset: asset)
@@ -456,36 +305,38 @@ private final class FridayIntroVideoController: ObservableObject {
                 avPlayer.isMuted = false
                 avPlayer.actionAtItemEnd = .pause
                 if state.introVideoTimeSeconds > 0 {
-                    avPlayer.seek(to: CMTime(seconds: state.introVideoTimeSeconds, preferredTimescale: 600))
+                    avPlayer.seek(to: CMTime(seconds: safeSeek, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                 }
                 player = avPlayer
 
-                let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
-                timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self, weak state, weak director] time in
-                    Task { @MainActor in
-                        guard let self, let state, let director else { return }
-                        let secs = CMTimeGetSeconds(time)
-                        guard secs.isFinite else { return }
-                        self.currentSeconds = secs
-                        state.introVideoTimeSeconds = secs
-                        state.videoProgress = min(1, max(0, secs / FridayIntroVideoSchedule.totalDurationSeconds))
-                        director.syncToPlaybackTime(secs, state: state, liveDesktopPanels: true)
+                if state.introVideoTimeSeconds <= 0 {
+                    let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
+                    timeObserver = avPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self, weak state, weak director] time in
+                        Task { @MainActor in
+                            guard let self, let state, let director else { return }
+                            let secs = CMTimeGetSeconds(time)
+                            guard secs.isFinite else { return }
+                            self.currentSeconds = secs
+                            state.introVideoTimeSeconds = secs
+                            state.videoProgress = min(1, max(0, secs / FridayIntroVideoSchedule.totalDurationSeconds))
+                            director.syncToPlaybackTime(secs, state: state, liveDesktopPanels: true)
+                        }
                     }
-                }
 
-                endObserver = NotificationCenter.default.addObserver(
-                    forName: .AVPlayerItemDidPlayToEndTime,
-                    object: item,
-                    queue: .main
-                ) { [weak self, weak state, weak director] _ in
-                    Task { @MainActor in
-                        guard let self, let state, let director else { return }
-                        self.complete(state: state, director: director)
+                    endObserver = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime,
+                        object: item,
+                        queue: .main
+                    ) { [weak self, weak state, weak director] _ in
+                        Task { @MainActor in
+                            guard let self, let state, let director else { return }
+                            self.complete(state: state, director: director)
+                        }
                     }
-                }
 
-                avPlayer.play()
-                isPlaying = true
+                    avPlayer.play()
+                    isPlaying = true
+                }
             }
         } else if !state.cleanCaptureMode {
             isPlaying = true
@@ -510,10 +361,10 @@ private final class FridayIntroVideoController: ObservableObject {
 
     func seek(to seconds: Double) {
         currentSeconds = seconds
-        if let url = FridayAssetLoader.shared.resourceURL(named: "onboarding-intro-v2.mp4") {
+        if let url = FridayAssetLoader.resolveOnboardingFilmURL() {
             posterImage = extractPosterFrame(from: AVURLAsset(url: url), atSeconds: max(2.0, seconds))
         }
-        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func jumpToCue(_ cue: FridayVideoDemoCue, state: FridayOnboardingState, director: FridayLiveDesktopDirector) {

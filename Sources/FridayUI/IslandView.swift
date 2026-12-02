@@ -118,7 +118,7 @@ struct IslandRootView: View {
             dragging: model.isDragging,
             travel: model.travel,
             awake: model.isPointerOver || model.isHovered || model.isComposing || model.isFlying || model.noticeGlanceStage != .none,
-            cheer: state.onboardingCheer || model.throwCheer
+            cheer: model.throwCheer
         )
     }
 
@@ -185,7 +185,7 @@ struct IslandRootView: View {
         if model.isComposing || model.bubblesExiting {
             return activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
         }
-        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !state.showsOnboarding && !model.isOrb
+        return model.canvasMode == .nudge && hasNudge && !model.isHovered && !model.isOrb
     }
 
     private var activeMorphAnimation: Animation {
@@ -226,7 +226,7 @@ struct IslandRootView: View {
     }
 
     private var dropContentAlignment: Alignment {
-        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing && !state.showsOnboarding {
+        if layout.isVerticalEdge && layout.hoverGrowsUp && !model.isComposing {
             return .bottom
         }
         return .top
@@ -377,7 +377,7 @@ struct IslandRootView: View {
                     )
                 }
 
-                if model.isComposing || layout.isHardwareNotch || state.showsOnboarding {
+                if model.isComposing || layout.isHardwareNotch {
                     contour.stroke(
                         LinearGradient(
                             stops: [
@@ -403,8 +403,6 @@ struct IslandRootView: View {
     private var contentLayer: some View {
         if model.isOrb {
             draggingDropContent
-        } else if state.showsOnboarding {
-            onboardingContent
         } else if model.isComposing {
             composeContent
         } else if model.isHovered {
@@ -949,131 +947,5 @@ struct IslandRootView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(palette.accentErrorLight)
         }
-    }
-
-    private var onboardingContent: some View {
-        let sidePad = layout.isVerticalEdge ? 0 : layout.earRadius
-        let topPad = layout.isHardwareNotch ? notchHeight : (layout.isVerticalEdge ? layout.earRadius : 0)
-        let botPad = layout.isVerticalEdge ? layout.earRadius : 0
-
-        return VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm) {
-            if topPad > 0 {
-                Color.clear.frame(height: topPad)
-            }
-
-            if state.onboardingCheer {
-                face()
-                    .frame(width: 96, height: 72)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
-            } else {
-            HStack {
-                HStack(spacing: 6) {
-                    face()
-                        .frame(width: 24, height: 20)
-                    Text("Set up")
-                        .font(IslandTheme.Typography.panelTitle)
-                        .foregroundStyle(palette.textPrimary)
-                }
-
-                Spacer()
-
-                Button("Skip") { state.onboardingAction("skip-onboarding") }
-                    .buttonStyle(.plain)
-                    .font(IslandTheme.Typography.actionButton)
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-            .padding(.top, layout.isHardwareNotch ? 6 : IslandTheme.Spacing.md)
-
-            VStack(spacing: 6) {
-                ForEach(state.onboarding) { item in
-                    onboardingRow(item)
-                        .contentShape(Rectangle())
-                        .onTapGesture { state.onboardingAction(item.id) }
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                }
-            }
-            .animation(.spring(duration: 0.35, bounce: 0.15), value: state.onboarding.map(\.id))
-            .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-            }
-
-            Spacer().frame(height: botPad + IslandTheme.Spacing.sm)
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: HeightPreferenceKey.self, value: geo.size.height)
-            }
-        )
-        .onPreferenceChange(HeightPreferenceKey.self) { height in
-            if height > 20 && abs(model.measuredOnboardingHeight - height) > 1 {
-                model.measuredOnboardingHeight = ceil(height)
-                onLayoutNeeded()
-            }
-        }
-    }
-
-    private func onboardingRow(_ item: OnboardingItem) -> some View {
-        HStack(alignment: .center, spacing: IslandTheme.Spacing.sm) {
-            ZStack {
-                if item.done {
-                    Circle()
-                        .fill(palette.accentSuccess)
-                        .frame(width: 18, height: 18)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(Color.black)
-                } else {
-                    Circle()
-                        .strokeBorder(palette.rimNeutral, lineWidth: 1.5)
-                        .frame(width: 18, height: 18)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(item.title)
-                    .font(IslandTheme.Typography.rowTitle)
-                    .foregroundStyle(item.done ? palette.textSecondary : palette.textPrimary)
-                    .lineLimit(1)
-
-                if !item.detail.isEmpty {
-                    Text(item.detail)
-                        .font(IslandTheme.Typography.rowDetail)
-                        .foregroundStyle(palette.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let actionTitle = item.actionTitle, !actionTitle.isEmpty {
-                Button {
-                    state.onboardingAction(item.id)
-                } label: {
-                    Text(actionTitle)
-                        .font(IslandTheme.Typography.actionButton)
-                        .foregroundStyle(item.done ? palette.textSecondary : palette.primaryButtonText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(item.done ? palette.surfaceButton : palette.textPrimary)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                .fill(item.done ? palette.surfaceRowDone : palette.surfaceRow)
-                .overlay(
-                    RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                        .strokeBorder(
-                            item.done ? palette.accentSuccess.opacity(0.24) : palette.rimSubtle,
-                            lineWidth: 0.75
-                        )
-                )
-        )
     }
 }

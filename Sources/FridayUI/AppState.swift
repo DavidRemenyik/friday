@@ -57,23 +57,6 @@ public struct ChatLine: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct OnboardingItem: Identifiable, Equatable, Sendable {
-    public let id: String
-    public var title: String
-    public var detail: String
-    public var done: Bool
-    /// Button label, or nil when the row needs no button.
-    public var actionTitle: String?
-
-    public init(id: String, title: String, detail: String, done: Bool = false, actionTitle: String? = nil) {
-        self.id = id
-        self.title = title
-        self.detail = detail
-        self.done = done
-        self.actionTitle = actionTitle
-    }
-}
-
 public enum PromptKind: String, Codable, Equatable, Sendable {
     case agentQuestion
     case agentFinished
@@ -222,21 +205,7 @@ public final class AppState: ObservableObject {
     @Published public var errorText: String = ""
     /// True in hold-to-talk mode while the talk key is up: the conversation is open but Friday is not hearing the user.
     @Published public var micClosed: Bool = false
-    /// First-run checklist; the island shows it while non-empty.
-    @Published public var onboarding: [OnboardingItem] = []
-    /// The checklist only takes over the drop while Friday is idle, so conversations stay visible.
-    public var showsOnboarding: Bool { (!onboarding.isEmpty || onboardingCheer) && phase == .idle }
-    /// The lesson shown in the lesson window once setup is done: tap, twice, dictate, hold, wake, stop, appearance.
-    @Published public var onboardingLesson: String?
-    /// The writing lessons are practised in the lesson window's message field.
-    public var lessonNeedsField: Bool { ["tap", "twice", "dictate"].contains(onboardingLesson ?? "") }
-    /// Counts gestures that do not belong to the current lesson, so the lesson can shake its instruction.
-    @Published public var lessonMisses = 0
-    @Published public var leftOptionDown = false
-    @Published public var rightOptionDown = false
     public var wakePhrase = "Hey Friday"
-    /// Brief happy eyes after the last gesture.
-    @Published public var onboardingCheer = false
     @Published public var today: [TodoItem] = []
     /// A message Friday sent on her own; the drop shows a dot until it is opened.
     @Published public var nudge: String = ""
@@ -279,8 +248,6 @@ public final class AppState: ObservableObject {
     public var sendChat: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}
     public var openChatWindow: () -> Void = {}
-    /// Called with an OnboardingItem id when its button is pressed.
-    public var onboardingAction: (String) -> Void = { _ in }
     /// Called with a TodoItem id when it is ticked or unticked.
     public var toggleTodo: (String) -> Void = { _ in }
     public var addTodo: (String) -> Void = { _ in }

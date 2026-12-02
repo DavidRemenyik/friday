@@ -5,9 +5,11 @@ private struct FridayNotchCardShell<Content: View>: View {
     let fill: Color
     let cornerRadius: CGFloat
     @ViewBuilder let content: () -> Content
+    @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
+    @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
 
     init(
-        fill: Color = .black,
+        fill: Color = FridayPaperPalette.panelFill,
         cornerRadius: CGFloat = 22,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -17,16 +19,23 @@ private struct FridayNotchCardShell<Content: View>: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let style = GlassStyle(rawValue: glassStyleRaw) ?? GlassSettings.defaultStyle
         content()
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(fill)
+                FridayGlassSurface(
+                    shape: shape,
+                    style: style,
+                    clarity: glassClarity,
+                    fallbackFill: fill,
+                    fallbackBorder: Color.white.opacity(0.14),
+                    fallbackBorderWidth: 1,
+                    accentGlow: EyeColor.current.color,
+                    accentGlowStrength: 0.10,
+                    showsSpecularBorder: true
+                )
             )
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
+            .clipShape(shape)
             .shadow(color: Color.black.opacity(0.55), radius: 22, y: 10)
     }
 }
@@ -646,7 +655,7 @@ public struct FridayHomeTourNotchView: View {
 
     private static let tourBeats: [String] = [
         "Okay, check this out. So, I live in your Mac's notch. It looks like this.",
-        "Farza made Research Buddy and Shippy, plus the agents I made just for you.",
+        "Friday includes Research Buddy and Shippy, plus the agents I made just for you.",
         "All of this lives up here in your Mac's notch, so hover it any time. Wherever you are on your Mac, just hold Control and Option and talk to me. Good luck!"
     ]
 

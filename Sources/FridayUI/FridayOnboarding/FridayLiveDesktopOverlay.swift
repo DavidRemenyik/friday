@@ -23,6 +23,11 @@ public final class FridayLiveDesktopDirector: ObservableObject {
     @Published public var liveJobs: [FridayLiveAgentJob] = []
     @Published public var lastOpenedURL: String?
     @Published public var allowLiveBrowserOpens = true
+    @Published public var cursorScreenPoint: CGPoint = CGPoint(x: 420, y: 260)
+
+    public var onGlidePointer: ((CGPoint) -> Void)?
+    public var onResolveScreenTarget: (() -> CGPoint?)?
+    public var activeCues: [FridayVideoDemoCue] = FridayIntroVideoSchedule.cues
 
     private var notchPanel: NSPanel?
     private var cursorPanel: NSPanel?
@@ -30,6 +35,8 @@ public final class FridayLiveDesktopDirector: ObservableObject {
     private var stepTasks: [Task<Void, Never>] = []
     private var activeAccent: Color = FridayCursorColorChoice.blue.color
     private var activeAccentHex: String = FridayCursorColorChoice.blue.hex
+    private var openedInk = false
+    private var openedIsland = false
 
     public func configure(accent: FridayCursorColorChoice) {
         activeAccent = accent.color
@@ -64,6 +71,52 @@ public final class FridayLiveDesktopDirector: ObservableObject {
         cursorPanel = nil
         edgeStackPanel?.close()
         edgeStackPanel = nil
+        if openedInk {
+            openedInk = false
+            InkOverlay.shared.dismiss()
+        }
+        if openedIsland {
+            openedIsland = false
+            IslandController.shared.setForcedCompose(false)
+        }
+    }
+
+    public func resolvedScreenBounds() -> CGRect {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let topMaxY = NSScreen.screens.first?.frame.maxY ?? visible.maxY
+        return CGRect(x: visible.minX, y: topMaxY - visible.maxY, width: visible.width, height: visible.height)
+    }
+
+    public func clampedCursorPoint(_ proposed: CGPoint) -> CGPoint {
+        let bounds = resolvedScreenBounds()
+        let film = FridayIntroVideoSchedule.floatingFilmSize
+        let offset = FridayIntroVideoSchedule.filmCursorOffset
+        let margin: CGFloat = 16
+        let minX = bounds.minX + margin
+        let maxX = max(minX, bounds.maxX - film.width - offset.x - margin)
+        let minY = bounds.minY + margin
+        let maxY = max(minY, bounds.maxY - film.height - offset.y - margin)
+        return CGPoint(
+            x: min(max(proposed.x, minX), maxX),
+            y: min(max(proposed.y, minY), maxY)
+        )
+    }
+
+    public func cursorPoint(for pose: FridayVideoCornerPose) -> CGPoint {
+        let bounds = resolvedScreenBounds()
+        let normalized: CGPoint
+        switch pose {
+        case .heroCenter: normalized = CGPoint(x: 0.38, y: 0.36)
+        case .bottomRight: normalized = CGPoint(x: 0.68, y: 0.64)
+        case .bottomLeft: normalized = CGPoint(x: 0.14, y: 0.64)
+        case .topLeft: normalized = CGPoint(x: 0.14, y: 0.18)
+        case .topRight: normalized = CGPoint(x: 0.68, y: 0.18)
+        }
+        return clampedCursorPoint(CGPoint(
+            x: bounds.minX + bounds.width * normalized.x,
+            y: bounds.minY + bounds.height * normalized.y
+        ))
     }
 
     public func syncToPlaybackTime(
@@ -73,11 +126,13 @@ public final class FridayLiveDesktopDirector: ObservableObject {
         replayingPastCues: Bool = false
     ) {
         configure(accent: state.pickedCursorColor)
+        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues() : activeCues
         let targetPose = FridayIntroVideoSchedule.pose(forTime: seconds)
         if activePose != targetPose {
             activePose = targetPose
+            cursorScreenPoint = cursorPoint(for: targetPose)
         }
-        for cue in FridayIntroVideoSchedule.cues where seconds >= cue.triggerTimeSeconds {
+        for cue in schedule where seconds >= cue.triggerTimeSeconds {
             if !firedCueIDs.contains(cue.id) {
                 fire(cue: cue, state: state, liveDesktopPanels: liveDesktopPanels, silentBrowser: replayingPastCues || state.cleanCaptureMode)
             }
@@ -91,8 +146,10 @@ public final class FridayLiveDesktopDirector: ObservableObject {
     ) {
         reset(tearDownPanels: !liveDesktopPanels)
         configure(accent: state.pickedCursorColor)
+        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues() : activeCues
         activePose = FridayIntroVideoSchedule.pose(forTime: seconds)
-        let reached = FridayIntroVideoSchedule.cues.filter { $0.triggerTimeSeconds <= seconds }
+        cursorScreenPoint = cursorPoint(for: activePose)
+        let reached = schedule.filter { $0.triggerTimeSeconds <= seconds }
         for (idx, cue) in reached.enumerated() {
             let isLatest = idx == reached.count - 1
             fire(
@@ -101,6 +158,12 @@ public final class FridayLiveDesktopDirector: ObservableObject {
                 liveDesktopPanels: liveDesktopPanels,
                 silentBrowser: !isLatest || state.cleanCaptureMode
             )
+        }
+        if liveDesktopPanels && !state.cleanCaptureMode {
+            let filmOrigin = FridayIntroVideoSchedule.filmOrigin(forCursor: cursorScreenPoint)
+            print(String(format: "ONBOARDING_FILM t=%.1f cursor=(%.1f,%.1f) film=(%.1f,%.1f) size=316x180",
+                         seconds, cursorScreenPoint.x, cursorScreenPoint.y, filmOrigin.x, filmOrigin.y))
+            fflush(stdout)
         }
     }
 
@@ -116,6 +179,20 @@ public final class FridayLiveDesktopDirector: ObservableObject {
         lastCueDebugLabel = cue.debugLabel
         state.videoCueBanner = cue.debugLabel
 
+        let nextCursor: CGPoint
+        if case .typeTextAndPointAtSomethingInteresting = cue.action,
+           liveDesktopPanels,
+           let target = onResolveScreenTarget?() {
+            nextCursor = clampedCursorPoint(target)
+        } else {
+            nextCursor = cursorPoint(for: cue.destinationCorner)
+        }
+        cursorScreenPoint = nextCursor
+        if liveDesktopPanels && !state.cleanCaptureMode {
+            onGlidePointer?(nextCursor)
+            CursorHalo.show(at: nextCursor)
+        }
+
         switch cue.action {
         case .showSkipHint:
             state.showVideoSkipHint = true
@@ -130,8 +207,17 @@ public final class FridayLiveDesktopDirector: ObservableObject {
             pointerTargetLabel = targetLabel
             pointerCallout = callout
             if liveDesktopPanels && !state.cleanCaptureMode {
-                ensureNotchPanel(state: state)
-                ensureCursorPanel(state: state)
+                CursorHalo.press(at: nextCursor)
+                if let screen = NSScreen.main ?? NSScreen.screens.first,
+                   InkOverlay.shared.begin(on: screen, ink: state.pickedCursorColor.hex) {
+                    openedInk = true
+                    let screenBounds = resolvedScreenBounds()
+                    let scale = 1280.0 / max(1, screenBounds.width)
+                    let ix = max(40, min(1240, (nextCursor.x - screenBounds.minX) * scale))
+                    let iy = max(40, min(720, (nextCursor.y - screenBounds.minY) * scale))
+                    InkOverlay.shared.feed("ring(\(Int(ix)), \(Int(iy)), 120, 56, \"\(targetLabel.replacingOccurrences(of: "\"", with: ""))\");", done: true)
+                    InkOverlay.shared.finish()
+                }
             }
 
         case .openURLInDefaultBrowser(let urlString, let label):
@@ -142,7 +228,6 @@ public final class FridayLiveDesktopDirector: ObservableObject {
             lastOpenedURL = urlString
             if liveDesktopPanels && !state.cleanCaptureMode {
                 cursorPanel?.orderOut(nil)
-                ensureNotchPanel(state: state)
                 if allowLiveBrowserOpens && !silentBrowser, let url = URL(string: urlString) {
                     NSWorkspace.shared.open(url)
                 }
@@ -153,7 +238,7 @@ public final class FridayLiveDesktopDirector: ObservableObject {
             pointerVisible = false
             notchPrefillText = prompt
             notchStatusLine = "\(name) started: \(jobTitle)"
-            let accentColor = charIdx == 0 ? Color(red: 0.145, green: 0.388, blue: 0.922) : Color(red: 0.937, green: 0.267, blue: 0.267)
+            let accentColor = charIdx == 0 ? EyeColor.sky.color : EyeColor.mint.color
             let artifact: URL? = buildsWelcomeSite
                 ? FridayWelcomeSiteBuilder.buildWelcomePage(firstName: state.signedInFirstName, accentHex: activeAccentHex)
                 : FridayWelcomeSiteBuilder.buildCompetitorReport()
@@ -175,10 +260,18 @@ public final class FridayLiveDesktopDirector: ObservableObject {
             } else {
                 liveJobs.append(job)
             }
+            NotificationCenter.default.post(
+                name: .fridayAgentLaunch,
+                object: nil,
+                userInfo: [
+                    "id": slug,
+                    "name": name,
+                    "prompt": prompt,
+                    "steps": planSteps,
+                ]
+            )
             if liveDesktopPanels && !state.cleanCaptureMode {
                 cursorPanel?.orderOut(nil)
-                ensureNotchPanel(state: state)
-                ensureEdgeStackPanel(state: state)
                 scheduleJobProgress(slug: slug, openWhenDone: buildsWelcomeSite && allowLiveBrowserOpens && !silentBrowser, state: state)
             }
 
@@ -192,9 +285,10 @@ public final class FridayLiveDesktopDirector: ObservableObject {
                 liveJobs[idx].completedStepCount = liveJobs[idx].planSteps.count
             }
             if liveDesktopPanels && !state.cleanCaptureMode {
-                ensureNotchPanel(state: state)
                 cursorPanel?.orderOut(nil)
                 edgeStackPanel?.orderOut(nil)
+                openedIsland = true
+                IslandController.shared.setForcedCompose(true)
             }
         }
     }
