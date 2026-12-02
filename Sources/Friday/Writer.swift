@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import Carbon
 import FridayUI
 
@@ -84,7 +85,10 @@ private struct Clipboard {
     let overlay = WriterOverlay()
     private let fixture: Bool
     private var work: Task<Void, Never>?
+    private var dictationRecorder: AVAudioRecorder?
+    private var dictationTarget: Target?
     private var notice = ""
+    var isDictating: Bool { dictationRecorder != nil || dictationTarget != nil }
     private init(fixture: Bool = false) { self.fixture = fixture }
 
     func focused() -> AXUIElement? {
@@ -263,6 +267,84 @@ private struct Clipboard {
 
     func edit(_ el: AXUIElement) {
         openEdit(el, generator: nil)
+    }
+
+    func dictateDown(_ el: AXUIElement) {
+        guard work == nil, dictationRecorder == nil, let t = snapshot(el) else { return }
+        if Config.speechEngine == .apple, #unavailable(macOS 26) {
+            status("Apple dictation needs macOS 26.", t.rect); return
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            status("Allow Microphone access to dictate.", t.rect); return
+        }
+        do {
+            dictationRecorder = try WriterOverlay.makeRecorder()
+            dictationTarget = t
+            overlay.thinking(at: t.rect) { [weak self] in self?.dictateCancel() }
+            if Onboarding.shared.practicing {
+                FridayOnboardingCoordinator.shared.state.dictationRunning = true
+            }
+            Log.write("writer: field dictate recording")
+        } catch {
+            Log.write("writer: field dictate record failed: \(error.localizedDescription)")
+            status("Couldn’t record.", t.rect)
+        }
+    }
+
+    func dictateUp() {
+        guard let mic = dictationRecorder, let initial = dictationTarget else { return }
+        mic.stop()
+        dictationRecorder = nil
+        let url = mic.url
+        work = Task {
+            defer {
+                try? FileManager.default.removeItem(at: url)
+                dictationTarget = nil
+                if !Task.isCancelled { work = nil }
+                if Onboarding.shared.practicing {
+                    FridayOnboardingCoordinator.shared.state.dictationRunning = false
+                }
+            }
+            do {
+                let text = try await WriterOverlay.transcribe(url).trimmingCharacters(in: .whitespacesAndNewlines)
+                try Task.checkCancellation()
+                guard !text.isEmpty else { throw FridayError("No words heard. Try again.") }
+                let target = snapshot(initial.el) ?? initial
+                let prefix = !target.paste && target.selection.location > 0
+                    && !(target.text as NSString).substring(with: NSRange(location: target.selection.location - 1, length: 1))
+                        .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? " " : ""
+                let payload = prefix + text
+                if try await deliver(payload, to: target, range: target.selection, erase: 0) {
+                    Log.write("writer: dictated \(text.count) chars")
+                    overlay.hideIndicator()
+                    Onboarding.shared.noteGesture("dictate")
+                } else {
+                    Log.write("writer: dictated text left on clipboard")
+                    status("Dictated text on clipboard — paste with ⌘V.", target.rect)
+                }
+            } catch {
+                if Task.isCancelled { return }
+                let message = (error as? FridayError)?.message ?? "Couldn’t transcribe. Try again."
+                Log.write("writer: field dictate failed: \(message)")
+                status(message, initial.rect)
+            }
+        }
+    }
+
+    func dictateCancel() {
+        if let recorder = dictationRecorder {
+            recorder.stop()
+            recorder.deleteRecording()
+        }
+        dictationRecorder = nil
+        dictationTarget = nil
+        work?.cancel()
+        work = nil
+        overlay.hideIndicator()
+        if Onboarding.shared.practicing {
+            FridayOnboardingCoordinator.shared.state.dictationRunning = false
+        }
     }
 
     private func openEdit(_ el: AXUIElement, generator: ((Request) async throws -> Generation)? = nil) {

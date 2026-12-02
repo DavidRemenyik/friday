@@ -682,8 +682,12 @@ private struct WhereHeardAboutStepView: View {
             .scrollIndicators(.automatic)
 
             HStack(spacing: 10) {
-                Button("Skip", action: onContinue)
-                    .buttonStyle(FridaySecondaryButtonStyle())
+                Button("Skip") {
+                    state.pickedDiscoveryChannel = nil
+                    state.otherDiscoveryDetail = ""
+                    onContinue()
+                }
+                .buttonStyle(FridaySecondaryButtonStyle())
 
                 Button("Continue", action: onContinue)
                     .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
@@ -778,6 +782,7 @@ private struct PickLanguageStepView: View {
             withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
                 state.pickedAppLanguageCode = lang.code
             }
+            UserDefaults.standard.set(lang.code, forKey: "appLanguage")
             state.onPlaySound?("gel-pop-1.wav")
         } label: {
             HStack(spacing: 8) {
@@ -938,6 +943,8 @@ private struct PickVoiceLanguageStepView: View {
             withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
                 state.pickedVoiceLanguageCode = "auto"
             }
+            UserDefaults.standard.set("auto", forKey: "voiceLanguage")
+            NotificationCenter.default.post(name: Notification.Name("FridayWakeChanged"), object: nil)
             state.onPlaySound?("gel-pop-1.wav")
         } label: {
             HStack(spacing: 10) {
@@ -991,6 +998,8 @@ private struct PickVoiceLanguageStepView: View {
             withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
                 state.pickedVoiceLanguageCode = lang.code
             }
+            UserDefaults.standard.set(lang.code, forKey: "voiceLanguage")
+            NotificationCenter.default.post(name: Notification.Name("FridayWakeChanged"), object: nil)
             state.onPlaySound?("gel-pop-1.wav")
         } label: {
             HStack(spacing: 8) {
@@ -1499,7 +1508,7 @@ private struct SkillSelectionStepView: View {
                 Circle()
                     .fill(state.pickedCursorColor.color)
                     .frame(width: 6, height: 6)
-                Text("\(state.selectedSkillIDs.count) of \(FridayOnboardingCatalog.skills.count) selected")
+                Text("\(state.selectedSkillIDs.subtracting(state.unavailableSkillIDs).count) of \(FridayOnboardingCatalog.skills.count) selected")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.82))
                     .contentTransition(.numericText())
@@ -1521,7 +1530,7 @@ private struct SkillSelectionStepView: View {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(categories, id: \.self) { category in
                         let items = FridayOnboardingCatalog.skills.filter { $0.category == category }
-                        let activeInCategory = items.filter { state.selectedSkillIDs.contains($0.id) }.count
+                        let activeInCategory = items.filter { state.selectedSkillIDs.contains($0.id) && !state.unavailableSkillIDs.contains($0.id) }.count
 
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
@@ -1566,8 +1575,10 @@ private struct SkillSelectionStepView: View {
     }
 
     private func skillCard(_ skill: FridayHermesSkill) -> some View {
-        let isSelected = state.selectedSkillIDs.contains(skill.id)
+        let isUnavailable = state.unavailableSkillIDs.contains(skill.id)
+        let isSelected = !isUnavailable && state.selectedSkillIDs.contains(skill.id)
         return Button {
+            guard !isUnavailable else { return }
             withAnimation(.spring(duration: 0.2, bounce: 0.16)) {
                 if isSelected {
                     state.selectedSkillIDs.remove(skill.id)
@@ -1599,9 +1610,16 @@ private struct SkillSelectionStepView: View {
 
                     Spacer(minLength: 2)
 
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(isSelected ? state.pickedCursorColor.color : Color.white.opacity(0.22))
+                    if isUnavailable {
+                        Text("not available yet")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.45))
+                            .lineLimit(1)
+                    } else {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(isSelected ? state.pickedCursorColor.color : Color.white.opacity(0.22))
+                    }
                 }
 
                 Text(skill.subtitle)
@@ -1623,8 +1641,10 @@ private struct SkillSelectionStepView: View {
                             )
                     )
             )
+            .opacity(isUnavailable ? 0.48 : 1.0)
         }
         .buttonStyle(.plain)
+        .disabled(isUnavailable)
     }
 }
 
@@ -1632,7 +1652,7 @@ private struct ReadyToStartStepView: View {
     @ObservedObject var state: FridayOnboardingState
 
     private var selectedVoiceName: String {
-        FridayOnboardingCatalog.voices.first(where: { $0.id == state.pickedVoiceID })?.name ?? "Marin"
+        FridayOnboardingCatalog.voices.first(where: { $0.id == state.pickedVoiceID })?.name ?? "Aoede"
     }
 
     private var selectedLanguageName: String {

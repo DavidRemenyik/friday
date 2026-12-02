@@ -59,9 +59,52 @@ import ServiceManagement
         }
     }
 
-    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping (AXUIElement?) -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void) {
+    struct ControlDoubleTap {
+        private var down = false
+        private var clean = false
+        private var downAt: Double = 0
+        private var lastTap: Double?
+        static let maxPressDuration: Double = 0.35
+        static let maxGap: Double = 0.45
+
+        mutating func flagsChanged(control: Bool, otherModifiers: Bool, time: Double) -> Bool {
+            if otherModifiers {
+                clean = false
+                lastTap = nil
+                down = control
+                return false
+            }
+            if control && !down {
+                down = true
+                downAt = time
+                clean = true
+                return false
+            }
+            if !control && down {
+                down = false
+                let wasClean = clean && (time - downAt) <= Self.maxPressDuration
+                clean = false
+                guard wasClean else { lastTap = nil; return false }
+                if let prev = lastTap, time - prev <= Self.maxGap {
+                    lastTap = nil
+                    return true
+                }
+                lastTap = time
+                return false
+            }
+            return false
+        }
+
+        mutating func otherKey() {
+            clean = false
+            lastTap = nil
+        }
+    }
+
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping (AXUIElement?) -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
         let writer = Writer.shared
         var gesture = Gesture()
+        var controlDoubleTap = ControlDoubleTap()
         var timer: DispatchWorkItem?
         func perform(_ actions: [Action]) {
             guard Onboarding.shared.allows(actions) else { return }
@@ -82,8 +125,18 @@ import ServiceManagement
             }
         }
         let handle: (NSEvent) -> Void = { event in
-            if event.type == .flagsChanged, [UInt16(kVK_Option), UInt16(kVK_RightOption)].contains(event.keyCode) {
-                Onboarding.shared.optionKey(event)
+            if event.type == .flagsChanged {
+                if [UInt16(kVK_Option), UInt16(kVK_RightOption), UInt16(kVK_Control), UInt16(kVK_RightControl)].contains(event.keyCode) {
+                    Onboarding.shared.optionKey(event)
+                }
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let ctrl = flags.contains(.control)
+                let others = !flags.intersection([.option, .command, .shift, .function]).isEmpty
+                if controlDoubleTap.flagsChanged(control: ctrl, otherModifiers: others, time: event.timestamp) {
+                    doubleTapControl()
+                }
+            } else if event.type == .keyDown {
+                controlDoubleTap.otherKey()
             }
             if event.type != .flagsChanged || event.keyCode != UInt16(kVK_RightOption) {
                 guard gesture.down != nil || gesture.first != nil else { return }
@@ -316,9 +369,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         },
                         active: { [weak self] in self?.agent.isActive ?? false },
                         stop: { [weak self] in self?.agent.stopEverything() },
-                        pressed: { [weak self] field in self?.agent.talkKeyDown(field: field) },
-                        released: { [weak self] held in self?.agent.talkKeyUp(held: held) },
-                        cancelled: { [weak self] in self?.agent.talkKeyCancelled() })
+                        pressed: { [weak self] field in
+                            guard let self else { return }
+                            if let field, !self.agent.isActive {
+                                Writer.shared.dictateDown(field)
+                            } else {
+                                self.agent.talkKeyDown(field: field)
+                            }
+                        },
+                        released: { [weak self] held in
+                            guard let self else { return }
+                            if Writer.shared.isDictating {
+                                Writer.shared.dictateUp()
+                            } else {
+                                self.agent.talkKeyUp(held: held)
+                            }
+                        },
+                        cancelled: { [weak self] in
+                            guard let self else { return }
+                            if Writer.shared.isDictating {
+                                Writer.shared.dictateCancel()
+                            } else {
+                                self.agent.talkKeyCancelled()
+                            }
+                        },
+                        doubleTapControl: { [weak self] in
+                            guard let self else { return }
+                            if Onboarding.shared.isNeeded {
+                                if FridayOnboardingCoordinator.shared.state.stage == .tutorial(.textMode) {
+                                    FridayOnboardingCoordinator.shared.state.triggerTextModeDoubleTap()
+                                }
+                                return
+                            }
+                            self.agent.state.nudge = ""
+                            IslandController.shared.openCompose()
+                        })
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
@@ -394,7 +479,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             signIn: { Account.shared.signIn() },
             isSignedIn: { Account.shared.isSignedIn },
             endConversation: { [weak self] in self?.agent.end(because: "the onboarding step finished") },
-            startVoice: { [weak self] prompt in self?.agent.startOnboardingVoice(prompt: prompt) }
+            startVoice: { [weak self] prompt in self?.agent.startOnboardingVoice(prompt: prompt) },
+            speakPrompt: { [weak self] prompt in self?.agent.speakOnboardingPrompt(prompt) }
         )
         #if DEBUG
         if ProcessInfo.processInfo.environment["FRIDAY_ONBOARDING_VOICE_QA"] == "1" {

@@ -31,7 +31,7 @@ final class Selftest {
         case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
         case "skills": passed = await Skills.selftest()
-        case "friday-onboarding": passed = FridayOnboardingState.selftest()
+        case "friday-onboarding": passed = test.fridayOnboarding()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
@@ -126,6 +126,137 @@ final class Selftest {
         guard case .exchange(let user, let assistant)? = notice else { return nil }
         print("user: \(user)\nfriday: \(assistant)")
         return (user, assistant)
+    }
+
+    private func fridayOnboarding() -> Bool {
+        guard FridayOnboardingState.selftest() else {
+            print("friday-onboarding: base state selftest failed")
+            return false
+        }
+
+        let hooksState = FridayOnboardingState()
+        var chosenPlan: String?
+        var pickedDiscovery: (String, String?)?
+        var chosenSkills: [String]?
+        hooksState.onPlanChosen = { chosenPlan = $0 }
+        hooksState.onDiscoveryPicked = { pickedDiscovery = ($0, $1) }
+        hooksState.onSkillsChosen = { chosenSkills = $0 }
+
+        hooksState.jump(to: .whereHeardAbout)
+        hooksState.pickedDiscoveryChannel = .other
+        hooksState.otherDiscoveryDetail = "Hacker News"
+        hooksState.advancePreSignIn()
+        guard pickedDiscovery?.0 == "other", pickedDiscovery?.1 == "Hacker News" else {
+            print("friday-onboarding: onDiscoveryPicked mismatch: \(String(describing: pickedDiscovery))")
+            return false
+        }
+
+        hooksState.jump(to: .skillSelection)
+        hooksState.selectedSkillIDs = ["apple-notes", "notion", "spotify"]
+        hooksState.unavailableSkillIDs = ["notion"]
+        hooksState.advancePreSignIn()
+        guard chosenSkills == ["apple-notes", "spotify"] else {
+            print("friday-onboarding: onSkillsChosen mismatch: \(String(describing: chosenSkills))")
+            return false
+        }
+
+        hooksState.jump(to: .paywallPlans)
+        hooksState.choosePlan(.pro)
+        guard chosenPlan == "pro" else {
+            print("friday-onboarding: onPlanChosen mismatch: \(String(describing: chosenPlan))")
+            return false
+        }
+
+        let interviewState = FridayOnboardingState()
+        var savedPairs: [(question: String, answer: String)] = []
+        interviewState.onInterviewFinished = { pairs in
+            savedPairs = pairs
+            Onboarding.saveInterviewToMemory(pairs)
+        }
+        interviewState.jump(to: .fridayInterview)
+        interviewState.submitInterviewAnswer("Building a Swift macOS voice assistant")
+        interviewState.submitInterviewAnswer("Triaging email and PR reviews")
+        interviewState.skipInterview()
+        let recentNotes = Memory.shared.recent(limit: 10)
+        let savedToMemory = savedPairs.count == 2
+            && recentNotes.contains(where: { $0.text.contains("Building a Swift macOS voice assistant") })
+            && recentNotes.contains(where: { $0.text.contains("Triaging email and PR reviews") })
+        guard savedToMemory else {
+            print("friday-onboarding: interview memory save failed (pairs=\(savedPairs.count), recent=\(recentNotes.count))")
+            return false
+        }
+
+        let prevAppLang = Config.appLanguage
+        let prevVoiceLang = Config.voiceLanguage
+        defer {
+            Config.appLanguage = prevAppLang
+            Config.voiceLanguage = prevVoiceLang
+        }
+        Config.appLanguage = "fr"
+        Config.voiceLanguage = "es"
+        let voiceInst = Persona.instruction(chat: false)
+        let chatInst = Persona.instruction(chat: true)
+        let langOK = Config.appLanguage == "fr"
+            && Config.voiceLanguage == "es"
+            && voiceInst.contains("Speak Spanish.")
+            && voiceInst.contains("Reply in French.")
+            && chatInst.contains("Reply in French.")
+            && LiveSession.speechLanguageCode(for: "es") == "es-US"
+            && LiveSession.speechLanguageCode(for: "auto") == nil
+        guard langOK else {
+            print("friday-onboarding: language instruction/setup check failed")
+            return false
+        }
+
+        var detector = TalkKey.ControlDoubleTap()
+        let tap1Down = !detector.flagsChanged(control: true, otherModifiers: false, time: 1.0)
+        let tap1Up = !detector.flagsChanged(control: false, otherModifiers: false, time: 1.1)
+        let tap2Down = !detector.flagsChanged(control: true, otherModifiers: false, time: 1.25)
+        let tap2Up = detector.flagsChanged(control: false, otherModifiers: false, time: 1.32)
+
+        var slow = TalkKey.ControlDoubleTap()
+        _ = slow.flagsChanged(control: true, otherModifiers: false, time: 1.0)
+        _ = slow.flagsChanged(control: false, otherModifiers: false, time: 1.1)
+        _ = slow.flagsChanged(control: true, otherModifiers: false, time: 2.0)
+        let slowRejected = !slow.flagsChanged(control: false, otherModifiers: false, time: 2.05)
+
+        var chorded = TalkKey.ControlDoubleTap()
+        _ = chorded.flagsChanged(control: true, otherModifiers: false, time: 1.0)
+        _ = chorded.flagsChanged(control: false, otherModifiers: false, time: 1.05)
+        _ = chorded.flagsChanged(control: true, otherModifiers: true, time: 1.15)
+        let chordRejected = !chorded.flagsChanged(control: false, otherModifiers: false, time: 1.2)
+
+        var interrupted = TalkKey.ControlDoubleTap()
+        _ = interrupted.flagsChanged(control: true, otherModifiers: false, time: 1.0)
+        _ = interrupted.flagsChanged(control: false, otherModifiers: false, time: 1.05)
+        interrupted.otherKey()
+        _ = interrupted.flagsChanged(control: true, otherModifiers: false, time: 1.15)
+        let keyRejected = !interrupted.flagsChanged(control: false, otherModifiers: false, time: 1.2)
+
+        guard tap1Down && tap1Up && tap2Down && tap2Up && slowRejected && chordRejected && keyRejected else {
+            print("friday-onboarding: double-tap Control detection failed")
+            return false
+        }
+
+        let wav = Onboarding.wrapPCMAsWAV(Data(repeating: 0, count: 480))
+        guard wav.count == 524, String(decoding: wav.prefix(4), as: UTF8.self) == "RIFF" else {
+            print("friday-onboarding: WAV header check failed")
+            return false
+        }
+
+        if let original = FridaySystemAudio.readOutputVolume() {
+            defer { _ = FridaySystemAudio.restoreOutputVolume(original) }
+            let target = original.percent == 50 ? 40 : 50
+            let setOK = FridaySystemAudio.setOutputVolume(percent: target, unmute: true)
+            let readBack = FridaySystemAudio.readOutputVolume()
+            let volOK = setOK && readBack != nil && abs((readBack?.percent ?? -100) - target) <= 4 && readBack?.muted == false
+            guard volOK else {
+                print("friday-onboarding: CoreAudio volume set/read failed (target=\(target), read=\(String(describing: readBack)))")
+                return false
+            }
+        }
+
+        return true
     }
 
     private func doctor(_ arguments: [String]) async -> Bool {

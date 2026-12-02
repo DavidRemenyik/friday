@@ -1280,8 +1280,8 @@ public struct FridayCompletedView: View {
 
                             Text(
                                 state.skippedTour
-                                    ? "skipped? very brave. god speed my friend. here if you need me, just press control + option"
-                                    : "that's it! i'm all yours now. hold control + option and im here. learn something new, get feedback on a design, spawn a research agent, whatever!"
+                                    ? "skipped? very brave. god speed my friend. here if you need me, just hold right option"
+                                    : "that's it! i'm all yours now. hold right option and im here. learn something new, get feedback on a design, spawn a research agent, whatever!"
                             )
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.64))
@@ -1290,11 +1290,7 @@ public struct FridayCompletedView: View {
                         }
 
                         HStack(spacing: 8) {
-                            FridayTutorialKeyCap(symbol: "⌃", name: "Ctrl", isPressed: state.isControlPressed, accent: accent)
-                            Text("+")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.42))
-                            FridayTutorialKeyCap(symbol: "⌥", name: "Option", isPressed: state.isOptionPressed, accent: accent)
+                            FridayTutorialKeyCap(symbol: "⌥", name: "Right Option", isPressed: state.isOptionPressed, accent: accent)
                         }
 
                         if state.skippedTour {

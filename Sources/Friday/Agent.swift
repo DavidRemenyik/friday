@@ -280,9 +280,23 @@ final class Agent {
     private var onboardingGreetingPrompt: String?
 
     func startOnboardingVoice(prompt: String? = nil) {
-        guard Provider.shared.canTalk, session == nil else { return }
+        guard Provider.shared.canTalk else { return }
+        if session != nil {
+            if let prompt, session?.isReady == true {
+                session?.sendText(prompt)
+            }
+            return
+        }
         onboardingGreetingPrompt = prompt ?? "[App] Greet the user briefly for Friday's interactive onboarding tour."
         start()
+    }
+
+    func speakOnboardingPrompt(_ prompt: String) {
+        if let session, session.isReady {
+            session.sendText(prompt)
+        } else {
+            startOnboardingVoice(prompt: prompt)
+        }
     }
 
     func start() {
@@ -332,7 +346,7 @@ final class Agent {
         case .voiceHello:
             onboardingNote = "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
         case .fridayInterview:
-            onboardingNote = "You are asking the user a brief onboarding question about what they work on."
+            onboardingNote = "You are conducting Friday's short four-question onboarding interview. Ask each given question warmly out loud, listen to the user's answer, and wait for the next [App] prompt before moving to the next question."
         case .drawDemo:
             onboardingNote = "The user is trying screen drawing during onboarding."
         case .drawToAsk:
@@ -655,6 +669,14 @@ final class Agent {
         if !headless && !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             background.append(Task { await Today.shared.noteExchange(user: user, assistant: assistant) })
         }
+        if !ending,
+           FridayOnboardingCoordinator.shared.state.stage == .tutorial(.fridayInterview),
+           !FridayOnboardingCoordinator.shared.state.interviewDone {
+            let trimmedUser = user.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedUser.isEmpty, !trimmedUser.hasPrefix("[App]") {
+                FridayOnboardingCoordinator.shared.state.submitInterviewAnswer(trimmedUser)
+            }
+        }
         observer(.exchange(user: user, assistant: assistant))
     }
 
@@ -877,6 +899,27 @@ final class Agent {
 }
 
 enum Persona {
+    static func languageInstruction(chat: Bool) -> String {
+        let voiceName = Config.languageName(for: Config.voiceLanguage)
+        let appName = Config.appLanguage.lowercased() == "en" ? nil : Config.languageName(for: Config.appLanguage)
+        if !chat {
+            if let voiceName {
+                if let appName, appName.lowercased() != voiceName.lowercased() {
+                    return "Speak \(voiceName). Reply in \(appName)."
+                }
+                return "Speak \(voiceName)."
+            }
+            if let appName {
+                return "Reply in \(appName)."
+            }
+            return "Speak the language the user speaks to you."
+        }
+        if let appName {
+            return "Reply in \(appName)."
+        }
+        return "Speak the language the user speaks to you."
+    }
+
     static func instruction(chat: Bool = false) -> String {
         let memory = Memory.shared
         let core = memory.core.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -886,7 +929,7 @@ enum Persona {
         let screens = Screen.displays().map(\.summary).joined(separator: "; ")
         let skills = Skills.shared.instructionBlock(chat: chat)
         return """
-            You are Friday, the voice of this Mac. The user talks to you instead of using the keyboard and mouse, and you get things done on the computer for them. Speak the language the user speaks to you.
+            You are Friday, the voice of this Mac. The user talks to you instead of using the keyboard and mouse, and you get things done on the computer for them. \(languageInstruction(chat: chat))
 
             \(chat ? chatting : speaking(screens))
 

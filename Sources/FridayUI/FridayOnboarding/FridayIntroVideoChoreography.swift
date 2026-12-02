@@ -411,12 +411,12 @@ public enum FridayWelcomeSiteBuilder {
             return ["Explain stack traces with on-screen arrows", "Dictate prompts straight into your CLI", "Walk through settings step by step"]
         }
         if low.contains("slack") || low.contains("messages") || low.contains("mail") || low.contains("discord") {
-            return ["Write fast replies from the thread", "Hold Ctrl+Option to dictate cleanly", "Pull context without leaving chat"]
+            return ["Write fast replies from the thread", "Hold Right Option to dictate cleanly", "Pull context without leaving chat"]
         }
         if low.contains("notion") || low.contains("obsidian") || low.contains("notes") || low.contains("linear") {
             return ["Turn screen snippets into tidy notes", "Think through an idea with drawings", "Dictate tasks straight into any box"]
         }
-        return ["Hold Ctrl+Option to talk about it", "Circle any button for step-by-step help", "Dictate text directly into any field"]
+        return ["Hold Right Option to talk about it", "Circle any button for step-by-step help", "Dictate text directly into any field"]
     }
 
     @discardableResult
@@ -463,7 +463,7 @@ public enum FridayWelcomeSiteBuilder {
             <div class="hero">
               <div class="badge">Built locally by Shippy on your Mac</div>
               <h1>hello \(safeName)</h1>
-              <p class="sub">Hold Control + Option anywhere on your Mac to talk, circle, draw, or let Friday drive.</p>
+              <p class="sub">Hold Right Option anywhere on your Mac to talk, circle, draw, or let Friday drive.</p>
             </div>
             <div>
               <div class="bottom-label">you can use Friday with any app</div>

@@ -1,6 +1,8 @@
 import AppKit
+import AudioToolbox
 import AVFoundation
 import Combine
+import CoreAudio
 import SwiftUI
 
 public enum FridayPreSignInStep: String, CaseIterable, Identifiable, Sendable {
@@ -541,7 +543,7 @@ public enum FridayOnboardingCatalog {
                 "Free resets daily, paid plans monthly.",
             ],
             ctaLabel: "Continue on Free",
-            welcomeReply: "You're on Free. Hold Control + Option anytime to talk to me."
+            welcomeReply: "You're on Free. Hold Right Option anytime to talk to me."
         ),
         FridayPaywallPlan(
             key: .mini,
@@ -615,6 +617,154 @@ public enum FridayOnboardingCatalog {
     ]
 }
 
+public enum FridaySystemAudio {
+    public struct OutputState: Equatable, Sendable {
+        public let percent: Int
+        public let muted: Bool
+        public init(percent: Int, muted: Bool) {
+            self.percent = percent
+            self.muted = muted
+        }
+    }
+
+    public static func defaultOutputDevice() -> AudioDeviceID? {
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        guard status == noErr, device != kAudioObjectUnknown else { return nil }
+        return device
+    }
+
+    public static func readOutputVolume() -> OutputState? {
+        guard let device = defaultOutputDevice() else { return nil }
+        let muted = readMute(device: device) ?? false
+        if let scalar = readScalar(device: device) {
+            return OutputState(percent: Int((max(0, min(1, scalar)) * 100).rounded()), muted: muted)
+        }
+        return nil
+    }
+
+    @discardableResult
+    public static func setOutputVolume(percent: Int, unmute: Bool = true) -> Bool {
+        guard let device = defaultOutputDevice() else { return false }
+        if unmute { _ = setMute(device: device, muted: false) }
+        let scalar = Float32(max(0, min(100, percent))) / 100.0
+        return setScalar(device: device, scalar: scalar)
+    }
+
+    @discardableResult
+    public static func restoreOutputVolume(_ state: OutputState) -> Bool {
+        guard let device = defaultOutputDevice() else { return false }
+        let volOK = setScalar(device: device, scalar: Float32(max(0, min(100, state.percent))) / 100.0)
+        _ = setMute(device: device, muted: state.muted)
+        return volOK
+    }
+
+    private static func readMute(device: AudioDeviceID) -> Bool? {
+        for element in [kAudioObjectPropertyElementMain, UInt32(1)] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { continue }
+            var muted: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr {
+                return muted != 0
+            }
+        }
+        return nil
+    }
+
+    private static func setMute(device: AudioDeviceID, muted: Bool) -> Bool {
+        var value: UInt32 = muted ? 1 : 0
+        var anySet = false
+        for element in [kAudioObjectPropertyElementMain, UInt32(1), UInt32(2)] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { continue }
+            var settable = DarwinBoolean(false)
+            guard AudioObjectIsPropertySettable(device, &address, &settable) == noErr, settable.boolValue else { continue }
+            if AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr {
+                anySet = true
+                if element == kAudioObjectPropertyElementMain { break }
+            }
+        }
+        return anySet
+    }
+
+    private static func readScalar(device: AudioDeviceID) -> Float32? {
+        var virtualAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectHasProperty(device, &virtualAddress) {
+            var volume: Float32 = 0
+            var size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(device, &virtualAddress, 0, nil, &size, &volume) == noErr {
+                return volume
+            }
+        }
+        for element in [kAudioObjectPropertyElementMain, UInt32(1), UInt32(2)] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { continue }
+            var volume: Float32 = 0
+            var size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &volume) == noErr {
+                return volume
+            }
+        }
+        return nil
+    }
+
+    private static func setScalar(device: AudioDeviceID, scalar: Float32) -> Bool {
+        var value = scalar
+        let size = UInt32(MemoryLayout<Float32>.size)
+        var virtualAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectHasProperty(device, &virtualAddress) {
+            var settable = DarwinBoolean(false)
+            if AudioObjectIsPropertySettable(device, &virtualAddress, &settable) == noErr, settable.boolValue,
+               AudioObjectSetPropertyData(device, &virtualAddress, 0, nil, size, &value) == noErr {
+                return true
+            }
+        }
+        var anySet = false
+        for element in [kAudioObjectPropertyElementMain, UInt32(1), UInt32(2)] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { continue }
+            var settable = DarwinBoolean(false)
+            guard AudioObjectIsPropertySettable(device, &address, &settable) == noErr, settable.boolValue else { continue }
+            if AudioObjectSetPropertyData(device, &address, 0, nil, size, &value) == noErr {
+                anySet = true
+                if element == kAudioObjectPropertyElementMain { break }
+            }
+        }
+        return anySet
+    }
+}
+
 @MainActor
 public final class FridayOnboardingState: ObservableObject {
     @Published public var stage: FridayOnboardingStage = .preSignIn(.whatIsFriday)
@@ -624,8 +774,8 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var pickedDiscoveryChannel: FridayDiscoveryChannel?
     @Published public var otherDiscoveryDetail = ""
     @Published public var languages: [FridayAppLanguage] = FridayOnboardingCatalog.fallbackLanguages
-    @Published public var pickedAppLanguageCode = "en"
-    @Published public var pickedVoiceLanguageCode = "auto"
+    @Published public var pickedAppLanguageCode = UserDefaults.standard.string(forKey: "appLanguage") ?? "en"
+    @Published public var pickedVoiceLanguageCode = UserDefaults.standard.string(forKey: "voiceLanguage") ?? "auto"
     @Published public var voiceLanguageSearch = ""
     @Published public var pickedCursorColor: FridayCursorColorChoice = .blue
     @Published public var hatchCompleted = false
@@ -633,6 +783,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var voicePickerVariant: FridayVoicePickerVariant = .slider
     @Published public var pickedVoiceID = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
     @Published public var selectedSkillIDs: Set<String> = Set(FridayOnboardingCatalog.skills.filter(\.preselected).map(\.id))
+    @Published public var unavailableSkillIDs: Set<String> = []
     @Published public var isSignedIn = false
     @Published public var signedInFirstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? "friend"
     @Published public var showGoogleWarningHelper = false
@@ -685,6 +836,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var interviewInput = ""
     @Published public var interviewUseTyping = true
     @Published public var interviewDone = false
+    private var interviewSaved = false
     @Published public var starterAgents: [FridayStarterAgent] = FridayOnboardingCatalog.defaultStarterAgents
 
     @Published public var drawDemoRan = false
@@ -730,6 +882,11 @@ public final class FridayOnboardingState: ObservableObject {
     public var onPreviewVoice: ((FridayVoiceOption) -> Void)?
     public var onStartLiveVoice: ((String?) -> Void)?
     public var onStopLiveVoice: (() -> Void)?
+    public var onInterviewSpeak: ((String) -> Void)?
+    public var onInterviewFinished: (([(question: String, answer: String)]) -> Void)?
+    public var onPlanChosen: ((String) -> Void)?
+    public var onDiscoveryPicked: ((String, String?) -> Void)?
+    public var onSkillsChosen: (([String]) -> Void)?
 
     public var activeVoiceTutorialStep: FridayTutorialStep? {
         guard case .tutorial(let step) = stage else { return nil }
@@ -800,7 +957,9 @@ public final class FridayOnboardingState: ObservableObject {
         case .micCheck: enterTutorial(.micCheck)
         case .speakerCheck: enterTutorial(.speakerCheck)
         case .voiceHello: enterTutorial(.voiceHello)
-        case .fridayInterview: enterTutorial(.fridayInterview)
+        case .fridayInterview:
+            interviewSaved = false
+            enterTutorial(.fridayInterview)
         case .fridayReveal:
             buildStarterCastFromInterview()
             enterTutorial(.fridayReveal)
@@ -830,6 +989,13 @@ public final class FridayOnboardingState: ObservableObject {
 
     public func advancePreSignIn() {
         guard case .preSignIn(let current) = stage else { return }
+        if current == .whereHeardAbout, let channel = pickedDiscoveryChannel {
+            let trimmed = otherDiscoveryDetail.trimmingCharacters(in: .whitespacesAndNewlines)
+            onDiscoveryPicked?(channel.rawValue, channel == .other && !trimmed.isEmpty ? trimmed : nil)
+        } else if current == .skillSelection {
+            let chosen = selectedSkillIDs.subtracting(unavailableSkillIDs).sorted()
+            onSkillsChosen?(chosen)
+        }
         onPlaySound?("button-appear-1.wav")
         let all = FridayPreSignInStep.allCases
         if let idx = all.firstIndex(of: current), idx + 1 < all.count {
@@ -979,9 +1145,30 @@ public final class FridayOnboardingState: ObservableObject {
         }
     }
 
+    public func answeredInterviewPairs() -> [(question: String, answer: String)] {
+        var pairs: [(question: String, answer: String)] = []
+        var lastQuestion: String?
+        for line in interviewTranscript {
+            if line.fromFriday {
+                lastQuestion = line.text
+            } else if let q = lastQuestion {
+                pairs.append((question: q, answer: line.text))
+            }
+        }
+        return pairs
+    }
+
+    private func notifyInterviewSavedIfNeeded() {
+        guard !interviewSaved else { return }
+        let pairs = answeredInterviewPairs()
+        guard !pairs.isEmpty else { return }
+        interviewSaved = true
+        onInterviewFinished?(pairs)
+    }
+
     public func submitInterviewAnswer(_ answer: String) {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !interviewDone else { return }
         interviewTranscript.append(FridayInterviewLine(fromFriday: false, text: trimmed))
         interviewInput = ""
         onPlaySound?("friday-text-send.wav")
@@ -990,6 +1177,7 @@ public final class FridayOnboardingState: ObservableObject {
             let nextQ = FridayOnboardingCatalog.interviewQuestions[interviewQuestionIndex]
             interviewTranscript.append(FridayInterviewLine(fromFriday: true, text: nextQ))
             onPlaySound?("friday-text-receive.wav")
+            onInterviewSpeak?(nextQ)
         } else {
             let firstUserTopic = interviewTranscript.first(where: { !$0.fromFriday })?.text ?? "what you're building"
             let shortTopic = String(firstUserTopic.prefix(48))
@@ -1000,11 +1188,15 @@ public final class FridayOnboardingState: ObservableObject {
             interviewDone = true
             completedTutorialSteps.insert(.fridayInterview)
             buildStarterCastFromInterview()
+            notifyInterviewSavedIfNeeded()
+            onStopLiveVoice?()
             onPlaySound?("tada-1.wav")
         }
     }
 
     public func skipInterview() {
+        notifyInterviewSavedIfNeeded()
+        onStopLiveVoice?()
         interviewDone = true
         completedTutorialSteps.insert(.fridayInterview)
         buildStarterCastFromInterview()
@@ -1054,6 +1246,12 @@ public final class FridayOnboardingState: ObservableObject {
         starterAgents = FridayOnboardingCatalog.defaultStarterAgents + custom
     }
 
+    public func triggerTextModeDoubleTap() {
+        guard !textModeNotchOpen else { return }
+        textModeNotchOpen = true
+        onPlaySound?("friday-text-open.wav")
+    }
+
     public func stopDriveDemo(reason: String) {
         if reason == "esc" {
             driveStatus = .stoppedByEsc
@@ -1071,6 +1269,7 @@ public final class FridayOnboardingState: ObservableObject {
         if let plan = FridayOnboardingCatalog.paywallPlans.first(where: { $0.key == key }) {
             paywallConfirmation = plan.welcomeReply
         }
+        onPlanChosen?(key.rawValue)
         onPlaySound?("tada-2.wav")
     }
 
@@ -1099,6 +1298,7 @@ public final class FridayOnboardingState: ObservableObject {
         interviewQuestionIndex = 0
         interviewTranscript = [FridayInterviewLine(fromFriday: true, text: FridayOnboardingCatalog.interviewQuestions[0])]
         interviewDone = false
+        interviewSaved = false
         drawDemoRan = false
         lassoPoints = []
         lassoCompleted = false

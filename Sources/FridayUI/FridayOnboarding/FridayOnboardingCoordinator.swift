@@ -39,11 +39,6 @@ public final class FridayOnboardingCoordinator {
                 FridayAssetLoader.shared.setTourMusicPlaying(playing)
             }
         }
-        state.onPreviewVoice = { voice in
-            if !FridayOnboardingCoordinator.shared.state.cleanCaptureMode {
-                FridayAssetLoader.shared.playSound(voice.previewFile, volume: 0.85)
-            }
-        }
     }
 
     public func show(initialStep: FridayJumpStep? = nil, clean: Bool = false, jumper: Bool = true) {

@@ -656,7 +656,7 @@ public struct FridayHomeTourNotchView: View {
     private static let tourBeats: [String] = [
         "Okay, check this out. So, I live in your Mac's notch. It looks like this.",
         "Friday includes Research Buddy and Shippy, plus the agents I made just for you.",
-        "All of this lives up here in your Mac's notch, so hover it any time. Wherever you are on your Mac, just hold Control and Option and talk to me. Good luck!"
+        "All of this lives up here in your Mac's notch, so hover it any time. Wherever you are on your Mac, just hold Right Option and talk to me. Good luck!"
     ]
 
     private var accent: Color { state.pickedCursorColor.color }
@@ -758,14 +758,13 @@ public struct FridayHomeTourNotchView: View {
                     Text("Welcome home, \(state.signedInFirstName)")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.white)
-                    Text("Hover the notch anytime or hold ⌃⌥ to talk.")
+                    Text("Hover the notch anytime or hold Right ⌥ to talk.")
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(Color.white.opacity(0.62))
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 5) {
-                    shortcutKeyBadge("⌃", "Control")
-                    shortcutKeyBadge("⌥", "Option")
+                    shortcutKeyBadge("⌥", "Right Option")
                 }
             }
             .padding(10)

@@ -30,7 +30,7 @@ enum Guide {
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
-            Hold right ⌥ in a field and ask her to write something: she types it there in your words and tone, without sending. \
+            Hold right ⌥ in any focused text field to dictate directly into that field using the on-device speech engine. \
             Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
             right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
@@ -75,7 +75,7 @@ enum Guide {
             A dot means Friday has something for you; click her message to read it.
             """,
         "chat": """
-            There are two places to chat, sharing one conversation. Click Friday's eyes to type right in the drop, \
+            There are two places to chat, sharing one conversation. Double-tap Control (⌃) anywhere or click Friday's eyes to type right in the drop, \
             or open the chat window: the arrows button in the drop's line opens it full screen, and Chat Window in \
             the menu (⌘O) or the dashboard's Chat page opens it as a normal window. The window keeps every earlier \
             chat in a list on the left, with search. Type and press Enter; Friday can use the same tools and memory \

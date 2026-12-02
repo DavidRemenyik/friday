@@ -27,6 +27,7 @@ public struct FridayWelcomeTourView: View {
     @State private var textModeReplying = false
     @State private var heartPhase: Double = 0
     @State private var interviewSpeaking = false
+    @FocusState private var dictationFocused: Bool
 
     public init(state: FridayOnboardingState) {
         self.state = state
@@ -104,8 +105,14 @@ public struct FridayWelcomeTourView: View {
             removeEventMonitor()
             cancelAllStepTasks()
             micMonitor.stop()
+            if currentStep == .fridayInterview {
+                state.onStopLiveVoice?()
+            }
         }
-        .onChange(of: currentStep) { _, _ in
+        .onChange(of: currentStep) { oldStep, _ in
+            if oldStep == .fridayInterview {
+                state.onStopLiveVoice?()
+            }
             cancelAllStepTasks()
             micMonitor.stop()
             prepareForCurrentStep()
@@ -233,11 +240,7 @@ public struct FridayWelcomeTourView: View {
                 if currentStep == .textMode {
                     FridayTutorialKeyCap(symbol: "⌃", name: "Ctrl ×2", isPressed: state.isControlPressed, accent: accent)
                 } else {
-                    FridayTutorialKeyCap(symbol: "⌃", name: "Ctrl", isPressed: state.isControlPressed, accent: accent)
-                    Text("+")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.38))
-                    FridayTutorialKeyCap(symbol: "⌥", name: "Option", isPressed: state.isOptionPressed, accent: accent)
+                    FridayTutorialKeyCap(symbol: "⌥", name: "Right Option", isPressed: state.isOptionPressed, accent: accent)
                 }
                 Text(footerHint)
                     .font(.system(size: 11.5, weight: .medium))
@@ -286,7 +289,8 @@ public struct FridayWelcomeTourView: View {
         switch currentStep {
         case .textMode: return "tap Ctrl twice, quickly"
         case .fridayDrive: return "Esc stops driving"
-        case .dictation: return "hold to dictate"
+        case .emailDraft: return "tap in a field to write"
+        case .dictation: return "hold in a field to dictate"
         case .drawToAsk: return "hold + drag circle"
         default: return "hold to talk"
         }
@@ -407,13 +411,15 @@ public struct FridayWelcomeTourView: View {
                 .fixedSize()
                 .accessibilityLabel("Select microphone")
 
-                HStack(spacing: 10) {
-                    Button {
-                        simulateMicSpeech()
-                    } label: {
-                        Label("Test mic (simulate speech)", systemImage: "waveform")
+                if state.cleanCaptureMode {
+                    HStack(spacing: 10) {
+                        Button {
+                            simulateMicSpeech()
+                        } label: {
+                            Label("Test mic (simulate speech)", systemImage: "waveform")
+                        }
+                        .buttonStyle(FridaySecondaryButtonStyle())
                     }
-                    .buttonStyle(FridaySecondaryButtonStyle())
                 }
 
                 if state.micConfirmed {
@@ -477,17 +483,28 @@ public struct FridayWelcomeTourView: View {
                         .frame(width: 36, alignment: .trailing)
                 }
 
-                Button {
-                    setSystemVolumeTo50()
-                } label: {
-                    Label("Set volume to 50%", systemImage: "speaker.wave.3.fill")
-                }
-                .buttonStyle(
-                    FridayGelButtonStyle(
-                        fill: state.speakerConfirmed ? accent : .white,
-                        foreground: state.speakerConfirmed ? accentForeground : .black
+                HStack(spacing: 10) {
+                    Button {
+                        setSystemVolumeTo50()
+                    } label: {
+                        Label("Set volume to 50%", systemImage: "speaker.wave.3.fill")
+                    }
+                    .buttonStyle(
+                        FridayGelButtonStyle(
+                            fill: state.speakerConfirmed ? accent : .white,
+                            foreground: state.speakerConfirmed ? accentForeground : .black
+                        )
                     )
-                )
+
+                    if state.speakerVolumePercent > 0 && !state.speakerConfirmed {
+                        Button {
+                            playSpeakerTestSound()
+                        } label: {
+                            Label("Play test sound", systemImage: "play.fill")
+                        }
+                        .buttonStyle(FridaySecondaryButtonStyle())
+                    }
+                }
 
                 if state.speakerConfirmed {
                     successPill("much better. now you'll actually hear me ヽ(^o^)ノ")
@@ -513,7 +530,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 12) {
             stepHeader(
                 title: "This is how you talk to me",
-                body: "Hold the keys down, say hi or tell me your name, then let go. I'm listening the whole time you hold them."
+                body: "Hold Right Option down, say hi or tell me your name, then let go. I'm listening the whole time you hold it."
             )
 
             FridaySpokenBubble(text: "My name is \(state.signedInFirstName)", accent: accent)
@@ -540,7 +557,7 @@ public struct FridayWelcomeTourView: View {
                 )
 
                 HStack(spacing: 12) {
-                    Text(state.voiceHelloState == "listening" ? "Listening — release to send" : "Hold to Talk (⌃⌥)")
+                    Text(state.voiceHelloState == "listening" ? "Listening — release to send" : "Hold to Talk (Right ⌥)")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(state.voiceHelloState == "listening" ? Color.white : accentForeground)
                         .padding(.horizontal, 18)
@@ -802,13 +819,13 @@ public struct FridayWelcomeTourView: View {
                             }
                     } else {
                         Button {
-                            submitSampleInterviewVoiceAnswer()
+                            startInterviewVoice()
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "waveform")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(accent)
-                                Text("Hold ⌃⌥ or tap to answer")
+                                Text("Listening — speak or tap to repeat question")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.75))
                                 Spacer()
@@ -826,7 +843,7 @@ public struct FridayWelcomeTourView: View {
                         if state.interviewUseTyping {
                             submitInterviewText()
                         } else {
-                            submitSampleInterviewVoiceAnswer()
+                            startInterviewVoice()
                         }
                     }
                 }
@@ -847,7 +864,7 @@ public struct FridayWelcomeTourView: View {
 
     private var interviewStageIcon: String {
         if interviewSpeaking { return "speaker.wave.2.fill" }
-        if state.isControlPressed && state.isOptionPressed { return "mic.fill" }
+        if state.isOptionPressed { return "mic.fill" }
         return "waveform"
     }
 
@@ -1054,7 +1071,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 11) {
             stepHeader(
                 title: "Next: draw on your screen",
-                body: "I see what you see. Hold the keys, ask, and watch your screen."
+                body: "I see what you see. Hold Right Option, ask, and watch your screen."
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -1320,7 +1337,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 12) {
             stepHeader(
                 title: "Circle anything, ask about it",
-                body: "Hold the keys, circle something on your screen with the cursor, and ask about it. Like this:"
+                body: "Hold Right Option, circle something on your screen with the cursor, and ask about it. Like this:"
             )
 
             HStack(spacing: 14) {
@@ -1435,7 +1452,7 @@ public struct FridayWelcomeTourView: View {
                                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
                                 )
                         )
-                    Text("Hold ⌃⌥ and circle")
+                    Text("Hold Right ⌥ and circle")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.68))
                 }
@@ -1476,7 +1493,7 @@ public struct FridayWelcomeTourView: View {
                             .frame(width: 124, height: 48)
                             .offset(x: -22, y: 20)
                     )
-                Text("Circle with cursor while holding ⌃⌥")
+                Text("Circle with cursor while holding Right ⌥")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.65))
             }
@@ -1972,15 +1989,30 @@ public struct FridayWelcomeTourView: View {
                         Text(">")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(claudeTerracotta)
-                        if state.dictationText.isEmpty {
-                            Text("your words land here…")
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(Color.white.opacity(0.38))
+                        if state.cleanCaptureMode {
+                            if state.dictationText.isEmpty {
+                                Text("your words land here…")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(Color.white.opacity(0.38))
+                            } else {
+                                Text(state.dictationText + (state.dictationRunning ? "█" : ""))
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(Color.white.opacity(0.95))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         } else {
-                            Text(state.dictationText + (state.dictationRunning ? "█" : ""))
+                            TextField("your words land here…", text: $state.dictationText, axis: .vertical)
+                                .textFieldStyle(.plain)
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(Color.white.opacity(0.95))
-                                .fixedSize(horizontal: false, vertical: true)
+                                .focused($dictationFocused)
+                                .onChange(of: state.dictationText) { _, newValue in
+                                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !state.dictationCompleted {
+                                        state.dictationCompleted = true
+                                        state.completedTutorialSteps.insert(.dictation)
+                                        playSound("tada-1.wav")
+                                    }
+                                }
                         }
                         Spacer(minLength: 0)
                     }
@@ -1991,7 +2023,7 @@ public struct FridayWelcomeTourView: View {
                             .fill(Color.black.opacity(0.24))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                                    .strokeBorder(state.dictationRunning ? accent : Color.white.opacity(0.25), lineWidth: state.dictationRunning ? 1.4 : 1)
                             )
                     )
                 }
@@ -2006,10 +2038,16 @@ public struct FridayWelcomeTourView: View {
             )
 
             VStack(spacing: 9) {
-                Button("Simulate dictation") {
-                    runDictationDemo()
+                if state.cleanCaptureMode {
+                    Button("Simulate dictation") {
+                        runDictationDemo()
+                    }
+                    .buttonStyle(FridaySecondaryButtonStyle())
+                } else if state.dictationRunning {
+                    Text("Listening — release Right Option to dictate…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(accent)
                 }
-                .buttonStyle(FridaySecondaryButtonStyle())
 
                 if state.dictationCompleted {
                     successPill("that works in every text field on your Mac ᕕ( ᐛ )ᕗ")
@@ -2062,7 +2100,7 @@ public struct FridayWelcomeTourView: View {
                     FridayPenUnderline(color: accent)
                         .frame(width: 170)
 
-                    Text("All of this lives up in your Mac's notch. Hold Control + Option anywhere to talk to me.")
+                    Text("All of this lives up in your Mac's notch. Hold Right Option anywhere to talk to me.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.65))
                         .multilineTextAlignment(.center)
@@ -2111,6 +2149,19 @@ public struct FridayWelcomeTourView: View {
                     }
                 }
             }
+        case .speakerCheck:
+            refreshSystemSpeakerVolume()
+        case .fridayInterview:
+            if !state.cleanCaptureMode && !state.interviewDone {
+                state.interviewUseTyping = false
+                startInterviewVoice()
+            }
+        case .dictation:
+            if !state.cleanCaptureMode {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    dictationFocused = true
+                }
+            }
         case .fridayReveal:
             if state.starterAgents.count < 4 {
                 state.buildStarterCastFromInterview()
@@ -2156,20 +2207,30 @@ public struct FridayWelcomeTourView: View {
         }
     }
 
-    private func setSystemVolumeTo50() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", "set volume output volume 50"]
-            try? proc.run()
-            proc.waitUntilExit()
-            DispatchQueue.main.async {
-                state.speakerVolumePercent = 50
-                state.speakerConfirmed = true
-                state.completedTutorialSteps.insert(.speakerCheck)
-                playSound("ding-1.wav")
-            }
+    private func refreshSystemSpeakerVolume() {
+        guard !state.cleanCaptureMode else { return }
+        if let output = FridaySystemAudio.readOutputVolume() {
+            state.speakerVolumePercent = output.muted ? 0 : output.percent
         }
+    }
+
+    private func setSystemVolumeTo50() {
+        _ = FridaySystemAudio.setOutputVolume(percent: 50, unmute: true)
+        playSpeakerTestSound()
+    }
+
+    private func playSpeakerTestSound() {
+        let output = FridaySystemAudio.readOutputVolume()
+        let effectivePercent = output.map { $0.muted ? 0 : $0.percent } ?? state.speakerVolumePercent
+        state.speakerVolumePercent = effectivePercent
+        guard effectivePercent > 0 else { return }
+        if FridayAssetLoader.shared.resourceURL(named: "ding-1.wav") != nil {
+            playSound("ding-1.wav")
+        } else {
+            NSSound.beep()
+        }
+        state.speakerConfirmed = true
+        state.completedTutorialSteps.insert(.speakerCheck)
     }
 
     private func sendTypedVoiceHello() {
@@ -2188,19 +2249,11 @@ public struct FridayWelcomeTourView: View {
         }
     }
 
-    private func submitSampleInterviewVoiceAnswer() {
-        let samples = [
-            "Building apps and shipping products faster on my Mac",
-            "Replying to emails, taking notes, and keeping tabs organized",
-            "Xcode, Chrome, Slack, and Terminal most of the day",
-            "Researching competitors and drafting daily follow-ups"
-        ]
-        let idx = min(state.interviewQuestionIndex, samples.count - 1)
-        interviewSpeaking = true
-        state.submitInterviewAnswer(samples[idx])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            interviewSpeaking = false
-        }
+    private func startInterviewVoice() {
+        guard !state.cleanCaptureMode, !state.interviewDone else { return }
+        let idx = min(state.interviewQuestionIndex, FridayOnboardingCatalog.interviewQuestions.count - 1)
+        let question = FridayOnboardingCatalog.interviewQuestions[idx]
+        state.onStartLiveVoice?("[App] Ask the user this onboarding interview question warmly out loud: \"\(question)\"")
     }
 
     private func runDrawDemo(prompt: String) {
@@ -2296,9 +2349,8 @@ public struct FridayWelcomeTourView: View {
 
     private func openTextModeNotch() {
         withAnimation(.spring(duration: 0.26, bounce: 0.18)) {
-            state.textModeNotchOpen = true
+            state.triggerTextModeDoubleTap()
         }
-        playSound("friday-text-open.wav")
     }
 
     private func sendTextModeMessage() {
@@ -2388,13 +2440,17 @@ public struct FridayWelcomeTourView: View {
                 state.isCommandPressed = cmd
                 state.isShiftPressed = shift
 
-                let comboNow = ctrl && opt
-                if comboNow && !wasComboHeld {
-                    wasComboHeld = true
-                    handleComboPressed()
+                let comboNow = (event.keyCode == 61 && opt) || (opt && !ctrl && !cmd && !shift && wasComboHeld)
+                if event.keyCode == 61 {
+                    if opt && !wasComboHeld && !ctrl && !cmd && !shift {
+                        wasComboHeld = true
+                        handleComboPressed()
+                    } else if !opt && wasComboHeld {
+                        wasComboHeld = false
+                        handleComboReleased()
+                    }
                 } else if !comboNow && wasComboHeld {
                     wasComboHeld = false
-                    handleComboReleased()
                 }
 
                 if currentStep == .textMode {
@@ -2431,10 +2487,6 @@ public struct FridayWelcomeTourView: View {
                 state.voiceHelloState = "listening"
                 playSound("gel-pop-1.wav")
             }
-        case .dictation:
-            if !state.dictationRunning {
-                playSound("gel-pop-1.wav")
-            }
         default:
             break
         }
@@ -2446,14 +2498,8 @@ public struct FridayWelcomeTourView: View {
             if state.voiceHelloState == "listening" {
                 state.submitVoiceHello("My name is \(state.signedInFirstName)")
             }
-        case .fridayInterview:
-            if !state.interviewDone {
-                submitSampleInterviewVoiceAnswer()
-            }
         case .drawDemo:
             runDrawDemo(prompt: state.activeDrawPrompt)
-        case .dictation:
-            runDictationDemo()
         default:
             break
         }
