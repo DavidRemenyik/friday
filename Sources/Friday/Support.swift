@@ -230,6 +230,10 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "deskPath") }
     }
 
+    static var deskHome: String {
+        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-desktop-dev"
+    }
+
     static var agentBridgeEnabled: Bool {
         get { UserDefaults.standard.object(forKey: "agentBridgeEnabled") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "agentBridgeEnabled") }

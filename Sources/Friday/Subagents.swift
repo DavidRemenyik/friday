@@ -9,9 +9,10 @@ struct Desk: Sendable {
 
     static var configured: Desk {
         let root = (Config.deskPath as NSString).expandingTildeInPath
+        let home = (Config.deskHome as NSString).expandingTildeInPath
         return Desk(
-            command: ["/bin/zsh", "-lc", "exec node \"$0\" \"$@\"", root + "/apps/server/dist/bin.mjs"],
-            launch: ["/bin/zsh", "-lc", "cd \"$0\" && exec pnpm start:desktop", root]
+            command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" exec node \"$0\" \"${@:2}\"", root + "/apps/server/dist/bin.mjs", home],
+            launch: ["/bin/zsh", "-lc", "cd \"$0/apps/desktop\" && unset ELECTRON_RUN_AS_NODE VITE_DEV_SERVER_URL && T3CODE_HOME=\"$1\" exec node scripts/start-electron.mjs", root, home]
         )
     }
 
@@ -51,7 +52,7 @@ struct Desk: Sendable {
     }
 
     private static func serverDown(_ result: ProcessResult) -> Bool {
-        !result.succeeded && (result.stderr + result.stdout).localizedCaseInsensitiveContains("not running")
+        !result.succeeded && (result.stderr + result.stdout).contains("No running")
     }
 
     func ready() async -> Bool {
@@ -77,7 +78,7 @@ struct Desk: Sendable {
     func agents() async -> [String] {
         let result = await thread(["providers", "--json"])
         let rows = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] ?? []
-        return rows.compactMap { $0["id"] as? String }
+        return rows.compactMap { $0["providerInstanceId"] as? String }
     }
 
     @MainActor func turn(_ arguments: [String]) async -> Turn {
@@ -182,12 +183,24 @@ final class Subagents {
         if job.stage == .question, !job.requestID.isEmpty {
             arguments = ["answer", job.threadID, "--request", job.requestID]
             if job.approval {
-                arguments += ["--decision", answers["decision"]?.selected.first == "Approve" ? "accept" : "decline"]
+                let approved = answers["decision"]?.selected.first == "Approve"
+                arguments += ["--decision", approved ? "accept" : "decline"]
+                if !approved, !text.isEmpty { arguments += ["--feedback", text] }
             } else {
-                let encoded = answers.mapValues { ["selected": $0.selected, "text": $0.text] as JSON }
+                var encoded: JSON = [:]
+                for question in job.questions {
+                    let answer = answers[question.id] ?? PromptAnswer()
+                    let typed = answer.text.isEmpty ? text : answer.text
+                    if answer.selected.isEmpty {
+                        encoded[question.id] = typed
+                    } else if question.multiSelect {
+                        encoded[question.id] = answer.selected
+                    } else {
+                        encoded[question.id] = answer.selected[0]
+                    }
+                }
                 arguments += ["--answers", String(data: encodeJSON(encoded), encoding: .utf8) ?? "{}"]
             }
-            if !text.isEmpty { arguments += ["--feedback", text] }
         } else {
             guard !text.isEmpty, !job.threadID.isEmpty else { return }
             arguments = ["send", job.threadID, text]
@@ -368,12 +381,12 @@ final class Subagents {
         #!/bin/zsh
         dir=${0:h}
         if [[ $1 == launch ]]; then print launch >> $dir/calls.log; rm -f $dir/down; exit 0; fi
-        if [[ -e $dir/down ]]; then print -u2 "The server is not running."; exit 1; fi
+        if [[ -e $dir/down ]]; then print -u2 "No running T3 Code server uses /tmp/home. Start T3 Code, then retry."; exit 1; fi
         print -r -- "$@" >> $dir/calls.log
         case $2 in
           list) print '[]' ;;
-          providers) print '[{"id":"omo"},{"id":"pi"}]' ;;
-          start) print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user-input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
+          providers) print '[{"providerInstanceId":"omo","ready":true},{"providerInstanceId":"pi","ready":false}]' ;;
+          start) print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
           answer) print '{"threadId":"t1","status":"completed","reply":"Fixed the scroll. Tests pass.","error":null}' ;;
           send) print '{"threadId":"t1","status":"failed","reply":null,"error":"Provider is signed out."}'; exit 1 ;;
         esac
@@ -437,7 +450,7 @@ final class Subagents {
             return false
         }
         await subagents.idle()
-        guard log().contains("thread answer t1 --request req-1 --answers {\"q1\":{"), log().contains("\"selected\":[\"Cache\"]"),
+        guard log().contains("thread answer t1 --request req-1 --answers {\"q1\":\"Cache\"}"),
               head.prompts.first?.kind == .agentFinished, head.prompts.first?.summary == "S: Fixed the scroll. Tests pass.",
               head.prompts.first?.questions.isEmpty == true else {
             print("subagents: answer or result card wrong: \(log()) | \(head.prompts)")
