@@ -1,6 +1,6 @@
 [
   {
-    "t": 5.0,
+    "t": 5,
     "cue": "skipHint",
     "detail": {
       "hint": "Press Esc or shake your mouse to skip",
@@ -8,7 +8,25 @@
     }
   },
   {
-    "t": 36.0,
+    "t": 20,
+    "cue": "writer",
+    "detail": {
+      "playerCorner": "bottomRight",
+      "text": "Running ten minutes late. See you at 2:10?",
+      "targetLabel": "reply field"
+    }
+  },
+  {
+    "t": 25.5,
+    "cue": "draw",
+    "detail": {
+      "playerCorner": "bottomRight",
+      "description": "circle the most interesting thing in the front window and label it",
+      "label": "this"
+    }
+  },
+  {
+    "t": 36,
     "cue": "typeAndPoint",
     "detail": {
       "playerCorner": "bottomRight",
@@ -18,7 +36,7 @@
     }
   },
   {
-    "t": 60.0,
+    "t": 60,
     "cue": "openURL",
     "detail": {
       "playerCorner": "bottomLeft",
@@ -27,7 +45,7 @@
     }
   },
   {
-    "t": 67.0,
+    "t": 67,
     "cue": "launchAgent",
     "detail": {
       "playerCorner": "bottomLeft",
@@ -40,7 +58,7 @@
         "mood": "playful"
       },
       "jobTitle": "Heavy-Lift Launcher Brief",
-      "prompt": "Look at the rocket page on my screen, compare its heavy-lift rivals and payload numbers, and save a clean two-page brief.",
+      "prompt": "I run this rocket company. Research our competitors, save it as a PDF, and open it when you're done.",
       "commentary": "Scanning Ariane 6 payload figures and comparing rival heavy-lift launchers for your two-page brief.",
       "planSteps": [
         "Map rival heavy-lift rockets",
@@ -53,7 +71,7 @@
     }
   },
   {
-    "t": 72.0,
+    "t": 72,
     "cue": "progress",
     "detail": {
       "playerCorner": "topLeft",
@@ -64,7 +82,7 @@
     }
   },
   {
-    "t": 85.0,
+    "t": 85,
     "cue": "launchAgent",
     "detail": {
       "playerCorner": "topLeft",
@@ -77,7 +95,7 @@
         "mood": "happy"
       },
       "jobTitle": "Your Welcome Page",
-      "prompt": "Check which apps live on this Mac, design a one-screen welcome page made just for the person watching right now, and open it in the browser when it's ready.",
+      "prompt": "Build a welcome page for whoever's watching, and open it when it's ready.",
       "commentary": "Designing a one-screen welcome page tailored to the apps on your Mac.",
       "planSteps": [
         "Read your Mac's first name",
@@ -90,7 +108,15 @@
     }
   },
   {
-    "t": 104.0,
+    "t": 95,
+    "cue": "today",
+    "detail": {
+      "playerCorner": "bottomLeft",
+      "action": "open"
+    }
+  },
+  {
+    "t": 104,
     "cue": "showDock",
     "detail": {
       "playerCorner": "bottomRight",
@@ -110,7 +136,7 @@
     }
   },
   {
-    "t": 110.0,
+    "t": 110,
     "cue": "mailDraft",
     "detail": {
       "playerCorner": "bottomRight",
