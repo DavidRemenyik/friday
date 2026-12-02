@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import FridayUI
 
@@ -6,8 +7,22 @@ struct Desk: Sendable {
     var launch: [String]
 
     static let turnLimit: Double = 6 * 3600
+    static let app = "/Applications/Friday Complex.app"
+
+    static var installed: Bool { FileManager.default.fileExists(atPath: app) }
+    private static var developerCopy: Bool { UserDefaults.standard.string(forKey: "deskPath") != nil || !installed }
+    static var available: Bool {
+        installed || FileManager.default.fileExists(atPath: (Config.deskPath as NSString).expandingTildeInPath + "/apps/server/dist/bin.mjs")
+    }
 
     static var configured: Desk {
+        guard developerCopy else {
+            let home = ("~/.friday-complex" as NSString).expandingTildeInPath
+            return Desk(
+                command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$0/Contents/MacOS/Friday Complex\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:2}\"", app, home],
+                launch: ["/usr/bin/open", "-a", app]
+            )
+        }
         let root = (Config.deskPath as NSString).expandingTildeInPath
         let home = (Config.deskHome as NSString).expandingTildeInPath
         return Desk(
@@ -24,6 +39,12 @@ struct Desk: Sendable {
         var requestID = ""
         var approval = false
         var questions: [PromptQuestion] = []
+
+        init(status: String, reply: String = "", error: String = "") {
+            self.status = status
+            self.reply = reply
+            self.error = error
+        }
 
         @MainActor init(_ result: ProcessResult) {
             guard let json = decodeJSON(Data(result.stdout.utf8)) else {
@@ -99,6 +120,55 @@ struct Desk: Sendable {
 }
 
 @MainActor
+final class ComplexInstaller: ObservableObject {
+    static let shared = ComplexInstaller()
+    static let download = URL(string: "https://friday.vastveit.dev/download/FridayComplex.dmg")!
+
+    @Published private(set) var busy = false
+    @Published private(set) var status = ""
+
+    func install() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-complex-\(UUID().uuidString)")
+        let dmg = folder.appendingPathComponent("FridayComplex.dmg")
+        var mounted: URL?
+        defer {
+            if let mounted { Task.detached { _ = await Updater.runProcess("/usr/bin/hdiutil", ["detach", mounted.path, "-quiet"]) } }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        do {
+            status = "Downloading Friday Complex…"
+            let (file, response) = try await URLSession.shared.download(from: Self.download)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else { throw FridayError("Download failed (HTTP \(code)).") }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: dmg)
+            status = "Checking the signature…"
+            let image = try await Updater.mountDMG(at: dmg)
+            mounted = image.mountPoint
+            if case .failure(let error) = await Updater.verifyAppSignature(at: image.appURL, expectedTeamID: Config.expectedTeamID) { throw error }
+            status = "Installing…"
+            try? FileManager.default.removeItem(atPath: Desk.app)
+            let copy = await Updater.runProcess("/usr/bin/ditto", [image.appURL.path, Desk.app], timeout: 600)
+            guard copy.succeeded else { throw FridayError("Could not copy it to Applications: \(copy.stderr.trimmingCharacters(in: .whitespacesAndNewlines))") }
+            if await !Updater.runProcess("/bin/zsh", ["-lc", "command -v omo"]).succeeded {
+                status = "Installing omo…"
+                let omo = await Updater.runProcess("/bin/zsh", ["-lc", "curl -fsSL https://get.omo.dev/install.sh | bash"], timeout: 900)
+                guard omo.succeeded else {
+                    throw FridayError("Friday Complex is installed, but omo did not install: \(omo.stderr.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))")
+                }
+            }
+            status = "Installed."
+        } catch {
+            Log.write("complex install: \(error.localizedDescription)")
+            status = error.localizedDescription
+        }
+    }
+}
+
+@MainActor
 final class Subagents {
     static let shared = Subagents(file: Config.home.appendingPathComponent("subagents.json"))
 
@@ -120,6 +190,7 @@ final class Subagents {
         var folder: String
         var lastAsk: String
         var cloud = false
+        var casual: Bool?
     }
 
     private(set) var jobs: [Job] = []
@@ -179,6 +250,9 @@ final class Subagents {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
         if casual { return await quickJob(goal: goal, folder: folder, agent: agent) }
+        guard cloud || desk != nil || Desk.available else {
+            return ["error": "Friday Complex is not installed. The user can install it in the dashboard under Connections; until then use kind casual."]
+        }
         guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Complex?\n\(goal)", "A second Friday watches it and comes to you.") else {
             return ["started": false, "message": "The user said not now."]
         }
@@ -211,12 +285,11 @@ final class Subagents {
         Before you start, read AGENTS.md and the project docs that relate to the task\(context.docs.isEmpty ? "" : " (start with: \(context.docs.joined(separator: ", ")))").
         Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
         """
-        let title = goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
-        let job = Job(title: title, agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
+        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
         jobs.append(job)
         save()
         show(job)
-        run(job.id, ["start", folder, brief, "--title", title] + choice)
+        run(job.id, ["start", folder, brief, "--title", job.title] + choice)
         return ["started": true, "message": cloud
             ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
             : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
@@ -227,21 +300,52 @@ final class Subagents {
         guard let command = Self.oneShot[name] else {
             return ["error": "\(name) cannot take quick jobs. Quick jobs run on: \(Self.oneShot.keys.sorted().joined(separator: ", "))."]
         }
-        guard await consent("Ask \(name) to do this now?\n\(goal)", "The answer comes back here.") else {
+        guard await consent("Ask \(name) to do this now?\n\(goal)", "A second Friday brings its answer.") else {
             return ["started": false, "message": "The user said not now."]
         }
+        let job = Job(title: Self.title(goal), agent: name, goal: goal, folder: folder, lastAsk: goal, casual: true)
+        jobs.append(job)
+        save()
+        show(job)
+        runQuick(job.id, goal)
+        return ["started": true, "message": "\(name) is on it. A second Friday on the screen edge shows its answer, so do not repeat it to the user."]
+    }
+
+    private func runQuick(_ id: String, _ ask: String) {
+        guard let job = jobs.first(where: { $0.id == id }), let command = Self.oneShot[job.agent] else { return }
         let brief = """
-        Task from the user, handed to you by Friday: \(goal)
+        Task from the user, handed to you by Friday: \(ask)
 
         Do it now and reply in plain text with the result in a few sentences. If a decision belongs to the user, stop and say what you need to know.
         """
-        let result = await quick(command, folder, brief)
-        let reply = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard result.succeeded, !reply.isEmpty else {
+        let quick = quick
+        work.append(Task { [weak self] in
+            let result = await quick(command, job.folder, brief)
+            let reply = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             let detail = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
-            return ["error": "\(name) did not finish: \(detail.prefix(400))"]
+            let turn = result.succeeded && !reply.isEmpty
+                ? Desk.Turn(status: "completed", reply: String(reply.suffix(4000)))
+                : Desk.Turn(status: "failed", error: "\(job.agent) did not finish: \(detail.prefix(400))")
+            await self?.finish(id, turn)
+        })
+    }
+
+    private static func title(_ goal: String) -> String {
+        goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
+    }
+
+    func mirror(_ cards: [IslandPromptItem]) {
+        let sessions = Dictionary(grouping: cards, by: \.sessionID)
+        for id in heads.keys.filter({ $0.hasPrefix("session:") && sessions[String($0.dropFirst(8))] == nil }) {
+            heads.removeValue(forKey: id)?.island?.remove()
         }
-        return ["agent": name, "reply": String(reply.suffix(4000))]
+        for (session, items) in sessions {
+            let id = "session:" + session
+            let head = heads[id] ?? makeHead(id, outside: true)
+            heads[id] = head
+            head.state.phase = .idle
+            if head.state.prompts != items { head.state.prompts = items }
+        }
     }
 
     func reply(_ id: String, answers: [String: PromptAnswer], text: String) {
@@ -270,7 +374,7 @@ final class Subagents {
                 arguments += ["--answers", String(data: encodeJSON(encoded), encoding: .utf8) ?? "{}"]
             }
         } else {
-            guard !text.isEmpty, !job.threadID.isEmpty else { return }
+            guard !text.isEmpty, job.casual == true || !job.threadID.isEmpty else { return }
             arguments = ["send", job.threadID, text]
             jobs[index].lastAsk = text
         }
@@ -279,7 +383,11 @@ final class Subagents {
         jobs[index].summary = ""
         save()
         show(jobs[index])
-        run(id, arguments)
+        if job.casual == true {
+            runQuick(id, "Earlier task: \(job.goal)\nYour answer then: \(job.summary)\nFollow-up from the user: \(text)")
+        } else {
+            run(id, arguments)
+        }
     }
 
     func dismiss(_ id: String) {
@@ -409,11 +517,22 @@ final class Subagents {
         )]
     }
 
-    private func makeHead(_ id: String) -> (state: AppState, island: IslandController?, slot: Int) {
+    private func makeHead(_ id: String, outside: Bool = false) -> (state: AppState, island: IslandController?, slot: Int) {
         let state = AppState()
-        state.submitPrompt = { [weak self] in self?.reply(id, answers: $0.answers, text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
+        if outside {
+            let bridge = AgentBridge.shared
+            state.submitPrompt = { bridge.handleSubmission($0) }
+            state.dismissPrompt = { bridge.dismiss(id: $0) }
+            state.markPromptInteracted = { bridge.markInteracted(id: $0) }
+            state.sendChat = { [weak state] text in
+                guard let item = state?.prompts.first else { return }
+                bridge.handleSubmission(PromptSubmission(itemID: item.id, mode: .direct, text: text))
+            }
+        } else {
+            state.submitPrompt = { [weak self] in self?.reply(id, answers: $0.answers, text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
+        }
         let taken = Set(heads.values.map(\.slot))
         let slot = (0...taken.count).first { !taken.contains($0) } ?? taken.count
         guard showsHeads else { return (state, nil, slot) }
@@ -552,8 +671,21 @@ final class Subagents {
         allowed = true
         let casual = await subagents.handOff(goal: goal, folder: project.path, agent: "", casual: true)
         let casualRefused = await subagents.handOff(goal: goal, folder: project.path, agent: "kiro", casual: true)
-        guard casual["reply"] as? String == "Done: scroll fixed.", casualRefused["error"] != nil, subagents.jobs.isEmpty, log().isEmpty else {
-            print("subagents: casual hand-off wrong: \(casual) | \(casualRefused) | \(log())")
+        await subagents.idle()
+        guard casual["started"] as? Bool == true, casualRefused["error"] != nil, log().isEmpty,
+              let quickJob = subagents.jobs.first, subagents.jobs.count == 1, quickJob.stage == .result, quickJob.agent == "pi",
+              subagents.state(for: quickJob.id)?.prompts.first?.kind == .agentFinished else {
+            print("subagents: casual hand-off wrong: \(casual) | \(casualRefused) | \(log()) | \(subagents.jobs)")
+            return false
+        }
+        subagents.dismiss(quickJob.id)
+        shownBeforeSummary.removeAll()
+        let outside = IslandPromptItem(id: "req-9", kind: .agentQuestion, agent: "omo", sessionID: "terminal-1", sessionTitle: "Terminal", cwd: "/tmp", surface: "tui", preview: "Which branch?", summary: "", questions: [])
+        subagents.mirror([outside])
+        let outsideShown = subagents.state(for: "session:terminal-1")?.prompts.map(\.id) == ["req-9"]
+        subagents.mirror([])
+        guard outsideShown, subagents.state(for: "session:terminal-1") == nil else {
+            print("subagents: an outside session did not get its own head")
             return false
         }
         let unknown = await subagents.handOff(goal: goal, folder: project.path, agent: "nope")

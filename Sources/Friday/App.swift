@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
+        AgentBridge.shared.mirror = { Subagents.shared.mirror($0) }
         AgentBridge.shared.start(state: agent.state)
         Subagents.shared.start()
         Today.shared.start(state: agent.state)

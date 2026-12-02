@@ -200,6 +200,7 @@ final class AgentBridge: ObservableObject {
     @Published private(set) var sessions: [ConnectedSession] = []
 
     var phoneDispatcher: ((IslandPromptItem) async -> Void)?
+    var mirror: (([IslandPromptItem]) -> Void)?
     var remoteClearer: ((String) async -> Void)?
     var summarizer: ((_ sessionPrompt: String, _ lastUser: String, _ assistant: String) async -> String?)?
 
@@ -738,9 +739,12 @@ final class AgentBridge: ObservableObject {
 
     private func syncPrompts() {
         let ordered = pendingByID.values.sorted { $0.createdAt > $1.createdAt }
-        if appState?.prompts != ordered {
-            appState?.prompts = ordered
+        let fromAgents: (IslandPromptItem) -> Bool = { $0.kind == .agentQuestion || $0.kind == .agentFinished }
+        let own = mirror == nil ? ordered : ordered.filter { !fromAgents($0) }
+        if appState?.prompts != own {
+            appState?.prompts = own
         }
+        mirror?(ordered.filter(fromAgents))
     }
 
     private func openAskFridayChat(for item: IslandPromptItem, submission: PromptSubmission) {
