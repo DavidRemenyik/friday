@@ -3,7 +3,7 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let list = shared + [Guide.declaration] + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
+        let list = shared + [Guide.declaration, Subagents.declaration] + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
@@ -48,6 +48,7 @@ enum Tools {
         case "agent_read_context": return "Reading agent context"
         case "agent_send_prompt": return "Prompting your agent"
         case "agent_answer_question": return "Answering your agent"
+        case "hand_off_task": return "Handing it off"
         default: return name
         }
     }
@@ -100,6 +101,7 @@ enum Tools {
             }
             return await TakeOver.shared.offerAndWait(text("goal"))
         case "ask_screen": return await TakeOver.look(text("question"))
+        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"))
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")

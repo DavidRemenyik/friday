@@ -111,7 +111,12 @@ enum Guide {
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
-            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections.
+            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections. \
+            Big, long-running jobs can be handed off: Friday asks first, then starts the job as a thread in Friday \
+            Desktop on omo or another agent set up there (she opens Friday Desktop when it is closed; its folder is set \
+            in Dashboard > Connections). A second Friday face on another screen edge watches the thread and shows \
+            every question and every result in simple words: hover it to answer, say what to do next, open the \
+            thread, or close the task.
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \

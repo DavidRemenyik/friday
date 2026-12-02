@@ -323,6 +323,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Connections.shared.start()
         AgentBridge.shared.start(state: agent.state)
+        SubagentDeck.shared.install(state: agent.state)
+        Subagents.shared.start(state: agent.state)
         Today.shared.start(state: agent.state)
         Capture.shared.start()
         CloudContext.shared.start()

@@ -47,6 +47,7 @@ private struct DemoOptions {
     var inkHidden = false
     var shotPath: String?
     var takeOverCard: String?
+    var subagent: String?
     var demoThrow = false
     var demoHoop = false
     var glassStyle: GlassStyle?
@@ -60,7 +61,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || onboarding || lesson != nil || cheer || splash || today || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || subagent != nil || demoThrow || demoHoop
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -173,6 +174,9 @@ private struct DemoOptions {
             case "--takeover-card":
                 opts.takeOverCard = next == "driving" ? "driving" : "ask"
                 if next == "driving" || next == "ask" { i += 1 }
+            case "--subagent":
+                opts.subagent = ["question", "result", "problem"].contains(next ?? "") ? next : "question"
+                if opts.subagent == next { i += 1 }
             case "--throw":
                 opts.demoThrow = true
             case "--hoop":
@@ -632,6 +636,30 @@ MainActor.assumeIsolated {
             let goal = "Trim the clip to five seconds and export it in 720p."
             if card == "driving" { TakeOverCard.shared.driving(goal) } else { TakeOverCard.shared.ask(goal) { print("DEMO_TAKEOVER \($0)"); fflush(stdout) } }
         }
+        if let kind = options.subagent {
+            let working = SubagentCard(id: "demo-working", title: "Move the release notes to the new site", agent: "pi", state: .working, summary: "Started 4 minutes ago.")
+            let shown: SubagentCard
+            switch kind {
+            case "result":
+                shown = SubagentCard(id: "demo", title: "Fix the slow chat scroll", agent: "omo", state: .result,
+                                     summary: "- Long chats now scroll smoothly: the list only draws the messages on screen.\n- All 12 chat tests pass.\n- Not checked yet on the iPhone.")
+            case "problem":
+                shown = SubagentCard(id: "demo", title: "Fix the slow chat scroll", agent: "omo", state: .problem,
+                                     summary: "The agent stopped: it is not signed in to its model provider. Sign in in Friday Desktop, then tell it to continue.")
+            default:
+                shown = SubagentCard(id: "demo", title: "Fix the slow chat scroll", agent: "omo", state: .question,
+                                     summary: "It found two ways to fix the scroll and needs you to pick one.",
+                                     questions: [PromptQuestion(id: "q1", header: "Approach", question: "Which fix should it build?", options: [
+                                         PromptOption(label: "Draw only visible messages", description: "Bigger change, fixes the cause."),
+                                         PromptOption(label: "Cache message heights", description: "Small change, helps most chats."),
+                                     ])])
+            }
+            state.replySubagent = { id, answers, text in print("DEMO_SUBAGENT_REPLY \(id) \(answers.mapValues(\.selected)) \(text)"); fflush(stdout) }
+            state.dismissSubagent = { id in state.subagents.removeAll { $0.id == id } }
+            SubagentDeck.shared.install(state: state)
+            state.subagents = [shown, working]
+            SubagentDeck.shared.open("demo")
+        }
         if let program = options.ink, let screen = NSScreen.main ?? NSScreen.screens.first {
             let overlay = InkOverlay.shared
             overlay.invisible = options.inkHidden
@@ -781,7 +809,11 @@ MainActor.assumeIsolated {
     if let shotPath = options.shotPath {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             MainActor.assumeIsolated {
-                if let win = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 10 }),
+                if options.subagent != nil {
+                    print("DEMO_FRAMES island=\(IslandController.shared.currentFrame) subagents=\(SubagentDeck.shared.window?.frame ?? .zero)")
+                    fflush(stdout)
+                }
+                if let win = options.subagent != nil ? SubagentDeck.shared.window : NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 10 }),
                    let view = win.contentView {
                     view.layoutSubtreeIfNeeded()
                     let bounds = view.bounds
