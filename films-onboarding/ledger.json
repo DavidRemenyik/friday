@@ -1,0 +1,12 @@
+{
+  "cap_usd": 90,
+  "budget_usd": 100,
+  "total_usd": 35.94,
+  "per_variant": {
+    "eyes": 6.6,
+    "person": 8.53,
+    "animation": 11.49,
+    "screen": 0.52,
+    "hologram": 8.8
+  }
+}
