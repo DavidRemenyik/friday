@@ -18,7 +18,7 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Drop outline | `NotchShape.swift` | `DockedDropShape`, `DockedDropContourShape` |
 | Hover icons | `DropIcons.swift` | |
 | Today widget | `TodayPanel.swift` | `TodayPanelController` (typealias `TodayPanel`) |
-| Onboarding flow | `FridayOnboarding/` | 27-screen onboarding flow (`FridayOnboardingCoordinator`, pre-sign-in modal, notch permissions, chromeless cursor-following intro film with live cues, welcome tour, skip win-back, paywall, and modal-to-island mark flight) |
+| Onboarding flow | `FridayOnboarding/` | 27-screen onboarding flow (`FridayOnboardingCoordinator`, `FridayOnboardingVariant` `animation`/`hologram` default `hologram`, per-variant `films-onboarding/renders/<variant>/{intro,paywall,drive,spatial}.mp4` and `films-onboarding/cues/<variant>.json`, pre-sign-in modal, notch permissions, chromeless cursor-following intro film with live cues, welcome tour, skip win-back, paywall, and modal-to-island mark flight) |
 
 ## CONVENTIONS
 - The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat) and `TodayPanelController`. `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose`, `setForcedAgentHome` and `triggerAnimated*` exist for `IslandDemo`.

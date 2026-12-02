@@ -78,14 +78,21 @@ for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
 cp site-v2/fonts/Doto-latin.woff2 site-v2/fonts/Doto-OFL.txt scripts/local-server.sh scripts/manim-render.sh "$APP/Contents/Resources/"
-for film in films-onboarding/renders/{eyes,screen,hologram,animation}.mp4 film-v2/renders/friday-demo.mp4; do
-    [ -f "$film" ] || continue
-    cp "$film" "$APP/Contents/Resources/onboarding-film.mp4"
-    break
+for variant in animation hologram; do
+    copied=0
+    for film in films-onboarding/renders/"$variant"/*.mp4; do
+        [ -f "$film" ] || continue
+        if [ "$copied" = "0" ]; then
+            mkdir -p "$APP/Contents/Resources/onboarding/$variant"
+            copied=1
+        fi
+        cp "$film" "$APP/Contents/Resources/onboarding/$variant/"
+    done
+    if [ -f "films-onboarding/cues/$variant.json" ]; then
+        mkdir -p "$APP/Contents/Resources/onboarding/$variant"
+        cp "films-onboarding/cues/$variant.json" "$APP/Contents/Resources/onboarding/$variant/cues.json"
+    fi
 done
-if [ -f films-onboarding/cues.json ]; then
-    cp films-onboarding/cues.json "$APP/Contents/Resources/onboarding-cues.json"
-fi
 [ -f CLA.md ] && cp CLA.md "$APP/Contents/Resources/CLA.md"
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"

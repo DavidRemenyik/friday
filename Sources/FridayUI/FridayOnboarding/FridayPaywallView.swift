@@ -20,7 +20,7 @@ public struct FridayPaywallVideoView: View {
     }
 
     private var videoURL: URL? {
-        FridayAssetLoader.shared.resourceURL(named: "paywall-intro-v2.mp4")
+        state.variant.filmURL(for: .paywall)
     }
 
     private var effectiveMuted: Bool {

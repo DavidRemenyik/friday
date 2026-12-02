@@ -251,6 +251,93 @@ final class Selftest {
             }
         }
 
+        guard FridayOnboardingVariant(parsing: "animation") == .animation,
+              FridayOnboardingVariant(parsing: "hologram") == .hologram,
+              FridayOnboardingVariant(parsing: "unknown") == .hologram,
+              FridayOnboardingVariant(parsing: nil) == .hologram,
+              FridayOnboardingVariant.fromArguments(["Friday"]) == .hologram,
+              FridayOnboardingVariant.fromArguments(["Friday", "--friday-variant", "animation"]) == .animation,
+              FridayOnboardingVariant.fromArguments(["Friday", "--friday-variant", "bogus"]) == .hologram else {
+            print("friday-onboarding: variant parsing/fallback failed")
+            return false
+        }
+
+        let cueTestDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-variant-cues-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cueTestDir) }
+        let cueRepo = cueTestDir.appendingPathComponent("repo", isDirectory: true)
+        let cuesDir = cueRepo.appendingPathComponent("films-onboarding/cues", isDirectory: true)
+        try? FileManager.default.createDirectory(at: cuesDir, withIntermediateDirectories: true)
+
+        let animJSON = """
+        [
+          { "t": 2.0, "cue": "draw", "detail": { "playerCorner": "topRight", "program": "ring(320, 200, 120, 50, \\"Focus\\");", "description": "Circle target" } },
+          { "t": 4.0, "cue": "writer", "detail": { "playerCorner": "bottomLeft", "text": "Hello from writer", "targetLabel": "Reply field" } },
+          { "t": 6.0, "cue": "today", "detail": { "playerCorner": "bottomRight", "action": "open" } }
+        ]
+        """
+        let holoJSON = """
+        [
+          { "t": 3.0, "cue": "today", "detail": { "playerCorner": "topLeft", "action": "toggle" } }
+        ]
+        """
+        let legacyJSON = """
+        [
+          { "t": 5.0, "cue": "skipHint", "detail": { "playerCorner": "heroCenter", "hint": "Legacy fallback" } }
+        ]
+        """
+        let animCueURL = cuesDir.appendingPathComponent("animation.json")
+        let holoCueURL = cuesDir.appendingPathComponent("hologram.json")
+        let legacyCueURL = cueRepo.appendingPathComponent("films-onboarding/cues.json")
+        try? Data(animJSON.utf8).write(to: animCueURL)
+        try? Data(holoJSON.utf8).write(to: holoCueURL)
+        try? Data(legacyJSON.utf8).write(to: legacyCueURL)
+
+        let animCues = FridayIntroVideoSchedule.resolvedCues(variant: .animation, repo: cueRepo, environment: [:])
+        let holoCues = FridayIntroVideoSchedule.resolvedCues(variant: .hologram, repo: cueRepo, environment: [:])
+        guard animCues.count == 3,
+              case .draw(let drawProg, let drawLabel) = animCues[0].action,
+              drawProg.contains("ring("), drawLabel == "Circle target",
+              case .writer(let writerText, let writerTarget) = animCues[1].action,
+              writerText == "Hello from writer", writerTarget == "Reply field",
+              case .today(let todayAct) = animCues[2].action,
+              todayAct == "open",
+              holoCues.count == 1,
+              case .today(let holoTodayAct) = holoCues[0].action,
+              holoTodayAct == "toggle" else {
+            print("friday-onboarding: per-variant cue decode mismatch")
+            return false
+        }
+
+        try? FileManager.default.removeItem(at: holoCueURL)
+        let fallbackCues = FridayIntroVideoSchedule.resolvedCues(variant: .hologram, repo: cueRepo, environment: [:])
+        guard fallbackCues.count == 1, case .showSkipHint = fallbackCues[0].action else {
+            print("friday-onboarding: legacy cues.json fallback failed")
+            return false
+        }
+
+        let director = FridayLiveDesktopDirector.shared
+        let prevExecutor = director.cueExecutor
+        let prevActiveCues = director.activeCues
+        defer {
+            director.cueExecutor = prevExecutor
+            director.activeCues = prevActiveCues
+            director.reset(tearDownPanels: true)
+        }
+        var dispatched: [FridayVideoDemoAction] = []
+        director.reset(tearDownPanels: true)
+        director.activeCues = animCues
+        director.cueExecutor = { cue, _ in
+            dispatched.append(cue.action)
+        }
+        let dispatchState = FridayOnboardingState()
+        dispatchState.variant = .animation
+        dispatchState.cleanCaptureMode = true
+        director.syncToPlaybackTime(7.0, state: dispatchState, liveDesktopPanels: false)
+        guard dispatched == animCues.map(\.action) else {
+            print("friday-onboarding: new cue kinds dispatch mismatch: \(dispatched)")
+            return false
+        }
+
         return true
     }
 

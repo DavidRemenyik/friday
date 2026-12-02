@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import Combine
 import FridayUI
@@ -98,8 +99,26 @@ final class Onboarding {
         FridayLiveDesktopDirector.shared.onGlidePointer = { point in
             CursorHalo.show(at: point)
         }
+        FridayLiveDesktopDirector.shared.onWriterType = { text, _ in
+            if let focused = Writer.shared.focused() {
+                AXUIElementSetAttributeValue(focused, kAXSelectedTextAttribute as CFString, text as CFString)
+            }
+            coordinator.state.dictationText = text
+        }
+        FridayLiveDesktopDirector.shared.onTodayAction = { action in
+            switch action {
+            case "close", "hide":
+                TodayPanelController.shared.hide()
+            case "toggle":
+                TodayPanelController.shared.toggle(state: state)
+            default:
+                TodayPanelController.shared.show(state: state)
+            }
+        }
 
         let args = CommandLine.arguments
+        let variant = FridayOnboardingVariant.fromArguments(args)
+        coordinator.state.variant = variant
         let forced = args.contains("--friday-onboarding")
         if forced && !isNeeded { reset() }
         guard isNeeded else { return }
@@ -113,7 +132,7 @@ final class Onboarding {
                let secs = Double(args[timeIdx + 1]) {
                 coordinator.state.introVideoTimeSeconds = secs
             }
-            coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"), jumper: forced)
+            coordinator.show(initialStep: stepArg, variant: variant, clean: forced && args.contains("--friday-clean"), jumper: forced)
         }
     }
 
@@ -124,11 +143,15 @@ final class Onboarding {
         Task { await Account.shared.reportDiscovery(channel: discovery.channel, detail: discovery.detail) }
     }
 
-    func replay() {
+    func replay(variant: FridayOnboardingVariant? = nil) {
         reset()
-        FridayOnboardingCoordinator.shared.state.replayFromBeginning()
+        let coordinator = FridayOnboardingCoordinator.shared
+        if let variant {
+            coordinator.state.variant = variant
+        }
+        coordinator.state.replayFromBeginning()
         if presents {
-            FridayOnboardingCoordinator.shared.show(initialStep: .whatIsFriday, clean: false, jumper: false)
+            coordinator.show(initialStep: .whatIsFriday, variant: coordinator.state.variant, clean: false, jumper: false)
         }
     }
 

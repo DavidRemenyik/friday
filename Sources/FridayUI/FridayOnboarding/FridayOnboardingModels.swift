@@ -5,6 +5,87 @@ import Combine
 import CoreAudio
 import SwiftUI
 
+public enum FridayOnboardingFilmKind: String, CaseIterable, Identifiable, Sendable {
+    case intro
+    case paywall
+    case drive
+    case spatial
+
+    public var id: String { rawValue }
+
+    public var envKey: String {
+        "FRIDAY_ONBOARDING_\(rawValue.uppercased())_FILM"
+    }
+}
+
+public enum FridayOnboardingVariant: String, CaseIterable, Identifiable, Sendable {
+    case animation
+    case hologram
+
+    public static let `default`: FridayOnboardingVariant = .hologram
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .animation: return "Animation"
+        case .hologram: return "Hologram"
+        }
+    }
+
+    public init(parsing raw: String?) {
+        guard let normalized = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let matched = FridayOnboardingVariant(rawValue: normalized) else {
+            self = .default
+            return
+        }
+        self = matched
+    }
+
+    public static func fromArguments(_ arguments: [String] = CommandLine.arguments) -> FridayOnboardingVariant {
+        guard let idx = arguments.firstIndex(of: "--friday-variant"),
+              idx + 1 < arguments.count else {
+            return .default
+        }
+        return FridayOnboardingVariant(parsing: arguments[idx + 1])
+    }
+
+    public func filmURL(
+        for kind: FridayOnboardingFilmKind,
+        repo: URL = FridayAssetLoader.repositoryRoot(),
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        FridayAssetLoader.resolveOnboardingFilmURL(
+            variant: self,
+            kind: kind,
+            repo: repo,
+            bundle: bundle,
+            environment: environment
+        )
+    }
+
+    public var introFilmURL: URL? { filmURL(for: .intro) }
+    public var paywallFilmURL: URL? { filmURL(for: .paywall) }
+    public var driveFilmURL: URL? { filmURL(for: .drive) }
+    public var spatialFilmURL: URL? { filmURL(for: .spatial) }
+
+    public func cuesURL(
+        repo: URL = FridayAssetLoader.repositoryRoot(),
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        FridayAssetLoader.resolveOnboardingCuesURL(
+            variant: self,
+            repo: repo,
+            bundle: bundle,
+            environment: environment
+        )
+    }
+
+    public var cuesURL: URL? { cuesURL() }
+}
+
 public enum FridayPreSignInStep: String, CaseIterable, Identifiable, Sendable {
     case whatIsFriday
     case whereFridayLives
@@ -770,6 +851,7 @@ public enum FridaySystemAudio {
 
 @MainActor
 public final class FridayOnboardingState: ObservableObject {
+    @Published public var variant: FridayOnboardingVariant = .default
     @Published public var stage: FridayOnboardingStage = .preSignIn(.whatIsFriday)
 
     @Published public var addedToDock = false
@@ -1397,30 +1479,39 @@ public final class FridayOnboardingState: ObservableObject {
 
         let filmTestDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-film-resolve-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: filmTestDir) }
-        let envFilm = filmTestDir.appendingPathComponent("env.mp4")
-        let homeFilm = filmTestDir.appendingPathComponent("home/onboarding-film.mp4")
-        let renderFilm = filmTestDir.appendingPathComponent("repo/films-onboarding/renders/screen.mp4")
-        try? FileManager.default.createDirectory(at: homeFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: renderFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data("a".utf8).write(to: envFilm)
-        try? Data("b".utf8).write(to: homeFilm)
-        try? Data("c".utf8).write(to: renderFilm)
-        guard FridayAssetLoader.resolveOnboardingFilmURL(
-            home: homeFilm.deletingLastPathComponent(),
-            repo: filmTestDir.appendingPathComponent("repo"),
-            environment: ["FRIDAY_ONBOARDING_FILM": envFilm.path]
-        ) == envFilm else { return false }
-        guard FridayAssetLoader.resolveOnboardingFilmURL(
-            home: homeFilm.deletingLastPathComponent(),
-            repo: filmTestDir.appendingPathComponent("repo"),
-            environment: [:]
-        ) == homeFilm else { return false }
-        try? FileManager.default.removeItem(at: homeFilm)
-        guard FridayAssetLoader.resolveOnboardingFilmURL(
-            home: homeFilm.deletingLastPathComponent(),
-            repo: filmTestDir.appendingPathComponent("repo"),
-            environment: [:]
-        ) == renderFilm else { return false }
+        let repoDir = filmTestDir.appendingPathComponent("repo", isDirectory: true)
+        let bundleRoot = filmTestDir.appendingPathComponent("Fake.bundle", isDirectory: true)
+        let bundleRes = bundleRoot.appendingPathComponent("Contents/Resources", isDirectory: true)
+        try? FileManager.default.createDirectory(at: bundleRes, withIntermediateDirectories: true)
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.friday.selftest.bundle</string>
+            <key>CFBundleName</key><string>Fake</string>
+            <key>CFBundlePackageType</key><string>BNDL</string>
+        </dict></plist>
+        """
+        try? Data(plist.utf8).write(to: bundleRoot.appendingPathComponent("Contents/Info.plist"))
+        guard let fakeBundle = Bundle(url: bundleRoot) else { return false }
+
+        for variant in FridayOnboardingVariant.allCases {
+            for kind in FridayOnboardingFilmKind.allCases {
+                let envFilm = filmTestDir.appendingPathComponent("env-\(variant.rawValue)-\(kind.rawValue).mp4")
+                let repoFilm = repoDir.appendingPathComponent("films-onboarding/renders/\(variant.rawValue)/\(kind.rawValue).mp4")
+                let bundleFilm = bundleRes.appendingPathComponent("onboarding/\(variant.rawValue)/\(kind.rawValue).mp4")
+                try? FileManager.default.createDirectory(at: repoFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? FileManager.default.createDirectory(at: bundleFilm.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? Data("env".utf8).write(to: envFilm)
+                try? Data("repo".utf8).write(to: repoFilm)
+                try? Data("bundle".utf8).write(to: bundleFilm)
+
+                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [kind.envKey: envFilm.path]) == envFilm else { return false }
+                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [:]) == repoFilm else { return false }
+                try? FileManager.default.removeItem(at: repoFilm)
+                guard variant.filmURL(for: kind, repo: repoDir, bundle: fakeBundle, environment: [:])?.standardizedFileURL == bundleFilm.standardizedFileURL else { return false }
+            }
+        }
 
         let sampleCursor = CGPoint(x: 240, y: 310)
         let sampleFilmOrigin = FridayIntroVideoSchedule.filmOrigin(forCursor: sampleCursor)

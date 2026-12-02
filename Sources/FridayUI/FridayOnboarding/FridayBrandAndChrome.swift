@@ -96,31 +96,28 @@ public final class FridayAssetLoader {
     }
 
     public nonisolated static func resolveOnboardingFilmURL(
-        home: URL? = nil,
+        variant: FridayOnboardingVariant = .default,
+        kind: FridayOnboardingFilmKind = .intro,
         repo: URL = repositoryRoot(),
         bundle: Bundle = .main,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
         let fm = FileManager.default
-        let resolvedHome = home ?? defaultHomeDirectory(environment: environment)
         var candidates: [URL] = []
-        if let envFilm = environment["FRIDAY_ONBOARDING_FILM"], !envFilm.isEmpty {
+        if let envFilm = environment[kind.envKey], !envFilm.isEmpty {
             candidates.append(URL(fileURLWithPath: envFilm))
         }
-        candidates.append(resolvedHome.appendingPathComponent("onboarding-film.mp4"))
-        for variant in ["eyes", "screen", "hologram", "animation"] {
-            candidates.append(repo.appendingPathComponent("films-onboarding/renders/\(variant).mp4"))
-        }
-        if let bundled = bundle.url(forResource: "onboarding-film", withExtension: "mp4") {
+        candidates.append(repo.appendingPathComponent("films-onboarding/renders/\(variant.rawValue)/\(kind.rawValue).mp4"))
+        if let bundled = bundle.url(
+            forResource: kind.rawValue,
+            withExtension: "mp4",
+            subdirectory: "onboarding/\(variant.rawValue)"
+        ) {
             candidates.append(bundled)
         }
-        if let envRes = environment["FRIDAY_RESOURCES_PATH"], !envRes.isEmpty {
-            let base = URL(fileURLWithPath: envRes)
-            candidates.append(base.appendingPathComponent("Contents/Resources/onboarding-intro-v2.mp4"))
-            candidates.append(base.appendingPathComponent("onboarding-intro-v2.mp4"))
+        if let resourceURL = bundle.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("onboarding/\(variant.rawValue)/\(kind.rawValue).mp4"))
         }
-        candidates.append(repo.appendingPathComponent("film-v2/renders/friday-demo.mp4"))
-        candidates.append(repo.appendingPathComponent("site/media/friday-film.mp4"))
         return candidates.first { url in
             var isDir: ObjCBool = false
             return fm.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue && fm.isReadableFile(atPath: url.path)
@@ -128,23 +125,43 @@ public final class FridayAssetLoader {
     }
 
     public nonisolated static func resolveOnboardingCuesURL(
+        variant: FridayOnboardingVariant = .default,
         repo: URL = repositoryRoot(),
         bundle: Bundle = .main,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
         let fm = FileManager.default
         var candidates: [URL] = [
-            repo.appendingPathComponent("films-onboarding/cues.json")
+            repo.appendingPathComponent("films-onboarding/cues/\(variant.rawValue).json")
         ]
-        if let bundled = bundle.url(forResource: "onboarding-cues", withExtension: "json") {
+        if let bundled = bundle.url(
+            forResource: "cues",
+            withExtension: "json",
+            subdirectory: "onboarding/\(variant.rawValue)"
+        ) {
             candidates.append(bundled)
+        }
+        if let resourceURL = bundle.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("onboarding/\(variant.rawValue)/cues.json"))
+        }
+        candidates.append(repo.appendingPathComponent("films-onboarding/cues.json"))
+        if let bundledLegacy = bundle.url(forResource: "onboarding-cues", withExtension: "json") {
+            candidates.append(bundledLegacy)
+        }
+        if let resourceURL = bundle.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("onboarding-cues.json"))
         }
         if let envRes = environment["FRIDAY_RESOURCES_PATH"], !envRes.isEmpty {
             let base = URL(fileURLWithPath: envRes)
+            candidates.append(base.appendingPathComponent("Contents/Resources/onboarding/\(variant.rawValue)/cues.json"))
+            candidates.append(base.appendingPathComponent("onboarding/\(variant.rawValue)/cues.json"))
             candidates.append(base.appendingPathComponent("Contents/Resources/onboarding-cues.json"))
             candidates.append(base.appendingPathComponent("onboarding-cues.json"))
         }
-        return candidates.first { fm.isReadableFile(atPath: $0.path) }
+        return candidates.first { url in
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue && fm.isReadableFile(atPath: url.path)
+        }
     }
 
     private func registerFontsIfAvailable() {

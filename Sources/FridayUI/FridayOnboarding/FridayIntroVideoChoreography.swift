@@ -76,6 +76,9 @@ public enum FridayVideoDemoAction: Equatable, Sendable {
         buildsWelcomeSite: Bool
     )
     case showNotchDock
+    case draw(program: String, label: String)
+    case writer(text: String, targetLabel: String)
+    case today(action: String)
 }
 
 public struct FridayVideoDemoCue: Identifiable, Equatable, Sendable {
@@ -129,13 +132,27 @@ public enum FridayIntroVideoSchedule {
     }
 
     public static func resolvedCues(
+        variant: FridayOnboardingVariant = .default,
         repo: URL = FridayAssetLoader.repositoryRoot(),
-        bundle: Bundle = .main
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [FridayVideoDemoCue] {
-        guard let url = FridayAssetLoader.resolveOnboardingCuesURL(repo: repo, bundle: bundle),
-              let data = try? Data(contentsOf: url),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        guard let url = FridayAssetLoader.resolveOnboardingCuesURL(
+            variant: variant,
+            repo: repo,
+            bundle: bundle,
+            environment: environment
+        ),
+              let data = try? Data(contentsOf: url)
         else { return cues }
+        let parsed = decodeCues(from: data)
+        return parsed.isEmpty ? cues : parsed
+    }
+
+    public static func decodeCues(from data: Data) -> [FridayVideoDemoCue] {
+        guard let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
 
         var parsed: [FridayVideoDemoCue] = []
         for (idx, item) in raw.enumerated() {
@@ -231,21 +248,56 @@ public enum FridayIntroVideoSchedule {
                     action: .showNotchDock
                 ))
             case "mailDraft":
-                let mailto = gmailComposeURL
-                let label = "Mail draft -> friday@vastveit.dev"
+                let mailto = (detail["mailto"] as? String) ?? gmailComposeURL
+                let to = (detail["to"] as? String) ?? "friday@vastveit.dev"
+                let label = "Mail draft -> \(to)"
                 parsed.append(FridayVideoDemoCue(
                     id: "mail-draft",
                     triggerTimeSeconds: t,
                     shortTag: "\(Int(t))s Mail",
-                    debugLabel: "Open mail draft to friday@vastveit.dev",
+                    debugLabel: "Open mail draft to \(to)",
                     destinationCorner: pose,
                     action: .openURLInDefaultBrowser(url: mailto, label: label)
+                ))
+            case "draw":
+                let program = (detail["program"] as? String) ?? ""
+                let label = (detail["description"] as? String)
+                    ?? (detail["label"] as? String)
+                    ?? (program.isEmpty ? "Screen callout" : program)
+                parsed.append(FridayVideoDemoCue(
+                    id: "draw-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Draw",
+                    debugLabel: "Draw: \(label)",
+                    destinationCorner: pose,
+                    action: .draw(program: program, label: label)
+                ))
+            case "writer":
+                let text = (detail["text"] as? String) ?? (detail["demoText"] as? String) ?? ""
+                let targetLabel = (detail["targetLabel"] as? String) ?? "Focused text field"
+                parsed.append(FridayVideoDemoCue(
+                    id: "writer-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Write",
+                    debugLabel: "Write into \(targetLabel)",
+                    destinationCorner: pose,
+                    action: .writer(text: text, targetLabel: targetLabel)
+                ))
+            case "today":
+                let actionName = (detail["action"] as? String) ?? "open"
+                parsed.append(FridayVideoDemoCue(
+                    id: "today-\(idx)",
+                    triggerTimeSeconds: t,
+                    shortTag: "\(Int(t))s Today",
+                    debugLabel: "Today panel: \(actionName)",
+                    destinationCorner: pose,
+                    action: .today(action: actionName)
                 ))
             default:
                 continue
             }
         }
-        return parsed.isEmpty ? cues : parsed
+        return parsed
     }
 
     public static let cues: [FridayVideoDemoCue] = [
@@ -359,9 +411,12 @@ public enum FridayIntroVideoSchedule {
         ),
     ]
 
-    public static func pose(forTime seconds: Double) -> FridayVideoCornerPose {
+    public static func pose(
+        forTime seconds: Double,
+        in schedule: [FridayVideoDemoCue] = FridayIntroVideoSchedule.cues
+    ) -> FridayVideoCornerPose {
         var result: FridayVideoCornerPose = .heroCenter
-        for cue in cues where seconds >= cue.triggerTimeSeconds {
+        for cue in schedule where seconds >= cue.triggerTimeSeconds {
             result = cue.destinationCorner
         }
         return result

@@ -27,6 +27,10 @@ public final class FridayLiveDesktopDirector: ObservableObject {
 
     public var onGlidePointer: ((CGPoint) -> Void)?
     public var onResolveScreenTarget: (() -> CGPoint?)?
+    public var onDrawInk: ((String, String, CGPoint) -> Void)?
+    public var onWriterType: ((String, String) -> Void)?
+    public var onTodayAction: ((String) -> Void)?
+    public var cueExecutor: ((FridayVideoDemoCue, FridayOnboardingState) -> Void)?
     public var activeCues: [FridayVideoDemoCue] = FridayIntroVideoSchedule.cues
 
     private var notchPanel: NSPanel?
@@ -37,6 +41,7 @@ public final class FridayLiveDesktopDirector: ObservableObject {
     private var activeAccentHex: String = FridayCursorColorChoice.blue.hex
     private var openedInk = false
     private var openedIsland = false
+    private var openedToday = false
 
     public func configure(accent: FridayCursorColorChoice) {
         activeAccent = accent.color
@@ -78,6 +83,10 @@ public final class FridayLiveDesktopDirector: ObservableObject {
         if openedIsland {
             openedIsland = false
             IslandController.shared.setForcedCompose(false)
+        }
+        if openedToday {
+            openedToday = false
+            TodayPanelController.shared.hide()
         }
     }
 
@@ -126,8 +135,8 @@ public final class FridayLiveDesktopDirector: ObservableObject {
         replayingPastCues: Bool = false
     ) {
         configure(accent: state.pickedCursorColor)
-        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues() : activeCues
-        let targetPose = FridayIntroVideoSchedule.pose(forTime: seconds)
+        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues(variant: state.variant) : activeCues
+        let targetPose = FridayIntroVideoSchedule.pose(forTime: seconds, in: schedule)
         if activePose != targetPose {
             activePose = targetPose
             cursorScreenPoint = cursorPoint(for: targetPose)
@@ -146,8 +155,8 @@ public final class FridayLiveDesktopDirector: ObservableObject {
     ) {
         reset(tearDownPanels: !liveDesktopPanels)
         configure(accent: state.pickedCursorColor)
-        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues() : activeCues
-        activePose = FridayIntroVideoSchedule.pose(forTime: seconds)
+        let schedule = liveDesktopPanels ? FridayIntroVideoSchedule.resolvedCues(variant: state.variant) : activeCues
+        activePose = FridayIntroVideoSchedule.pose(forTime: seconds, in: schedule)
         cursorScreenPoint = cursorPoint(for: activePose)
         let reached = schedule.filter { $0.triggerTimeSeconds <= seconds }
         for (idx, cue) in reached.enumerated() {
@@ -188,6 +197,10 @@ public final class FridayLiveDesktopDirector: ObservableObject {
             nextCursor = cursorPoint(for: cue.destinationCorner)
         }
         cursorScreenPoint = nextCursor
+        if let cueExecutor {
+            cueExecutor(cue, state)
+            return
+        }
         if liveDesktopPanels && !state.cleanCaptureMode {
             onGlidePointer?(nextCursor)
             CursorHalo.show(at: nextCursor)
@@ -289,6 +302,70 @@ public final class FridayLiveDesktopDirector: ObservableObject {
                 edgeStackPanel?.orderOut(nil)
                 openedIsland = true
                 IslandController.shared.setForcedCompose(true)
+            }
+
+        case .draw(let program, let label):
+            state.onPlaySound?("friday-text-open.wav")
+            notchPrefillText = nil
+            notchStatusLine = "Drawing: \(label)"
+            pointerVisible = true
+            pointerTargetLabel = label
+            pointerCallout = label
+            if liveDesktopPanels && !state.cleanCaptureMode {
+                if let onDrawInk {
+                    onDrawInk(program, label, nextCursor)
+                } else if let screen = NSScreen.main ?? NSScreen.screens.first,
+                          InkOverlay.shared.begin(on: screen, ink: state.pickedCursorColor.hex) {
+                    openedInk = true
+                    let screenBounds = resolvedScreenBounds()
+                    let scale = 1280.0 / max(1, screenBounds.width)
+                    let ix = max(40, min(1240, (nextCursor.x - screenBounds.minX) * scale))
+                    let iy = max(40, min(720, (nextCursor.y - screenBounds.minY) * scale))
+                    let safeLabel = label.replacingOccurrences(of: "\"", with: "")
+                    let js: String
+                    if program.contains("(") {
+                        js = program
+                    } else if program.lowercased() == "underline" {
+                        js = "underline(\(Int(ix)), \(Int(iy)), 180); label(\(Int(ix)), \(Int(iy)) + 26, \"\(safeLabel)\");"
+                    } else if program.lowercased() == "highlight" {
+                        js = "highlight(\(Int(ix)), \(Int(iy)), 220, 36); label(\(Int(ix)), \(Int(iy)) + 44, \"\(safeLabel)\");"
+                    } else {
+                        js = "ring(\(Int(ix)), \(Int(iy)), 130, 58, \"\(safeLabel)\");"
+                    }
+                    InkOverlay.shared.feed(js, done: true)
+                    InkOverlay.shared.finish()
+                }
+            }
+
+        case .writer(let text, let targetLabel):
+            state.onPlaySound?("friday-text-open.wav")
+            pointerVisible = false
+            notchPrefillText = text
+            notchStatusLine = "Writing in \(targetLabel)"
+            state.dictationText = text
+            if liveDesktopPanels && !state.cleanCaptureMode {
+                onWriterType?(text, targetLabel)
+            }
+
+        case .today(let action):
+            state.onPlaySound?("home-reveal.wav")
+            pointerVisible = false
+            notchPrefillText = nil
+            let normalized = action.lowercased()
+            notchStatusLine = (normalized == "close" || normalized == "hide") ? "Closed Today" : "Opened Today"
+            if liveDesktopPanels && !state.cleanCaptureMode {
+                if let onTodayAction {
+                    onTodayAction(normalized)
+                } else if normalized == "close" || normalized == "hide" {
+                    openedToday = false
+                    TodayPanelController.shared.hide()
+                } else if normalized == "toggle" {
+                    TodayPanelController.shared.toggle(state: AppState.shared)
+                    openedToday = TodayPanelController.shared.isVisible
+                } else {
+                    openedToday = true
+                    TodayPanelController.shared.show(state: AppState.shared)
+                }
             }
         }
     }

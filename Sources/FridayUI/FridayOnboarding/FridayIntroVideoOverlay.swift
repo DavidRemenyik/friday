@@ -64,7 +64,7 @@ public struct FridayIntroVideoView: View {
                     state: state,
                     liveDesktopPanels: false
                 )
-                controller.seek(to: newTime)
+                controller.seek(to: newTime, variant: state.variant)
             }
         }
     }
@@ -269,7 +269,7 @@ private final class FridayIntroVideoController: ObservableObject {
         currentSeconds = state.introVideoTimeSeconds
         state.videoProgress = min(1, max(0, state.introVideoTimeSeconds / FridayIntroVideoSchedule.totalDurationSeconds))
 
-        if let url = FridayAssetLoader.resolveOnboardingFilmURL() {
+        if let url = state.variant.filmURL(for: .intro) {
             let asset = AVURLAsset(url: url)
             let assetDuration = CMTimeGetSeconds(asset.duration)
             let safeSeek: Double = {
@@ -338,9 +338,9 @@ private final class FridayIntroVideoController: ObservableObject {
         }
     }
 
-    func seek(to seconds: Double) {
+    func seek(to seconds: Double, variant: FridayOnboardingVariant = .default) {
         currentSeconds = seconds
-        if let url = FridayAssetLoader.resolveOnboardingFilmURL() {
+        if let url = variant.filmURL(for: .intro) {
             posterImage = extractPosterFrame(from: AVURLAsset(url: url), atSeconds: max(2.0, seconds))
         }
         player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)

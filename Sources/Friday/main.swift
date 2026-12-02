@@ -12,8 +12,13 @@ if let flag = CommandLine.arguments.firstIndex(of: "--steps-fixture") {
     let stepArg = CommandLine.arguments.firstIndex(of: "--friday-step").flatMap { idx in
         idx + 1 < CommandLine.arguments.count ? FridayJumpStep(rawValue: CommandLine.arguments[idx + 1]) : nil
     }
+    let variant = FridayOnboardingVariant.fromArguments(CommandLine.arguments)
     MainActor.assumeIsolated {
-        FridayOnboardingCoordinator.shared.show(initialStep: stepArg, clean: CommandLine.arguments.contains("--friday-clean"))
+        FridayOnboardingCoordinator.shared.show(
+            initialStep: stepArg,
+            variant: variant,
+            clean: CommandLine.arguments.contains("--friday-clean")
+        )
     }
     application.run()
 } else if let flag = CommandLine.arguments.firstIndex(of: "--selftest") {

@@ -1342,7 +1342,7 @@ public struct FridayWelcomeTourView: View {
 
             HStack(spacing: 14) {
                 ZStack {
-                    if let videoURL = FridayAssetLoader.shared.resourceURL(named: "friday-spatial-demo.mp4") {
+                    if let videoURL = state.variant.filmURL(for: .spatial) {
                         FridayLoopingVideoView(url: videoURL)
                     } else {
                         spatialFallbackDemo
@@ -1560,6 +1560,15 @@ public struct FridayWelcomeTourView: View {
             }
 
             ZStack(alignment: .topLeading) {
+                if state.driveStatus == .idle, let videoURL = state.variant.filmURL(for: .drive) {
+                    FridayLoopingVideoView(url: videoURL)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.36), radius: 14, y: 6)
+                } else {
                 VStack(spacing: 0) {
                     ZStack {
                         HStack(spacing: 6) {
@@ -1636,6 +1645,7 @@ public struct FridayWelcomeTourView: View {
                         .strokeBorder(isDriveActive ? accent : Color.black.opacity(0.12), lineWidth: isDriveActive ? 1.5 : 1)
                 )
                 .shadow(color: Color.black.opacity(0.36), radius: 14, y: 6)
+                }
 
                 if state.driveStatus != .idle {
                     FridayBrandMark(color: accent, size: 24, blinking: false, asCursor: true, glowing: true)
