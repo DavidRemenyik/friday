@@ -457,6 +457,7 @@ final class Subagents {
         guard let job = subagents.jobs.first, let card = subagents.state(for: job.id)?.prompts.first else { return false }
         print("subagents-live: thread=\(job.threadID) stage=\(job.stage.rawValue) summary=\(card.summary)")
         subagents.dismiss(job.id)
+        _ = await Desk.configured.cli(["project", "remove", "--force", folder])
         return job.stage == .result
     }
 
