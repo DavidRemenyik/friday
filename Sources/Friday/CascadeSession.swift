@@ -56,6 +56,7 @@ final class CascadeSession: VoiceSession {
         wanted = true
         isReady = true
         ears.open()
+        Task { _ = try? await Parakeet.shared.prepare() }
         Task { [weak self] in
             guard let self, self.wanted else { return }
             Log.write("cascade: voice session ready (\(Config.brainModel))")
@@ -365,7 +366,11 @@ final class CascadeSession: VoiceSession {
                     }
                 }
             }
-            if !sent, !Task.isCancelled, let pcm = try? await LocalTTS.shared.speak(sentence) { feed.yield(pcm) }
+            if !sent, !Task.isCancelled {
+                let kokoro = LocalTTS.installed ? try? await LocalTTS.shared.speak(sentence) : nil
+                let pcm = if let kokoro { kokoro } else { await LocalTTS.system(sentence) }
+                if !pcm.isEmpty, !Task.isCancelled { feed.yield(pcm) }
+            }
             feed.finish()
         }
         feed.onTermination = { _ in task.cancel() }
@@ -529,22 +534,7 @@ final class Ears {
 }
 
 extension CascadeSession {
-    static func selftest() async -> Bool {
-        guard Provider.shared.canTalk else {
-            print("cascade: needs a signed-in home or GEMINI_API_KEY")
-            return false
-        }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-cascade-\(getpid())")
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let wav = folder.appendingPathComponent("q.wav")
-        _ = await Updater.runProcess("/usr/bin/say", ["-o", wav.path, "--data-format=LEI16@16000", "What is the capital of Norway?"], timeout: 30)
-        guard let wave = FileManager.default.contents(atPath: wav.path), let marker = wave.range(of: Data("data".utf8)) else {
-            print("cascade: could not synthesize the question")
-            return false
-        }
-        let pcm = wave.subdata(in: (marker.upperBound + 4)..<wave.count)
-        let before = LatencyTracker.shared.turns.first?.id
+    private static func ask(_ pcm: Data) async -> (heard: String, said: String, audio: Int, failure: String) {
         let session = CascadeSession(instruction: "You are Friday, a voice assistant. Answer in one short sentence.", declarations: [], sees: false)
         var heard = "", said = "", audio = 0, failure = ""
         let (done, signal) = AsyncStream<Void>.makeStream()
@@ -570,14 +560,31 @@ extension CascadeSession {
         }
         session.endAudioStream()
         let watchdog = Task {
-            try? await Task.sleep(nanoseconds: 40_000_000_000)
+            try? await Task.sleep(nanoseconds: 90_000_000_000)
             signal.yield()
         }
         for await _ in done { break }
         watchdog.cancel()
         session.close()
-        let turn = LatencyTracker.shared.turns.first
-        let timed = turn?.id != before && turn?.mode == "cascade"
+        return (heard, said, audio, failure)
+    }
+
+    static func selftest() async -> Bool {
+        guard Provider.shared.canTalk else {
+            print("cascade: needs a signed-in home or GEMINI_API_KEY")
+            return false
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-cascade-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let wav = folder.appendingPathComponent("q.wav")
+        _ = await Updater.runProcess("/usr/bin/say", ["-o", wav.path, "--data-format=LEI16@16000", "What is the capital of Norway?"], timeout: 30)
+        guard let wave = FileManager.default.contents(atPath: wav.path), let marker = wave.range(of: Data("data".utf8)) else {
+            print("cascade: could not synthesize the question")
+            return false
+        }
+        let pcm = wave.subdata(in: (marker.upperBound + 4)..<wave.count)
+
         let agent = Agent(headless: true)
         agent.start()
         let byKey = agent.session is CascadeSession
@@ -587,7 +594,23 @@ extension CascadeSession {
         agent.end()
         print("cascade: the talk key opens the cascade \(byKey), the wake word opens the speech-to-speech session \(byWake)")
         guard byKey, byWake else { return false }
-        print("cascade: heard=\(heard) | said=\(said) | audio=\(audio) bytes | first audio \(turn?.totalMs ?? 0) ms (\(turn?.phases.map { "\($0.kind.rawValue) \($0.durationMs)" }.joined(separator: ", ") ?? "")) | failure=\(failure)")
-        return failure.isEmpty && heard.lowercased().contains("norway") && said.lowercased().contains("oslo") && audio > 24000 && timed
+
+        let before = LatencyTracker.shared.turns.first?.id
+        let cloud = await ask(pcm)
+        let turn = LatencyTracker.shared.turns.first
+        let timed = turn?.id != before && turn?.mode == "cascade"
+        print("cascade: heard=\(cloud.heard) | said=\(cloud.said) | audio=\(cloud.audio) bytes | first audio \(turn?.totalMs ?? 0) ms (\(turn?.phases.map { "\($0.kind.rawValue) \($0.durationMs)" }.joined(separator: ", ") ?? "")) | failure=\(cloud.failure)")
+        guard cloud.failure.isEmpty, cloud.heard.lowercased().contains("norway"), cloud.said.lowercased().contains("oslo"), cloud.audio > 24000, timed else { return false }
+
+        let liveBase = Provider.shared.geminiLiveBase
+        Provider.shared.geminiLiveBase = "ws://127.0.0.1:1"
+        restMouth(true)
+        defer {
+            Provider.shared.geminiLiveBase = liveBase
+            restMouth(false)
+        }
+        let local = await ask(pcm)
+        print("cascade, speech services down: heard=\(local.heard) | said=\(local.said) | audio=\(local.audio) bytes | failure=\(local.failure)")
+        return local.failure.isEmpty && local.heard.lowercased().contains("capital") && !local.said.isEmpty && local.audio > 24000
     }
 }
