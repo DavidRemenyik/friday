@@ -39,7 +39,8 @@ final class TakeOver {
     private var finishedAt = Date.distantPast
     private let hold = InputHold()
 
-    private static let maxSteps = 40
+    static let maxSteps = 40
+    private static let shotWidth = 1440.0
     private static let maxSeconds = 300.0
     private static let rest = 1.0
     nonisolated static let pauseTravel = 24.0
@@ -157,7 +158,10 @@ final class TakeOver {
         if verdict.handBack { stop("you took the mouse back") }
     }
 
-    private func drive(_ goal: String) async -> JSON {
+    private var began = Date()
+    private var restore: () -> Void = {}
+
+    func begin(_ goal: String) async -> (shot: Data?, error: String) {
         driving = true
         stopped = nil
         quietUntil = .distantPast
@@ -169,37 +173,103 @@ final class TakeOver {
         lastMoveAt = .distantPast
         self.goal = nil
         answer = nil
+        began = Date()
         held = desk.real && hold.start()
         heldLast = held
         if desk.real && !held { Log.write("take-over: no event tap, so the user's mouse stays free") }
         if desk.real { TakeOverCard.shared.driving(goal) }
         let state = AppState.shared
         let phaseBefore = state.phase
-        Log.write("take-over: begin: \(goal)")
-        defer {
-            stepRequest?.cancel()
-            stepRequest = nil
-            hold.stop()
-            held = false
-            driving = false
-            TakeOverCard.shared.hide()
+        restore = {
             state.actionText = ""
             state.phase = phaseBefore
         }
+        Log.write("take-over: begin: \(goal)")
         guard Provider.shared.canUseComputerUse else {
-            return ["error": Provider.shared.usesLocal
+            conclude()
+            return (nil, Provider.shared.usesLocal
                 ? "Screen control take-over is not available in local mode."
-                : "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings."]
+                : "Screen control take-over requires Friday Cloud or a Gemini API key in Account settings.")
         }
-        guard var shot = await desk.capture(1440, 0.7) else { return ["error": "I can't see the screen right now."] }
+        guard let shot = await desk.capture(Self.shotWidth, 0.7) else {
+            conclude()
+            return (nil, "I can't see the screen right now.")
+        }
+        return (shot, "")
+    }
+
+    var overdue: String? {
+        stopped ?? (Date().timeIntervalSince(began) > Self.maxSeconds ? "it took too long" : nil)
+    }
+
+    func step(_ call: JSON) async -> (part: JSON?, ending: String?) {
+        let name = (call["name"] as? String) ?? "", arguments = (call["args"] as? JSON) ?? [:]
+        while Date().timeIntervalSince(movedAt) < Self.rest, stopped == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        if let stopped { return (nil, stopped) }
+        let state = AppState.shared
+        state.phase = .acting
+        state.actionText = String(((arguments["intent"] as? String) ?? name).prefix(70))
+        Log.write("take-over: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
+        var result: JSON
+        var picture: Data?
+        if name == "zoom" {
+            zooms += 1
+            picture = await zoomed(arguments)
+            result = picture == nil ? ["error": "Zoom needs x1, y1, x2, y2 from 0 to 1000, with x2 above x1 and y2 above y1."]
+                : ["status": "ok", "note": "This picture is only the enlarged region. Coordinates you give next are still for the full screenshot."]
+        } else {
+            quietUntil = .distantFuture
+            result = await desk.act(name, arguments)
+            quietUntil = Date().addingTimeInterval(0.6)
+            actions += 1
+            acted(actions)
+            await desk.settle()
+            if let stopped { return (nil, stopped) }
+            guard let fresh = await desk.capture(Self.shotWidth, 0.7) else { return (nil, "I couldn't see the screen after that step") }
+            picture = fresh
+        }
+        result["url"] = "desktop"
+        var response: JSON = ["name": name, "response": result]
+        if let id = call["id"] { response["id"] = id }
+        if let picture { response["parts"] = [Self.image(picture)] }
+        return (["functionResponse": response], nil)
+    }
+
+    func end(_ stoppedBecause: String, summary: String, reached: Bool) -> JSON {
+        let ending = stoppedBecause.isEmpty && summary.isEmpty ? "the step limit was reached" : stoppedBecause
+        if ending.isEmpty {
+            Onboarding.shared.noteGesture("drive")
+            finishedAt = Date()
+        }
+        let seconds = Int(Date().timeIntervalSince(began))
+        Log.write("take-over: \(ending.isEmpty ? "finished" : "ended: \(ending)") after \(actions) actions, \(pauses) mouse pauses, \(seconds) s: \(summary)")
+        conclude()
+        if !ending.isEmpty {
+            return ["ok": true, "reached": false, "actions": actions, "note": "You stopped driving because \(ending). The mouse and keyboard are theirs again. Say that in one line and what is left."]
+        }
+        return ["ok": true, "reached": reached, "actions": actions, "summary": summary, "note": "You are done driving. Tell them the result in one line."]
+    }
+
+    private func conclude() {
+        stepRequest?.cancel()
+        stepRequest = nil
+        hold.stop()
+        held = false
+        driving = false
+        TakeOverCard.shared.hide()
+        restore()
+        restore = {}
+    }
+
+    private func drive(_ goal: String) async -> JSON {
+        let start = await begin(goal)
+        guard let shot = start.shot else { return ["error": start.error] }
         var contents: [JSON] = [["role": "user", "parts": [["text": "Goal: \(goal)"], Self.image(shot)]]]
-        let began = Date()
         var summary = ""
         var reached = false
         var ending = ""
         steps: for _ in 0..<Self.maxSteps {
-            if Date().timeIntervalSince(began) > Self.maxSeconds { ending = "it took too long"; break }
-            if let stopped { ending = stopped; break }
+            if let overdue { ending = overdue; break }
             let body: JSON = [
                 "systemInstruction": ["parts": [["text": Self.instruction]]],
                 "contents": contents,
@@ -228,60 +298,20 @@ final class TakeOver {
             contents.append(turn)
             var results: [JSON] = []
             for call in calls {
-                let name = (call["name"] as? String) ?? "", arguments = (call["args"] as? JSON) ?? [:]
-                if name == "finish" {
+                if (call["name"] as? String) == "finish" {
+                    let arguments = (call["args"] as? JSON) ?? [:]
                     summary = (arguments["summary"] as? String) ?? ""
                     reached = (arguments["reached"] as? Bool) ?? false
                     break steps
                 }
-                while Date().timeIntervalSince(movedAt) < Self.rest, stopped == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-                if let stopped { ending = stopped; break steps }
-                let intent = (arguments["intent"] as? String) ?? name
-                state.phase = .acting
-                state.actionText = String(intent.prefix(70))
-                Log.write("take-over: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
-                var result: JSON
-                var picture: Data?
-                if name == "zoom" {
-                    zooms += 1
-                    picture = await zoomed(arguments)
-                    result = picture == nil ? ["error": "Zoom needs x1, y1, x2, y2 from 0 to 1000, with x2 above x1 and y2 above y1."]
-                        : ["status": "ok", "note": "This picture is only the enlarged region. Coordinates you give next are still for the full screenshot."]
-                } else {
-                    quietUntil = .distantFuture
-                    result = await desk.act(name, arguments)
-                    quietUntil = Date().addingTimeInterval(0.6)
-                    actions += 1
-                    acted(actions)
-                    await desk.settle()
-                    if let stopped { ending = stopped; break steps }
-                    guard let fresh = await desk.capture(1440, 0.7) else {
-                        ending = "I couldn't see the screen after that step"
-                        break steps
-                    }
-                    shot = fresh
-                    picture = shot
-                }
-                result["url"] = "desktop"
-                var response: JSON = ["name": name, "response": result]
-                if let id = call["id"] { response["id"] = id }
-                if let picture { response["parts"] = [Self.image(picture)] }
-                results.append(["functionResponse": response])
+                let done = await step(call)
+                if let stop = done.ending { ending = stop; break steps }
+                if let part = done.part { results.append(part) }
             }
             contents.append(["role": "user", "parts": results])
             Self.forgetOldPictures(&contents)
         }
-        if ending.isEmpty && summary.isEmpty { ending = "the step limit was reached" }
-        if ending.isEmpty {
-            Onboarding.shared.noteGesture("drive")
-            finishedAt = Date()
-        }
-        let seconds = Int(Date().timeIntervalSince(began))
-        Log.write("take-over: \(ending.isEmpty ? "finished" : "ended: \(ending)") after \(actions) actions, \(pauses) mouse pauses, \(seconds) s: \(summary)")
-        if !ending.isEmpty {
-            return ["ok": true, "reached": false, "actions": actions, "note": "You stopped driving because \(ending). The mouse and keyboard are theirs again. Say that in one line and what is left."]
-        }
-        return ["ok": true, "reached": reached, "actions": actions, "summary": summary, "note": "You are done driving. Tell them the result in one line."]
+        return end(ending, summary: summary, reached: reached)
     }
 
     nonisolated static func act(_ name: String, _ arguments: JSON) async -> JSON {
@@ -353,7 +383,7 @@ final class TakeOver {
         ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]
     }
 
-    private static func forgetOldPictures(_ contents: inout [JSON]) {
+    static func forgetOldPictures(_ contents: inout [JSON]) {
         var kept = 0
         for index in contents.indices.reversed() {
             guard var parts = contents[index]["parts"] as? [JSON], parts.contains(where: { $0["functionResponse"] != nil }) else { continue }
@@ -504,7 +534,7 @@ final class TakeOver {
 
     private static let quick: JSON = ["thinkingConfig": ["thinkingLevel": "LOW"]]
 
-    private static let tools: [JSON] = [
+    static let tools: [JSON] = [
         ["computerUse": ["environment": "ENVIRONMENT_DESKTOP"]],
         ["functionDeclarations": [
             ["name": "zoom", "description": "Look closer at one part of the screen before acting on a small or crowded target. Returns that region enlarged.",
@@ -516,7 +546,7 @@ final class TakeOver {
         ]],
     ]
 
-    private static let instruction = """
+    static let instruction = """
         You drive this Mac for its user toward one goal, one action at a time. After every action you get a fresh screenshot; act only on what it shows.
         Coordinates run from 0 to 1000 from the left and the top of the screenshot. Aim at the middle of the control.
         This is macOS. In hotkey use the names cmd, ctrl, option, shift, return, escape, tab, space, delete, up, down, left, right and single letters.
