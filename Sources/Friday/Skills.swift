@@ -14,7 +14,6 @@ final class Skills: ObservableObject {
 
     enum Kind {
         case builtIn(snippet: String, chatOnly: Bool, check: () -> Availability, setupNote: String?)
-        case mcp(server: Connections.Server, endpoint: String, docsURL: String, setupNote: String)
         case unavailable
     }
 
@@ -58,20 +57,7 @@ final class Skills: ObservableObject {
                 setupNote: nil
             )
         ),
-        Entry(
-            id: "notion",
-            kind: .mcp(
-                server: Connections.Server(
-                    name: "notion",
-                    command: "npx",
-                    args: ["-y", "mcp-remote", "https://mcp.notion.com/mcp"],
-                    skillID: "notion"
-                ),
-                endpoint: "https://mcp.notion.com/mcp",
-                docsURL: "https://developers.notion.com/guides/mcp/get-started-with-mcp",
-                setupNote: "Requires Node.js (npx) and Notion sign-in when the MCP server connects."
-            )
-        ),
+        Entry(id: "notion", kind: .unavailable),
         Entry(
             id: "obsidian",
             kind: .builtIn(
@@ -85,20 +71,7 @@ final class Skills: ObservableObject {
                 setupNote: "Install Obsidian and open a vault."
             )
         ),
-        Entry(
-            id: "airtable",
-            kind: .mcp(
-                server: Connections.Server(
-                    name: "airtable",
-                    command: "npx",
-                    args: ["-y", "mcp-remote", "https://mcp.airtable.com/mcp"],
-                    skillID: "airtable"
-                ),
-                endpoint: "https://mcp.airtable.com/mcp",
-                docsURL: "https://airtable.com/developers/agents/mcp/getting-started",
-                setupNote: "Requires Node.js (npx) and Airtable sign-in when the MCP server connects."
-            )
-        ),
+        Entry(id: "airtable", kind: .unavailable),
         Entry(id: "ocr-and-documents", kind: .unavailable),
         Entry(id: "powerpoint", kind: .unavailable),
         Entry(
@@ -119,20 +92,7 @@ final class Skills: ObservableObject {
                 setupNote: "Install the codex CLI and sign in."
             )
         ),
-        Entry(
-            id: "linear",
-            kind: .mcp(
-                server: Connections.Server(
-                    name: "linear",
-                    command: "npx",
-                    args: ["-y", "mcp-remote", "https://mcp.linear.app/mcp"],
-                    skillID: "linear"
-                ),
-                endpoint: "https://mcp.linear.app/mcp",
-                docsURL: "https://linear.app/docs/mcp.md",
-                setupNote: "Requires Node.js (npx) and Linear sign-in when the MCP server connects."
-            )
-        ),
+        Entry(id: "linear", kind: .unavailable),
         Entry(
             id: "github-pr-workflow",
             kind: .builtIn(
@@ -246,8 +206,6 @@ final class Skills: ObservableObject {
         switch entry.kind {
         case .builtIn(_, _, let check, _):
             return check()
-        case .mcp(let server, _, _, _):
-            return Connections.shared.statuses[server.name]?.phase == .ready ? .ready : .needsSetup
         case .unavailable:
             return .unavailable
         }
@@ -257,7 +215,6 @@ final class Skills: ObservableObject {
         guard let entry = Self.catalog[id] else { return nil }
         switch entry.kind {
         case .builtIn(_, _, _, let note): return note
-        case .mcp(_, _, _, let note): return note
         case .unavailable: return nil
         }
     }
@@ -277,7 +234,6 @@ final class Skills: ObservableObject {
         enabledIDs = normalized
         updateSnapshot(normalized)
         save(normalized)
-        syncMCP(enabled: Set(normalized))
     }
 
     nonisolated func instructionBlock(chat: Bool) -> String {
@@ -329,20 +285,6 @@ final class Skills: ObservableObject {
         }
     }
 
-    private func syncMCP(enabled: Set<String>) {
-        for entry in Self.entries {
-            guard case .mcp(let server, _, _, _) = entry.kind else { continue }
-            do {
-                if enabled.contains(entry.id) {
-                    try Connections.shared.ensureSkillServer(server)
-                } else {
-                    try Connections.shared.removeSkillServer(named: server.name, skillID: entry.id)
-                }
-            } catch {
-                Log.write("skills: could not sync MCP server \(server.name): \(error.localizedDescription)")
-            }
-        }
-    }
 
     nonisolated static func findExecutable(_ name: String, extraPaths: [String] = []) -> String? {
         let envPaths = (ProcessInfo.processInfo.environment["PATH"] ?? "")
@@ -386,29 +328,22 @@ final class Skills: ObservableObject {
         let expectedUnavailable: Set<String> = [
             "google-workspace", "ocr-and-documents", "powerpoint",
             "claude-design", "excalidraw", "findmy", "youtube-content", "polymarket",
+            "notion", "airtable", "linear",
         ]
         guard shared.unavailableIDs == expectedUnavailable else {
             print("skills: unavailable mismatch got=\(shared.unavailableIDs)")
             return false
         }
 
-        do {
-            try Connections.shared.add(Connections.Server(name: "user-custom", command: "/bin/echo", args: ["hi"]))
-            try Connections.shared.add(Connections.Server(name: "notion", command: "/bin/echo", args: ["user-notion"]))
-        } catch {
-            print("skills: failed to seed user connections: \(error.localizedDescription)")
-            return false
-        }
-
-        shared.setEnabled(["apple-reminders", "linear", "notion", "google-workspace", "apple-reminders"])
+        shared.setEnabled(["apple-reminders", "linear", "spotify", "google-workspace", "apple-reminders"])
         let persisted = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: file))) ?? []
-        guard persisted == ["apple-reminders", "linear", "notion"], shared.enabledIDs == persisted else {
+        guard persisted == ["apple-reminders", "spotify"], shared.enabledIDs == persisted else {
             print("skills: persistence mismatch persisted=\(persisted) enabled=\(shared.enabledIDs)")
             return false
         }
 
         shared.reload()
-        guard shared.enabledIDs == ["apple-reminders", "linear", "notion"] else {
+        guard shared.enabledIDs == ["apple-reminders", "spotify"] else {
             print("skills: reload mismatch enabled=\(shared.enabledIDs)")
             return false
         }
@@ -421,22 +356,8 @@ final class Skills: ObservableObject {
             return false
         }
 
-        let afterEnable = Connections.shared.savedServers()
-        let linearAdded = afterEnable.first { $0.name == "linear" }?.skillID == "linear"
-        let userNotionKept = afterEnable.first { $0.name == "notion" }?.skillID == nil
-            && afterEnable.first { $0.name == "notion" }?.command == "/bin/echo"
-        guard linearAdded && userNotionKept else {
-            print("skills: MCP enable sync failed linearAdded=\(linearAdded) userNotionKept=\(userNotionKept)")
-            return false
-        }
-
-        shared.setEnabled(["apple-reminders"])
-        let afterDisable = Connections.shared.savedServers()
-        let linearRemoved = !afterDisable.contains { $0.name == "linear" }
-        let userCustomKept = afterDisable.contains { $0.name == "user-custom" && $0.skillID == nil }
-        let userNotionStillKept = afterDisable.contains { $0.name == "notion" && $0.skillID == nil && $0.command == "/bin/echo" }
-        guard linearRemoved && userCustomKept && userNotionStillKept else {
-            print("skills: MCP disable sync failed linearRemoved=\(linearRemoved) userCustomKept=\(userCustomKept) userNotionStillKept=\(userNotionStillKept)")
+        guard Connections.shared.savedServers().isEmpty else {
+            print("skills: enabling skills wrote MCP connections: \(Connections.shared.savedServers().map(\.name))")
             return false
         }
 

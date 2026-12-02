@@ -269,23 +269,6 @@ final class Connections: ObservableObject {
         return saved
     }
 
-    func ensureSkillServer(_ server: Server) throws {
-        guard let owner = server.skillID, !owner.isEmpty,
-              !server.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !server.command.isEmpty, !Self.isFriday(server) else {
-            throw FridayError("Invalid skill MCP server")
-        }
-        if discovered[server.name] != nil { return }
-        if let existing = savedServers().first(where: { $0.name == server.name }), existing.skillID == nil { return }
-        try edit(server.name, server)
-    }
-
-    func removeSkillServer(named name: String, skillID: String) throws {
-        guard let existing = savedServers().first(where: { $0.name == name }),
-              existing.skillID == skillID else { return }
-        try edit(name, nil)
-    }
-
     nonisolated func declarations() -> [JSON] { snapshot.get() }
 
     func run(_ name: String, _ arguments: JSON) async -> JSON? {
@@ -315,7 +298,7 @@ final class Connections: ObservableObject {
         }
         guard FileManager.default.fileExists(atPath: Self.file.path) else { return }
         let data = try Data(contentsOf: Self.file)
-        for server in try JSONDecoder().decode([Server].self, from: data) where !Self.isFriday(server) {
+        for server in try JSONDecoder().decode([Server].self, from: data) where !Self.isFriday(server) && server.skillID == nil {
             local[server.name] = server
         }
     }

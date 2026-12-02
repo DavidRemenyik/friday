@@ -21,7 +21,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Cloud context | `CloudContext.swift` | off by default (`cloudContext`); seals records with `vault.key`, pushes changes per `cloud-sync.json` to `Config.contextURL` through `Account.contextRequest`, releases the key only after verifying the attestation JWT (digests from `scripts/context-digests.txt`); contract in `.omo/plans/cloud-context.md`. `chat:<uuid>` records are written by the user's devices through the service, never by this sync, so it never seeds them into its state and never deletes them |
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
-| Skills | `Skills.swift` | `skills.json`, built-in snippets + skill-owned MCP connections |
+| Skills | `Skills.swift` | `skills.json`, built-in snippets only (hosted MCP skills unavailable) |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
 | Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** (`Animation` / `Hologram` submenu) and **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |
