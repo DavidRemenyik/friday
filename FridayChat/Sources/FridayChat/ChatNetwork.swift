@@ -221,6 +221,24 @@ public struct ContextClient: Sendable {
             if let branch, !branch.isEmpty { source["branch"] = branch }
             payload["repo"] = source
         }
+        return try await cloudPost(payload)
+    }
+
+    public func cloudReply(sessionId: String, text: String?, requestId: String?, answersJson: String?) async throws -> [String: Any] {
+        var payload: [String: Any]
+        if let requestId, !requestId.isEmpty {
+            payload = ["action": "answer", "sessionId": sessionId, "requestId": requestId]
+            if let answersJson, !answersJson.isEmpty, let data = answersJson.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data) {
+                payload["answers"] = parsed
+            }
+        } else {
+            payload = ["action": "send", "sessionId": sessionId, "message": text ?? ""]
+        }
+        return try await cloudPost(payload)
+    }
+
+    private func cloudPost(_ payload: [String: Any]) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let request = try await account.request(account.gatewayURL, "cloud", method: "POST", body: body)
         let (data, response) = try await session.data(for: request)
@@ -343,6 +361,20 @@ public final class ContextTools: ChatTools {
                     "required": ["goal"],
                 ],
             ])
+            cached.append([
+                "name": "cloud_task_reply",
+                "description": "Send a follow-up instruction or an answer to a running cloud hand-off session. Use the session id from hand_off_task_cloud.",
+                "parameters": [
+                    "type": "OBJECT",
+                    "properties": [
+                        "session_id": ["type": "STRING", "description": "The cloud session id"],
+                        "text": ["type": "STRING", "description": "A follow-up instruction, or the free-text answer to a question"],
+                        "request_id": ["type": "STRING", "description": "The pending request id, when answering a question"],
+                        "answers_json": ["type": "STRING", "description": "Optional JSON object mapping question id to the answer"],
+                    ],
+                    "required": ["session_id"],
+                ],
+            ])
         }
         return cached
     }
@@ -359,6 +391,7 @@ public final class ContextTools: ChatTools {
         case "friday_mac_task": "Sending to your Mac"
         case "friday_agent_reply": "Replying to agent on your Mac"
         case "hand_off_task_cloud": "Running it in the cloud"
+        case "cloud_task_reply": "Steering the cloud task"
         default: "Working"
         }
     }
@@ -387,6 +420,16 @@ public final class ContextTools: ChatTools {
                 let question = (turn["pendingRequests"] as? [[String: Any]])?.first?["summary"] as? String
                 let text = (turn["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? question ?? "Running in the cloud."
                 return ["status": "ok", "message": text, "session_id": reply["sessionId"] ?? ""]
+            }
+            if name == "cloud_task_reply" {
+                let sessionID = (arguments["session_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !sessionID.isEmpty else { return ["status": "error", "message": "Missing session_id"] }
+                let reply = try await context.cloudReply(sessionId: sessionID, text: arguments["text"] as? String, requestId: arguments["request_id"] as? String, answersJson: arguments["answers_json"] as? String)
+                if let error = reply["error"] as? String { return ["status": "error", "message": error] }
+                let turn = reply["turn"] as? [String: Any] ?? [:]
+                let question = (turn["pendingRequests"] as? [[String: Any]])?.first?["summary"] as? String
+                let text = (turn["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? question ?? "Working in the cloud."
+                return ["status": "ok", "message": text, "session_id": sessionID]
             }
             return try await context.tool(name, arguments.mapValues { "\($0)" })
         } catch {
