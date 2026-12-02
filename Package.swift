@@ -14,7 +14,7 @@ let package = Package(
             dependencies: [.product(name: "FridayChat", package: "FridayChat")],
             path: "Sources/FridayUI",
             exclude: ["AGENTS.md"],
-            resources: [.copy("InkEngine")]
+            resources: [.copy("InkEngine"), .copy("VoicePreviews")]
         ),
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(

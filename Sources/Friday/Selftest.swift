@@ -32,6 +32,7 @@ final class Selftest {
         case "provider": passed = await Provider.selftest()
         case "skills": passed = await Skills.selftest()
         case "friday-onboarding": passed = test.fridayOnboarding()
+        case "voice-preview": passed = Onboarding.previewSelftest()
         case "permissions": passed = await Permissions.selftest()
         case "today": passed = await Today.selftest()
         case "guide": passed = Guide.selftest()
@@ -235,12 +236,6 @@ final class Selftest {
 
         guard tap1Down && tap1Up && tap2Down && tap2Up && slowRejected && chordRejected && keyRejected else {
             print("friday-onboarding: double-tap Control detection failed")
-            return false
-        }
-
-        let wav = Onboarding.wrapPCMAsWAV(Data(repeating: 0, count: 480))
-        guard wav.count == 524, String(decoding: wav.prefix(4), as: UTF8.self) == "RIFF" else {
-            print("friday-onboarding: WAV header check failed")
             return false
         }
 

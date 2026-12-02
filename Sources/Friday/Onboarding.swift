@@ -18,9 +18,6 @@ final class Onboarding {
     private var permissionWatch: AnyCancellable?
     private var seeding: Task<Void, Never>?
     private var previewPlayer: AVAudioPlayer?
-    private var previewSession: LiveSession?
-    private var previewTimeout: Task<Void, Never>?
-    private var previewPCM = Data()
 
     init(file: URL, presents: Bool = true) {
         self.file = file
@@ -157,96 +154,30 @@ final class Onboarding {
         Permissions.shared.keepPolling = false
     }
 
-    static func voicePreviewCacheURL(for voiceID: String, home: URL = Config.home) -> URL {
-        home.appendingPathComponent("voice-previews/\(voiceID.lowercased()).wav")
-    }
-
-    static func wrapPCMAsWAV(_ pcm: Data, sampleRate: UInt32 = 24000, channels: UInt16 = 1, bitsPerSample: UInt16 = 16) -> Data {
-        var wav = Data(capacity: 44 + pcm.count)
-        let byteRate = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
-        let blockAlign = channels * (bitsPerSample / 8)
-        let dataSize = UInt32(pcm.count)
-        let chunkSize = 36 + dataSize
-        wav.append(contentsOf: "RIFF".utf8)
-        withUnsafeBytes(of: chunkSize.littleEndian) { wav.append(contentsOf: $0) }
-        wav.append(contentsOf: "WAVEfmt ".utf8)
-        withUnsafeBytes(of: UInt32(16).littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: UInt16(1).littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: channels.littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: sampleRate.littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: byteRate.littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: blockAlign.littleEndian) { wav.append(contentsOf: $0) }
-        withUnsafeBytes(of: bitsPerSample.littleEndian) { wav.append(contentsOf: $0) }
-        wav.append(contentsOf: "data".utf8)
-        withUnsafeBytes(of: dataSize.littleEndian) { wav.append(contentsOf: $0) }
-        wav.append(pcm)
-        return wav
-    }
-
     func previewVoice(_ voice: FridayVoiceOption) {
         guard !FridayOnboardingCoordinator.shared.state.cleanCaptureMode else { return }
         stopVoicePreview()
-        let cacheURL = Self.voicePreviewCacheURL(for: voice.id)
-        if let size = (try? FileManager.default.attributesOfItem(atPath: cacheURL.path)[.size] as? NSNumber)?.intValue,
-           size > 1000 {
-            playPreviewFile(cacheURL)
+        guard let url = voice.previewURL else {
+            Log.write("voice preview: no sample for \(voice.id)")
             return
         }
-        guard Provider.shared.canTalk, !Provider.shared.usesLocal else {
-            Log.write("voice preview: sign in required to generate sample for \(voice.id)")
-            return
+        playPreviewFile(url)
+    }
+
+    static func previewSelftest() -> Bool {
+        var ok = true
+        for voice in FridayOnboardingCatalog.voices {
+            shared.previewVoice(voice)
+            let seconds = shared.previewPlayer?.duration ?? 0
+            let playing = shared.previewPlayer?.isPlaying == true
+            print("voice preview: \(voice.id) \(String(format: "%.1f", seconds)) s, playing \(playing)")
+            ok = ok && seconds > 1 && playing
         }
-        let session = LiveSession(
-            instruction: "Say this exact short greeting warmly and nothing else: \"Hi, I'm Friday. Nice to meet you.\"",
-            declarations: [],
-            voice: voice.id
-        )
-        previewSession = session
-        previewPCM = Data()
-        let finish: () -> Void = { [weak self] in
-            guard let self, self.previewSession === session else { return }
-            let pcm = self.previewPCM
-            self.stopVoicePreview()
-            guard !pcm.isEmpty else { return }
-            let wav = Self.wrapPCMAsWAV(pcm)
-            do {
-                try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try wav.write(to: cacheURL, options: .atomic)
-                self.playPreviewFile(cacheURL)
-            } catch {
-                Log.write("voice preview: failed to cache \(voice.id): \(error.localizedDescription)")
-            }
-        }
-        session.onEvent = { [weak self] event in
-            guard let self, self.previewSession === session else { return }
-            switch event {
-            case .ready:
-                session.sendText("Say the greeting now.")
-            case .audio(let pcm):
-                self.previewPCM.append(pcm)
-            case .turnComplete:
-                finish()
-            case .closed(let reason):
-                Log.write("voice preview: \(voice.id) closed: \(reason)")
-                if !self.previewPCM.isEmpty { finish() } else { self.stopVoicePreview() }
-            default:
-                break
-            }
-        }
-        previewTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(12))
-            guard let self, !Task.isCancelled, self.previewSession === session else { return }
-            finish()
-        }
-        session.open()
+        shared.stopVoicePreview()
+        return ok
     }
 
     func stopVoicePreview() {
-        previewTimeout?.cancel()
-        previewTimeout = nil
-        previewSession?.close()
-        previewSession = nil
-        previewPCM = Data()
         previewPlayer?.stop()
         previewPlayer = nil
     }

@@ -337,7 +337,10 @@ public struct FridayVoiceOption: Identifiable, Equatable, Sendable {
     public let name: String
     public let trait: String
     public let blurb: String
-    public let previewFile: String
+
+    public var previewURL: URL? {
+        Bundle.module.url(forResource: id.lowercased(), withExtension: "m4a", subdirectory: "VoicePreviews")
+    }
 }
 
 public struct FridayHermesSkill: Identifiable, Equatable, Sendable {
@@ -448,12 +451,12 @@ public enum FridayOnboardingCatalog {
     ]
 
     public static let voices: [FridayVoiceOption] = [
-        FridayVoiceOption(id: "Aoede", name: "Aoede", trait: "Warm default", blurb: "Warm, clear, and easy to listen to.", previewFile: "realtime-voice-preview-aoede.mp3"),
-        FridayVoiceOption(id: "Kore", name: "Kore", trait: "Crisp", blurb: "Clean edges, direct pacing, and steady clarity.", previewFile: "realtime-voice-preview-kore.mp3"),
-        FridayVoiceOption(id: "Leda", name: "Leda", trait: "Light & bright", blurb: "Light and expressive; keeps things moving.", previewFile: "realtime-voice-preview-leda.mp3"),
-        FridayVoiceOption(id: "Puck", name: "Puck", trait: "Lively", blurb: "Upbeat and quick on its feet; great for momentum.", previewFile: "realtime-voice-preview-puck.mp3"),
-        FridayVoiceOption(id: "Charon", name: "Charon", trait: "Calm & even", blurb: "Even-keeled and composed; grounded delivery.", previewFile: "realtime-voice-preview-charon.mp3"),
-        FridayVoiceOption(id: "Fenrir", name: "Fenrir", trait: "Deep & steady", blurb: "Measured and resonant; clear and unhurried.", previewFile: "realtime-voice-preview-fenrir.mp3"),
+        FridayVoiceOption(id: "Aoede", name: "Aoede", trait: "Warm default", blurb: "Warm, clear, and easy to listen to."),
+        FridayVoiceOption(id: "Kore", name: "Kore", trait: "Crisp", blurb: "Clean edges, direct pacing, and steady clarity."),
+        FridayVoiceOption(id: "Leda", name: "Leda", trait: "Light & bright", blurb: "Light and expressive; keeps things moving."),
+        FridayVoiceOption(id: "Puck", name: "Puck", trait: "Lively", blurb: "Upbeat and quick on its feet; great for momentum."),
+        FridayVoiceOption(id: "Charon", name: "Charon", trait: "Calm & even", blurb: "Even-keeled and composed; grounded delivery."),
+        FridayVoiceOption(id: "Fenrir", name: "Fenrir", trait: "Deep & steady", blurb: "Measured and resonant; clear and unhurried."),
     ]
 
     public static let skills: [FridayHermesSkill] = [
