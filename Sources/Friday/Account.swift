@@ -182,9 +182,9 @@ final class Account: ObservableObject {
 
     static let usageSpent = "You've used today's Friday Cloud usage. It resets at midnight UTC."
 
-    func liveRequest() async throws -> URLRequest {
+    func liveRequest(_ path: String = "live") async throws -> URLRequest {
         guard let gateway = Config.gatewayURL,
-              var address = URLComponents(url: gateway.appendingPathComponent("v1/live"), resolvingAgainstBaseURL: false)
+              var address = URLComponents(url: gateway.appendingPathComponent("v1/\(path)"), resolvingAgainstBaseURL: false)
         else { throw FridayError("Friday gateway is not configured") }
         address.scheme = address.scheme == "http" ? "ws" : "wss"
         guard let url = address.url else { throw FridayError("Invalid Friday gateway address") }

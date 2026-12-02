@@ -284,6 +284,9 @@ enum Config {
     }
 
     static let liveModel = "gemini-3.8-live"
+    static let earsModel = "gemini-3.5-transcribe-live"
+    static let speechModel = "gemini-3.8-flash-lite-tts"
+    static var brainModel: String { UserDefaults.standard.string(forKey: "brainModel") ?? "gemini-4-hydrogen" }
     static let workerModel = "gemini-4-hydrogen"
     static let drawModel = "gemini-3.8-flash"
     static let memoryModel = "gemini-3.5-flash-lite"

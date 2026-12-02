@@ -142,7 +142,7 @@ final class Agent {
     private func woke() {
         guard session == nil else { return }
         let preroll = recentAudio
-        start()
+        start(woken: true)
         pendingAudio = preroll
     }
 
@@ -275,7 +275,7 @@ final class Agent {
         pendingAudio = Data()
     }
 
-    func start() {
+    func start(woken: Bool = false) {
         guard session == nil else { return }
         guard Provider.shared.canTalk else {
             fail(Provider.shared.usesCloud
@@ -318,9 +318,14 @@ final class Agent {
         }
         let instruction = Persona.instruction() + field + recalled
         let declarations = Tools.declarations(live: true)
-        let session: any VoiceSession = Provider.shared.usesLocal
-            ? LocalSession(instruction: instruction, declarations: declarations)
-            : LiveSession(instruction: instruction, declarations: declarations)
+        let session: any VoiceSession
+        if Provider.shared.usesLocal {
+            session = LocalSession(instruction: instruction, declarations: declarations)
+        } else if woken {
+            session = LiveSession(instruction: instruction, declarations: declarations)
+        } else {
+            session = CascadeSession(instruction: instruction, declarations: declarations, sees: !headless)
+        }
         session.holdsTurns = { [weak self] in
             guard let self else { return false }
             return self.pushToTalk || (self.keyHeld && !self.activeAtPress)
@@ -588,7 +593,7 @@ final class Agent {
         timedInputAt = input
         let total = Int(Date().timeIntervalSince(input) * 1000)
         Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(Int(toolTime * 1000)) ms of that in tools)")
-        if !Provider.shared.usesLocal {
+        if session is LiveSession {
             LatencyTracker.shared.record(.init(mode: "cloud", model: Provider.shared.liveModelName, totalMs: total, phases: [.init(kind: .cloud, startMs: 0, durationMs: total)]))
         }
         toolTime = 0
