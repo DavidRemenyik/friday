@@ -115,6 +115,26 @@ struct Desk: Sendable {
         await cli(["thread"] + arguments, timeout: timeout)
     }
 
+    func projects() async -> [DropProject] {
+        let result = await cli(["project", "list", "--json"], timeout: 30)
+        guard result.succeeded, let rows = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] else {
+            Log.write("desk: project list failed: \((result.stderr.isEmpty ? result.stdout : result.stderr).prefix(300))")
+            return []
+        }
+        return rows.compactMap { row in
+            guard let title = row["title"] as? String, let path = row["workspaceRoot"] as? String else { return nil }
+            let icon = row["projectIcon"] as? JSON
+            let kind = icon?["kind"] as? String
+            return DropProject(
+                title: title,
+                path: path,
+                iconPath: row["faviconPath"] as? String,
+                emoji: kind == "emoji" ? icon?["emoji"] as? String : nil,
+                letters: kind == "monogram" ? icon?["text"] as? String : nil
+            )
+        }
+    }
+
     private static func serverDown(_ result: ProcessResult) -> Bool {
         !result.succeeded && (result.stderr + result.stdout).contains("No running")
     }
@@ -234,6 +254,7 @@ final class Subagents {
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
+    var projectsRoot = NSHomeDirectory() + "/projects"
 
     init(file: URL) {
         self.file = file
@@ -269,19 +290,44 @@ final class Subagents {
         heads[id]?.slot
     }
 
-    func direct(_ text: String, casual: Bool, fromPhone: Bool = false) {
+    func direct(_ text: String, casual: Bool, folder: String?, fromPhone: Bool = false) {
         work.append(Task { [weak self] in
             guard let self else { return }
             if fromPhone, !Config.relayAutomatic {
                 guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agent Chat.") else { return }
             }
-            let last = jobs.last?.folder ?? ""
-            let folder = FileManager.default.fileExists(atPath: last) ? last : NSHomeDirectory()
-            let result = await handOff(goal: text, folder: folder, agent: casual ? "casual" : "", ask: false)
+            let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "", ask: false)
             guard let error = result["error"] as? String else { return }
             Log.write("subagents: direct message not started: \(error)")
             AppState.shared.nudge = error
         })
+    }
+
+    func projects() async -> [DropProject] {
+        guard desk != nil || Desk.available else { return [] }
+        return await (desk ?? .configured).projects()
+    }
+
+    func createProject(named name: String) async -> Result<String, FridayError> {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), !name.hasPrefix(".") else {
+            return .failure(FridayError("\(name) is not a folder name."))
+        }
+        let folder = (projectsRoot as NSString).appendingPathComponent(name)
+        guard !FileManager.default.fileExists(atPath: folder) else {
+            return .failure(FridayError("\((folder as NSString).abbreviatingWithTildeInPath) already exists."))
+        }
+        do {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        } catch {
+            return .failure(FridayError("Could not create \(folder): \(error.localizedDescription)"))
+        }
+        let git = await Updater.runProcess("/usr/bin/git", ["init", "-q"], cwd: folder)
+        guard git.succeeded else { return .failure(FridayError("git init failed in \(folder): \(git.stderr)")) }
+        let added = await (desk ?? .configured).cli(["project", "add", folder])
+        guard added.succeeded else { return .failure(FridayError("Friday Agent Chat did not add \(folder): \(added.stderr)")) }
+        Log.write("subagents: created project \(folder)")
+        return .success(folder)
     }
 
     func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, ask: Bool = true) async -> JSON {
@@ -1101,7 +1147,9 @@ final class Subagents {
     static func selftest() async -> Bool {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-subagents-\(getpid())")
         let project = folder.appendingPathComponent("project")
+        let picked = folder.appendingPathComponent("picked")
         try? FileManager.default.createDirectory(at: project.appendingPathComponent("docs"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let stub = folder.appendingPathComponent("desk.sh")
         let calls = folder.appendingPathComponent("calls.log")
@@ -1110,6 +1158,7 @@ final class Subagents {
         #!/bin/zsh
         dir=${0:h}
         if [[ $1 == launch ]]; then print launch >> $dir/calls.log; rm -f $dir/down; exit 0; fi
+        if [[ $1 == project && $2 == list ]]; then print -r -- '[{"id":"p1","title":"Picked","workspaceRoot":"\(picked.path)","faviconPath":null,"projectIcon":{"kind":"emoji","emoji":"✨"}}]'; exit 0; fi
         if [[ $1 == project ]]; then print -r -- "$@" >> $dir/calls.log; touch $dir/added; exit 0; fi
         if [[ -e $dir/down ]]; then print -u2 "No running T3 Code server uses /tmp/home. Start T3 Code, then retry."; exit 1; fi
         print -r -- "$@" >> $dir/calls.log
@@ -1259,18 +1308,38 @@ final class Subagents {
         Config.relayAutomatic = false
         allowed = false
         try? "".write(to: calls, atomically: true, encoding: .utf8)
-        subagents.direct("From the phone", casual: true, fromPhone: true)
+        let listed = await subagents.projects()
+        guard listed == [DropProject(title: "Picked", path: picked.path, emoji: "✨")] else {
+            print("subagents: project list not read: \(listed)")
+            return false
+        }
+        let dropState = AppState()
+        let savedProject = dropState.dropProjectPath
+        defer { dropState.dropProjectPath = savedProject }
+        var dropSent: [String] = []
+        dropState.sendChat = { dropSent.append($0) }
+        dropState.dropProjectPath = nil
+        dropState.dropChatKind = .casual
+        dropState.sendFromDrop("Needs a project")
+        let heldForProject = dropSent.isEmpty && dropState.projectPickerOpen
+        dropState.pickProject(picked.path)
+        guard heldForProject, dropSent == ["Needs a project"], !dropState.projectPickerOpen, dropState.dropProjectPath == picked.path else {
+            print("subagents: a Casual message without a project was not held until one was picked: \(dropSent)")
+            return false
+        }
+        subagents.direct("From the phone", casual: true, folder: picked.path, fromPhone: true)
         await subagents.idle()
         let declinedPhone = log()
-        subagents.direct("Typed with Casual picked", casual: true)
+        subagents.direct("Typed with Casual picked", casual: true, folder: picked.path)
         await subagents.idle()
         let casualCall = log()
-        subagents.direct("Typed with Complex picked", casual: false)
+        subagents.direct("Typed with Complex picked", casual: false, folder: project.path)
         await subagents.idle()
         allowed = true
         let complexCall = String(log().dropFirst(casualCall.count))
         guard declinedPhone.isEmpty, subagents.jobs.count == 4,
-              casualCall.contains("thread start \(project.path)"), casualCall.contains("Typed with Casual picked"), casualCall.contains("--provider casual --model default"),
+              casualCall.contains("thread start \(picked.path) "), casualCall.contains("Typed with Casual picked"), casualCall.contains("--provider casual --model default"),
+              complexCall.contains("thread start \(project.path) "),
               complexCall.contains("Typed with Complex picked"), !complexCall.contains("--provider") else {
             print("subagents: a direct message went wrong: \(declinedPhone) | \(casualCall) | \(complexCall)")
             return false

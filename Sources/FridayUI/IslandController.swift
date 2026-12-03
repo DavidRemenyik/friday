@@ -366,7 +366,7 @@ struct IslandSurfaceLayout: Equatable {
 
         switch model.canvasMode {
         case .compose:
-            let hasBubbles = activeComposePrompt != nil || !state.chat.isEmpty || state.chatReplying || hasNudge
+            let hasBubbles = state.projectPickerOpen || activeComposePrompt != nil || !state.chat.isEmpty || state.chatReplying || hasNudge
             let baseComposerH = isHardwareNotch ? (notchH + composerH) : (isVerticalEdge ? (composerH + 22) : composerH)
             bubbleMaxH = hasBubbles
                 ? MiniChatSizing.maxStackHeight(
@@ -1369,6 +1369,12 @@ public final class IslandController {
             closeAgentHome()
             return
         }
+        if let state, state.projectPickerOpen {
+            state.projectPickerOpen = false
+            state.pendingProjectMessage = nil
+            model.composeDraft = ""
+            return
+        }
         if model.isComposing && !forcedCompose {
             closeCompose(dismissViewedFinished: false)
         }
@@ -1508,6 +1514,7 @@ public final class IslandController {
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
             state.$chat.map { _ in () }.eraseToAnyPublisher(),
             state.$chatReplying.map { _ in () }.eraseToAnyPublisher(),
+            state.$projectPickerOpen.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             state.$chatAction.map { _ in () }.eraseToAnyPublisher(),
             state.$localMode.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             state.$localLoadingSince.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),

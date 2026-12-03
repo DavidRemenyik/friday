@@ -361,7 +361,7 @@ final class CloudContext: ObservableObject {
             }
             guard let text = entry["text"] as? String else { continue }
             if tool == "friday_task" {
-                Subagents.shared.direct(text, casual: true, fromPhone: true)
+                Subagents.shared.direct(text, casual: true, folder: AppState.shared.dropProjectPath, fromPhone: true)
                 continue
             }
             guard tool == "friday_remember" else { continue }

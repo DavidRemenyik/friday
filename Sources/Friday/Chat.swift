@@ -83,7 +83,10 @@ final class Chat {
     }
 
     private func instructionWithRecall() -> String {
-        let base = Persona.instruction(chat: true)
+        var base = Persona.instruction(chat: true)
+        if let project = AppState.shared.dropProject {
+            base += "\n\nProject picked in the chat: \(project.title) at \(project.path). Use it as the folder for hand_off_task unless the user names another project."
+        }
         let chatID = engine.chat.id
         guard let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty else { return base }
         var seen = recalledByChat[chatID] ?? []

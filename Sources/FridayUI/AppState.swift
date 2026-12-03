@@ -34,17 +34,29 @@ public enum DropChatKind: String, CaseIterable, Sendable {
     case casual
     case complex
 
-    public static let storageKey = "friday.drop.chatKind"
-
     public var title: String {
         switch self {
         case .casual: return "Casual"
         case .complex: return "Complex"
         }
     }
+}
 
-    public static var saved: DropChatKind? {
-        UserDefaults.standard.string(forKey: storageKey).flatMap(DropChatKind.init)
+public struct DropProject: Identifiable, Equatable, Sendable {
+    public let title: String
+    public let path: String
+    public let iconPath: String?
+    public let emoji: String?
+    public let letters: String?
+
+    public var id: String { path }
+
+    public init(title: String, path: String, iconPath: String? = nil, emoji: String? = nil, letters: String? = nil) {
+        self.title = title
+        self.path = path
+        self.iconPath = iconPath
+        self.emoji = emoji
+        self.letters = letters
     }
 }
 
@@ -299,11 +311,42 @@ public final class AppState: ObservableObject {
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []
     /// The agent the drop chat sends to; nil means Friday herself answers.
-    @Published public var dropChatKind: DropChatKind? = DropChatKind.saved {
-        didSet {
-            guard oldValue != dropChatKind else { return }
-            UserDefaults.standard.set(dropChatKind?.rawValue, forKey: DropChatKind.storageKey)
+    @Published public var dropChatKind: DropChatKind?
+    @Published public var projects: [DropProject] = []
+    @Published public var dropProjectPath: String? = UserDefaults.standard.string(forKey: AppState.dropProjectKey) {
+        didSet { UserDefaults.standard.set(dropProjectPath, forKey: AppState.dropProjectKey) }
+    }
+    @Published public var projectPickerOpen = false
+    public var pendingProjectMessage: String?
+    private static let dropProjectKey = "friday.drop.project"
+
+    public var dropProject: DropProject? {
+        guard let path = dropProjectPath else { return nil }
+        return projects.first { $0.path == path } ?? DropProject(title: (path as NSString).lastPathComponent, path: path)
+    }
+
+    public func projectMatches(_ query: String) -> [DropProject] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return projects }
+        return projects.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.path.localizedCaseInsensitiveContains(query) }
+    }
+
+    public func sendFromDrop(_ text: String) {
+        if dropChatKind != nil, dropProjectPath == nil {
+            pendingProjectMessage = text
+            projectPickerOpen = true
+            refreshProjects()
+            return
         }
+        sendChat(text)
+    }
+
+    public func pickProject(_ path: String) {
+        dropProjectPath = path
+        projectPickerOpen = false
+        guard let pending = pendingProjectMessage else { return }
+        pendingProjectMessage = nil
+        sendChat(pending)
     }
     @Published public var chatReplying: Bool = false
     /// Reply text is arriving, so the drop hides its working pill.
@@ -322,6 +365,8 @@ public final class AppState: ObservableObject {
 
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }
+    public var refreshProjects: () -> Void = {}
+    public var createProject: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}
     public var openChatWindow: () -> Void = {}
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }

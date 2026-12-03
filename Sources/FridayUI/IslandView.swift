@@ -196,7 +196,7 @@ struct IslandRootView: View {
     private var showsBubbleStack: Bool {
         if model.isAgentHome { return false }
         if model.isComposing || model.bubblesExiting {
-            return activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
+            return state.projectPickerOpen || activeComposePrompt != nil || !bubbleItems.isEmpty || state.chatReplying
         }
         return model.canvasMode == .nudge && hasNudge && !model.isHovered && !model.isOrb
     }
@@ -484,7 +484,7 @@ struct IslandRootView: View {
                 faceInputs: faceInputs,
                 reduceMotion: reduceMotion,
                 onSend: { text in
-                    state.sendChat(text)
+                    state.sendFromDrop(text)
                 },
                 onClose: onCloseCompose,
                 onOpenChatWindow: {
@@ -559,6 +559,23 @@ struct IslandRootView: View {
 
         return VStack(spacing: 0) {
             if layout.stackUp { Spacer(minLength: 0) }
+            if state.projectPickerOpen && model.isComposing {
+                DropProjectPicker(
+                    state: state,
+                    query: model.composeDraft,
+                    columnWidth: layout.bubbleColumnWidth,
+                    maxHeight: min(layout.bubbleMaxHeight, stackHeight),
+                    glassStyle: effectiveGlassStyle,
+                    glassClarity: glassClarity,
+                    onMeasuredHeight: { height in
+                        let measured = ceil(height)
+                        if abs(model.measuredBubbleStackHeight - measured) > 1 {
+                            model.measuredBubbleStackHeight = measured
+                            onLayoutNeeded()
+                        }
+                    }
+                )
+            } else {
             DropBubbleStackView(
                 items: rows,
                 prompt: promptForStack,
@@ -596,6 +613,7 @@ struct IslandRootView: View {
                     }
                 }
             )
+            }
             if !layout.stackUp { Spacer(minLength: 0) }
         }
         .frame(width: layout.bubbleColumnWidth + 36, height: stackHeight)

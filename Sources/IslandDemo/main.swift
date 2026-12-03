@@ -23,6 +23,7 @@ private struct DemoOptions {
     var hover = false
     var hoverAction: DropAction?
     var compose = false
+    var projects = false
     var replying = false
     var draftOverride: String?
     var animateHoverDelay: TimeInterval?
@@ -118,6 +119,9 @@ private struct DemoOptions {
                 }
             case "--compose":
                 opts.compose = true
+            case "--projects":
+                opts.compose = true
+                opts.projects = true
             case "--replying":
                 opts.replying = true
             case "--draft":
@@ -1018,6 +1022,17 @@ MainActor.assumeIsolated {
             }
         } else if options.compose {
             IslandController.shared.setForcedCompose(true, draft: options.draftOverride ?? "", focus: false)
+            if options.projects {
+                let root = FileManager.default.currentDirectoryPath
+                state.projects = [
+                    DropProject(title: "FRIDAY", path: root, iconPath: root + "/Assets/AppIcon.png"),
+                    DropProject(title: "friday-desktop", path: NSHomeDirectory() + "/projects/friday-desktop", letters: "FD"),
+                    DropProject(title: "Harry-website", path: NSHomeDirectory() + "/projects/Harry-website", emoji: "\u{1F332}"),
+                    DropProject(title: "musicroom", path: NSHomeDirectory() + "/projects/musicroom"),
+                ]
+                state.dropProjectPath = root
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { state.projectPickerOpen = true }
+            }
         } else if options.agentQuestion || options.agentLongQuestion || options.agentFinished || options.agentShortFinished {
             IslandController.shared.setForcedPromptExpanded(true)
         } else if options.agentNotice {

@@ -422,9 +422,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { [weak state] text in
             if let kind = state?.dropChatKind {
-                Subagents.shared.direct(text, casual: kind == .casual)
+                Subagents.shared.direct(text, casual: kind == .casual, folder: state?.dropProjectPath)
             } else {
                 Chat.shared.send(text, fromIsland: true)
+            }
+        }
+        state.refreshProjects = { [weak state] in
+            Task { @MainActor in state?.projects = await Subagents.shared.projects() }
+        }
+        state.createProject = { [weak state] name in
+            Task { @MainActor in
+                switch await Subagents.shared.createProject(named: name) {
+                case .success(let folder):
+                    state?.projects = await Subagents.shared.projects()
+                    state?.pickProject(folder)
+                case .failure(let error):
+                    state?.nudge = error.message
+                }
             }
         }
         state.newChat = { Chat.shared.newChat() }
