@@ -414,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
+        Plugins.shared.start(deliver: { state.nudge = $0 })
         Updater.shared.start { [weak self] message in
             guard let self, !Onboarding.shared.isNeeded, !self.agent.isActive else { return }
             if state.nudge.isEmpty { state.nudge = message }

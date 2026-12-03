@@ -110,6 +110,9 @@ enum Guide {
             Built-in and MCP skills can also be toggled on the Connections page (saved in skills.json): ready Mac and CLI \
             skills guide text chat through tools Friday already has, and hosted MCP skills register their server connection \
             automatically. \
+            Extensions add new tools, a line of instructions and background notes to Friday. The Extensions page in the \
+            Dashboard lists reviewed community extensions from github.com/kristianvast/friday-extensions; Install shows what \
+            one adds and asks first, and each can be switched off or removed there. Anyone can share their own by pull request. \
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
@@ -137,7 +140,7 @@ enum Guide {
             """,
         "settings": """
             Open the Dashboard from the drop, the menu or ⌘, in chat. Pages: Home (status and permissions), Memory, \
-            Timeline, Reminders, Voice & keys, Appearance, Connections, Privacy & permissions \
+            Timeline, Reminders, Voice & keys, Appearance, Connections, Extensions, Privacy & permissions \
             (memory capture pause, ignore list, Launch at Login), Account, and Help \
             (this manual, what's new, Replay onboarding, Quit). Replay shows the welcome splash again and \
             repeats the lesson window; granted permissions stay hidden. Friday always starts quietly, at login or when opened, without opening the microphone. \

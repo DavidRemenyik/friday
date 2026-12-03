@@ -1,0 +1,315 @@
+import CryptoKit
+import Foundation
+
+@MainActor
+final class Plugins: ObservableObject {
+    nonisolated static let shared = Plugins()
+
+    nonisolated init() {}
+
+    struct Listing: Codable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let author: String
+        let summary: String
+        let version: String
+        let url: String
+        let sha256: String
+        let tools: [String]
+        let instructions: String?
+        let tick: Bool?
+        let source: String?
+    }
+
+    struct Installed: Codable, Equatable {
+        var listing: Listing
+        var enabled: Bool
+    }
+
+    private struct Index: Codable { let extensions: [Listing] }
+
+    typealias Entry = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+
+    struct Loaded: @unchecked Sendable {
+        let id: String
+        let name: String
+        let entry: Entry
+        let tools: [JSON]
+        let instructions: String
+        let tick: Double
+    }
+
+    private final class Snapshot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [Loaded] = []
+        func get() -> [Loaded] { lock.lock(); defer { lock.unlock() }; return values }
+        func set(_ values: [Loaded]) { lock.lock(); defer { lock.unlock() }; self.values = values }
+    }
+
+    @Published private(set) var installed: [Installed] = []
+    @Published private(set) var problems: [String: String] = [:]
+    @Published private(set) var store: [Listing] = []
+    @Published private(set) var storeProblem: String?
+    @Published private(set) var busy: Set<String> = []
+
+    private nonisolated let snapshot = Snapshot()
+    private var deliver: ((String) -> Void)?
+    private var timers: [Timer] = []
+
+    private nonisolated static var folder: URL { Config.home.appendingPathComponent("plugins") }
+    private nonisolated static var file: URL { folder.appendingPathComponent("plugins.json") }
+    static var indexURL: URL {
+        URL(string: UserDefaults.standard.string(forKey: "pluginIndexURL") ?? "")
+            ?? URL(string: "https://raw.githubusercontent.com/kristianvast/friday-extensions/main/index.json")!
+    }
+
+    func start(deliver: @escaping (String) -> Void) {
+        self.deliver = deliver
+        installed = Self.readSaved()
+        reload()
+    }
+
+    nonisolated func declarations() -> [JSON] { snapshot.get().flatMap(\.tools) }
+
+    nonisolated func instructionBlock() -> String {
+        let lines = snapshot.get().filter { !$0.instructions.isEmpty }.map { "- \($0.name): \($0.instructions)" }
+        return lines.isEmpty ? "" : "Extensions:\n" + lines.joined(separator: "\n")
+    }
+
+    nonisolated func run(_ name: String, _ arguments: JSON) async -> JSON? {
+        guard let plugin = snapshot.get().first(where: { $0.tools.contains { $0["name"] as? String == name } }) else { return nil }
+        return await Self.offMain { Self.call(plugin.entry, ["op": "call", "tool": name, "arguments": arguments]) }
+    }
+
+    func refreshStore() async {
+        do {
+            let (data, response) = try await URLSession.shared.data(from: Self.indexURL)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw FridayError("The store answered \(http.statusCode).") }
+            store = try JSONDecoder().decode(Index.self, from: data).extensions
+            storeProblem = nil
+        } catch {
+            storeProblem = "Could not load the store: \(Self.message(error))"
+        }
+    }
+
+    func install(_ listing: Listing) async {
+        busy.insert(listing.id)
+        defer { busy.remove(listing.id) }
+        do {
+            guard let url = URL(string: listing.url) else { throw FridayError("The store listing has no valid download address.") }
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw FridayError("The download answered \(http.statusCode).") }
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            guard digest == listing.sha256.lowercased() else { throw FridayError("The download does not match the store's checksum, so nothing was installed.") }
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try data.write(to: Self.library(listing), options: .atomic)
+            let old = installed.first { $0.listing.id == listing.id }
+            if let old, old.listing.version != listing.version { try? FileManager.default.removeItem(at: Self.library(old.listing)) }
+            installed.removeAll { $0.listing.id == listing.id }
+            installed.append(Installed(listing: listing, enabled: true))
+            save()
+            reload()
+        } catch {
+            problems[listing.id] = Self.message(error)
+        }
+    }
+
+    func setEnabled(_ id: String, _ enabled: Bool) {
+        guard let index = installed.firstIndex(where: { $0.listing.id == id }) else { return }
+        installed[index].enabled = enabled
+        save()
+        reload()
+    }
+
+    func uninstall(_ id: String) {
+        guard let item = installed.first(where: { $0.listing.id == id }) else { return }
+        installed.removeAll { $0.listing.id == id }
+        try? FileManager.default.removeItem(at: Self.library(item.listing))
+        save()
+        reload()
+    }
+
+    private func reload() {
+        var loaded: [Loaded] = []
+        var problems: [String: String] = [:]
+        for item in installed where item.enabled {
+            do { loaded.append(try Self.load(item.listing)) }
+            catch { problems[item.listing.id] = Self.message(error) }
+        }
+        snapshot.set(loaded)
+        self.problems = problems
+        timers.forEach { $0.invalidate() }
+        timers = loaded.filter { $0.tick > 0 }.map { plugin in
+            let timer = Timer(timeInterval: max(60, plugin.tick), repeats: true) { [weak self] _ in
+                Task { await self?.tick(plugin) }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            return timer
+        }
+    }
+
+    private func tick(_ plugin: Loaded) async {
+        let reply = await Self.offMain { Self.call(plugin.entry, ["op": "tick"]) }
+        if let note = reply["note"] as? String, !note.isEmpty { deliver?(note) }
+    }
+
+    private nonisolated static func library(_ listing: Listing) -> URL {
+        folder.appendingPathComponent("\(listing.id)-\(listing.version).dylib")
+    }
+
+    private nonisolated static func load(_ listing: Listing) throws -> Loaded {
+        guard let handle = dlopen(library(listing).path, RTLD_NOW | RTLD_LOCAL) else {
+            throw FridayError("Could not load \(listing.name): \(dlerror().map { String(cString: $0) } ?? "unknown error")")
+        }
+        guard let symbol = dlsym(handle, "friday_plugin") else { throw FridayError("\(listing.name) has no friday_plugin entry.") }
+        let entry = unsafeBitCast(symbol, to: Entry.self)
+        let described = call(entry, ["op": "describe", "friday": 1])
+        if let error = described["error"] as? String { throw FridayError("\(listing.name): \(error)") }
+        let prefix = listing.id.replacingOccurrences(of: "-", with: "_") + "_"
+        var tools: [JSON] = []
+        for tool in described["tools"] as? [JSON] ?? [] {
+            guard let name = tool["name"] as? String, name.hasPrefix(prefix), listing.tools.contains(name) else {
+                throw FridayError("\(listing.name) declares a tool its store listing does not: \(tool["name"] as? String ?? "unnamed").")
+            }
+            var declaration: JSON = ["name": name, "description": tool["description"] as? String ?? name]
+            let schema = Connections.schema(tool["parameters"] as? JSON ?? [:])
+            if (schema["properties"] as? JSON)?.isEmpty == false { declaration["parameters"] = schema.merging(["type": "OBJECT"]) { $1 } }
+            tools.append(declaration)
+        }
+        let instructions = described["instructions"] as? String ?? ""
+        guard instructions.isEmpty || instructions == listing.instructions else {
+            throw FridayError("\(listing.name) adds instructions that differ from its store listing.")
+        }
+        let tick = (described["tick"] as? NSNumber)?.doubleValue ?? 0
+        guard tick == 0 || listing.tick == true else { throw FridayError("\(listing.name) runs in the background, which its store listing does not say.") }
+        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick)
+    }
+
+    private nonisolated static func call(_ entry: Entry, _ request: JSON) -> JSON {
+        let text = String(decoding: encodeJSON(request), as: UTF8.self)
+        guard let reply = text.withCString({ entry($0) }) else { return ["error": "The extension returned nothing."] }
+        defer { free(reply) }
+        return decodeJSON(Data(String(cString: reply).utf8)) ?? ["error": "The extension returned invalid JSON."]
+    }
+
+    private nonisolated static func offMain(_ work: @escaping () -> JSON) async -> JSON {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
+        }
+    }
+
+    private nonisolated static func message(_ error: Error) -> String {
+        (error as? FridayError)?.message ?? error.localizedDescription
+    }
+
+    private nonisolated static func readSaved() -> [Installed] {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return (try? JSONDecoder().decode([Installed].self, from: data)) ?? []
+    }
+
+    private func save() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try encoder.encode(installed).write(to: Self.file, options: .atomic)
+        } catch {
+            Log.write("plugins: could not save plugins.json: \(error.localizedDescription)")
+        }
+    }
+
+    static func storeSelftest() async -> Bool {
+        let plugins = Plugins()
+        plugins.start(deliver: { _ in })
+        await plugins.refreshStore()
+        guard let first = plugins.store.first else { print("plugins-store: \(plugins.storeProblem ?? "empty store")"); return false }
+        await plugins.install(first)
+        let names = plugins.declarations().compactMap { $0["name"] as? String }
+        print("plugins-store: \(first.id) \(first.version) tools=\(names) problem=\(plugins.problems[first.id] ?? "none")")
+        let result = names.isEmpty ? nil : await plugins.run(names[0], [:])
+        print("plugins-store: \(names.first ?? "-") -> \(result.map { String(decoding: encodeJSON($0), as: UTF8.self) } ?? "nil")")
+        plugins.uninstall(first.id)
+        return Set(names) == Set(first.tools) && result?["error"] == nil
+    }
+
+    static func selftest() async -> Bool {
+        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+            print("plugins: set a scratch FRIDAY_HOME")
+            return false
+        }
+        let work = Config.home.appendingPathComponent("plugin-fixture")
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let source = work.appendingPathComponent("Echo.swift")
+        let dylib = work.appendingPathComponent("echo.dylib")
+        let code = """
+            import Foundation
+            @_cdecl("friday_plugin")
+            public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
+                let input = (try? JSONSerialization.jsonObject(with: Data(String(cString: request).utf8))) as? [String: Any] ?? [:]
+                var reply: [String: Any] = [:]
+                switch input["op"] as? String {
+                case "describe":
+                    reply = ["instructions": "Use echo_say to repeat text.", "tick": 60,
+                             "tools": [["name": "echo_say", "description": "Repeat text.", "parameters": ["type": "object", "properties": ["text": ["type": "string"]], "required": ["text"]]]]]
+                case "call":
+                    reply = ["said": ((input["arguments"] as? [String: Any])?["text"] as? String ?? "").uppercased()]
+                case "tick": reply = ["note": "Echo ticked"]
+                default: reply = ["error": "unknown op"]
+                }
+                return strdup(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self))
+            }
+            """
+        do { try code.write(to: source, atomically: true, encoding: .utf8) } catch { print("plugins: \(error)"); return false }
+        let build = Process()
+        build.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        build.arguments = ["swiftc", "-emit-library", "-O", "-module-name", "Echo", "-Xlinker", "-install_name", "-Xlinker", "@rpath/echo-1.0.dylib", source.path, "-o", dylib.path]
+        do { try build.run(); build.waitUntilExit() } catch { print("plugins: swiftc: \(error)"); return false }
+        guard build.terminationStatus == 0, let data = try? Data(contentsOf: dylib) else { print("plugins: fixture build failed"); return false }
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        func listing(_ sha: String, instructions: String = "Use echo_say to repeat text.") -> JSON {
+            ["id": "echo", "name": "Echo", "author": "Friday", "summary": "Repeats text.", "version": "1.0",
+             "url": dylib.absoluteString, "sha256": sha, "tools": ["echo_say"], "instructions": instructions, "tick": true]
+        }
+        let index = work.appendingPathComponent("index.json")
+        func publish(_ entry: JSON) -> Bool { (try? encodeJSON(["extensions": [entry]]).write(to: index)) != nil }
+        UserDefaults.standard.set(index.absoluteString, forKey: "pluginIndexURL")
+        defer { UserDefaults.standard.removeObject(forKey: "pluginIndexURL") }
+
+        let plugins = Plugins()
+        var notes: [String] = []
+        plugins.start(deliver: { notes.append($0) })
+        var passed = true
+        func check(_ ok: Bool, _ label: String) { print("plugins: \(ok ? "ok" : "FAIL") \(label)"); if !ok { passed = false } }
+
+        guard publish(listing(String(repeating: "0", count: 64))) else { return false }
+        await plugins.refreshStore()
+        check(plugins.store.first?.id == "echo", "store lists the index")
+        if let bad = plugins.store.first { await plugins.install(bad) }
+        check(plugins.installed.isEmpty && plugins.problems["echo"]?.contains("checksum") == true, "wrong checksum refused")
+
+        guard publish(listing(digest, instructions: "Something else.")) else { return false }
+        await plugins.refreshStore()
+        if let lying = plugins.store.first { await plugins.install(lying) }
+        check(plugins.declarations().isEmpty && plugins.problems["echo"]?.contains("instructions") == true, "listing mismatch refused")
+        plugins.uninstall("echo")
+
+        guard publish(listing(digest)) else { return false }
+        await plugins.refreshStore()
+        guard let good = plugins.store.first else { print("plugins: FAIL store empty"); return false }
+        await plugins.install(good)
+        check(plugins.declarations().first?["name"] as? String == "echo_say", "tool declared")
+        check((plugins.declarations().first?["parameters"] as? JSON)?["type"] as? String == "OBJECT", "schema converted")
+        let said = await plugins.run("echo_say", ["text": "hi"])
+        check(said?["said"] as? String == "HI", "tool runs")
+        check(plugins.instructionBlock().contains("echo_say"), "instructions added")
+        if let loaded = plugins.snapshot.get().first { await plugins.tick(loaded) }
+        check(notes == ["Echo ticked"], "tick note delivered")
+        check(Plugins.readSaved().first?.enabled == true, "install saved")
+        plugins.setEnabled("echo", false)
+        let off = await plugins.run("echo_say", ["text": "hi"])
+        check(plugins.declarations().isEmpty && off == nil, "disable removes tools")
+        plugins.uninstall("echo")
+        check(Plugins.readSaved().isEmpty && !FileManager.default.fileExists(atPath: library(good).path), "uninstall removes files")
+        return passed
+    }
+}

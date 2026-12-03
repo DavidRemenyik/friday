@@ -951,7 +951,7 @@ enum Persona {
         let procedures = memory.procedures(limit: 8).map { "- \($0.text)" }.joined(separator: "\n")
         let date = DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .short)
         let screens = Screen.displays().map(\.summary).joined(separator: "; ")
-        let skills = Skills.shared.instructionBlock(chat: chat)
+        let skills = [Skills.shared.instructionBlock(chat: chat), Plugins.shared.instructionBlock()].filter { !$0.isEmpty }.joined(separator: "\n\n")
         return """
             You are Friday, the voice of this Mac. The user talks to you instead of using the keyboard and mouse, and you get things done on the computer for them. \(languageInstruction(chat: chat))
 

@@ -234,6 +234,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case timeline
     case reminders
     case connections
+    case store
     case local
     case privacy
     case account
@@ -251,6 +252,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .timeline: return "Timeline"
         case .reminders: return "Reminders"
         case .connections: return "Connections"
+        case .store: return "Extensions"
         case .local: return "Local Models"
         case .privacy: return "Privacy & Permissions"
         case .account: return "Account"
@@ -268,6 +270,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .timeline: return "Daily summaries and recent window activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
         case .connections: return "Connect Google Calendar and external MCP servers to Friday, and expose Friday to other apps."
+        case .store: return "Reviewed community extensions that add tools, instructions and background notes to Friday."
         case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Sign in to Friday Cloud, connect a custom gateway, or bring your own API key."
@@ -285,6 +288,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .timeline: return "clock.arrow.circlepath"
         case .reminders: return "bell.badge"
         case .connections: return "point.3.connected.trianglepath.dotted"
+        case .store: return "puzzlepiece.extension"
         case .local: return "cpu"
         case .privacy: return "hand.raised"
         case .account: return "person.crop.circle"
@@ -461,6 +465,7 @@ private struct DashboardRootView: View {
                 sidebarButton(.voice)
                 sidebarButton(.appearance)
                 sidebarButton(.connections)
+                sidebarButton(.store)
                 sidebarButton(.local)
                 sidebarButton(.privacy)
                 sidebarButton(.account)
@@ -574,6 +579,8 @@ private struct DashboardRootView: View {
             RemindersPage()
         case .connections:
             ConnectionsPage(preview: model.previewConnections)
+        case .store:
+            StorePage()
         case .local:
             LocalPage()
         case .privacy:

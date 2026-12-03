@@ -23,6 +23,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | macOS permissions | `Permissions.swift` | `Permissions.shared[kind]`, `refresh()`, `failed(kind)`, `request(kind)`; `App.swift` `permission(_:_:)` turns changes into island notes and the restart |
 | MCP client (other servers) | `MCPClient.swift` | `connections.json`, `MCPSelftest` |
 | Skills | `Skills.swift` | `skills.json`, built-in snippets only (hosted MCP skills unavailable) |
+| Extensions (plugins) | `Plugins.swift`, `DashboardStorePage.swift` | dylibs under `Config.home/plugins/` (`plugins.json`), loaded with `dlopen`; one C entry `friday_plugin(json) -> strdup'd json` with ops `describe`, `call`, `tick`; tools must be prefixed with the id and match the store listing, as must instructions and tick, or the load is refused; tools join `Tools.declarations` and `dispatch`, instructions join the skills block in `Agent.instruction`, tick notes go to `state.nudge`. Store index: UserDefaults `pluginIndexURL`, default the raw `index.json` of `kristianvast/friday-extensions` (that repo builds, Developer ID signs and notarizes reviewed plugins, so library validation stays on); install checks the listing's SHA-256 |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
 | Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** and **Incognito Mode** toggle wired to `LocalServer`; settings live in the dashboard |

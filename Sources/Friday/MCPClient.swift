@@ -447,7 +447,7 @@ final class Connections: ObservableObject {
         })
     }
 
-    private static func schema(_ input: JSON) -> JSON {
+    nonisolated static func schema(_ input: JSON) -> JSON {
         let declared = (input["type"] as? String)?.uppercased()
         let type: String
         if let declared, ["OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "BOOLEAN"].contains(declared) { type = declared }

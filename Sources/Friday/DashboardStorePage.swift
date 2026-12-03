@@ -1,0 +1,127 @@
+import SwiftUI
+
+struct StorePage: View {
+    @ObservedObject private var plugins = Plugins.shared
+    @State private var confirming: Plugins.Listing?
+
+    var body: some View {
+        DashboardScroll {
+            DashboardSection("Installed") {
+                if plugins.installed.isEmpty {
+                    Text("No extensions yet. Install one from the community list below.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(plugins.installed.enumerated()), id: \.element.listing.id) { idx, item in
+                        if idx > 0 { DashboardDivider() }
+                        installedRow(item)
+                    }
+                }
+            }
+
+            DashboardSection {
+                HStack {
+                    Text("Community")
+                    Spacer()
+                    Button {
+                        Task { await plugins.refreshStore() }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            } content: {
+                if let problem = plugins.storeProblem {
+                    Text(problem)
+                        .font(.callout)
+                        .foregroundStyle(FridayStyle.statusError)
+                } else if plugins.store.isEmpty {
+                    Text("Loading the reviewed extensions…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(plugins.store.enumerated()), id: \.element.id) { idx, listing in
+                    if idx > 0 { DashboardDivider() }
+                    storeRow(listing)
+                }
+                DashboardDivider()
+                Link("Share your own extension on GitHub", destination: URL(string: "https://github.com/kristianvast/friday-extensions")!)
+                    .font(.caption)
+            }
+        }
+        .task { await plugins.refreshStore() }
+        .alert(confirming.map { "Install \($0.name)?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { listing in
+            Button("Install") { Task { await plugins.install(listing) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { listing in
+            Text(adds(listing))
+        }
+    }
+
+    private func adds(_ listing: Plugins.Listing) -> String {
+        var lines = ["By \(listing.author), version \(listing.version). It runs as code inside Friday."]
+        if !listing.tools.isEmpty { lines.append("Tools: \(listing.tools.joined(separator: ", "))") }
+        if let instructions = listing.instructions, !instructions.isEmpty { lines.append("Tells Friday: \(instructions)") }
+        if listing.tick == true { lines.append("Runs in the background and can show notes.") }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private func installedRow(_ item: Plugins.Installed) -> some View {
+        let problem = plugins.problems[item.listing.id]
+        let color = problem != nil ? FridayStyle.statusError : item.enabled ? FridayStyle.statusOK : FridayStyle.statusMuted
+        return HStack(spacing: FridayStyle.Space.md) {
+            StatusDot(color: color)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Text(item.listing.name).font(.body.weight(.medium))
+                    Text(item.listing.version).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(problem ?? item.listing.summary)
+                    .font(.caption)
+                    .foregroundStyle(problem != nil ? FridayStyle.statusError : .secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(get: { item.enabled }, set: { plugins.setEnabled(item.listing.id, $0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            Button {
+                plugins.uninstall(item.listing.id)
+            } label: {
+                Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Remove \(item.listing.name)")
+        }
+        .padding(.vertical, 1)
+    }
+
+    private func storeRow(_ listing: Plugins.Listing) -> some View {
+        let current = plugins.installed.first { $0.listing.id == listing.id }?.listing
+        let problem = current == nil ? plugins.problems[listing.id] : nil
+        return HStack(spacing: FridayStyle.Space.md) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Text(listing.name).font(.body.weight(.medium))
+                    Text("by \(listing.author)").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(problem ?? listing.summary)
+                    .font(.caption)
+                    .foregroundStyle(problem != nil ? FridayStyle.statusError : .secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            if plugins.busy.contains(listing.id) {
+                ProgressView().controlSize(.small)
+            } else {
+                Button(current == nil ? "Install" : current == listing ? "Installed" : "Update") { confirming = listing }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(current == listing)
+            }
+        }
+        .padding(.vertical, 1)
+    }
+}

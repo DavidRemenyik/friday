@@ -31,6 +31,8 @@ final class Selftest {
         case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
         case "skills": passed = await Skills.selftest()
+        case "plugins": passed = await Plugins.selftest()
+        case "plugins-store": passed = await Plugins.storeSelftest()
         case "friday-onboarding": passed = await test.fridayOnboarding()
         case "voice-preview": passed = Onboarding.previewSelftest()
         case "permissions": passed = await Permissions.selftest()
