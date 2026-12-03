@@ -65,6 +65,7 @@ final class GoogleCalendar {
     /// For the Connections page: one row per connected account, then each Workspace with a client but no account.
     struct Row: Equatable { let email: String?; let domain: String?; let connected: Bool }
     func rows() async -> [Row] {
+        Secrets.reload()
         let signedIn = accounts
         var rows = signedIn.map { Row(email: $0, domain: Self.domain($0), connected: true) }
         for domain in clientDomains where !signedIn.contains(where: { Self.domain($0) == domain }) {
