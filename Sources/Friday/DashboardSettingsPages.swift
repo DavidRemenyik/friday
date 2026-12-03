@@ -9,6 +9,7 @@ struct AppearancePage: View {
     @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @AppStorage(FaceSettings.hideDuringVideoKey) private var hideDuringVideo = true
+    @AppStorage(AgentZooLayout.followsScreenKey) private var agentsFollowScreen = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var eyeColor: EyeColor {
@@ -97,6 +98,20 @@ struct AppearancePage: View {
                     }
                     Spacer()
                     Toggle("", isOn: $hideDuringVideo).labelsHidden().toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sub-agents follow your screen")
+                            .font(.body)
+                        Text("The zoo and sub-agent heads move to the screen your pointer is on. Off: they stay on the screen you last dragged the zoo to.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $agentsFollowScreen).labelsHidden().toggleStyle(.switch)
                 }
             }
 

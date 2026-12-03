@@ -391,22 +391,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Connections.shared.start()
         AgentBridge.shared.mirror = { Subagents.shared.mirror($0) }
         AgentBridge.shared.start(state: agent.state)
-        var seenSessions: [String: String] = [:]
         AgentBridge.shared.$sessions
             .receive(on: RunLoop.main)
-            .sink { sessions in
-                var next: [String: String] = [:]
-                for session in sessions {
-                    let prev = seenSessions[session.sessionID]
-                    if prev != "working" && session.state == "working" {
-                        let name = session.title.isEmpty ? session.agent : session.title
-                        AgentEyesController.shared.sendOff(id: session.sessionID, name: name, trackRunning: false)
-                    }
-                    next[session.sessionID] = session.state
-                }
-                seenSessions = next
-                Subagents.shared.syncWorkingSessions(sessions)
-            }
+            .sink { Subagents.shared.syncWorkingSessions($0) }
             .store(in: &chatWatch)
         Subagents.shared.start()
         Capture.shared.start()

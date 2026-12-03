@@ -16,6 +16,11 @@ public enum AgentZooLayout {
     public static let cardWidth: CGFloat = 340
     public static let cardMaxHeight: CGFloat = 310
     public static let cardGap: CGFloat = 10
+    public static let followsScreenKey = "friday.agents.followScreen"
+
+    public static var followsScreen: Bool {
+        UserDefaults.standard.object(forKey: followsScreenKey) as? Bool ?? true
+    }
 
     public static func normalizedEdge(_ edge: DropEdge) -> DropEdge {
         edge == .notch ? .top : edge
@@ -152,12 +157,12 @@ private final class AgentZooModel: ObservableObject {
     @Published var isHovered = false
     @Published var hoveredAgentID: String?
     @Published var selectedAgentID: String?
-    @Published var isDragging = false
+    @Published var isLifted = false
     @Published var steerDraft = ""
     @Published var cardMeasuredHeight: CGFloat = 190
 
     var isExpanded: Bool {
-        !isDragging && (isHovered || selectedAgentID != nil)
+        !isLifted && (isHovered || selectedAgentID != nil)
     }
 
     var selectedJob: RunningAgentJob? {
@@ -253,8 +258,37 @@ public final class AgentZooController {
     private var forcedHover = false
     private var installed = false
     private var dragOffset: CGSize = .zero
+    private var globalMoveMonitor: Any?
+    private var localMoveMonitor: Any?
+    private var defaultsObserver: NSObjectProtocol?
+    private var follows = AgentZooLayout.followsScreen
+    private var travelTimer: Timer?
+    private var knownIDs: Set<String> = []
+    private var arriving: Set<String> = []
+    private var pendingOrigins: [String: CGPoint] = [:]
+    private var flights: [String: AgentFlightWindow] = [:]
+    public var arrivalObserver: ((String) -> Void)?
 
     public init() {}
+
+    public var homeScreenID: String {
+        AgentZooLayout.followsScreen
+            ? ScreenMetrics.screenContaining(point: NSEvent.mouseLocation).screenID
+            : ScreenMetrics.resolve(screenID: placement.screenID).screenID
+    }
+
+    public func arrive(ids: [String], from origin: CGPoint) {
+        for id in ids where !id.isEmpty { pendingOrigins[id] = origin }
+    }
+
+    public func followPointer(to point: CGPoint) {
+        guard AgentZooLayout.followsScreen, let model, let zooPanel, zooPanel.isVisible, travelTimer == nil,
+              !model.isLifted, !model.isHovered, model.selectedAgentID == nil,
+              !ScreenMetrics.resolve(screenID: model.placement.screenID).screenFrame.contains(point),
+              NSScreen.screens.contains(where: { $0.frame.contains(point) }) else { return }
+        let target = ScreenMetrics.screenContaining(point: point)
+        travel(to: DropPlacement(edge: model.placement.edge, fraction: model.placement.fraction, screenID: target.screenID))
+    }
 
     public var placement: DropPlacement {
         model?.placement ?? Self.loadPlacement()
@@ -396,7 +430,100 @@ public final class AgentZooController {
             return event
         }
 
+        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.followPointer(to: NSEvent.mouseLocation)
+            }
+        }
+        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            self?.followPointer(to: NSEvent.mouseLocation)
+            return event
+        }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleFollowSettingChange()
+            }
+        }
+
         reconcile(animated: false)
+    }
+
+    private func handleFollowSettingChange() {
+        let now = AgentZooLayout.followsScreen
+        guard now != follows else { return }
+        follows = now
+        if now {
+            followPointer(to: NSEvent.mouseLocation)
+        } else {
+            returnToSavedScreen()
+        }
+    }
+
+    private func returnToSavedScreen() {
+        guard !AgentZooLayout.followsScreen, travelTimer == nil, zooPanel?.isVisible == true, let model else { return }
+        let saved = Self.loadPlacement()
+        guard ScreenMetrics.resolve(screenID: saved.screenID).screenID != ScreenMetrics.resolve(screenID: model.placement.screenID).screenID else { return }
+        selectAgent(nil)
+        travel(to: saved)
+    }
+
+    private func edgeRoute(from start: CGPoint, to end: CGPoint, edge: DropEdge) -> [CGPoint] {
+        IslandController.edgePath(
+            from: start, to: end, edge: edge,
+            frames: NSScreen.screens.map { ScreenMetrics.from(screen: $0).screenFrame },
+            fromFrame: ScreenMetrics.screenContaining(point: start).screenFrame,
+            toFrame: ScreenMetrics.screenContaining(point: end).screenFrame,
+            inset: 22
+        )
+    }
+
+    private func restFrame(count: Int, placement: DropPlacement) -> CGRect {
+        let size = AgentZooLayout.pillSize(count: count, edge: placement.edge, expanded: false, dragging: false)
+        return AgentZooLayout.panelFrame(size: size, placement: placement, screen: ScreenMetrics.resolve(screenID: placement.screenID))
+    }
+
+    private func travel(to placement: DropPlacement) {
+        guard let model, let zooPanel else { return }
+        let start = CGPoint(x: zooPanel.frame.midX, y: zooPanel.frame.midY)
+        model.placement = placement
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            layoutZoo(animated: false)
+            return
+        }
+        let rest = restFrame(count: model.jobs.count, placement: placement)
+        let path = edgeRoute(from: start, to: CGPoint(x: rest.midX, y: rest.midY), edge: placement.edge)
+        tooltipWindow?.hide()
+        model.isLifted = true
+        let size = AgentZooLayout.pillSize(count: model.jobs.count, edge: placement.edge, expanded: false, dragging: true)
+        travelTimer = edgeGlide(along: path, step: { [weak zooPanel] point, _ in
+            zooPanel?.setFrame(CGRect(x: round(point.x - size.width * 0.5), y: round(point.y - size.height * 0.5), width: size.width, height: size.height), display: true)
+        }, done: { [weak self] in
+            guard let self, let model = self.model else { return }
+            self.travelTimer = nil
+            model.isLifted = false
+            self.layoutZoo(animated: true)
+            self.returnToSavedScreen()
+        })
+    }
+
+    private func glideIn(_ job: RunningAgentJob, from origin: CGPoint, toward placement: DropPlacement, count: Int) {
+        let rest = restFrame(count: count, placement: placement)
+        let path = edgeRoute(from: origin, to: CGPoint(x: rest.midX, y: rest.midY), edge: placement.edge)
+        let flight = AgentFlightWindow(look: AgentEyeLook.derive(from: job.agentKey))
+        flights[job.id] = flight
+        arriving.insert(job.id)
+        flight.glide(along: path) { [weak self] in
+            guard let self else { return }
+            self.flights.removeValue(forKey: job.id)
+            self.arriving.remove(job.id)
+            self.reconcile(animated: true)
+            IslandHaptics.play(.notificationArrived)
+            self.arrivalObserver?(job.id)
+        }
     }
 
     public func remove() {
@@ -408,6 +535,18 @@ public final class AgentZooController {
         globalClickMonitor = nil
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
+        if let globalMoveMonitor { NSEvent.removeMonitor(globalMoveMonitor) }
+        globalMoveMonitor = nil
+        if let localMoveMonitor { NSEvent.removeMonitor(localMoveMonitor) }
+        localMoveMonitor = nil
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+        defaultsObserver = nil
+        travelTimer?.invalidate()
+        travelTimer = nil
+        knownIDs = []
+        arriving = []
+        pendingOrigins = [:]
+        flights.removeAll()
         cancellables.removeAll()
         tooltipWindow?.hide()
         tooltipWindow = nil
@@ -469,7 +608,7 @@ public final class AgentZooController {
             count: model.jobs.count,
             edge: model.placement.edge,
             expanded: model.isExpanded,
-            dragging: model.isDragging,
+            dragging: model.isLifted,
             in: size
         )
         let slot = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
@@ -493,7 +632,7 @@ public final class AgentZooController {
     }
 
     private func handleZooHover(_ inside: Bool) {
-        guard let model, !model.isDragging else { return }
+        guard let model, !model.isLifted, travelTimer == nil else { return }
         if inside {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
@@ -518,7 +657,7 @@ public final class AgentZooController {
     }
 
     private func handleAgentHover(_ id: String?) {
-        guard let model, !model.isDragging else { return }
+        guard let model, !model.isLifted else { return }
         model.hoveredAgentID = id
         guard let id, model.isExpanded, model.selectedAgentID == nil,
               let job = model.jobs.first(where: { $0.id == id }),
@@ -547,13 +686,13 @@ public final class AgentZooController {
     }
 
     private func beginDrag(at point: CGPoint) {
-        guard let model, let zooPanel else { return }
+        guard let model, let zooPanel, travelTimer == nil else { return }
         hoverCloseTimer?.invalidate()
         hoverCloseTimer = nil
         tooltipWindow?.hide()
         model.selectedAgentID = nil
         cardPanel?.orderOut(nil)
-        model.isDragging = true
+        model.isLifted = true
         let dragSize = AgentZooLayout.pillSize(count: model.jobs.count, edge: model.placement.edge, expanded: false, dragging: true)
         dragOffset = CGSize(width: dragSize.width * 0.5, height: dragSize.height * 0.5)
         let rect = CGRect(x: round(point.x - dragOffset.width), y: round(point.y - dragOffset.height), width: dragSize.width, height: dragSize.height)
@@ -562,14 +701,14 @@ public final class AgentZooController {
     }
 
     private func updateDrag(to point: CGPoint) {
-        guard let model, model.isDragging, let zooPanel else { return }
+        guard let model, model.isLifted, let zooPanel else { return }
         let size = zooPanel.frame.size
         zooPanel.setFrameOrigin(CGPoint(x: round(point.x - size.width * 0.5), y: round(point.y - size.height * 0.5)))
     }
 
     private func endDrag(at point: CGPoint) {
-        guard let model, model.isDragging else { return }
-        model.isDragging = false
+        guard let model, model.isLifted else { return }
+        model.isLifted = false
         model.isHovered = forcedHover
         let landed = AgentZooLayout.latchPlacement(for: point)
         setPlacement(landed, animated: true, persist: true)
@@ -585,7 +724,21 @@ public final class AgentZooController {
 
     private func reconcile(animated: Bool) {
         guard let state, let model, let zooPanel else { return }
-        let active = state.activeRunningAgents
+        let all = state.activeRunningAgents
+        if !zooPanel.isVisible, arriving.isEmpty, AgentZooLayout.followsScreen {
+            model.placement.screenID = ScreenMetrics.screenContaining(point: NSEvent.mouseLocation).screenID
+        }
+        let fresh = all.filter { !knownIDs.contains($0.id) }
+        knownIDs = Set(all.map(\.id))
+        arriving.formIntersection(knownIDs)
+        let friday = IslandController.shared.currentFrame
+        for job in fresh {
+            let origin = pendingOrigins.removeValue(forKey: job.id) ?? (friday.isEmpty ? nil : CGPoint(x: friday.midX, y: friday.midY))
+            if let origin { pendingOrigins = pendingOrigins.filter { $0.value != origin } }
+            guard animated, let origin, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { continue }
+            glideIn(job, from: origin, toward: model.placement, count: all.count)
+        }
+        let active = all.filter { !arriving.contains($0.id) }
         model.jobs = active
         if active.isEmpty {
             hoverCloseTimer?.invalidate()
@@ -610,7 +763,7 @@ public final class AgentZooController {
     }
 
     private func layoutZoo(animated: Bool) {
-        guard let model, let zooPanel, !model.jobs.isEmpty, !model.isDragging else { return }
+        guard let model, let zooPanel, !model.jobs.isEmpty, !model.isLifted else { return }
         let screen = ScreenMetrics.resolve(screenID: model.placement.screenID)
         let size = AgentZooLayout.pillSize(count: model.jobs.count, edge: model.placement.edge, expanded: model.isExpanded, dragging: false)
         let target = AgentZooLayout.panelFrame(size: size, placement: model.placement, screen: screen)
@@ -696,13 +849,13 @@ private struct AgentZooPillView: View {
                 count: model.jobs.count,
                 edge: edge,
                 expanded: model.isExpanded,
-                dragging: model.isDragging,
+                dragging: model.isLifted,
                 in: geo.size
             )
             let slotSize = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
 
             ZStack {
-                if model.isDragging {
+                if model.isLifted {
                     Capsule(style: .continuous)
                         .fill(IslandTheme.Colors.surface)
                         .overlay(
@@ -763,7 +916,7 @@ private struct AgentZooPillView: View {
                     }
                 }
             }
-            .clipShape(model.isDragging ? AnyShape(Capsule(style: .continuous)) : AnyShape(shape))
+            .clipShape(model.isLifted ? AnyShape(Capsule(style: .continuous)) : AnyShape(shape))
             .animation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring, value: model.isExpanded)
             .animation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring, value: model.jobs.map(\.id))
         }

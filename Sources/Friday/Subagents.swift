@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 import FridayUI
 
 struct Desk: Sendable {
@@ -811,7 +811,7 @@ final class Subagents {
             let island = IslandController()
             island.install(state: head.state)
             let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
-            island.setEdge(edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), persist: false)
+            island.setPlacement(DropPlacement(edge: edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), screenID: AgentZooController.shared.homeScreenID), persist: false)
             head.island = island
         }
         heads[id] = head
@@ -982,6 +982,56 @@ final class Subagents {
               detachedPrompt?.kind == .agentFinished else {
             print("subagents-zoo: detach on finish failed: remaining=\(zooState.activeRunningAgents.map(\.id)) island=\(detachedIsland != nil) prompt=\(String(describing: detachedPrompt?.kind))")
             return false
+        }
+
+        func settled(within seconds: Double, _ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !condition() && Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
+            return condition()
+        }
+
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let j3 = Job(title: "Write tests", agent: "omo", stage: .working, goal: "Tests", folder: "/", lastAsk: "Tests")
+            let origin = CGPoint(x: bottomFrame.minX - 300, y: bottomFrame.midY)
+            var arrivedID = ""
+            zoo.arrivalObserver = { arrivedID = $0 }
+            zoo.arrive(ids: [j3.id], from: origin)
+            subagents.jobs.append(j3)
+            subagents.show(j3)
+            guard await settled(within: 3, { arrivedID == j3.id }), zoo.slotFrames()[j3.id] != nil else {
+                print("subagents-zoo: new agent did not glide into the zoo: arrived=\(arrivedID) slots=\(zoo.slotFrames().keys.sorted())")
+                return false
+            }
+        }
+
+        let savedFollow = UserDefaults.standard.object(forKey: AgentZooLayout.followsScreenKey)
+        defer {
+            if let savedFollow { UserDefaults.standard.set(savedFollow, forKey: AgentZooLayout.followsScreenKey) }
+            else { UserDefaults.standard.removeObject(forKey: AgentZooLayout.followsScreenKey) }
+        }
+        let zooCenter = CGPoint(x: zoo.currentFrame.midX, y: zoo.currentFrame.midY)
+        if let home = NSScreen.screens.first(where: { $0.frame.contains(zooCenter) }),
+           let other = NSScreen.screens.first(where: { $0 != home }) {
+            UserDefaults.standard.set(false, forKey: AgentZooLayout.followsScreenKey)
+            zoo.followPointer(to: CGPoint(x: other.frame.midX, y: other.frame.midY))
+            guard !other.frame.intersects(zoo.currentFrame) else {
+                print("subagents-zoo: the zoo followed the pointer with following off")
+                return false
+            }
+            UserDefaults.standard.set(true, forKey: AgentZooLayout.followsScreenKey)
+            zoo.followPointer(to: CGPoint(x: other.frame.midX, y: other.frame.midY))
+            guard await settled(within: 3, { other.frame.contains(zoo.currentFrame) }), zoo.placement.edge == .bottom else {
+                print("subagents-zoo: the zoo did not move to the pointer's screen: frame=\(zoo.currentFrame) other=\(other.frame)")
+                return false
+            }
+            UserDefaults.standard.set(false, forKey: AgentZooLayout.followsScreenKey)
+            guard await settled(within: 3, { home.frame.contains(zoo.currentFrame) }) else {
+                print("subagents-zoo: turning following off did not bring the zoo back: frame=\(zoo.currentFrame) home=\(home.frame)")
+                return false
+            }
+            print("subagents-zoo: followed to \(other.frame) and returned to \(home.frame)")
+        } else {
+            print("subagents-zoo: one screen only, skipped the follow check")
         }
 
         print("subagents-zoo: rest=\(restFrame.size) hover=\(hoverFrame.size) card=\(cardFrame.size) bottom=\(bottomFrame.size)")

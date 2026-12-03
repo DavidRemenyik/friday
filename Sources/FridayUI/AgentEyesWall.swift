@@ -264,6 +264,36 @@ private struct AgentTooltipView: View {
 }
 
 @MainActor
+func edgeGlide(along path: [CGPoint], step: @escaping (CGPoint, CGPoint) -> Void, done: @escaping () -> Void) -> Timer? {
+    guard path.count > 1 else {
+        done()
+        return nil
+    }
+    let lengths = zip(path, path.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+    let total = max(1, lengths.reduce(0, +))
+    let duration = min(1.2, max(0.6, Double(total) / 2200))
+    let began = ProcessInfo.processInfo.systemUptime
+    return Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { t in
+        MainActor.assumeIsolated {
+            let p = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
+            var left = (1 - cos(.pi * p)) / 2 * total
+            var i = 0
+            while i < lengths.count - 1 && left > lengths[i] {
+                left -= lengths[i]
+                i += 1
+            }
+            let a = path[i], b = path[i + 1]
+            let len = max(1, lengths[i])
+            let u = lengths[i] > 0 ? min(1, left / lengths[i]) : 1
+            step(CGPoint(x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u), CGPoint(x: (b.x - a.x) / len, y: (a.y - b.y) / len))
+            guard p >= 1 else { return }
+            t.invalidate()
+            done()
+        }
+    }
+}
+
+@MainActor
 private final class AgentFlightModel: ObservableObject {
     @Published var travel: CGPoint = .zero
     @Published var scale: CGFloat = 1.0
@@ -355,6 +385,22 @@ final class AgentFlightWindow {
                 }
             }
         }
+    }
+
+    func glide(along path: [CGPoint], completion: @escaping () -> Void) {
+        position(at: path.first ?? .zero)
+        model.scale = 1.0
+        model.opacity = 1.0
+        panel.orderFrontRegardless()
+        timer = edgeGlide(along: path, step: { [weak self] point, heading in
+            self?.model.travel = heading
+            self?.position(at: point)
+        }, done: { [weak self] in
+            self?.timer = nil
+            self?.panel.orderOut(nil)
+            self?.panel.close()
+            completion()
+        })
     }
 
     private func position(at center: CGPoint) {

@@ -1387,7 +1387,7 @@ public final class IslandController {
             if self === Self.shared {
                 AgentEyesController.shared.prepareDeparture(itemID: item.id, backToWork: backToWork)
             } else if backToWork {
-                AgentEyesController.shared.sendOff(id: item.agentKey, trackRunning: false, from: CGPoint(x: restingHead.midX, y: restingHead.midY))
+                AgentZooController.shared.arrive(ids: [item.id, item.agentKey], from: CGPoint(x: restingHead.midX, y: restingHead.midY))
             }
         }
         model.resetPromptDrafts(for: nil)
@@ -1734,7 +1734,7 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let panel, let state, let model, persistPlacement, !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !model.isAgentHome, !hoop.isActive,
+        guard let panel, let state, let model, persistPlacement || (self !== Self.shared && AgentZooLayout.followsScreen), !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !model.isAgentHome, !hoop.isActive,
               !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
@@ -1825,7 +1825,7 @@ public final class IslandController {
         return side.1 < level.1 ? side.0 : level.0
     }
 
-    private static func dockedFrame(size: CGSize, at p: CGPoint, edge: DropEdge, screen: ScreenMetrics) -> CGRect {
+    static func dockedFrame(size: CGSize, at p: CGPoint, edge: DropEdge, screen: ScreenMetrics) -> CGRect {
         let f = screen.screenFrame
         let x = round(min(max(p.x - size.width / 2, f.minX), f.maxX - size.width))
         let y = round(min(max(p.y - size.height / 2, f.minY), f.maxY - size.height))
@@ -1837,7 +1837,7 @@ public final class IslandController {
         }
     }
 
-    private static func edgePath(from start: CGPoint, to end: CGPoint, edge: DropEdge,
+    static func edgePath(from start: CGPoint, to end: CGPoint, edge: DropEdge,
                                  frames: [CGRect], fromFrame: CGRect, toFrame: CGRect, inset r: CGFloat) -> [CGPoint] {
         guard let first = frames.firstIndex(of: fromFrame), let last = frames.firstIndex(of: toFrame) else { return [start, end] }
         var previous = [first: first]
