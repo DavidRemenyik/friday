@@ -430,6 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.refreshProjects = { [weak state] in
             Task { @MainActor in state?.projects = await Subagents.shared.projects() }
         }
+        state.refreshProjects()
         state.createProject = { [weak state] name in
             Task { @MainActor in
                 switch await Subagents.shared.createProject(named: name) {

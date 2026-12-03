@@ -502,6 +502,18 @@ struct DropProjectIcon: View {
 
     private static let images = NSCache<NSString, NSImage>()
 
+    private static let tints: [String: Color] = [
+        "gray": Color(red: 0.612, green: 0.639, blue: 0.686), "red": Color(red: 0.973, green: 0.443, blue: 0.443),
+        "orange": Color(red: 0.984, green: 0.573, blue: 0.235), "amber": Color(red: 0.984, green: 0.749, blue: 0.141),
+        "yellow": Color(red: 0.980, green: 0.800, blue: 0.082), "lime": Color(red: 0.639, green: 0.902, blue: 0.208),
+        "green": Color(red: 0.290, green: 0.871, blue: 0.502), "emerald": Color(red: 0.204, green: 0.827, blue: 0.600),
+        "teal": Color(red: 0.176, green: 0.831, blue: 0.749), "cyan": Color(red: 0.133, green: 0.827, blue: 0.933),
+        "sky": Color(red: 0.220, green: 0.741, blue: 0.973), "blue": Color(red: 0.376, green: 0.647, blue: 0.980),
+        "indigo": Color(red: 0.506, green: 0.549, blue: 0.973), "violet": Color(red: 0.655, green: 0.545, blue: 0.980),
+        "purple": Color(red: 0.753, green: 0.518, blue: 0.988), "fuchsia": Color(red: 0.910, green: 0.475, blue: 0.976),
+        "pink": Color(red: 0.957, green: 0.447, blue: 0.714), "rose": Color(red: 0.984, green: 0.443, blue: 0.522),
+    ]
+
     private static func image(_ path: String) -> NSImage? {
         if let cached = images.object(forKey: path as NSString) { return cached }
         guard let loaded = NSImage(contentsOfFile: path) else { return nil }
@@ -522,11 +534,14 @@ struct DropProjectIcon: View {
                 .font(.system(size: size * 0.82))
                 .frame(width: size, height: size)
         } else if let letters = project?.letters {
+            let tint = Self.tints[project?.color ?? ""] ?? Color.white
             Text(letters)
-                .font(.system(size: size * 0.5, weight: .bold))
-                .foregroundStyle(Color.white)
+                .font(.system(size: size * 0.5, weight: .bold, design: .monospaced))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .foregroundStyle(tint)
                 .frame(width: size, height: size)
-                .background(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous).fill(IslandTheme.Colors.surfaceButton))
+                .background(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(tint.opacity(0.14)))
         } else {
             Image(systemName: "folder")
                 .font(.system(size: size * 0.78, weight: .medium))

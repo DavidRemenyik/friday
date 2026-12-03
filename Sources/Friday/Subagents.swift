@@ -124,13 +124,14 @@ struct Desk: Sendable {
         return rows.compactMap { row in
             guard let title = row["title"] as? String, let path = row["workspaceRoot"] as? String else { return nil }
             let icon = row["projectIcon"] as? JSON
-            let kind = icon?["kind"] as? String
+            let monogram = row["monogram"] as? JSON
             return DropProject(
                 title: title,
                 path: path,
                 iconPath: row["faviconPath"] as? String,
-                emoji: kind == "emoji" ? icon?["emoji"] as? String : nil,
-                letters: kind == "monogram" ? icon?["text"] as? String : nil
+                emoji: icon?["kind"] as? String == "emoji" ? icon?["emoji"] as? String : nil,
+                letters: monogram?["text"] as? String,
+                color: monogram?["color"] as? String
             )
         }
     }
@@ -1167,7 +1168,7 @@ final class Subagents {
         #!/bin/zsh
         dir=${0:h}
         if [[ $1 == launch ]]; then print launch >> $dir/calls.log; rm -f $dir/down; exit 0; fi
-        if [[ $1 == project && $2 == list ]]; then print -r -- '[{"id":"p1","title":"Picked","workspaceRoot":"\(picked.path)","faviconPath":null,"projectIcon":{"kind":"emoji","emoji":"✨"}}]'; exit 0; fi
+        if [[ $1 == project && $2 == list ]]; then print -r -- '[{"id":"p1","title":"Picked","workspaceRoot":"\(picked.path)","faviconPath":null,"projectIcon":null,"monogram":{"text":"PI","color":"teal"}}]'; exit 0; fi
         if [[ $1 == project ]]; then print -r -- "$@" >> $dir/calls.log; touch $dir/added; exit 0; fi
         if [[ -e $dir/down ]]; then print -u2 "No running T3 Code server uses /tmp/home. Start T3 Code, then retry."; exit 1; fi
         print -r -- "$@" >> $dir/calls.log
@@ -1313,7 +1314,7 @@ final class Subagents {
         allowed = false
         try? "".write(to: calls, atomically: true, encoding: .utf8)
         let listed = await subagents.projects()
-        guard listed == [DropProject(title: "Picked", path: picked.path, emoji: "✨")] else {
+        guard listed == [DropProject(title: "Picked", path: picked.path, letters: "PI", color: "teal")] else {
             print("subagents: project list not read: \(listed)")
             return false
         }

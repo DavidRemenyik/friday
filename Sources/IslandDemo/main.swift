@@ -1026,9 +1026,9 @@ MainActor.assumeIsolated {
                 let root = FileManager.default.currentDirectoryPath
                 state.projects = [
                     DropProject(title: "FRIDAY", path: root, iconPath: root + "/Assets/AppIcon.png"),
-                    DropProject(title: "friday-desktop", path: NSHomeDirectory() + "/projects/friday-desktop", letters: "FD"),
+                    DropProject(title: "friday-desktop", path: NSHomeDirectory() + "/projects/friday-desktop", letters: "FD", color: "sky"),
                     DropProject(title: "Harry-website", path: NSHomeDirectory() + "/projects/Harry-website", emoji: "\u{1F332}"),
-                    DropProject(title: "musicroom", path: NSHomeDirectory() + "/projects/musicroom"),
+                    DropProject(title: "musicroom", path: NSHomeDirectory() + "/projects/musicroom", letters: "MM", color: "green"),
                 ]
                 state.dropProjectPath = root
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { state.projectPickerOpen = true }

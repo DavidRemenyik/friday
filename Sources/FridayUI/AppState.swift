@@ -48,15 +48,17 @@ public struct DropProject: Identifiable, Equatable, Sendable {
     public let iconPath: String?
     public let emoji: String?
     public let letters: String?
+    public let color: String?
 
     public var id: String { path }
 
-    public init(title: String, path: String, iconPath: String? = nil, emoji: String? = nil, letters: String? = nil) {
+    public init(title: String, path: String, iconPath: String? = nil, emoji: String? = nil, letters: String? = nil, color: String? = nil) {
         self.title = title
         self.path = path
         self.iconPath = iconPath
         self.emoji = emoji
         self.letters = letters
+        self.color = color
     }
 }
 
