@@ -371,7 +371,7 @@ private struct GlassPreviewSwatch: View {
 
     private var previewHoverBar: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let symbols = ["mic.fill", "bubble.left.fill", "square.grid.2x2.fill", "checklist"]
+        let symbols = ["bubble.left.fill", "square.grid.2x2.fill"]
         return VStack(spacing: 3) {
             HStack(spacing: 5) {
                 ForEach(symbols, id: \.self) { symbol in
@@ -381,11 +381,11 @@ private struct GlassPreviewSwatch: View {
                         .overlay(
                             Image(systemName: symbol)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(symbol == "mic.fill" ? FridayStyle.accent : primaryInk)
+                                .foregroundStyle(symbol == "bubble.left.fill" ? FridayStyle.accent : primaryInk)
                         )
                 }
             }
-            Text("Talk")
+            Text("Chat")
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(secondaryInk)
         }
@@ -1239,7 +1239,7 @@ struct HelpPage: View {
         [
             ("waveform", "Talk", "Hold right ⌥ to talk, tap to end. Or say “\(Config.wakePhrase)”."),
             ("pencil", "Write", "In any text field, tap right ⌥ to draft, fix or rewrite. Tap twice to edit."),
-            ("drop", "The drop", "Drag it to any edge. Hover for Talk, Chat, and Dashboard."),
+            ("drop", "The drop", "Drag it to any edge. Hover for Chat and Dashboard."),
             ("macwindow", "Your Mac", "Ask her to open apps, switch tabs, type or click. She asks before anything risky."),
             ("stop.circle", "Stop", "Hold right ⌥ and press Esc to stop everything."),
             ("questionmark.bubble", "Anything else", "Just ask Friday how something works."),

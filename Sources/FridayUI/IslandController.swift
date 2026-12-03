@@ -307,16 +307,16 @@ struct IslandSurfaceLayout: Equatable {
         } else if model.isHovered {
             ear = 10
             if isHardwareNotch {
-                let wingW: CGFloat = 112
+                let wingW = IslandTheme.Size.hoverWingWidth
                 dropW = screen.notchWidth + wingW * 2 + ear * 2
                 dropH = notchH + (showsExtra ? 22 : 0)
                 outR = 14
             } else if isVerticalEdge {
                 dropW = 36
-                dropH = 158 + ear * 2
+                dropH = 106 + ear * 2
                 outR = 18
             } else {
-                dropW = 158 + ear * 2
+                dropW = 108 + ear * 2
                 dropH = 36 + (showsExtra ? 20 : 0)
                 outR = 18
             }
@@ -416,20 +416,20 @@ struct IslandSurfaceLayout: Equatable {
 
         case .hover:
             if isHardwareNotch {
-                let hoverW = screen.notchWidth + 224 + 20
+                let hoverW = screen.notchWidth + IslandTheme.Size.hoverWingWidth * 2 + 20
                 let hoverH = notchH + (showsExtra ? 22 : 0)
                 panelW = hoverW + 32
                 panelH = hoverH + 38
                 originX = (panelW - dropW) * 0.5
                 originY = 0
             } else if isVerticalEdge {
-                let hoverH: CGFloat = 178
+                let hoverH: CGFloat = 126
                 panelW = 36 + 118
                 panelH = hoverH + 24
                 originX = edge == .right ? (panelW - dropW) : 0
                 originY = hoverGrowsUp ? (panelH - dropH - 12) : 12
             } else {
-                panelW = 178 + 32
+                panelW = 128 + 32
                 panelH = (showsExtra ? 56 : 36) + 38
                 originX = (panelW - dropW) * 0.5
                 originY = edge == .bottom ? panelH - dropH : 0

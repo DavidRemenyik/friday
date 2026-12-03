@@ -1,7 +1,6 @@
 import SwiftUI
 
 enum DropIconKind: Equatable {
-    case talk
     case chat
     case dashboard
     case newChat
@@ -11,7 +10,6 @@ enum DropIconKind: Equatable {
 
     init(action: DropAction) {
         switch action {
-        case .talk: self = .talk
         case .chat: self = .chat
         case .dashboard: self = .dashboard
         }
@@ -29,22 +27,6 @@ struct DropIconShape: Shape {
         }
         var path = Path()
         switch kind {
-        case .talk:
-            let capsule = CGRect(
-                x: rect.minX + 6.1 * sx,
-                y: rect.minY + 2.2 * sy,
-                width: 3.8 * sx,
-                height: 6.8 * sy
-            )
-            path.addRoundedRect(in: capsule, cornerSize: CGSize(width: 1.9 * sx, height: 1.9 * sy))
-            path.move(to: p(4.1, 7.6))
-            path.addCurve(to: p(8, 11.4), control1: p(4.1, 9.8), control2: p(5.8, 11.4))
-            path.addCurve(to: p(11.9, 7.6), control1: p(10.2, 11.4), control2: p(11.9, 9.8))
-            path.move(to: p(8, 11.4))
-            path.addLine(to: p(8, 13.7))
-            path.move(to: p(5.8, 13.7))
-            path.addLine(to: p(10.2, 13.7))
-
         case .chat:
             path.move(to: p(13.4, 7.9))
             path.addCurve(to: p(8, 2.5), control1: p(13.4, 4.9), control2: p(11, 2.5))

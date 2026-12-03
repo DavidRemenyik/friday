@@ -695,7 +695,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func perform(_ action: DropAction) {
         let state = agent.state
         switch action {
-        case .talk: if !Onboarding.shared.isNeeded { agent.toggle() }
         case .chat:
             state.nudge = ""
             IslandController.shared.openCompose()

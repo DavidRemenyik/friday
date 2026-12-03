@@ -27,7 +27,7 @@ public enum AgentPhase: String, CaseIterable, Sendable {
 }
 
 public enum DropAction: String, CaseIterable, Sendable {
-    case talk, chat, dashboard
+    case chat, dashboard
 }
 
 public enum DropChatKind: String, CaseIterable, Sendable {

@@ -706,7 +706,7 @@ enum IslandTheme {
         static let hoverButton: CGFloat = 24
         static let hoverIconGlyph: CGFloat = 15
         static let hoverIconStep: CGFloat = 26
-        static let hoverWingWidth: CGFloat = 112
+        static let hoverWingWidth: CGFloat = 76
         static let composerWidth: CGFloat = 356
         static let composerMinHeight: CGFloat = 48
         static let composerButton: CGFloat = 28

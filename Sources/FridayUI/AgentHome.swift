@@ -202,7 +202,6 @@ struct AgentHomeView: View {
         let isFocused = hoveredAction == action
         let label: String = {
             switch action {
-            case .talk: return "Talk"
             case .chat: return "Chat"
             case .dashboard: return "Dashboard"
             }
@@ -770,46 +769,21 @@ struct AgentHomeView: View {
                     .frame(maxWidth: 280)
             }
 
-            HStack(spacing: IslandTheme.Spacing.sm) {
-                Button {
-                    IslandHaptics.play(.optionSelected)
-                    onQuickAction(.chat)
-                } label: {
-                    HStack(spacing: 5) {
-                        DropIcon(kind: .chat, size: 12, lineWidth: 1.7)
-                        Text("Ask Friday")
-                            .font(IslandTheme.Typography.actionButton)
-                    }
-                    .foregroundStyle(IslandTheme.Colors.composerSendReadyInk)
-                    .padding(.horizontal, IslandTheme.Spacing.md)
-                    .padding(.vertical, 6)
-                    .background(Capsule(style: .continuous).fill(IslandTheme.Colors.textPrimary))
+            Button {
+                IslandHaptics.play(.optionSelected)
+                onQuickAction(.chat)
+            } label: {
+                HStack(spacing: 5) {
+                    DropIcon(kind: .chat, size: 12, lineWidth: 1.7)
+                    Text("Ask Friday")
+                        .font(IslandTheme.Typography.actionButton)
                 }
-                .buttonStyle(PressScaleButtonStyle(pressedScale: 0.96))
-
-                Button {
-                    IslandHaptics.play(.optionSelected)
-                    onQuickAction(.talk)
-                } label: {
-                    HStack(spacing: 5) {
-                        DropIcon(kind: .talk, size: 12, lineWidth: 1.7)
-                        Text("Talk")
-                            .font(IslandTheme.Typography.actionButton)
-                    }
-                    .foregroundStyle(IslandTheme.Colors.textPrimary)
-                    .padding(.horizontal, IslandTheme.Spacing.md)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(IslandTheme.Colors.surfaceButton)
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
-                            )
-                    )
-                }
-                .buttonStyle(PressScaleButtonStyle(pressedScale: 0.96))
+                .foregroundStyle(IslandTheme.Colors.composerSendReadyInk)
+                .padding(.horizontal, IslandTheme.Spacing.md)
+                .padding(.vertical, 6)
+                .background(Capsule(style: .continuous).fill(IslandTheme.Colors.textPrimary))
             }
+            .buttonStyle(PressScaleButtonStyle(pressedScale: 0.96))
             .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)

@@ -18,7 +18,6 @@ private struct ComposerHeightKey: PreferenceKey {
 private extension DropAction {
     var tooltipTitle: String {
         switch self {
-        case .talk: return "Talk"
         case .chat: return "Chat"
         case .dashboard: return "Dashboard"
         }
@@ -800,7 +799,8 @@ struct IslandRootView: View {
         } else if layout.isHardwareNotch {
             let bodyW = layout.dropWidth - layout.earRadius * 2
             let wingW = max(0, (bodyW - model.screen.notchWidth) * 0.5)
-            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
+            let iconCount = CGFloat(DropAction.allCases.count)
+            let iconsTotalW: CGFloat = iconCount * IslandTheme.Size.hoverButton + max(0, iconCount - 1) * 2
             let rightWingStart = layout.dropOriginInPanel.x + layout.earRadius + wingW + model.screen.notchWidth
             let iconsStart = rightWingStart + (wingW - iconsTotalW) * 0.5
             let buttonCenterX = iconsStart + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
@@ -811,7 +811,8 @@ struct IslandRootView: View {
                 )
                 .allowsHitTesting(false)
         } else {
-            let iconsTotalW: CGFloat = 4 * IslandTheme.Size.hoverButton + 3 * 2
+            let iconCount = CGFloat(DropAction.allCases.count)
+            let iconsTotalW: CGFloat = iconCount * IslandTheme.Size.hoverButton + max(0, iconCount - 1) * 2
             let rowTotalW: CGFloat = 32 + 4 + 2 + iconsTotalW
             let rowStart = layout.dropOriginInPanel.x + (layout.dropWidth - rowTotalW) * 0.5
             let buttonCenterX = rowStart + 38 + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
