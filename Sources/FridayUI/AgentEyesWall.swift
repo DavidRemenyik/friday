@@ -239,7 +239,7 @@ final class AgentTooltipWindow {
 
     func show(text: String, below podFrame: CGRect, in screenFrame: CGRect) {
         model.text = text
-        let estWidth = min(260, max(96, CGFloat(text.count) * 6.8 + 24))
+        let estWidth = min(340, max(96, CGFloat(text.count) * 6.8 + 24))
         let height: CGFloat = 26
         let rawX = podFrame.midX - estWidth * 0.5
         let clampedX = min(max(rawX, screenFrame.minX + 8), screenFrame.maxX - estWidth - 8)
@@ -385,6 +385,17 @@ final class AgentFlightWindow {
                 }
             }
         }
+    }
+
+    var currentCenter: CGPoint {
+        CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+    }
+
+    func cancel() {
+        timer?.invalidate()
+        timer = nil
+        panel.orderOut(nil)
+        panel.close()
     }
 
     func glide(along path: [CGPoint], completion: @escaping () -> Void) {

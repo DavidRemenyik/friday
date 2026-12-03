@@ -814,6 +814,38 @@ public final class IslandController {
         relayout(animated: animated)
     }
 
+    public var isTraveling: Bool {
+        model?.travel != nil
+    }
+
+    public func arrive(from start: CGPoint, to placement: DropPlacement, persist: Bool = false) {
+        self.persistPlacement = persist
+        guard let panel, let model else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            setPlacement(placement, animated: false, persist: persist)
+            return
+        }
+        stopSpring()
+        stopFlight()
+        model.isDragging = false
+        model.isFlying = false
+        model.travel = nil
+        model.flightVelocity = .zero
+        model.bounceSquash = 0
+        let targetScreen = ScreenMetrics.resolve(screenID: placement.screenID.isEmpty ? model.screen.screenID : placement.screenID)
+        var resolved = placement
+        resolved.screenID = targetScreen.screenID
+        resolved = BallPhysics.normalizePlacement(resolved, on: targetScreen)
+        model.screen = targetScreen
+        model.placement = resolved
+        if persist {
+            Self.savePlacement(resolved)
+        }
+        let fromScreen = ScreenMetrics.screenContaining(point: start)
+        panel.orderFrontRegardless()
+        fly(panel, from: start, fromScreen: fromScreen)
+    }
+
     public func setEdge(_ edge: DropEdge, fraction: CGFloat = 0.5, persist: Bool = true) {
         let screenID = model?.screen.screenID ?? ScreenMetrics.resolve(screenID: nil).screenID
         setPlacement(DropPlacement(edge: edge, fraction: fraction, screenID: screenID), animated: false, persist: persist)
@@ -1763,7 +1795,13 @@ public final class IslandController {
                                  frames: screens.map(\.screenFrame), fromFrame: fromScreen.screenFrame,
                                  toFrame: destination.screenFrame, inset: 22)
         let lengths = zip(path, path.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
-        let total = max(1, lengths.reduce(0, +))
+        let total = lengths.reduce(0, +)
+        guard total > 1 else {
+            let target = computeFrame(layout: restLayout, placement: home, screen: destination)
+            panel.setFrame(target, display: true)
+            panel.orderFrontRegardless()
+            return
+        }
         let heading = { (i: Int) -> CGPoint in
             let a = path[i], b = path[i + 1]
             return CGPoint(x: (b.x - a.x) / max(1, lengths[i]), y: (a.y - b.y) / max(1, lengths[i]))
@@ -1773,6 +1811,15 @@ public final class IslandController {
         travelHome = (home, destination)
         model.travel = heading(segment)
         model.canvasMode = .compact
+
+        let startPoint = path[segment]
+        let startNext = path[segment + 1]
+        let startEdge = Self.nearestEdge(startPoint, in: fromScreen.screenFrame, horizontal: abs(startNext.x - startPoint.x) >= abs(startNext.y - startPoint.y))
+        model.screen = fromScreen
+        model.placement = DropPlacement(edge: startEdge, fraction: home.fraction, screenID: fromScreen.screenID)
+        let startSize = IslandSurfaceLayout.resolve(state: state, model: model).panelSize
+        panel.setFrame(Self.dockedFrame(size: startSize, at: startPoint, edge: startEdge, screen: fromScreen), display: true)
+        panel.orderFrontRegardless()
 
         let duration = min(1.2, max(0.6, Double(total) / 2200))
         let began = ProcessInfo.processInfo.systemUptime

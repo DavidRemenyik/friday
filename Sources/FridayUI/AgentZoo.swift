@@ -266,6 +266,7 @@ public final class AgentZooController {
     private var knownIDs: Set<String> = []
     private var arriving: Set<String> = []
     private var pendingOrigins: [String: CGPoint] = [:]
+    private var lastOrigins: [String: (point: CGPoint, at: TimeInterval)] = [:]
     private var flights: [String: AgentFlightWindow] = [:]
     public var arrivalObserver: ((String) -> Void)?
 
@@ -279,6 +280,26 @@ public final class AgentZooController {
 
     public func arrive(ids: [String], from origin: CGPoint) {
         for id in ids where !id.isEmpty { pendingOrigins[id] = origin }
+    }
+
+    public func takeDepartureOrigin(for id: String) -> CGPoint? {
+        guard !id.isEmpty else { return nil }
+        if let flight = flights.removeValue(forKey: id) {
+            let pt = flight.currentCenter
+            arriving.remove(id)
+            flight.cancel()
+            lastOrigins.removeValue(forKey: id)
+            return pt
+        }
+        if let slot = slotFrames()[id] {
+            lastOrigins.removeValue(forKey: id)
+            return CGPoint(x: slot.midX, y: slot.midY)
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = lastOrigins.removeValue(forKey: id), now - cached.at <= 10 {
+            return cached.point
+        }
+        return nil
     }
 
     public func followPointer(to point: CGPoint) {
@@ -546,6 +567,8 @@ public final class AgentZooController {
         knownIDs = []
         arriving = []
         pendingOrigins = [:]
+        lastOrigins = [:]
+        for flight in flights.values { flight.cancel() }
         flights.removeAll()
         cancellables.removeAll()
         tooltipWindow?.hide()
@@ -665,7 +688,19 @@ public final class AgentZooController {
             tooltipWindow?.hide()
             return
         }
-        let label = job.agent.isEmpty || job.agent == job.name ? job.name : "\(job.agent) · \(job.name)"
+        var parts: [String] = []
+        let title = job.agent.isEmpty || job.agent == job.name ? job.name : "\(job.agent) · \(job.name)"
+        parts.append(title)
+        if job.totalSteps > 1 {
+            parts.append("\(min(job.stepIndex + 1, job.totalSteps))/\(job.totalSteps)")
+        } else if let pct = job.clampedProgress {
+            parts.append("\(Int(round(pct * 100)))%")
+        }
+        let step = job.step.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !step.isEmpty && step != "Working…" {
+            parts.append(step.count > 44 ? String(step.prefix(43)) + "…" : step)
+        }
+        let label = parts.joined(separator: " · ")
         let tip = tooltipWindow ?? {
             let w = AgentTooltipWindow()
             tooltipWindow = w
@@ -725,11 +760,28 @@ public final class AgentZooController {
     private func reconcile(animated: Bool) {
         guard let state, let model, let zooPanel else { return }
         let all = state.activeRunningAgents
+        let nextIDs = Set(all.map(\.id))
+        let now = ProcessInfo.processInfo.systemUptime
+        lastOrigins = lastOrigins.filter { now - $0.value.at <= 10 }
+        let currentSlots = slotFrames()
+        let fallbackCenter: CGPoint? = zooPanel.isVisible
+            ? CGPoint(x: zooPanel.frame.midX, y: zooPanel.frame.midY)
+            : nil
+        for departed in knownIDs.subtracting(nextIDs) {
+            if let flight = flights.removeValue(forKey: departed) {
+                lastOrigins[departed] = (flight.currentCenter, now)
+                flight.cancel()
+            } else if let slot = currentSlots[departed] {
+                lastOrigins[departed] = (CGPoint(x: slot.midX, y: slot.midY), now)
+            } else if let fallbackCenter {
+                lastOrigins[departed] = (fallbackCenter, now)
+            }
+        }
         if !zooPanel.isVisible, arriving.isEmpty, AgentZooLayout.followsScreen {
             model.placement.screenID = ScreenMetrics.screenContaining(point: NSEvent.mouseLocation).screenID
         }
         let fresh = all.filter { !knownIDs.contains($0.id) }
-        knownIDs = Set(all.map(\.id))
+        knownIDs = nextIDs
         arriving.formIntersection(knownIDs)
         let friday = IslandController.shared.currentFrame
         for job in fresh {
@@ -884,10 +936,23 @@ private struct AgentZooPillView: View {
                                     .overlay(
                                         Circle()
                                             .strokeBorder(
-                                                look.color.opacity(isSelected ? 0.85 : (isHovered ? 0.55 : 0.2)),
-                                                lineWidth: isSelected ? 1.25 : 0.8
+                                                look.color.opacity(isSelected ? 0.45 : (isHovered ? 0.35 : 0.2)),
+                                                lineWidth: isSelected ? 1.25 : 0.85
                                             )
                                     )
+                                    .overlay {
+                                        if let pct = job.clampedProgress {
+                                            Circle()
+                                                .inset(by: 0.9)
+                                                .trim(from: 0, to: max(0.06, CGFloat(pct)))
+                                                .stroke(
+                                                    look.color.opacity(isSelected ? 0.98 : 0.88),
+                                                    style: StrokeStyle(lineWidth: isSelected ? 2.0 : 1.75, lineCap: .round)
+                                                )
+                                                .rotationEffect(.degrees(-90))
+                                                .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.3, bounce: 0.1), value: pct)
+                                        }
+                                    }
                                     .frame(width: slotSize - 2, height: slotSize - 2)
                             }
 
@@ -959,6 +1024,8 @@ private struct AgentZooOutputCardView: View {
             let look = AgentEyeLook.derive(from: job.agentKey)
             let outputText = job.latestOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             let displayOutput = outputText.isEmpty ? "Working…" : outputText
+            let stepBadge: String? = job.totalSteps > 1 ? "\(min(job.stepIndex + 1, job.totalSteps))/\(job.totalSteps)" : nil
+            let stepText = job.step.trimmingCharacters(in: .whitespacesAndNewlines)
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
@@ -971,16 +1038,34 @@ private struct AgentZooOutputCardView: View {
                     .frame(width: 24, height: 18)
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(job.name)
-                            .font(IslandTheme.Typography.actionButton)
-                            .foregroundStyle(isDark ? Color.white : palette.textPrimary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if !job.agent.isEmpty && job.agent != job.name {
-                            Text(job.agent)
-                                .font(IslandTheme.Typography.badge)
-                                .foregroundStyle(palette.textSecondary)
+                        HStack(spacing: 5) {
+                            Text(job.name)
+                                .font(IslandTheme.Typography.actionButton)
+                                .foregroundStyle(isDark ? Color.white : palette.textPrimary)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
+                            if let stepBadge {
+                                Text(stepBadge)
+                                    .font(IslandTheme.Typography.badge)
+                                    .foregroundStyle(look.color.opacity(0.95))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule(style: .continuous).fill(look.color.opacity(0.16)))
+                            }
+                        }
+                        HStack(spacing: 5) {
+                            if !job.agent.isEmpty && job.agent != job.name {
+                                Text(job.agent)
+                                    .font(IslandTheme.Typography.badge)
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                                Text(Self.elapsedLabel(from: job.startedAt, to: ctx.date))
+                                    .font(IslandTheme.Typography.badge)
+                                    .foregroundStyle(palette.textMuted)
+                                    .monospacedDigit()
+                            }
                         }
                     }
 
@@ -997,6 +1082,35 @@ private struct AgentZooOutputCardView: View {
                     .buttonStyle(.plain)
                     .onHover { hoverClose = $0 }
                     .help("Close")
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(stepText.isEmpty ? "Working…" : stepText)
+                            .font(IslandTheme.Typography.badge)
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        if let pct = job.clampedProgress {
+                            Text("\(Int(round(pct * 100)))%")
+                                .font(IslandTheme.Typography.badge)
+                                .foregroundStyle(look.color.opacity(0.9))
+                                .monospacedDigit()
+                        }
+                    }
+                    GeometryReader { geo in
+                        let pct = job.clampedProgress ?? 0.3
+                        ZStack(alignment: .leading) {
+                            Capsule(style: .continuous)
+                                .fill(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+                            Capsule(style: .continuous)
+                                .fill(look.color.opacity(job.clampedProgress != nil ? 0.9 : 0.45))
+                                .frame(width: max(14, geo.size.width * CGFloat(pct)))
+                                .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.3, bounce: 0.1), value: pct)
+                        }
+                    }
+                    .frame(height: 3)
                 }
 
                 ScrollViewReader { proxy in
@@ -1096,5 +1210,13 @@ private struct AgentZooOutputCardView: View {
             )
             .onPreferenceChange(ZooCardHeightKey.self) { onMeasuredHeight($0) }
         }
+    }
+
+    private static func elapsedLabel(from start: Date, to now: Date) -> String {
+        let secs = max(0, Int(now.timeIntervalSince(start)))
+        if secs < 60 { return "\(secs)s" }
+        let mins = secs / 60
+        let rem = secs % 60
+        return rem == 0 ? "\(mins)m" : "\(mins)m \(rem)s"
     }
 }

@@ -220,16 +220,19 @@ final class Subagents {
     private(set) var jobs: [Job] = []
     private var heads: [String: (state: AppState, island: IslandController?, slot: Int)] = [:]
     private var liveOutput: [String: String] = [:]
+    private var liveProgress: [String: AgentBridge.LiveProgress] = [:]
     private var workingSessions: [AgentBridge.ConnectedSession] = []
     private var managedZooIDs: Set<String> = []
     private var livePollTimer: Timer?
     private var livePollInFlight = false
+    private var restoring = false
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
     var cloudDesk: CloudDesk?
     var showsHeads = true
     var zooState: AppState? = .shared
+    var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
     var quick: (@Sendable (String, String, String) async -> ProcessResult)?
@@ -257,6 +260,8 @@ final class Subagents {
             jobs[index].stage = .problem
             jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Complex to see where it is, or tell it what to do next."
         }
+        restoring = true
+        defer { restoring = false }
         jobs.forEach(show)
     }
 
@@ -527,6 +532,9 @@ final class Subagents {
         for key in liveOutput.keys where !jobs.contains(where: { $0.id == key }) && !activeIDs.contains(key) {
             liveOutput.removeValue(forKey: key)
         }
+        for key in liveProgress.keys where !jobs.contains(where: { $0.id == key }) && !activeIDs.contains(key) {
+            liveProgress.removeValue(forKey: key)
+        }
         syncZoo()
         updateLivePollTimer()
     }
@@ -535,9 +543,34 @@ final class Subagents {
         let cleaned = AgentBridge.stripScaffolding(text)
         guard !cleaned.isEmpty else { return }
         let clipped = cleaned.count > 2000 ? String(cleaned.suffix(2000)) : cleaned
-        guard liveOutput[id] != clipped else { return }
+        var progress = liveProgress[id] ?? AgentBridge.LiveProgress()
+        progress.output = clipped
+        if let parsed = AgentBridge.parseProgressCounts(in: clipped) {
+            progress.stepIndex = min(parsed.done, max(0, parsed.total - 1))
+            progress.totalSteps = parsed.total
+            progress.progress = Double(parsed.done) / Double(parsed.total)
+            if !parsed.now.isEmpty { progress.step = parsed.now }
+        } else if progress.totalSteps == 0 {
+            let derived = AgentBridge.deriveStep(from: clipped)
+            if !derived.isEmpty { progress.step = derived }
+        }
+        guard liveOutput[id] != clipped || liveProgress[id] != progress else { return }
         liveOutput[id] = clipped
+        liveProgress[id] = progress
         syncZoo()
+    }
+
+    private func updateLiveProgress(id: String, progress: AgentBridge.LiveProgress) {
+        var changed = false
+        if !progress.output.isEmpty && liveOutput[id] != progress.output {
+            liveOutput[id] = progress.output
+            changed = true
+        }
+        if liveProgress[id] != progress {
+            liveProgress[id] = progress
+            changed = true
+        }
+        if changed { syncZoo() }
     }
 
     func steer(_ id: String, text: String) {
@@ -561,26 +594,39 @@ final class Subagents {
 
         for job in jobs where job.stage == .working {
             nextIDs.insert(job.id)
+            let prog = liveProgress[job.id]
+            let step = (prog?.step.isEmpty == false) ? prog!.step : "Working…"
             active.append(RunningAgentJob(
                 id: job.id,
                 name: job.title,
                 agent: job.agent,
-                step: "Working…",
+                step: step,
                 latestOutput: liveOutput[job.id] ?? "",
                 canSteer: job.casual != true && !job.threadID.isEmpty,
+                stepIndex: prog?.stepIndex ?? 0,
+                totalSteps: prog?.totalSteps ?? 0,
+                progress: prog?.progress,
                 startedAt: existingStart[job.id] ?? Date()
             ))
         }
         for session in workingSessions {
             nextIDs.insert(session.sessionID)
             let name = session.title.isEmpty ? session.agent : session.title
+            let prog = liveProgress[session.sessionID]
+            let step = !session.step.isEmpty ? session.step : ((prog?.step.isEmpty == false) ? prog!.step : "Working…")
+            let totalSteps = session.totalSteps > 0 ? session.totalSteps : (prog?.totalSteps ?? 0)
+            let stepIndex = session.totalSteps > 0 ? session.stepIndex : (prog?.stepIndex ?? 0)
+            let progress = session.progress ?? prog?.progress
             active.append(RunningAgentJob(
                 id: session.sessionID,
                 name: name,
                 agent: session.agent,
-                step: "Working…",
+                step: step,
                 latestOutput: liveOutput[session.sessionID] ?? session.latestOutput,
                 canSteer: true,
+                stepIndex: stepIndex,
+                totalSteps: totalSteps,
+                progress: progress,
                 startedAt: existingStart[session.sessionID] ?? Date()
             ))
         }
@@ -618,11 +664,11 @@ final class Subagents {
 
         let sessionSnapshots = workingSessions.map { ($0.sessionID, $0.transcriptPath) }
         for (sid, path) in sessionSnapshots where !path.isEmpty {
-            let output = await Task.detached(priority: .utility) {
-                AgentBridge.readLatestOutput(path: path)
+            let progress = await Task.detached(priority: .utility) {
+                AgentBridge.readLiveProgress(path: path)
             }.value
-            if !output.isEmpty {
-                updateLiveOutput(id: sid, text: output)
+            if !progress.output.isEmpty || !progress.step.isEmpty || progress.progress != nil {
+                updateLiveProgress(id: sid, progress: progress)
             }
         }
 
@@ -672,6 +718,7 @@ final class Subagents {
     func dismiss(_ id: String) {
         jobs.removeAll { $0.id == id }
         liveOutput.removeValue(forKey: id)
+        liveProgress.removeValue(forKey: id)
         heads.removeValue(forKey: id)?.island?.remove()
         syncZoo()
         updateLivePollTimer()
@@ -797,6 +844,7 @@ final class Subagents {
             return
         }
         liveOutput.removeValue(forKey: job.id)
+        liveProgress.removeValue(forKey: job.id)
         let line = job.stage == .question ? (job.questions.first?.question ?? job.summary) : job.summary
         head.state.prompts = [IslandPromptItem(
             id: job.id, kind: job.stage == .question ? .agentQuestion : .agentFinished, agent: job.agent,
@@ -835,7 +883,13 @@ final class Subagents {
             let island = IslandController()
             island.install(state: head.state)
             let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
-            island.setPlacement(DropPlacement(edge: edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), screenID: AgentZooController.shared.homeScreenID), persist: false)
+            let target = DropPlacement(edge: edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), screenID: zooController.homeScreenID)
+            let zooID = id.hasPrefix("session:") ? String(id.dropFirst(8)) : id
+            if !restoring, let origin = zooController.takeDepartureOrigin(for: zooID) {
+                island.arrive(from: origin, to: target, persist: false)
+            } else {
+                island.setPlacement(target, persist: false)
+            }
             head.island = island
         }
         heads[id] = head
@@ -899,6 +953,7 @@ final class Subagents {
         let transcript = scratch.appendingPathComponent("session.jsonl")
         let jsonl = """
         {"role":"user","content":"Check tests"}
+        {"role":"tool","output":"Now: Run integration checks (Verify)\\nOverall: 2/4 done, 2 open."}
         {"role":"assistant","content":[{"type":"text","text":"Running swift test on AgentZoo...\\n12/12 checks green so far"}]}
         """
         try? jsonl.write(to: transcript, atomically: true, encoding: .utf8)
@@ -907,6 +962,7 @@ final class Subagents {
         let zoo = AgentZooController()
         let subagents = Subagents(file: scratch.appendingPathComponent("subagents.json"))
         subagents.zooState = zooState
+        subagents.zooController = zoo
         var steered: [(String, String)] = []
         zooState.steerRunningAgent = { id, text in steered.append((id, text)) }
 
@@ -953,11 +1009,14 @@ final class Subagents {
 
         let restFrame = zoo.currentFrame
         let rawRead = AgentBridge.readLatestOutput(path: transcript.path)
+        let extJob = zooState.activeRunningAgents.first(where: { $0.id == "ext-term-1" })
         guard zooState.activeRunningAgents.count == 3, !restFrame.isEmpty,
               rawRead.contains("12/12 checks green so far"),
               zooState.activeRunningAgents.first(where: { $0.id == j1.id })?.latestOutput.contains("Frame time dropped") == true,
-              zooState.activeRunningAgents.first(where: { $0.id == "ext-term-1" })?.latestOutput.contains("12/12 checks green") == true else {
-            print("subagents-zoo: grouping or live raw output failed: count=\(zooState.activeRunningAgents.count) frame=\(restFrame) outputs=\(zooState.activeRunningAgents.map(\.latestOutput))")
+              zooState.activeRunningAgents.first(where: { $0.id == j1.id })?.step.contains("Frame time dropped") == true,
+              extJob?.latestOutput.contains("12/12 checks green") == true,
+              extJob?.totalSteps == 4, extJob?.progress == 0.5, extJob?.step == "Run integration checks" else {
+            print("subagents-zoo: grouping or live progress failed: count=\(zooState.activeRunningAgents.count) frame=\(restFrame) ext=\(String(describing: extJob))")
             return false
         }
 
@@ -992,13 +1051,27 @@ final class Subagents {
             return false
         }
 
+        func settled(within seconds: Double, _ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !condition() && Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
+            return condition()
+        }
+
         if let idx = subagents.jobs.firstIndex(where: { $0.id == j1.id }) {
             subagents.jobs[idx].stage = .result
             subagents.jobs[idx].summary = "Scroll fixed."
             subagents.show(subagents.jobs[idx])
         }
-        try? await Task.sleep(for: .milliseconds(120))
         let detachedIsland = subagents.heads[j1.id]?.island
+        let startedGlide = detachedIsland?.isTraveling == true
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            guard startedGlide, await settled(within: 3, { detachedIsland?.isTraveling == false }) else {
+                print("subagents-zoo: finished agent did not glide along the edge: started=\(startedGlide) stillTraveling=\(String(describing: detachedIsland?.isTraveling))")
+                return false
+            }
+        } else {
+            try? await Task.sleep(for: .milliseconds(120))
+        }
         let detachedPrompt = subagents.state(for: j1.id)?.prompts.first
         guard zooState.activeRunningAgents.count == 2,
               !zooState.activeRunningAgents.contains(where: { $0.id == j1.id }),
@@ -1008,11 +1081,24 @@ final class Subagents {
             return false
         }
 
-        func settled(within seconds: Double, _ condition: () -> Bool) async -> Bool {
-            let deadline = Date().addingTimeInterval(seconds)
-            while !condition() && Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
-            return condition()
+        // Outside session: leaves working sessions BEFORE mirror() arrives, should still glide from cached zoo origin.
+        subagents.syncWorkingSessions([])
+        try? await Task.sleep(for: .milliseconds(80))
+        let outsideFinished = IslandPromptItem(
+            id: "req-ext-fin", kind: .agentFinished, agent: "omo",
+            sessionID: "ext-term-1", sessionTitle: "Terminal QA", cwd: "/", surface: "tui",
+            preview: "Done.", summary: "All checks green."
+        )
+        subagents.mirror([outsideFinished])
+        let extIsland = subagents.heads["session:ext-term-1"]?.island
+        let extStartedGlide = extIsland?.isTraveling == true
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            guard extStartedGlide, await settled(within: 3, { extIsland?.isTraveling == false }) else {
+                print("subagents-zoo: outside finished session did not glide from cached zoo origin: started=\(extStartedGlide)")
+                return false
+            }
         }
+        subagents.mirror([])
 
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let j3 = Job(title: "Write tests", agent: "omo", stage: .working, goal: "Tests", folder: "/", lastAsk: "Tests")

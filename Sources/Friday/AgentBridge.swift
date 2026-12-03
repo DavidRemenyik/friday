@@ -210,6 +210,14 @@ final class AgentBridgeSocket: @unchecked Sendable {
 final class AgentBridge: ObservableObject {
     static let shared = AgentBridge()
 
+    struct LiveProgress: Equatable, Sendable {
+        var output: String = ""
+        var step: String = ""
+        var stepIndex: Int = 0
+        var totalSteps: Int = 0
+        var progress: Double?
+    }
+
     struct ConnectedSession: Identifiable, Equatable {
         let connID: Int32
         let agent: String
@@ -223,6 +231,10 @@ final class AgentBridge: ObservableObject {
         var transcriptPath: String
         var state: String
         var latestOutput: String = ""
+        var step: String = ""
+        var stepIndex: Int = 0
+        var totalSteps: Int = 0
+        var progress: Double?
         let capabilities: [String]
         var id: String { sessionID }
     }
@@ -551,6 +563,13 @@ final class AgentBridge: ObservableObject {
             let cleaned = Self.stripScaffolding(output)
             if !cleaned.isEmpty { sessions[idx].latestOutput = String(cleaned.suffix(2000)) }
         }
+        if let step = payload["step"] as? String {
+            let trimmed = step.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { sessions[idx].step = trimmed }
+        }
+        if let stepIndex = payload["step_index"] as? Int { sessions[idx].stepIndex = max(0, stepIndex) }
+        if let totalSteps = payload["total_steps"] as? Int { sessions[idx].totalSteps = max(0, totalSteps) }
+        if let progress = payload["progress"] as? Double { sessions[idx].progress = min(1, max(0, progress)) }
     }
 
     @discardableResult
@@ -1196,7 +1215,40 @@ final class AgentBridge: ObservableObject {
     }
 
     nonisolated static func readLatestOutput(path: String) -> String {
-        guard !path.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return "" }
+        readLiveProgress(path: path).output
+    }
+
+    nonisolated static func deriveStep(from text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let last = lines.last else { return "" }
+        if last.hasPrefix("[") && last.hasSuffix("]") && last.count > 2 {
+            let tool = String(last.dropFirst().dropLast())
+            return "Running \(tool)…"
+        }
+        return last.count > 72 ? String(last.prefix(71)) + "…" : last
+    }
+
+    nonisolated static func parseProgressCounts(in text: String) -> (done: Int, total: Int, now: String)? {
+        guard let overallRegex = try? NSRegularExpression(pattern: #"Overall:\s*(\d+)/(\d+)\s*done"#),
+              let match = overallRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let doneRange = Range(match.range(at: 1), in: text),
+              let totalRange = Range(match.range(at: 2), in: text),
+              let done = Int(text[doneRange]),
+              let total = Int(text[totalRange]),
+              total > 0 else { return nil }
+        var now = ""
+        if let nowRegex = try? NSRegularExpression(pattern: #"(?m)^Now:\s*(.+?)(?:\s*\([^)]+\))?\s*$"#),
+           let nowMatch = nowRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+           let nowRange = Range(nowMatch.range(at: 1), in: text) {
+            now = String(text[nowRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return (done, total, now)
+    }
+
+    nonisolated static func readLiveProgress(path: String) -> LiveProgress {
+        guard !path.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return LiveProgress() }
         defer { try? fh.close() }
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
         let tailBytes: UInt64 = 64 * 1024
@@ -1204,35 +1256,85 @@ final class AgentBridge: ObservableObject {
             try? fh.seek(toOffset: fileSize - tailBytes)
         }
         let data = fh.readDataToEndOfFile()
-        guard let text = String(data: data, encoding: .utf8) else { return "" }
+        guard let text = String(data: data, encoding: .utf8) else { return LiveProgress() }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
         if fileSize > tailBytes, !lines.isEmpty { lines.removeFirst() }
+
+        var result = LiveProgress()
+        var foundTodo = false
         for raw in lines.reversed() {
             guard let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else { continue }
             let msg = (obj["message"] as? [String: Any]) ?? obj
-            guard (msg["role"] as? String) == "assistant" else { continue }
-            var body = ""
-            if let str = msg["content"] as? String {
-                body = str
-            } else if let parts = msg["content"] as? [[String: Any]] {
-                let texts = parts.compactMap { part -> String? in
-                    let type = part["type"] as? String ?? ""
-                    if type == "text" { return part["text"] as? String }
-                    if type == "tool_use" || type == "toolCall", let name = part["name"] as? String {
-                        return "[\(name)]"
+            let role = msg["role"] as? String ?? ""
+
+            if !foundTodo {
+                if let output = (msg["output"] as? String) ?? (obj["output"] as? String),
+                   let parsed = parseProgressCounts(in: output) {
+                    result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
+                    result.totalSteps = parsed.total
+                    result.progress = Double(parsed.done) / Double(parsed.total)
+                    if !parsed.now.isEmpty { result.step = parsed.now }
+                    foundTodo = true
+                } else if let parts = msg["content"] as? [[String: Any]] {
+                    for part in parts.reversed() {
+                        let type = part["type"] as? String ?? ""
+                        if type == "tool_result", let content = part["content"] as? String,
+                           let parsed = parseProgressCounts(in: content) {
+                            result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
+                            result.totalSteps = parsed.total
+                            result.progress = Double(parsed.done) / Double(parsed.total)
+                            if !parsed.now.isEmpty { result.step = parsed.now }
+                            foundTodo = true
+                            break
+                        }
+                        if (type == "tool_use" || type == "toolCall"),
+                           (part["name"] as? String) == "TodoWrite",
+                           let input = part["input"] as? [String: Any],
+                           let todos = input["todos"] as? [[String: Any]], !todos.isEmpty {
+                            let done = todos.filter { ($0["status"] as? String) == "completed" }.count
+                            let active = todos.first { ($0["status"] as? String) == "in_progress" }
+                            let label = (active?["activeForm"] as? String) ?? (active?["content"] as? String) ?? ""
+                            result.stepIndex = min(done, max(0, todos.count - 1))
+                            result.totalSteps = todos.count
+                            result.progress = Double(done) / Double(todos.count)
+                            if !label.isEmpty { result.step = label }
+                            foundTodo = true
+                            break
+                        }
                     }
-                    return nil
                 }
-                body = texts.joined(separator: "\n")
-            } else if let str = msg["text"] as? String {
-                body = str
             }
-            let cleaned = stripScaffolding(body)
-            if !cleaned.isEmpty {
-                return cleaned.count > 2000 ? String(cleaned.suffix(2000)) : cleaned
+
+            if result.output.isEmpty && role == "assistant" {
+                var body = ""
+                if let str = msg["content"] as? String {
+                    body = str
+                } else if let parts = msg["content"] as? [[String: Any]] {
+                    let texts = parts.compactMap { part -> String? in
+                        let type = part["type"] as? String ?? ""
+                        if type == "text" { return part["text"] as? String }
+                        if type == "tool_use" || type == "toolCall", let name = part["name"] as? String {
+                            return "[\(name)]"
+                        }
+                        return nil
+                    }
+                    body = texts.joined(separator: "\n")
+                } else if let str = msg["text"] as? String {
+                    body = str
+                }
+                let cleaned = stripScaffolding(body)
+                if !cleaned.isEmpty {
+                    result.output = cleaned.count > 2000 ? String(cleaned.suffix(2000)) : cleaned
+                }
             }
+
+            if foundTodo && !result.output.isEmpty { break }
         }
-        return ""
+
+        if result.step.isEmpty && !result.output.isEmpty {
+            result.step = deriveStep(from: result.output)
+        }
+        return result
     }
 
     static func selftest() async -> Bool {
