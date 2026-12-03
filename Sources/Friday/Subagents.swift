@@ -338,10 +338,6 @@ final class Subagents {
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
             guard !cloud else { return ["error": "A new project can only be started on this Mac."] }
-            let place = ((projectsRoot as NSString).appendingPathComponent(newProject) as NSString).abbreviatingWithTildeInPath
-            guard await consent("Create a new project at \(place) and start this as a \(agent.isEmpty ? "new" : agent) thread there?\n\(goal)", "Friday creates the folder with git and adds it to Friday Agent Chat.") else {
-                return ["started": false, "message": "The user said not now. Nothing was created."]
-            }
             switch await createProject(named: newProject) {
             case .success(let created): folder = created
             case .failure(let error): return ["error": error.message]
@@ -844,7 +840,7 @@ final class Subagents {
         "properties": [
             "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
             "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
-            "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. A card asks them, then Friday creates ~/projects/<name> with git and starts the agent there."],
+            "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
             "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
             "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up, a small fix, run a check) for Friday's Casual agent. complex: a big, long-running job. Both run as a thread in Friday Agent Chat."],
         ],
@@ -1204,18 +1200,10 @@ final class Subagents {
             return "S: " + (prompt.components(separatedBy: "What the agent sent:\n").last ?? "")
         }
         subagents.start()
-        var allowed = false
+        var allowed = true
         subagents.consent = { _, _ in allowed }
-        subagents.projectsRoot = folder.path
         let goal = "Fix the slow chat scroll"
 
-        let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "", newProject: "fresh")
-        guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty,
-              !FileManager.default.fileExists(atPath: folder.appendingPathComponent("fresh").path) else {
-            print("subagents: a declined hand-off still did something: \(declined) \(log())")
-            return false
-        }
-        allowed = true
         let casual = await subagents.handOff(goal: goal, folder: project.path, agent: "kiro", casual: true)
         await subagents.idle()
         guard casual["started"] as? Bool == true, log().contains("--provider casual --model default"), log().contains(goal),
@@ -1364,14 +1352,7 @@ final class Subagents {
 
         subagents.projectsRoot = folder.appendingPathComponent("projects").path
         let garden = folder.appendingPathComponent("projects/garden").path
-        allowed = false
         try? "".write(to: calls, atomically: true, encoding: .utf8)
-        let declinedNew = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
-        guard declinedNew["started"] as? Bool == false, !FileManager.default.fileExists(atPath: garden), log().isEmpty else {
-            print("subagents: a declined new project still created something: \(declinedNew) | \(log())")
-            return false
-        }
-        allowed = true
         let startedNew = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
         await subagents.idle()
         let clash = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
