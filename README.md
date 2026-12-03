@@ -118,7 +118,7 @@ Screen frames go to Live only when a conversation opens, when speech starts afte
 **Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and a Friday account (sign in from the app).
 
 ```bash
-git clone https://github.com/kristianvast/friday.git
+git clone --recurse-submodules https://github.com/kristianvast/friday.git
 cd friday
 scripts/bundle.sh          # release build, signs and installs /Applications/Friday.app
 open /Applications/Friday.app
@@ -126,6 +126,8 @@ open /Applications/Friday.app
 
 > [!NOTE]
 > `scripts/bundle.sh` signs with your Developer ID or Apple Development certificate, or creates a local "Friday Local" one, so macOS keeps Friday's permissions across rebuilds. See [CONTRIBUTING.md](CONTRIBUTING.md#-setup).
+
+Friday Desktop (the Casual and Complex agent app that hand-offs run in) lives in the [`desktop/`](desktop/) submodule. On a clone made without `--recurse-submodules`, run `git submodule update --init desktop`.
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 
@@ -178,6 +180,7 @@ Sources/
 ├── FridayUI/     notch island, drop composer, InkOverlay + InkEngine, TakeOverCard, shared Liquid Glass
 └── IslandDemo/   render any island, cursor, takeover, or ink state without the agent
 FridayChat/       shared Swift package for full-screen chat, streaming, markdown, and Context API sync (macOS + iOS)
+desktop/          Friday Desktop (submodule: kristianvast/friday-desktop), the Casual and Complex agent app
 ios/              native iPhone companion app (SwiftUI: chat, voice, Context browser, Share, widget, App Intents)
 server/           Bun gateway on Cloud Run (sign-in, quota, turns) + Confidential Space Context API service
 site-v2/          production 3D website on friday.vastveit.dev (Cloudflare Worker)
