@@ -523,7 +523,7 @@ private struct PaywallCapsuleButtonStyle: ButtonStyle {
             stroke = Color.clear
         case .accent:
             fill = accent
-            fg = Color.white
+            fg = Color.black
             stroke = Color.white.opacity(0.16)
         }
 

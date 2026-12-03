@@ -1398,6 +1398,9 @@ public final class FridayOnboardingState: ObservableObject {
 
         state.replayFromBeginning()
         guard case .preSignIn(.whatIsFriday) = state.stage, !state.isSignedIn, state.completedTutorialSteps.isEmpty else { return false }
-        return true
+        var skipped = false
+        state.onSkipOnboarding = { skipped = true }
+        state.skipOnboarding()
+        return skipped
     }
 }

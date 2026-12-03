@@ -1227,7 +1227,7 @@ private struct HatchedAndVoiceStepView: View {
             Spacer(minLength: 10)
 
             Button("Power me up", action: onContinue)
-                .buttonStyle(FridayGelButtonStyle(fill: state.pickedCursorColor.color, foreground: .white))
+                .buttonStyle(FridayGelButtonStyle(fill: state.pickedCursorColor.color, foreground: .black))
         }
         .focusable()
         .focusEffectDisabled()
