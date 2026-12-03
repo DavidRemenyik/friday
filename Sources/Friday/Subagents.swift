@@ -214,7 +214,6 @@ final class Subagents {
         var folder: String
         var lastAsk: String
         var cloud = false
-        var casual: Bool?
     }
 
     private(set) var jobs: [Job] = []
@@ -235,9 +234,6 @@ final class Subagents {
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
-    var quick: (@Sendable (String, String, String) async -> ProcessResult)?
-
-    nonisolated static let oneShot = ["pi": "pi -p", "omo": "omo -p", "claude": "claude -p", "codex": "codex exec"]
 
     init(file: URL) {
         self.file = file
@@ -291,13 +287,12 @@ final class Subagents {
     func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, ask: Bool = true) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
-        let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let agent = casual ? "casual" : agent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
-        if casual { return await quickJob(goal: goal, folder: folder, agent: agent) }
         guard cloud || desk != nil || (Desk.available && Desk.omoInstalled) else {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
@@ -345,138 +340,6 @@ final class Subagents {
             : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
     }
 
-    private func quickJob(goal: String, folder: String, agent: String) async -> JSON {
-        let name = agent.isEmpty ? "pi" : agent
-        guard let command = Self.oneShot[name] else {
-            return ["error": "\(name) cannot take quick jobs. Quick jobs run on: \(Self.oneShot.keys.sorted().joined(separator: ", "))."]
-        }
-        guard await consent("Ask \(name) to do this now?\n\(goal)", "A second Friday brings its answer.") else {
-            return ["started": false, "message": "The user said not now."]
-        }
-        let job = Job(title: Self.title(goal), agent: name, goal: goal, folder: folder, lastAsk: goal, casual: true)
-        jobs.append(job)
-        save()
-        show(job)
-        runQuick(job.id, goal)
-        return ["started": true, "message": "\(name) is on it. A second Friday on the screen edge shows its answer, so do not repeat it to the user."]
-    }
-
-    private func runQuick(_ id: String, _ ask: String) {
-        guard let job = jobs.first(where: { $0.id == id }), let command = Self.oneShot[job.agent] else { return }
-        let brief = """
-        Task from the user, handed to you by Friday: \(ask)
-
-        Do it now and reply in plain text with the result in a few sentences. If a decision belongs to the user, stop and say what you need to know.
-        """
-        let quickOverride = quick
-        let folder = job.folder
-        let agent = job.agent
-        work.append(Task { [weak self] in
-            let result: ProcessResult
-            if let quickOverride {
-                result = await quickOverride(command, folder, brief)
-            } else {
-                result = await Self.runQuickStreaming(command: command, folder: folder, brief: brief) { [weak self] latest in
-                    Task { @MainActor [weak self] in
-                        self?.updateLiveOutput(id: id, text: latest)
-                    }
-                }
-            }
-            let reply = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            let detail = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
-            let turn = result.succeeded && !reply.isEmpty
-                ? Desk.Turn(status: "completed", reply: String(reply.suffix(4000)))
-                : Desk.Turn(status: "failed", error: "\(agent) did not finish: \(detail.prefix(400))")
-            await self?.finish(id, turn)
-        })
-    }
-
-    private nonisolated static func runQuickStreaming(
-        command: String,
-        folder: String,
-        brief: String,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) async -> ProcessResult {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-lc", "exec \(command) \"$0\"", brief]
-            process.currentDirectoryURL = URL(fileURLWithPath: folder)
-            process.standardInput = FileHandle.nullDevice
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = errPipe
-
-            let lock = NSLock()
-            var stdoutData = Data()
-            var stderrData = Data()
-            var finished = false
-
-            let appendChunk: @Sendable (Data, Bool) -> Void = { chunk, isErr in
-                guard !chunk.isEmpty else { return }
-                let latest: String
-                lock.lock()
-                if isErr { stderrData.append(chunk) } else { stdoutData.append(chunk) }
-                let raw = String(data: stdoutData.isEmpty ? stderrData : stdoutData, encoding: .utf8) ?? ""
-                latest = raw.count > 2000 ? String(raw.suffix(2000)) : raw
-                lock.unlock()
-                let cleaned = latest.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleaned.isEmpty { onOutput(cleaned) }
-            }
-
-            outPipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                } else {
-                    appendChunk(data, false)
-                }
-            }
-            errPipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                } else {
-                    appendChunk(data, true)
-                }
-            }
-
-            let timer = DispatchSource.makeTimerSource(queue: .global())
-            timer.schedule(deadline: .now() + 900)
-            timer.setEventHandler {
-                if process.isRunning { process.terminate() }
-            }
-            timer.resume()
-
-            process.terminationHandler = { proc in
-                timer.cancel()
-                outPipe.fileHandleForReading.readabilityHandler = nil
-                errPipe.fileHandleForReading.readabilityHandler = nil
-                let remOut = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let remErr = errPipe.fileHandleForReading.readDataToEndOfFile()
-                lock.lock()
-                guard !finished else { lock.unlock(); return }
-                finished = true
-                stdoutData.append(remOut)
-                stderrData.append(remErr)
-                let out = String(data: stdoutData, encoding: .utf8) ?? ""
-                let err = String(data: stderrData, encoding: .utf8) ?? ""
-                lock.unlock()
-                continuation.resume(returning: ProcessResult(status: proc.terminationStatus, stdout: out, stderr: err))
-            }
-
-            do {
-                try process.run()
-            } catch {
-                timer.cancel()
-                outPipe.fileHandleForReading.readabilityHandler = nil
-                errPipe.fileHandleForReading.readabilityHandler = nil
-                continuation.resume(returning: ProcessResult(status: -1, stdout: "", stderr: error.localizedDescription))
-            }
-        }
-    }
-
     private static func title(_ goal: String) -> String {
         goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
     }
@@ -522,7 +385,7 @@ final class Subagents {
                 arguments += ["--answers", String(data: encodeJSON(encoded), encoding: .utf8) ?? "{}"]
             }
         } else {
-            guard !text.isEmpty, job.casual == true || !job.threadID.isEmpty else { return }
+            guard !text.isEmpty, !job.threadID.isEmpty else { return }
             arguments = ["send", job.threadID, text]
             jobs[index].lastAsk = text
         }
@@ -531,11 +394,7 @@ final class Subagents {
         jobs[index].summary = ""
         save()
         show(jobs[index])
-        if job.casual == true {
-            runQuick(id, "Earlier task: \(job.goal)\nYour answer then: \(job.summary)\nFollow-up from the user: \(text)")
-        } else {
-            run(id, arguments)
-        }
+        run(id, arguments)
     }
 
     func syncWorkingSessions(_ sessions: [AgentBridge.ConnectedSession]) {
@@ -597,7 +456,7 @@ final class Subagents {
             AgentBridge.shared.steer(sessionID: id, text: trimmed)
             return
         }
-        if let job = jobs.first(where: { $0.id == id && $0.stage == .working }), !job.threadID.isEmpty, job.casual != true {
+        if let job = jobs.first(where: { $0.id == id && $0.stage == .working }), !job.threadID.isEmpty {
             let desk = desk ?? .configured
             Task { _ = await desk.thread(["send", job.threadID, trimmed]) }
         }
@@ -619,7 +478,7 @@ final class Subagents {
                 agent: job.agent,
                 step: step,
                 latestOutput: liveOutput[job.id] ?? "",
-                canSteer: job.casual != true && !job.threadID.isEmpty,
+                canSteer: !job.threadID.isEmpty,
                 stepIndex: prog?.stepIndex ?? 0,
                 totalSteps: prog?.totalSteps ?? 0,
                 progress: prog?.progress,
@@ -689,7 +548,7 @@ final class Subagents {
             }
         }
 
-        let deskJobs = jobs.filter { $0.stage == .working && $0.casual != true && !$0.cloud }
+        let deskJobs = jobs.filter { $0.stage == .working && !$0.cloud }
         guard !deskJobs.isEmpty, desk == nil else { return }
         let activeDesk = Desk.configured
         for job in deskJobs {
@@ -926,14 +785,14 @@ final class Subagents {
             "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
             "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
             "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
-            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job the agent can finish in one go; its answer comes back to you. complex: a big, long-running job in its own thread."],
+            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up, a small fix, run a check) for Friday's Casual agent. complex: a big, long-running job. Both run as a thread in Friday Agent Chat."],
         ],
         "required": ["goal", "folder"],
     ] }
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) runs as a thread in Friday Complex, and a second Friday on the screen edge brings the user its questions and results. kind casual (look something up in the code, a small fix, run a check) runs once on the agent, pi by default, and its answer comes back to you to tell the user. A card asks the user first either way. Answer questions you can answer yourself without it.",
+        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) and kind casual (look something up in the code, a small fix, run a check) both run as a thread in Friday Agent Chat, casual on Friday's Casual agent; a second Friday on the screen edge brings the user its questions and results. A card asks the user first either way. Answer questions you can answer yourself without it.",
         "parameters": handOffParameters,
     ] }
 
@@ -1243,10 +1102,6 @@ final class Subagents {
         var allowed = false
         subagents.consent = { _, _ in allowed }
         let goal = "Fix the slow chat scroll"
-        let projectPath = project.path
-        subagents.quick = { command, folder, brief in
-            ProcessResult(status: command == "pi -p" && folder == projectPath && brief.contains(goal) ? 0 : 1, stdout: "Done: scroll fixed.", stderr: "bad call")
-        }
 
         let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "")
         guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty else {
@@ -1254,16 +1109,16 @@ final class Subagents {
             return false
         }
         allowed = true
-        let casual = await subagents.handOff(goal: goal, folder: project.path, agent: "", casual: true)
-        let casualRefused = await subagents.handOff(goal: goal, folder: project.path, agent: "kiro", casual: true)
+        let casual = await subagents.handOff(goal: goal, folder: project.path, agent: "kiro", casual: true)
         await subagents.idle()
-        guard casual["started"] as? Bool == true, casualRefused["error"] != nil, log().isEmpty,
-              let quickJob = subagents.jobs.first, subagents.jobs.count == 1, quickJob.stage == .result, quickJob.agent == "pi",
-              subagents.state(for: quickJob.id)?.prompts.first?.kind == .agentFinished else {
-            print("subagents: casual hand-off wrong: \(casual) | \(casualRefused) | \(log()) | \(subagents.jobs)")
+        guard casual["started"] as? Bool == true, log().contains("--provider casual --model default"), log().contains(goal),
+              let casualJob = subagents.jobs.first, subagents.jobs.count == 1, casualJob.agent == "casual", !casualJob.threadID.isEmpty else {
+            print("subagents: casual hand-off did not start a Casual thread: \(casual) | \(log()) | \(subagents.jobs)")
             return false
         }
-        subagents.dismiss(quickJob.id)
+        subagents.dismiss(casualJob.id)
+        try? "".write(to: calls, atomically: true, encoding: .utf8)
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("added"))
         shownBeforeSummary.removeAll()
         let outside = IslandPromptItem(id: "req-9", kind: .agentQuestion, agent: "omo", sessionID: "terminal-1", sessionTitle: "Terminal", cwd: "/tmp", surface: "tui", preview: "Which branch?", summary: "", questions: [])
         subagents.mirror([outside])
