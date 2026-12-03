@@ -126,7 +126,7 @@ final class Capture: @unchecked Sendable {
     ]
     private static let passwordApps = ["1password", "bitwarden", "keychain", "lastpass", "dashlane", "keepass",
                                        "protonpass", "proton pass", "com.apple.passwords", "enpass", "keeper password"]
-    private static let terminalApps: Set<String> = [
+    static let terminalApps: Set<String> = [
         "com.mitchellh.ghostty", "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable",
         "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper"
     ]

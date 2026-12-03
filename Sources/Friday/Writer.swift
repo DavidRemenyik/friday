@@ -153,11 +153,12 @@ private struct Clipboard {
         let parts = [before, selected, after].map(Capture.maskSecrets)
         let splitSafe = parts.joined() == Capture.maskSecrets(t.text)
         let practice = !fixture && t.pid == getpid()
-        let reading = fixture || practice ? nil : await Task.detached { Capture.front() }.value
+        let terminal = NSRunningApplication(processIdentifier: t.pid)?.bundleIdentifier.map { Capture.terminalApps.contains($0.lowercased()) } ?? false
+        let reading = fixture || practice || terminal ? nil : await Task.detached { Capture.front() }.value
         try Task.checkCancellation()
         let local = practice ? "Message from Alex: \(practiceMessage)" : reading.map { "\($0.app) · \($0.title)\n\($0.content.suffix(3000))" } ?? ""
         var image: Data?
-        if t.paste, !fixture {
+        if t.paste, !fixture, reading?.content.isEmpty ?? true {
             do { image = try await Screen.capture() } catch { Log.write("writer: screen capture failed: \(error.localizedDescription)") }
             try Task.checkCancellation()
         }
