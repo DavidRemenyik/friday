@@ -358,9 +358,14 @@ final class Agent {
         let coaching = onboardingNote.isEmpty ? "" : "\n\nThis is Friday's interactive onboarding tour. \(onboardingNote) Reply in one or two short sentences."
         let instruction = Persona.instruction() + recalled + coaching
         let declarations = Tools.declarations(live: true)
-        let session: any VoiceSession = Provider.shared.usesLocal
-            ? LocalSession(instruction: instruction, declarations: declarations)
-            : LiveSession(instruction: instruction, declarations: declarations)
+        let session: any VoiceSession
+        if Provider.shared.usesLocal {
+            session = LocalSession(instruction: instruction, declarations: declarations)
+        } else if Provider.shared.usesOpenAIVoice {
+            session = RealtimeSession(instruction: instruction, declarations: declarations)
+        } else {
+            session = LiveSession(instruction: instruction, declarations: declarations)
+        }
         session.holdsTurns = { [weak self] in
             guard let self else { return false }
             return self.pushToTalk || (self.keyHeld && !self.activeAtPress)

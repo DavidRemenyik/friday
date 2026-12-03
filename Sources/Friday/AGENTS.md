@@ -7,7 +7,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 |------|----------|-------|
 | Add or change a tool | `Tools.swift` | see "Adding a tool" below |
 | Session-only tools | `Agent.swift` `perform` | `end_conversation`, `look_at_screen`, `ignore_audio` |
-| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `LiveSession.sendToolResponses` |
+| Live event handling | `Agent.swift` `handle`, `runTools` | results go back via `VoiceSession.sendToolResponses`: `LiveSession` (Gemini Live), `RealtimeSession` (OpenAI Realtime, when `Provider.shared.usesOpenAIVoice`: OpenAI backend with no Gemini key) or `LocalSession` |
 | Persona prompt | `Agent.swift` `instruction(chat:)` | shared by voice and text chat |
 | Text chat | `Chat.swift`: `Chat.shared.engine` is the shared `ChatEngine` from `FridayChat/`, given `MacTurns` (gateway `/v1/turns`), `MacTools` (`Tools.declarations(live: false)`, `Tools.run`) and a context client only while cloud context is on. `App.swift` mirrors the engine into `AppState` for the island composer | history in `Config.home/chats`; passive recall runs per turn; `Memory.learn` runs after replies; `Memory.consolidate` runs on new chat / idle / quit |
 | Drop chat agent pick | `AppState.dropChatKind`, `App.swift` `state.sendChat`, `Subagents.direct` | nil (nothing picked, the default) sends to `Chat.shared` (Friday herself); Casual or Complex starts a thread in Friday Agent Chat through `handOff(ask: false)` with its own head, in the folder of the latest hand-off or else the home folder; tapping the picked button clears it; the arrows button opens Friday Agent Chat. The old chat window and the dashboard Chat page were removed 2026-12-03 (user decision) |
