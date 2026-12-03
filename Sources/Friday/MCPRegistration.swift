@@ -28,6 +28,37 @@ enum MCPRegistration {
     private static let files = FileManager.default
     private static let lock = NSLock()
 
+    static func syncClaudeConnector(enabled: Bool) {
+        let claude = userHome.appendingPathComponent(".claude")
+        let plugin = claude.appendingPathComponent("skills/friday-connector")
+        do {
+            guard enabled, files.fileExists(atPath: claude.path),
+                  let source = Bundle.module.url(forResource: "ClaudeConnector", withExtension: nil),
+                  let relay = Bundle.main.executablePath else {
+                if files.fileExists(atPath: plugin.path) { try files.removeItem(at: plugin) }
+                return
+            }
+            func literal(_ text: String) throws -> String {
+                String(decoding: try JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
+            }
+            let config = "export const SOCKET = \(try literal(AgentBridge.socketPath))\nexport const RELAY = \(try literal(relay))\nexport const PROJECTS = \(try literal(claude.appendingPathComponent("projects").path))\n"
+            let layout = [
+                (".claude-plugin/plugin.json", try Data(contentsOf: source.appendingPathComponent("plugin.json"))),
+                ("hooks/hooks.json", try Data(contentsOf: source.appendingPathComponent("hooks.json"))),
+                ("hooks/register.js", try Data(contentsOf: source.appendingPathComponent("register.js"))),
+                ("hooks/config.js", Data(config.utf8)),
+            ]
+            for (path, data) in layout {
+                let url = plugin.appendingPathComponent(path)
+                guard (try? Data(contentsOf: url)) != data else { continue }
+                try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+            }
+        } catch {
+            Log.write("claude connector: \(error.localizedDescription)")
+        }
+    }
+
     static func registerAll() throws { try update(register: true) }
     static func unregisterAll() throws { try update(register: false) }
 

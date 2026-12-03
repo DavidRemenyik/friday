@@ -2,6 +2,9 @@ import AppKit
 import FridayUI
 
 MCPCommandLine.runIfRequested()
+if let flag = CommandLine.arguments.firstIndex(of: "--agent-relay"), flag + 1 < CommandLine.arguments.count {
+    AgentBridgeSocket.relay(path: CommandLine.arguments[flag + 1])
+}
 let application = NSApplication.shared
 application.setActivationPolicy(Config.showInDock ? .regular : .accessory)
 

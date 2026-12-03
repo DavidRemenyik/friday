@@ -606,7 +606,7 @@ struct ConnectionsPage: View {
                 DashboardDivider()
 
                 if agentBridge.sessions.isEmpty {
-                    Text("No live interactive agents connected. Socket: \(agentBridge.socketPath)")
+                    Text("No live interactive agents connected. Socket: \(AgentBridge.socketPath)")
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)

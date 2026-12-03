@@ -70,17 +70,9 @@ final class AgentBridgeSocket: @unchecked Sendable {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw FridayError("agent bridge: socket() failed (\(errno))") }
 
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathBytes = Array(path.utf8)
-        let maxLen = MemoryLayout.size(ofValue: addr.sun_path)
-        guard pathBytes.count < maxLen else {
+        guard var addr = Self.address(path) else {
             Darwin.close(fd)
             throw FridayError("agent bridge: socket path too long")
-        }
-        withUnsafeMutableBytes(of: &addr.sun_path) { dest in
-            dest.copyBytes(from: pathBytes)
-            dest[pathBytes.count] = 0
         }
 
         let bound = withUnsafePointer(to: &addr) { ptr in
@@ -114,6 +106,43 @@ final class AgentBridgeSocket: @unchecked Sendable {
         }
         acceptSource = source
         source.resume()
+    }
+
+    private static func address(_ path: String) -> sockaddr_un? {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(path.utf8)
+        guard pathBytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { dest in
+            dest.copyBytes(from: pathBytes)
+            dest[pathBytes.count] = 0
+        }
+        return addr
+    }
+
+    static func relay(path: String) -> Never {
+        let hello = FileHandle.standardInput.readDataToEndOfFile()
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0, var addr = address(path) else { exit(1) }
+        let connected = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else { exit(1) }
+        let sent = hello.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, hello.count) }
+        guard sent == hello.count else { exit(1) }
+        let parent = getppid()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        while getppid() == parent {
+            guard poll(&poller, 1, 1000) >= 0 || errno == EINTR else { exit(1) }
+            guard poller.revents != 0 else { continue }
+            let n = Darwin.read(fd, &buffer, buffer.count)
+            guard n > 0 else { exit(0) }
+            FileHandle.standardOutput.write(Data(buffer[0..<n]))
+        }
+        exit(0)
     }
 
     private func acceptClients() {
@@ -208,6 +237,7 @@ final class AgentBridge: ObservableObject {
     private var socket: AgentBridgeSocket?
     private weak var appState: AppState?
     private var connToSession: [Int32: String] = [:]
+    private var greetedConns: Set<Int32> = []
     private var pendingByID: [String: IslandPromptItem] = [:]
     private var itemToConn: [String: Int32] = [:]
     private var interactedIDs: Set<String> = []
@@ -216,7 +246,7 @@ final class AgentBridge: ObservableObject {
     private var fridayQuestionContinuations: [String: CheckedContinuation<JSON, Never>] = [:]
     private var lastContextBySession: [String: (user: String, assistant: String)] = [:]
 
-    var socketPath: String {
+    nonisolated static var socketPath: String {
         let preferred = Config.home.appendingPathComponent("agent-bridge.sock").path
         if preferred.utf8.count < 100 { return preferred }
         return "/tmp/friday-bridge-\(getuid()).sock"
@@ -240,7 +270,7 @@ final class AgentBridge: ObservableObject {
         }
 
         if socket != nil { return }
-        let path = customSocketPath ?? socketPath
+        let path = customSocketPath ?? Self.socketPath
         let server = AgentBridgeSocket(path: path)
         server.onMessage = { [weak self] fd, payload in
             Task { @MainActor in self?.handleMessage(fd: fd, payload: payload) }
@@ -439,8 +469,11 @@ final class AgentBridge: ObservableObject {
         }
     }
 
-    private func handleMessage(fd: Int32, payload: JSON) {
+    private func handleMessage(fd connection: Int32, payload: JSON) {
         guard let type = payload["type"] as? String else { return }
+        if type == "hello" { greetedConns.insert(connection) }
+        let fd = greetedConns.contains(connection) ? connection
+            : (payload["session_id"] as? String).flatMap { id in sessions.first { $0.sessionID == id }?.connID } ?? connection
         switch type {
         case "hello":
             handleHello(fd: fd, payload: payload)
@@ -645,6 +678,7 @@ final class AgentBridge: ObservableObject {
     }
 
     private func handleDisconnect(fd: Int32) {
+        greetedConns.remove(fd)
         guard let sessionID = connToSession.removeValue(forKey: fd) else { return }
         sessions.removeAll { $0.connID == fd }
         let staleIDs = itemToConn.filter { $0.value == fd }.map(\.key)

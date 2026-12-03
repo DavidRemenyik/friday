@@ -22,6 +22,7 @@ let package = Package(
             dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "FridayChat", package: "FridayChat")],
             path: "Sources/Friday",
             exclude: ["AGENTS.md"],
+            resources: [.copy("ClaudeConnector")],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .testTarget(

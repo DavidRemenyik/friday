@@ -388,6 +388,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
+        Skills.shared.$enabledIDs
+            .map { $0.contains("claude-code") }
+            .removeDuplicates()
+            .sink { MCPRegistration.syncClaudeConnector(enabled: $0) }
+            .store(in: &chatWatch)
         Connections.shared.start()
         AgentBridge.shared.mirror = { Subagents.shared.mirror($0) }
         AgentBridge.shared.start(state: agent.state)

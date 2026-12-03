@@ -8,6 +8,7 @@ A lightweight, language-agnostic local protocol allowing any interactive coding 
 - **Framing**: Newline-delimited UTF-8 JSON (`\n` after each JSON object, max 256 KB per line).
 - **Liveness**: One persistent socket connection per interactive agent session. When the terminal tab, window, or app closes, the socket closes (`EOF`) and Friday immediately clears that session and any stale notifications/questions from it.
 - **Reconnect**: Agents should reconnect with bounded exponential backoff if Friday restarts and re-send `hello`.
+- **One-shot messages**: A connection that never sends `hello` may send single messages carrying `session_id`; Friday handles them as if they came from that session's own connection. Claude Code's connector (`Sources/Friday/ClaudeConnector`, a mod Friday installs at `~/.claude/skills/friday-connector` while the Claude Code skill is on) holds its session open through `Friday --agent-relay <socket>` and sends its events this way with `nc -U`.
 
 ## Interactive Session Rule
 

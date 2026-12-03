@@ -1,0 +1,5 @@
+{
+  "name": "friday-connector",
+  "version": "1.0.0",
+  "description": "Shows this Claude Code session in Friday: its work, questions and finished turns."
+}
