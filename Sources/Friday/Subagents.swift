@@ -1284,6 +1284,8 @@ final class Subagents {
             shownBeforeSummary.append(subagents.jobs.contains { subagents.state(for: $0.id)?.prompts.isEmpty == false })
             return "S: " + (prompt.components(separatedBy: "What the agent sent:\n").last ?? "")
         }
+        var spoken: [String] = []
+        subagents.onProblem = { spoken.append($0) }
         subagents.start()
         var allowed = true
         subagents.consent = { _, _ in allowed }
@@ -1355,8 +1357,9 @@ final class Subagents {
         head.submitPrompt(PromptSubmission(itemID: asked.id, mode: .direct, text: "Now check the iPhone"))
         await subagents.idle()
         guard log().contains("thread send t1 Now check the iPhone"), subagents.jobs.first?.stage == .problem,
-              head.prompts.first?.summary == "S: Provider is signed out." else {
-            print("subagents: follow-up or problem card wrong: \(log()) | \(head.prompts)")
+              head.prompts.first?.summary == "S: Provider is signed out.",
+              spoken.count == 1, spoken.first?.contains("failed: Provider is signed out.") == true else {
+            print("subagents: follow-up or problem card wrong: \(log()) | \(head.prompts) | spoken: \(spoken)")
             return false
         }
 
