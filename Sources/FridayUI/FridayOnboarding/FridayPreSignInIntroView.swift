@@ -1681,7 +1681,7 @@ private struct ReadyToStartStepView: View {
 
             IntroHeaderBlock(
                 title: "Ready to start",
-                subtitle: "Next up, sign up to make sure we don't lose your setup."
+                subtitle: "I need a model to think with. Pick one."
             )
 
             summaryPillsGrid
@@ -1708,7 +1708,7 @@ private struct ReadyToStartStepView: View {
 
             VStack(spacing: 9) {
                 Button {
-                    state.completeLocalSignIn()
+                    state.chooseModelPath(.signIn)
                 } label: {
                     HStack(spacing: 8) {
                         FridayAssetIcon(
@@ -1724,12 +1724,26 @@ private struct ReadyToStartStepView: View {
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
 
                 Button {
-                    state.completeLocalSignIn()
+                    state.chooseModelPath(.local)
                 } label: {
-                    Text("Start Fridaying")
+                    Text("Install local models")
                         .frame(width: 224)
                 }
                 .buttonStyle(FridaySecondaryButtonStyle())
+
+                Button {
+                    state.chooseModelPath(.ownKey)
+                } label: {
+                    Text("Use my own API key")
+                        .frame(width: 224)
+                }
+                .buttonStyle(FridaySecondaryButtonStyle())
+
+                if let path = state.waitingForModel {
+                    Text(path == .signIn ? "Finish signing in in your browser." : "Finish in the dashboard. I continue when I can think.")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
             }
         }
     }

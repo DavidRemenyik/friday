@@ -7,29 +7,12 @@ public struct FridayWelcomeTourView: View {
     @StateObject private var micMonitor = FridayTourMicMonitor()
 
     @State private var eventMonitor: Any?
-    @State private var lastCtrlDownTime: Date?
-    @State private var ctrlOnlyCandidate = false
     @State private var wasComboHeld = false
 
     @State private var voiceHelloDraft = ""
-    @State private var selectedRevealAgentID: String?
-    @State private var revealHintBanner: String?
-    @State private var showRevealHelpPreview = false
 
-    @State private var driveTask: Task<Void, Never>?
-    @State private var driveStartedAt: Date?
-    @State private var lastDriveHoverPoint: CGPoint?
 
-    @State private var emailTask: Task<Void, Never>?
-    @State private var dictationTask: Task<Void, Never>?
     @State private var micSimTask: Task<Void, Never>?
-    @State private var drawAnimTask: Task<Void, Never>?
-    @State private var textModeReplying = false
-    @State private var heartPhase: Double = 0
-    @State private var spatialClockStart = Date()
-    @State private var userLassoActive = false
-    @State private var isDraggingLasso = false
-    @State private var userLassoClockLoop: Int?
     @FocusState private var dictationFocused: Bool
 
     public init(state: FridayOnboardingState) {
@@ -53,10 +36,6 @@ public struct FridayWelcomeTourView: View {
 
     private var isStepCompleted: Bool {
         state.completedTutorialSteps.contains(currentStep)
-    }
-
-    private var isWideStep: Bool {
-        currentStep == .fridayReveal || currentStep == .fridayDrive || currentStep == .emailDraft || currentStep == .drawToAsk
     }
 
     public var body: some View {
@@ -95,7 +74,7 @@ public struct FridayWelcomeTourView: View {
                 }
             }
         }
-        .frame(width: isWideStep ? 642 : 500, height: isWideStep ? 580 : 510)
+        .frame(width: 500, height: 510)
         .foregroundStyle(Color.white)
         .animation(.spring(duration: 0.26, bounce: 0.14), value: currentStep)
         .animation(.spring(duration: 0.22, bounce: 0.2), value: state.showSkipWinBack)
@@ -306,8 +285,8 @@ public struct FridayWelcomeTourView: View {
         case .speakerCheck: speakerCheckPage
         case .voiceHello: voiceHelloPage
         case .fridayInterview: fridayInterviewPage
-        case .fridayReveal: fridayRevealPage
         case .drawDemo: drawDemoPage
+        case .drawHologram: drawHologramPage
         case .drawToAsk: drawToAskPage
         case .fridayDrive: fridayDrivePage
         case .textMode: textModePage
@@ -778,12 +757,6 @@ public struct FridayWelcomeTourView: View {
                 HStack(spacing: 10) {
                     successPill("thanks for the chat (◕‿◕)")
                     Spacer()
-                    Button("Meet your agents") {
-                        state.buildStarterCastFromInterview()
-                        playSound("home-reveal.wav")
-                        state.enterTutorial(.fridayReveal)
-                    }
-                    .buttonStyle(FridayGelButtonStyle(fill: accent, foreground: accentForeground, compact: true))
                 }
             } else {
                 HStack(spacing: 8) {
@@ -884,1249 +857,127 @@ public struct FridayWelcomeTourView: View {
         .disabled(!enabled)
     }
 
-    private var fridayRevealPage: some View {
-        VStack(spacing: 11) {
-            stepHeader(
-                title: "Meet your agents.",
-                body: "Friday includes Research Buddy and Shippy, which everyone starts with. Each agent has its own memory and does work for you on your Mac. And I made 2 more just for you."
-            )
-
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 10),
-                    GridItem(.flexible(), spacing: 10)
-                ],
-                spacing: 10
-            ) {
-                ForEach(state.starterAgents) { agent in
-                    let isSelected = selectedRevealAgentID == agent.id
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 10) {
-                            FridayCharacterAvatar(index: agent.characterIndex, accent: agent.accent, size: 54)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 5) {
-                                    Text(agent.name)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Color.white)
-                                        .lineLimit(1)
-                                    Text(agent.isPersonalized ? "Suggested for you" : "Starter")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .padding(.horizontal, 6.5)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            Capsule()
-                                                .fill(agent.isPersonalized ? agent.accent.opacity(0.36) : Color.white.opacity(0.14))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 999, style: .circular)
-                                                        .strokeBorder(
-                                                            agent.isPersonalized ? agent.accent.opacity(0.72) : Color.white.opacity(0.24),
-                                                            lineWidth: 0.8
-                                                        )
-                                                )
-                                        )
-                                }
-                                Text(agent.role)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.55))
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-
-                        Text(agent.oneLiner)
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.74))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Spacer(minLength: 0)
-
-                        Button {
-                            selectedRevealAgentID = agent.id
-                            revealHintBanner = "you can start these from your notch once we're done here!"
-                            state.completedTutorialSteps.insert(.fridayReveal)
-                            playSound("badge-pop-1.wav")
-                        } label: {
-                            HStack(alignment: .top, spacing: 5) {
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(agent.accent)
-                                    .padding(.top, 2)
-                                Text(agent.suggestedAsk)
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.9))
-                                    .multilineTextAlignment(.leading)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5.5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? agent.accent.opacity(0.2) : Color.white.opacity(0.05))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(isSelected ? agent.accent : Color.white.opacity(0.12), lineWidth: 0.9)
-                                    )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color.white.opacity(0.06))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(isSelected ? agent.accent.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1)
-                            )
-                    )
-                }
+    private func realStepPage(title: String, body: String, say: String?, done: String) -> some View {
+        VStack(spacing: 14) {
+            stepHeader(title: title, body: body)
+            if let say {
+                FridaySpokenBubble(text: say, accent: accent)
             }
-
-            HStack(spacing: 8) {
-                habitBadge(symbol: "pencil.tip", label: "Draw")
-                habitBadge(symbol: "keyboard", label: "Text")
-                habitBadge(symbol: "text.cursor", label: "Write")
-
-                Spacer(minLength: 4)
-
-                Button {
-                    showRevealHelpPreview.toggle()
-                    if selectedRevealAgentID == nil {
-                        selectedRevealAgentID = state.starterAgents.last?.id
-                    }
-                    state.completedTutorialSteps.insert(.fridayReveal)
-                    playSound("gel-pop-1.wav")
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "wand.and.stars")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Here's how I'd help you")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white.opacity(0.9))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.08))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
-                                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
+            if isStepCompleted {
+                successPill(done)
             }
-
-            if let banner = revealHintBanner {
-                successPill(banner)
-            } else if showRevealHelpPreview,
-                      let featured = state.starterAgents.first(where: { $0.id == selectedRevealAgentID }) ?? state.starterAgents.last {
-                Text("\(featured.name): “\(featured.greeting)”")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    private func habitBadge(symbol: String, label: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(accent)
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.78))
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(
-            Capsule()
-                .fill(Color.white.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 999, style: .circular)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
-                )
-        )
-    }
-
-    private var drawDemoPage: some View {
-        VStack(spacing: 11) {
-            stepHeader(
-                title: "Next: ask me to draw anything",
-                body: "Hold Right Option and ask for a drawing or a 3D hologram of whatever you like. I draw it right on your screen."
-            )
-
-            ZStack(alignment: .bottomTrailing) {
-                ZStack {
-                    darkScreenCanvas
-                    if state.drawDemoRan {
-                        drawOverlayCanvas
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 170)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.13), lineWidth: 1)
-                )
-
-                Button {
-                    runDrawDemo(prompt: state.activeDrawPrompt)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "scribble.variable")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Show me")
-                    }
-                }
-                .buttonStyle(FridayGelButtonStyle(fill: accent, foreground: accentForeground, compact: true))
-                .padding(10)
-            }
-
-            FridayWrapLayout(spacing: 6) {
-                ForEach(FridayOnboardingCatalog.drawDemoPrompts, id: \.self) { prompt in
-                    let active = state.activeDrawPrompt == prompt
-                    Button {
-                        runDrawDemo(prompt: prompt)
-                    } label: {
-                        Text(prompt)
-                            .font(.system(size: 10.5, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? accentForeground : Color.white.opacity(0.78))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                Capsule()
-                                    .fill(active ? accent : Color.white.opacity(0.06))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 999, style: .circular)
-                                            .strokeBorder(active ? accent : Color.white.opacity(0.13), lineWidth: 0.8)
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
             Spacer(minLength: 0)
         }
     }
 
-    private var darkScreenCanvas: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 5) {
-                Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)).frame(width: 7.5, height: 7.5)
-                Circle().fill(Color(red: 1.0, green: 0.74, blue: 0.18)).frame(width: 7.5, height: 7.5)
-                Circle().fill(Color(red: 0.16, green: 0.79, blue: 0.25)).frame(width: 7.5, height: 7.5)
-                Spacer()
-                Text(state.activeDrawPrompt == "Show me a heart in 3D" ? "3D Stage · Hologram" : "Live Screen")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.45))
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.white.opacity(0.06))
-
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)).frame(width: 78, height: 8)
-                    RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)).frame(width: 104, height: 6)
-                    RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)).frame(width: 88, height: 6)
-                    Spacer()
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 5).fill(accent.opacity(0.24)).frame(width: 42, height: 16)
-                        RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.09)).frame(width: 48, height: 16)
-                    }
-                }
-                .padding(10)
-                .frame(width: 136, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.14)).frame(width: 94, height: 8)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.28)).frame(width: 40, height: 12)
-                    }
-                    HStack(alignment: .bottom, spacing: 8) {
-                        ForEach([0.36, 0.58, 0.44, 0.84, 0.66, 0.92], id: \.self) { ratio in
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.white.opacity(0.12))
-                                .frame(height: 76 * ratio)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.04)))
-            }
-            .padding(10)
-            .background(Color(red: 0.055, green: 0.06, blue: 0.075))
-        }
+    private var drawDemoPage: some View {
+        realStepPage(
+            title: "Ask me about your screen",
+            body: "Hold Right Option, ask about anything you can see, then let go. I point and draw right on it.",
+            say: "What is this on my screen?",
+            done: "drawn on your screen"
+        )
     }
 
-    private var drawOverlayCanvas: some View {
-        let p = state.drawDemoProgress
-        return ZStack {
-            if state.activeDrawPrompt == "Show me a heart in 3D" {
-                ZStack {
-                    Color.black.opacity(0.76 * min(1, p * 1.4))
-                    Canvas { ctx, size in
-                        let cx = size.width * 0.5
-                        let cy = size.height * 0.54
-                        let scale = min(size.width, size.height) * 0.023
-                        let layers = 9
-                        let progressSteps = max(4, Int(Double(64) * p))
-                        let yaw = 0.55 + heartPhase
-
-                        for layer in 0..<layers {
-                            let u = (Double(layer) / Double(layers - 1)) * 2.0 - 1.0
-                            let depthScale = sqrt(max(0.08, 1.0 - u * u * 0.78))
-                            let zDepth = u * 7.5
-                            var rib = Path()
-                            for i in 0...progressSteps {
-                                let t = (Double(i) / 64.0) * Double.pi * 2.0
-                                let hx = 16.0 * pow(sin(t), 3) * depthScale
-                                let hy = -(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)) * depthScale
-                                let rx = hx * cos(yaw) + zDepth * sin(yaw)
-                                let rz = -hx * sin(yaw) + zDepth * cos(yaw)
-                                let persp = 1.0 / (1.0 + rz * 0.018)
-                                let pt = CGPoint(x: cx + rx * scale * persp, y: cy + hy * scale * persp)
-                                if i == 0 { rib.move(to: pt) } else { rib.addLine(to: pt) }
-                            }
-                            let alpha = 0.3 + 0.65 * (1.0 - abs(u))
-                            ctx.stroke(rib, with: .color(accent.opacity(alpha)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                        }
-
-                        for meridian in stride(from: 0, to: 64, by: 6) {
-                            let t = (Double(meridian) / 64.0) * Double.pi * 2.0
-                            var mPath = Path()
-                            for layer in 0..<layers {
-                                let u = (Double(layer) / Double(layers - 1)) * 2.0 - 1.0
-                                let depthScale = sqrt(max(0.08, 1.0 - u * u * 0.78))
-                                let zDepth = u * 7.5
-                                let hx = 16.0 * pow(sin(t), 3) * depthScale
-                                let hy = -(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)) * depthScale
-                                let rx = hx * cos(yaw) + zDepth * sin(yaw)
-                                let rz = -hx * sin(yaw) + zDepth * cos(yaw)
-                                let persp = 1.0 / (1.0 + rz * 0.018)
-                                let pt = CGPoint(x: cx + rx * scale * persp, y: cy + hy * scale * persp)
-                                if layer == 0 { mPath.move(to: pt) } else { mPath.addLine(to: pt) }
-                            }
-                            ctx.stroke(mPath, with: .color(Color.white.opacity(0.28 * p)), style: StrokeStyle(lineWidth: 0.9))
-                        }
-                    }
-
-                    VStack {
-                        HStack {
-                            Text("3D wireframe heart")
-                                .font(FridayAssetLoader.shared.handFont(size: 16))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(accent.opacity(0.32)))
-                            Spacer()
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .opacity(p)
-                }
-            } else {
-                Canvas { ctx, size in
-                    let ringRect = CGRect(x: size.width * 0.56, y: size.height * 0.28, width: size.width * 0.34, height: size.height * 0.50)
-                    let ring = Path(ellipseIn: ringRect).trimmedPath(from: 0, to: min(1, p * 1.25))
-                    ctx.stroke(ring, with: .color(accent.opacity(0.35)), style: StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round))
-                    ctx.stroke(ring, with: .color(accent), style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
-
-                    var arrow = Path()
-                    arrow.move(to: CGPoint(x: size.width * 0.28, y: size.height * 0.36))
-                    arrow.addQuadCurve(
-                        to: CGPoint(x: size.width * 0.55, y: size.height * 0.48),
-                        control: CGPoint(x: size.width * 0.43, y: size.height * 0.20)
-                    )
-                    let trimmedArrow = arrow.trimmedPath(from: 0, to: max(0, min(1, (p - 0.2) * 1.4)))
-                    ctx.stroke(trimmedArrow, with: .color(accent), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-
-                    if p > 0.72 {
-                        var tip = Path()
-                        tip.move(to: CGPoint(x: size.width * 0.522, y: size.height * 0.42))
-                        tip.addLine(to: CGPoint(x: size.width * 0.555, y: size.height * 0.485))
-                        tip.addLine(to: CGPoint(x: size.width * 0.505, y: size.height * 0.505))
-                        ctx.stroke(tip, with: .color(accent), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
-                    }
-
-                    var underline = Path()
-                    underline.move(to: CGPoint(x: size.width * 0.08, y: size.height * 0.44))
-                    underline.addCurve(
-                        to: CGPoint(x: size.width * 0.28, y: size.height * 0.43),
-                        control1: CGPoint(x: size.width * 0.14, y: size.height * 0.41),
-                        control2: CGPoint(x: size.width * 0.22, y: size.height * 0.46)
-                    )
-                    ctx.stroke(underline.trimmedPath(from: 0, to: min(1, p * 1.5)), with: .color(accent), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                }
-
-                VStack {
-                    HStack {
-                        Text(drawAnnotationTitle)
-                            .font(FridayAssetLoader.shared.handFont(size: 16))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color.black.opacity(0.78))
-                                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(accent.opacity(0.45), lineWidth: 0.8))
-                            )
-                        Spacer()
-                    }
-                    Spacer()
-                    HStack {
-                        Text("key spike right here!")
-                            .font(FridayAssetLoader.shared.handFont(size: 15))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(accent.opacity(0.28))
-                                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(accent.opacity(0.6), lineWidth: 0.8))
-                            )
-                        Spacer()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 24)
-                .opacity(max(0, (p - 0.32) / 0.68))
-            }
-        }
-    }
-
-    private var drawAnnotationTitle: String {
-        switch state.activeDrawPrompt {
-        case "Open the Bitcoin paper and draw on it": return "Section 2: chain of hashes"
-        case "Quiz me on the periodic table": return "Noble gases → full outer shell"
-        case "Help me think something through": return "Option A vs Option B"
-        case "Test me on what's on my screen": return "What drives this jump?"
-        case "Help me make sense of the latest headlines": return "Top headline recap"
-        default: return "start here — look at the trend"
-        }
+    private var drawHologramPage: some View {
+        realStepPage(
+            title: "Now ask for a hologram",
+            body: "Hold Right Option and ask how something works. I build it in 3D in front of you.",
+            say: "How does a rocket work?",
+            done: "that was a 3D hologram"
+        )
     }
 
     private var drawToAskPage: some View {
-        VStack(spacing: 12) {
-            stepHeader(
-                title: "Circle anything, ask about it",
-                body: "Hold Right Option, circle something on your screen with the cursor, and ask about it. Like this:"
-            )
-
-            HStack(spacing: 14) {
-                ZStack {
-                    spatialFallbackDemo
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
-                )
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(0.05))
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Image(systemName: "chart.bar.doc.horizontal.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(accent)
-                            Text("Q4 Growth Report")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                            Spacer()
-                            Text("CIRCLE ME")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .tracking(0.5)
-                                .foregroundStyle(accentForeground)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(Capsule().fill(accent))
-                        }
-
-                        Text("Conversion jumped 34% after onboarding launch.")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.62))
-
-                        HStack(spacing: 8) {
-                            darkMetricBox(label: "Active", value: "14.2k")
-                            darkMetricBox(label: "Retention", value: "68%")
-                            darkMetricBox(label: "NPS", value: "+74")
-                        }
-
-                        Spacer(minLength: 0)
-
-                        Text("Drag anywhere here to draw a loop")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.38))
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    .padding(14)
-
-                    TimelineView(.animation) { timeline in
-                        let elapsed = max(0, timeline.date.timeIntervalSince(spatialClockStart))
-                        let loopIndex = Int(floor(elapsed / FridaySpatialStrokePhase.loopDuration))
-                        let showUser = userLassoActive && (isDraggingLasso || userLassoClockLoop == loopIndex)
-                        drawToAskCanvas(
-                            phase: FridaySpatialStrokePhase.phase(at: elapsed),
-                            showUserLasso: showUser
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(state.lassoCompleted ? accent : Color.white.opacity(0.14), lineWidth: state.lassoCompleted ? 1.4 : 1)
-                )
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 2)
-                        .onChanged { value in
-                            if !isDraggingLasso {
-                                isDraggingLasso = true
-                                userLassoActive = true
-                                let elapsed = max(0, Date().timeIntervalSince(spatialClockStart))
-                                userLassoClockLoop = Int(floor(elapsed / FridaySpatialStrokePhase.loopDuration))
-                                state.lassoPoints = []
-                            }
-                            state.lassoPoints.append(value.location)
-                        }
-                        .onEnded { _ in
-                            isDraggingLasso = false
-                            if state.lassoPoints.count >= 8 {
-                                state.lassoCompleted = true
-                                state.lassoAnswer = "exactly. marked and understood (¬‿¬)"
-                                state.completedTutorialSteps.insert(.drawToAsk)
-                                playSound("ding-2.wav")
-                            }
-                        }
-                )
-            }
-            .frame(height: 274)
-
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "scribble.variable")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(accent)
-                        .frame(width: 32, height: 32)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.white.opacity(0.06))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
-                                )
-                        )
-                    Text("Hold Right ⌥ and circle")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.68))
-                }
-
-                Spacer(minLength: 4)
-
-                if state.lassoCompleted {
-                    successPill("exactly. marked and understood (¬‿¬)")
-                } else {
-                    Button("Try sample circle") {
-                        runSampleCircle()
-                    }
-                    .buttonStyle(FridaySecondaryButtonStyle())
-                }
-            }
-        }
-    }
-
-    private func drawToAskCanvas(phase: FridaySpatialStrokePhase, showUserLasso: Bool) -> some View {
-        Canvas { ctx, size in
-            if showUserLasso {
-                guard state.lassoPoints.count > 1 else { return }
-                let path = smoothLassoPath(state.lassoPoints, close: !isDraggingLasso && state.lassoPoints.count >= 8)
-                strokeLassoPath(in: &ctx, path: path, opacity: 1.0)
-                return
-            }
-
-            let firstArcFraction: CGFloat = 0.78
-            let trimEnd: CGFloat
-            let opacity: Double
-            switch phase {
-            case .none:
-                return
-            case .drawing(let progress):
-                let eased = 1.0 - pow(1.0 - max(0, min(1, progress)), 1.6)
-                trimEnd = firstArcFraction * CGFloat(eased)
-                opacity = 0.85
-            case .holding:
-                trimEnd = firstArcFraction
-                opacity = 0.85
-            case .completing(let progress):
-                let clamped = max(0, min(1, progress))
-                let closeProgress = min(1.0, clamped / 0.45)
-                trimEnd = firstArcFraction + (1.0 - firstArcFraction) * CGFloat(closeProgress)
-                opacity = 0.85 * pow(1.0 - clamped, 1.25)
-            }
-            guard trimEnd > 0.01, opacity > 0.01 else { return }
-            let demoLoop = spatialDemoLoopPath(in: size).trimmedPath(from: 0, to: trimEnd)
-            strokeLassoPath(in: &ctx, path: demoLoop, opacity: opacity)
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func strokeLassoPath(in ctx: inout GraphicsContext, path: Path, opacity: Double) {
-        let round = StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round)
-        let glowStyle = StrokeStyle(lineWidth: 10.5, lineCap: .round, lineJoin: .round)
-        let edgeStyle = StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round)
-        ctx.stroke(path, with: .color(Color(red: 0.03, green: 0.05, blue: 0.12).opacity(0.32 * opacity)), style: edgeStyle)
-        ctx.stroke(path, with: .color(accent.opacity(0.28 * opacity)), style: glowStyle)
-        ctx.drawLayer { layer in
-            layer.addFilter(.shadow(color: accent.opacity(0.65 * opacity), radius: 9))
-            layer.stroke(path, with: .color(accent.opacity(0.92 * opacity)), style: round)
-        }
-    }
-
-    private func smoothLassoPath(_ points: [CGPoint], close: Bool) -> Path {
-        var path = Path()
-        guard let first = points.first else { return path }
-        path.move(to: first)
-        if points.count == 2 {
-            path.addLine(to: points[1])
-            return path
-        }
-        for (from, to) in zip(points.dropFirst(), points.dropFirst(2)) {
-            path.addQuadCurve(to: CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), control: from)
-        }
-        if let last = points.last {
-            path.addLine(to: last)
-        }
-        if close {
-            path.addLine(to: first)
-        }
-        return path
-    }
-
-    private func spatialDemoLoopPath(in size: CGSize) -> Path {
-        let center = CGPoint(x: size.width * 0.50, y: size.height * 0.49)
-        let rx = size.width * 0.36
-        let ry = size.height * 0.24
-        let steps = 40
-        var pts: [CGPoint] = []
-        pts.reserveCapacity(steps + 1)
-        for i in 0...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            let angle = -CGFloat.pi * 0.68 + t * CGFloat.pi * 2.0
-            let wobble = sin(angle * 3.0) * 3.0 + cos(angle * 2.0) * 2.0
-            pts.append(CGPoint(
-                x: center.x + cos(angle) * (rx + wobble),
-                y: center.y + sin(angle) * (ry + wobble * 0.7)
-            ))
-        }
-        return smoothLassoPath(pts, close: false)
-    }
-
-    private var spatialFallbackDemo: some View {
-        ZStack {
-            Color(red: 0.05, green: 0.055, blue: 0.075)
-            VStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
-                    .frame(width: 210, height: 104)
-                    .overlay(
-                        VStack(alignment: .leading, spacing: 6) {
-                            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.2)).frame(width: 100, height: 9)
-                            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.1)).frame(width: 150, height: 7)
-                            RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.45)).frame(width: 84, height: 18)
-                        }
-                        .padding(12),
-                        alignment: .leading
-                    )
-                    .overlay(
-                        Ellipse()
-                            .stroke(accent, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, dash: [7, 5]))
-                            .frame(width: 124, height: 48)
-                            .offset(x: -22, y: 20)
-                    )
-                Text("Circle with cursor while holding Right ⌥")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.65))
-            }
-        }
-    }
-
-    private func darkMetricBox(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.45))
-            Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.white)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.06))
+        realStepPage(
+            title: "Circle anything, ask about it",
+            body: "Hold Right Option, circle something on your screen with the pointer, ask about it, then let go.",
+            say: "What does this mean?",
+            done: "circled and answered"
         )
     }
 
     private var fridayDrivePage: some View {
-        VStack(spacing: 11) {
-            stepHeader(
-                title: "I can drive your computer too",
-                body: "Ask me to do it and I'll take the mouse while you watch. Move it anytime and it's yours again."
-            )
-
-            HStack(spacing: 10) {
-                Button {
-                    startDriveDemo()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "cursorarrow.click.2")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(accent)
-                        Text("Please drive my computer and make a list")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.92))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.07))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
-                                    .strokeBorder(accent.opacity(0.48), lineWidth: 1)
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
-
-                if isDriveActive {
-                    Button("Take mouse back (Esc)") {
-                        cancelDriveTask()
-                        state.stopDriveDemo(reason: "esc")
-                    }
-                    .buttonStyle(FridaySecondaryButtonStyle())
-                }
-            }
-
-            ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    ZStack {
-                        HStack(spacing: 6) {
-                            Circle().fill(Color(red: 1.0, green: 0.373, blue: 0.341)).frame(width: 10, height: 10)
-                            Circle().fill(Color(red: 0.996, green: 0.737, blue: 0.180)).frame(width: 10, height: 10)
-                            Circle().fill(Color(red: 0.157, green: 0.784, blue: 0.251)).frame(width: 10, height: 10)
-                            Spacer()
-                            if isDriveActive {
-                                Text("driving… Esc stops")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(accent)
-                            }
-                        }
-                        Text("Your list")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color(white: 0.15))
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Color(white: 0.92))
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        if state.driveRows.isEmpty {
-                            ForEach([
-                                "Show Friday what you're working on",
-                                "Ask Friday when you're stuck",
-                                "Let Friday do the clicking"
-                            ], id: \.self) { placeholder in
-                                HStack(spacing: 10) {
-                                    Image(systemName: "circle")
-                                        .font(.system(size: 18))
-                                        .foregroundStyle(Color.black.opacity(0.42))
-                                    Text(placeholder)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(Color(white: 0.16))
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.black.opacity(0.04))
-                                )
-                            }
-                        } else {
-                            ForEach(state.driveRows) { row in
-                                HStack(spacing: 10) {
-                                    Image(systemName: row.done ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 18))
-                                        .foregroundStyle(row.done ? FridayPaperPalette.successGreen : Color.black.opacity(0.32))
-                                    Text(row.text)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .strikethrough(row.done, color: Color.black.opacity(0.35))
-                                        .foregroundStyle(row.done ? Color.black.opacity(0.48) : Color(white: 0.12))
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.black.opacity(0.04))
-                                )
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(white: 0.98))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(isDriveActive ? accent : Color.black.opacity(0.12), lineWidth: isDriveActive ? 1.5 : 1)
-                )
-                .shadow(color: Color.black.opacity(0.36), radius: 14, y: 6)
-
-                if state.driveStatus != .idle {
-                    FridayBrandMark(color: accent, size: 24, blinking: false, asCursor: true, glowing: true)
-                        .position(state.driveCursorPos)
-                        .animation(.easeInOut(duration: 0.34), value: state.driveCursorPos)
-                        .allowsHitTesting(false)
-                }
-            }
-            .frame(maxWidth: 530)
-            .frame(height: 224)
-            .onContinuousHover { phase in
-                guard isDriveActive else {
-                    lastDriveHoverPoint = nil
-                    return
-                }
-                switch phase {
-                case .active(let pt):
-                    if let started = driveStartedAt, Date().timeIntervalSince(started) > 0.65 {
-                        if let prev = lastDriveHoverPoint {
-                            let dist = hypot(pt.x - prev.x, pt.y - prev.y)
-                            if dist > 26 {
-                                cancelDriveTask()
-                                state.stopDriveDemo(reason: "mouse")
-                            }
-                        }
-                        lastDriveHoverPoint = pt
-                    }
-                case .ended:
-                    lastDriveHoverPoint = nil
-                }
-            }
-
-            if isDriveActive {
-                Text("Alright, I'm taking over your mouse now. Just watch me.")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(accent)
-            } else if state.driveStatus == .finished {
-                successPill("and i can do that in any app. just ask me to do it for you (•̀ᴗ•́)و")
-            } else if !state.driveCaption.isEmpty {
-                Text(state.driveCaption)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.68))
-            }
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var isDriveActive: Bool {
-        switch state.driveStatus {
-        case .takingOver, .typing, .ticking: return true
-        default: return false
-        }
+        realStepPage(
+            title: "I can drive your computer too",
+            body: "Hold Right Option and ask me to do something. I take the mouse while you watch. Press Esc or move the mouse and it's yours again.",
+            say: "Open TextEdit and write a to-do list",
+            done: "that was me on your mouse"
+        )
     }
 
     private var textModePage: some View {
-        VStack(spacing: 14) {
-            stepHeader(
-                title: "Text mode",
-                body: "Double-tap Ctrl and you can just type to me anytime instead of talking."
-            )
+        realStepPage(
+            title: "Text mode",
+            body: "Double-tap Control and type to me instead of talking.",
+            say: nil,
+            done: "the composer is open in my drop"
+        )
+    }
 
-            HStack(spacing: 8) {
-                FridayTutorialKeyCap(symbol: "⌃", name: "Ctrl ×2", isPressed: state.isControlPressed, accent: accent)
-                Text("tap it twice, quickly")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.55))
-                Spacer(minLength: 4)
-                Button("Simulate double-tap Ctrl") {
-                    openTextModeNotch()
-                }
-                .buttonStyle(FridaySecondaryButtonStyle())
-            }
-
-            if state.textModeNotchOpen {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        FridayBrandMark(color: accent, size: 20, blinking: !state.cleanCaptureMode, glowing: true)
-                        Text("Friday · Notch")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.9))
-                        Spacer()
-                        if textModeReplying {
-                            Text("answering in the notch…")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(accent)
-                        }
-                    }
-
-                    if !state.textModeReply.isEmpty {
-                        Text(state.textModeReply)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.88))
-                            .lineSpacing(1.5)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.white.opacity(0.06))
-                            )
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField("Ask Friday anything…", text: $state.textModeInput)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color.white)
-                            .onSubmit {
-                                sendTextModeMessage()
-                            }
-
-                        gelSendDisc(symbol: "arrow.up", enabled: true) {
-                            sendTextModeMessage()
-                        }
-                    }
-                    .padding(.leading, 12)
-                    .padding(.trailing, 5)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.07))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
-                                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                            )
+    private func practiceBox<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.045))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
                     )
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.black.opacity(0.75))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                        )
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.4))
-                    Text("Double-tap ⌃ Control (or click Simulate) to open the notch composer.")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                        .multilineTextAlignment(.center)
-                }
-                .padding(22)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.045))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-                        )
-                )
-            }
+            )
+    }
 
-            if state.textModeCompleted {
-                successPill("found it. that box is always a double-tap away ( ˘▽˘)")
-            }
-
-            Spacer(minLength: 0)
-        }
+    private func practiceField(_ prompt: String, text: Binding<String>) -> some View {
+        TextField(prompt, text: text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(Color.white)
+            .lineLimit(3...6)
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    )
+            )
     }
 
     private var emailDraftPage: some View {
-        VStack(spacing: 12) {
-            Text("I read what's on your screen and write the text for you, right at your cursor. Works anywhere.")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .lineSpacing(2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 540)
-
-            gmailWindowCard
-
-            HStack(spacing: 10) {
-                Button {
-                    runEmailDraft()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(accent)
-                        Text("Please write a reply to this email")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.92))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.07))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
-                                    .strokeBorder(accent.opacity(0.48), lineWidth: 1)
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
-
-                if state.emailDraftCompleted {
-                    successPill("drafted from your screen (◠‿◠)")
-                }
+        VStack(spacing: 14) {
+            stepHeader(
+                title: "Tap once and I write the reply",
+                body: "Click in the reply box, then tap Right Option once. I read the message and write the reply at your cursor."
+            )
+            practiceBox {
+                Text("Sam: Bro, you owe me $20 for the tacos on Friday.")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                practiceField("Your reply…", text: $state.emailDraftText)
             }
-
+            if isStepCompleted {
+                successPill("written at your cursor")
+            }
             Spacer(minLength: 0)
         }
     }
 
-    private var gmailWindowCard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                Circle().fill(Color(red: 1.0, green: 0.373, blue: 0.341)).frame(width: 10, height: 10)
-                Circle().fill(Color(red: 0.996, green: 0.737, blue: 0.180)).frame(width: 10, height: 10)
-                Circle().fill(Color(red: 0.157, green: 0.784, blue: 0.251)).frame(width: 10, height: 10)
-
-                FridayAssetIcon(
-                    assetName: "gmail-logo",
-                    fallbackSymbol: "envelope.fill",
-                    tint: Color(red: 0.85, green: 0.24, blue: 0.20),
-                    size: 15
-                )
-                .padding(.leading, 6)
-
-                Text("Gmail")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.16))
-
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8.5)
-            .background(Color.black.opacity(0.0488))
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    fridaySenderAvatar
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Friday")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color(white: 0.12))
-                        Text("to me")
-                            .font(.system(size: 11, weight: .regular))
-                            .foregroundStyle(Color(white: 0.48))
-                    }
-                    Spacer()
-                    HStack(spacing: 5) {
-                        Text("10:42 AM")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(white: 0.48))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color(white: 0.48))
-                    }
-                }
-
-                Text("Bro you owe me $20.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color(white: 0.12))
-                    .padding(.vertical, 2)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrowshape.turn.up.left")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color(white: 0.45))
-                        Text("Friday")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Color(white: 0.45))
-                    }
-
-                    ZStack(alignment: .topLeading) {
-                        if state.emailDraftText.isEmpty {
-                            Text("i'll type the reply in here myself…")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color(white: 0.56))
-                        } else {
-                            Text(state.emailDraftText + (state.emailDraftRunning ? "▌" : ""))
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color(white: 0.14))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                }
-                .padding(11)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color(white: 0.985))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(state.emailDraftRunning ? accent : Color.black.opacity(0.11), lineWidth: state.emailDraftRunning ? 1.4 : 1)
-                        )
-                )
-            }
-            .padding(14)
-            .background(Color.white)
-        }
-        .frame(maxWidth: 536)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: Color.black.opacity(0.28), radius: 6, y: 2)
-    }
-
-    private var fridaySenderAvatar: some View {
-        FridayBrandMark(color: accent, size: 32, blinking: false, glowing: false)
-    }
-
     private var dictationPage: some View {
-        let claudeTerracotta = Color(red: 0.851, green: 0.467, blue: 0.341)
-        let terminalBg = Color(red: 0.118, green: 0.118, blue: 0.118)
-
-        return VStack(spacing: 13) {
+        VStack(spacing: 14) {
             stepHeader(
                 title: "Dictate anywhere",
-                body: "Double-tap Right Option in any text box to open the edit bar, then hold it and talk. I type what you say and clean it up."
+                body: "Click in the box, double-tap Right Option to open the edit bar, then hold it and talk. I type what you say and clean it up."
             )
-
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color(red: 1.0, green: 0.373, blue: 0.341)).frame(width: 9, height: 9)
-                        Circle().fill(Color(red: 0.996, green: 0.737, blue: 0.180)).frame(width: 9, height: 9)
-                        Circle().fill(Color(red: 0.157, green: 0.784, blue: 0.251)).frame(width: 9, height: 9)
-                        Spacer()
-                    }
-                    Text("~/billion-dollar-app — claude")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.65))
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8)
-                .background(Color.white.opacity(0.07))
-
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 7) {
-                        Text("✻ Claude")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(claudeTerracotta)
-                        Text("Welcome to Claude Code!")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.9))
-                    }
-
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(">")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(claudeTerracotta)
-                        if state.cleanCaptureMode {
-                            if state.dictationText.isEmpty {
-                                Text("your words land here…")
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(Color.white.opacity(0.38))
-                            } else {
-                                Text(state.dictationText + (state.dictationRunning ? "█" : ""))
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(Color.white.opacity(0.95))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        } else {
-                            TextField("your words land here…", text: $state.dictationText, axis: .vertical)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(Color.white.opacity(0.95))
-                                .focused($dictationFocused)
-                                .onChange(of: state.dictationText) { _, newValue in
-                                    if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !state.dictationCompleted {
-                                        state.dictationCompleted = true
-                                        state.completedTutorialSteps.insert(.dictation)
-                                        playSound("tada-1.wav")
-                                    }
-                                }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.black.opacity(0.24))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(state.dictationRunning ? accent : Color.white.opacity(0.25), lineWidth: state.dictationRunning ? 1.4 : 1)
-                            )
-                    )
-                }
-                .padding(13)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(terminalBg)
+            practiceBox {
+                practiceField("Your words land here…", text: $state.dictationText)
+                    .focused($dictationFocused)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-            )
-
-            VStack(spacing: 9) {
-                if state.cleanCaptureMode {
-                    Button("Simulate dictation") {
-                        runDictationDemo()
-                    }
-                    .buttonStyle(FridaySecondaryButtonStyle())
-                } else if state.dictationRunning {
-                    Text("Listening — release Right Option to dictate…")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(accent)
-                }
-
-                if state.dictationCompleted {
-                    successPill("that works in every text field on your Mac ᕕ( ᐛ )ᕗ")
-                }
+            if isStepCompleted {
+                successPill("typed from your voice")
             }
-
             Spacer(minLength: 0)
         }
     }
@@ -2227,15 +1078,6 @@ public struct FridayWelcomeTourView: View {
                     dictationFocused = true
                 }
             }
-        case .fridayReveal:
-            if state.starterAgents.count < 4 {
-                state.buildStarterCastFromInterview()
-            }
-        case .drawToAsk:
-            spatialClockStart = Date()
-            userLassoActive = false
-            isDraggingLasso = false
-            userLassoClockLoop = nil
         default:
             break
         }
@@ -2319,179 +1161,14 @@ public struct FridayWelcomeTourView: View {
         state.onStartLiveVoice?("[App] Greet the user and start the interview if you have not yet, otherwise repeat your last question briefly.")
     }
 
-    private func runDrawDemo(prompt: String) {
-        drawAnimTask?.cancel()
-        state.activeDrawPrompt = prompt
-        state.drawDemoRan = true
-        state.drawDemoProgress = 0
-        playSound("pen-flick-1.wav")
-        drawAnimTask = Task { @MainActor in
-            let steps = 28
-            for i in 1...steps {
-                if Task.isCancelled { return }
-                state.drawDemoProgress = Double(i) / Double(steps)
-                heartPhase += 0.045
-                try? await Task.sleep(for: .milliseconds(34))
-            }
-            state.completedTutorialSteps.insert(.drawDemo)
-        }
-    }
-
-    private func runSampleCircle() {
-        let center = CGPoint(x: 138, y: 122)
-        let rx: CGFloat = 86
-        let ry: CGFloat = 44
-        var pts: [CGPoint] = []
-        for i in 0...28 {
-            let angle = (CGFloat(i) / 28.0) * .pi * 2.0
-            let wobble = sin(angle * 3.0) * 3.5
-            pts.append(CGPoint(
-                x: center.x + cos(angle) * (rx + wobble),
-                y: center.y + sin(angle) * (ry + wobble)
-            ))
-        }
-        state.lassoPoints = pts
-        state.lassoCompleted = true
-        state.lassoAnswer = "exactly. marked and understood (¬‿¬)"
-        userLassoActive = true
-        userLassoClockLoop = Int(floor(max(0, Date().timeIntervalSince(spatialClockStart)) / FridaySpatialStrokePhase.loopDuration))
-        state.completedTutorialSteps.insert(.drawToAsk)
-        playSound("ding-2.wav")
-    }
-
-    private func startDriveDemo() {
-        cancelDriveTask()
-        let targets = [
-            "Show Friday what you're working on",
-            "Ask Friday when you're stuck",
-            "Let Friday do the clicking"
-        ]
-        state.driveRows = []
-        state.driveCaption = "Alright, I'm taking over your mouse now. Just watch me."
-        state.driveStatus = .takingOver
-        state.driveCursorPos = CGPoint(x: 390, y: 76)
-        driveStartedAt = Date()
-        lastDriveHoverPoint = nil
-        playSound("gel-pop-1.wav")
-
-        driveTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(320))
-            for (idx, line) in targets.enumerated() {
-                if Task.isCancelled { return }
-                state.driveStatus = .typing(idx)
-                state.driveCursorPos = CGPoint(x: 150 + CGFloat(idx * 22), y: CGFloat(74 + idx * 48))
-                state.driveRows.append(FridayDriveRow(id: "row-\(idx)", text: "", done: false))
-                for char in line {
-                    if Task.isCancelled { return }
-                    state.driveRows[idx].text.append(char)
-                    try? await Task.sleep(for: .milliseconds(20))
-                }
-                try? await Task.sleep(for: .milliseconds(150))
-            }
-
-            for idx in targets.indices {
-                if Task.isCancelled { return }
-                state.driveStatus = .ticking(idx)
-                state.driveCursorPos = CGPoint(x: 34, y: CGFloat(74 + idx * 48))
-                try? await Task.sleep(for: .milliseconds(320))
-                if Task.isCancelled { return }
-                state.driveRows[idx].done = true
-                playSound("badge-pop-1.wav")
-                try? await Task.sleep(for: .milliseconds(170))
-            }
-
-            state.driveStatus = .finished
-            state.driveCaption = "That was me on your mouse. Ask me to do it for you, in any app, and I will."
-            state.completedTutorialSteps.insert(.fridayDrive)
-            playSound("tada-1.wav")
-        }
-    }
-
-    private func cancelDriveTask() {
-        driveTask?.cancel()
-        driveTask = nil
-    }
-
-    private func openTextModeNotch() {
-        withAnimation(.spring(duration: 0.26, bounce: 0.18)) {
-            state.triggerTextModeDoubleTap()
-        }
-    }
-
-    private func sendTextModeMessage() {
-        let prompt = state.textModeInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query = prompt.isEmpty ? "What can you help me with right now?" : prompt
-        state.textModeInput = ""
-        textModeReplying = true
-        playSound("friday-text-send.wav")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            textModeReplying = false
-            state.textModeReply = "Got “\(query)” — I can answer right here in your notch, look at your screen, or spin up an agent whenever you need."
-            state.textModeCompleted = true
-            state.completedTutorialSteps.insert(.textMode)
-            playSound("friday-text-receive.wav")
-        }
-    }
-
-    private func runEmailDraft() {
-        emailTask?.cancel()
-        state.emailDraftText = ""
-        state.emailDraftRunning = true
-        state.emailDraftCompleted = false
-        playSound("friday-text-send.wav")
-
-        let reply = "Haha nice try — I literally covered tacos and drinks on Friday, so if anything we're even. Check your Venmo history before coming for my $20!"
-        emailTask = Task { @MainActor in
-            for ch in reply {
-                if Task.isCancelled { return }
-                state.emailDraftText.append(ch)
-                try? await Task.sleep(for: .milliseconds(18))
-            }
-            state.emailDraftRunning = false
-            state.emailDraftCompleted = true
-            state.completedTutorialSteps.insert(.emailDraft)
-            playSound("ding-2.wav")
-        }
-    }
-
-    private func runDictationDemo() {
-        dictationTask?.cancel()
-        state.dictationText = ""
-        state.dictationRunning = true
-        state.dictationCompleted = false
-        playSound("gel-pop-1.wav")
-
-        let words = "Hey Claude, make me a billion-dollar app, make no mistakes".split(separator: " ")
-        dictationTask = Task { @MainActor in
-            for (idx, word) in words.enumerated() {
-                if Task.isCancelled { return }
-                if idx > 0 { state.dictationText.append(" ") }
-                state.dictationText.append(String(word))
-                try? await Task.sleep(for: .milliseconds(90))
-            }
-            state.dictationRunning = false
-            state.dictationCompleted = true
-            state.completedTutorialSteps.insert(.dictation)
-            playSound("tada-1.wav")
-        }
-    }
-
     private func cancelAllStepTasks() {
-        driveTask?.cancel()
-        driveTask = nil
-        emailTask?.cancel()
-        emailTask = nil
-        dictationTask?.cancel()
-        dictationTask = nil
         micSimTask?.cancel()
         micSimTask = nil
-        drawAnimTask?.cancel()
-        drawAnimTask = nil
     }
 
     private func installEventMonitor() {
         guard eventMonitor == nil else { return }
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event in
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
             if event.type == .flagsChanged {
                 let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 let ctrl = flags.contains(.control)
@@ -2499,7 +1176,6 @@ public struct FridayWelcomeTourView: View {
                 let cmd = flags.contains(.command)
                 let shift = flags.contains(.shift)
 
-                let prevCtrl = state.isControlPressed
                 state.isControlPressed = ctrl
                 state.isOptionPressed = opt
                 state.isCommandPressed = cmd
@@ -2518,28 +1194,6 @@ public struct FridayWelcomeTourView: View {
                     wasComboHeld = false
                 }
 
-                if currentStep == .textMode {
-                    if ctrl && !prevCtrl && !opt && !cmd && !shift {
-                        ctrlOnlyCandidate = true
-                    } else if !ctrl && prevCtrl && ctrlOnlyCandidate {
-                        ctrlOnlyCandidate = false
-                        let now = Date()
-                        if let prev = lastCtrlDownTime, now.timeIntervalSince(prev) < 0.45 {
-                            lastCtrlDownTime = nil
-                            openTextModeNotch()
-                        } else {
-                            lastCtrlDownTime = now
-                        }
-                    } else if opt || cmd || shift {
-                        ctrlOnlyCandidate = false
-                    }
-                }
-            } else if event.type == .keyDown {
-                if event.keyCode == 53 && currentStep == .fridayDrive && isDriveActive {
-                    cancelDriveTask()
-                    state.stopDriveDemo(reason: "esc")
-                    return nil
-                }
             }
             return event
         }

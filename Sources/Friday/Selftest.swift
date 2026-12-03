@@ -139,10 +139,8 @@ final class Selftest {
         }
 
         let hooksState = FridayOnboardingState()
-        var chosenPlan: String?
         var pickedDiscovery: (String, String?)?
         var chosenSkills: [String]?
-        hooksState.onPlanChosen = { chosenPlan = $0 }
         hooksState.onDiscoveryPicked = { pickedDiscovery = ($0, $1) }
         hooksState.onSkillsChosen = { chosenSkills = $0 }
 
@@ -161,13 +159,6 @@ final class Selftest {
         hooksState.advancePreSignIn()
         guard chosenSkills == ["apple-notes", "spotify"] else {
             print("friday-onboarding: onSkillsChosen mismatch: \(String(describing: chosenSkills))")
-            return false
-        }
-
-        hooksState.jump(to: .paywallPlans)
-        hooksState.choosePlan(.pro)
-        guard chosenPlan == "pro" else {
-            print("friday-onboarding: onPlanChosen mismatch: \(String(describing: chosenPlan))")
             return false
         }
 
@@ -210,6 +201,28 @@ final class Selftest {
             && chatInst.contains("Reply in French.")
             && LiveSession.speechLanguageCode(for: "es") == "es-US"
             && LiveSession.speechLanguageCode(for: "auto") == nil
+        let tour = FridayOnboardingCoordinator.shared.state
+        defer { tour.replayFromBeginning() }
+        let gestures: [(FridayJumpStep, FridayTutorialStep, String, String)] = [
+            (.drawDemo, .drawDemo, "circle", "draw"), (.drawHologram, .drawHologram, "tap", "draw"),
+            (.drawToAsk, .drawToAsk, "draw", "circle"), (.fridayDrive, .fridayDrive, "draw", "drive"),
+            (.emailDraft, .emailDraft, "dictate", "tap"), (.dictation, .dictation, "tap", "dictate"),
+        ]
+        for (jump, step, wrong, right) in gestures {
+            tour.completedTutorialSteps = []
+            tour.jump(to: jump)
+            Onboarding.shared.noteGesture(wrong)
+            let early = tour.completedTutorialSteps.contains(step)
+            Onboarding.shared.noteGesture(right)
+            guard !early, tour.completedTutorialSteps.contains(step) else {
+                print("friday-onboarding: \(step.rawValue) did not complete on its real gesture only")
+                return false
+            }
+        }
+        guard FridayOnboardingCatalog.languages.contains(where: { $0.code == "no" }) else {
+            print("friday-onboarding: Norwegian missing from the language list")
+            return false
+        }
         let unspoken = FridayOnboardingCatalog.languages.filter { LiveSession.speechLanguageCode(for: $0.code) == nil }
         guard unspoken.isEmpty else {
             print("friday-onboarding: onboarding lists languages Live cannot speak: \(unspoken.map(\.code))")
@@ -271,16 +284,6 @@ final class Selftest {
             return forbidden.allSatisfy { !source.contains($0) }
         }) else {
             print("friday-onboarding: film resolution or playback code in an onboarding stage")
-            return false
-        }
-
-        guard case .none = FridaySpatialStrokePhase.phase(at: 0.5),
-              case .drawing(let drawP) = FridaySpatialStrokePhase.phase(at: 2.0), drawP > 0 && drawP < 1,
-              case .holding = FridaySpatialStrokePhase.phase(at: 3.5),
-              case .completing(let compP) = FridaySpatialStrokePhase.phase(at: 4.6), compP > 0 && compP < 1,
-              case .none = FridaySpatialStrokePhase.phase(at: 5.5),
-              case .drawing = FridaySpatialStrokePhase.phase(at: 7.0) else {
-            print("friday-onboarding: spatial stroke phase check failed")
             return false
         }
 

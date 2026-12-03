@@ -5,33 +5,6 @@ import Combine
 import CoreAudio
 import SwiftUI
 
-public enum FridaySpatialStrokePhase: Equatable, Sendable {
-    case none
-    case drawing(progress: Double)
-    case holding
-    case completing(progress: Double)
-
-    public static let loopDuration: Double = 5.0
-    public static let drawStart: Double = 1.00
-    public static let holdStart: Double = 2.80
-    public static let completeStart: Double = 4.13
-
-    public static func phase(at seconds: Double) -> FridaySpatialStrokePhase {
-        guard seconds.isFinite else { return .none }
-        let mod = seconds.truncatingRemainder(dividingBy: loopDuration)
-        let t = mod < 0 ? mod + loopDuration : mod
-        if t < drawStart {
-            return .none
-        } else if t < holdStart {
-            return .drawing(progress: (t - drawStart) / (holdStart - drawStart))
-        } else if t < completeStart {
-            return .holding
-        } else {
-            return .completing(progress: (t - completeStart) / (loopDuration - completeStart))
-        }
-    }
-}
-
 public enum FridayPreSignInStep: String, CaseIterable, Identifiable, Sendable {
     case whatIsFriday
     case whereFridayLives
@@ -53,8 +26,8 @@ public enum FridayTutorialStep: String, CaseIterable, Identifiable, Sendable {
     case speakerCheck
     case voiceHello
     case fridayInterview
-    case fridayReveal
     case drawDemo
+    case drawHologram
     case drawToAsk
     case fridayDrive
     case textMode
@@ -71,8 +44,8 @@ public enum FridayTutorialStep: String, CaseIterable, Identifiable, Sendable {
         case .speakerCheck: return "Speaker"
         case .voiceHello: return "Voice"
         case .fridayInterview: return "Interview"
-        case .fridayReveal: return "agents"
         case .drawDemo: return "Draw"
+        case .drawHologram: return "Hologram"
         case .drawToAsk: return "Circle"
         case .fridayDrive: return "Drive"
         case .textMode: return "Text"
@@ -150,6 +123,10 @@ public enum FridayPermissionStepKind: String, CaseIterable, Identifiable, Sendab
     }
 }
 
+public enum FridayModelPath: String, Sendable {
+    case signIn, local, ownKey
+}
+
 public enum FridayNotchCardPhase: String, Equatable, Sendable {
     case signedOut
     case permissionIntro
@@ -162,7 +139,6 @@ public enum FridayOnboardingStage: Equatable, Sendable {
     case notchPermissions
     case tourInvite
     case tutorial(FridayTutorialStep)
-    case paywallPlans
     case completed
 }
 
@@ -183,8 +159,8 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case speakerCheck
     case voiceHello
     case fridayInterview
-    case fridayReveal
     case drawDemo
+    case drawHologram
     case drawToAsk
     case fridayDrive
     case textMode
@@ -192,7 +168,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case dictation
     case finale
     case skipWinBack
-    case paywallPlans
     case completed
 
     public var id: String { rawValue }
@@ -215,8 +190,8 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .speakerCheck: return "E2 Speaker"
         case .voiceHello: return "E3 Hello"
         case .fridayInterview: return "E4 Interview"
-        case .fridayReveal: return "E4b Reveal"
         case .drawDemo: return "E5 Draw"
+        case .drawHologram: return "E5b Hologram"
         case .drawToAsk: return "E6 Circle"
         case .fridayDrive: return "E7 Drive"
         case .textMode: return "E8 Text Mode"
@@ -224,7 +199,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .dictation: return "E10 Dictate"
         case .finale: return "E11 Finale"
         case .skipWinBack: return "F Win-Back"
-        case .paywallPlans: return "G Paywall"
         case .completed: return "Done"
         }
     }
@@ -235,9 +209,9 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
             .skillSelection, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
-            .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
+            .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallPlans, .completed
+            .finale, .skipWinBack, .completed
         ]
     }
 }
@@ -357,76 +331,30 @@ public struct FridayInterviewLine: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct FridayDriveRow: Identifiable, Equatable, Sendable {
-    public let id: String
-    public var text: String
-    public var done: Bool
-}
-
-public enum FridayDriveStatus: Equatable, Sendable {
-    case idle
-    case takingOver
-    case typing(Int)
-    case ticking(Int)
-    case stoppedByEsc
-    case stoppedByMouseMove
-    case finished
-}
-
-public enum FridayPaywallInterval: String, CaseIterable, Identifiable, Sendable {
-    case month, year
-    public var id: String { rawValue }
-    public var title: String { self == .month ? "Monthly" : "Yearly" }
-}
-
-public enum FridayPaywallPlanKey: String, CaseIterable, Identifiable, Sendable {
-    case free, mini, pro, max
-    public var id: String { rawValue }
-}
-
-public struct FridayPaywallPlan: Identifiable, Equatable, Sendable {
-    public let key: FridayPaywallPlanKey
-    public let name: String
-    public let monthlyPrice: String
-    public let yearlyPrice: String
-    public let yearlyNote: String?
-    public let subtitle: String
-    public let badge: String?
-    public let featuresHeading: String
-    public let features: [String]
-    public let ctaLabel: String
-    public let welcomeReply: String
-
-    public var id: String { key.rawValue }
-}
-
-public struct FridayTestimonial: Identifiable, Equatable, Sendable {
-    public let id: String
-    public let name: String
-    public let handle: String
-    public let quote: String
-    public let assetName: String
-}
-
 public enum FridayOnboardingCatalog {
-    public static let languages: [FridayAppLanguage] = [
-        FridayAppLanguage(code: "en", native: "English", english: "English", rtl: false, voice: nil),
-        FridayAppLanguage(code: "es", native: "Español", english: "Spanish", rtl: false, voice: "es"),
-        FridayAppLanguage(code: "ar", native: "العربية", english: "Arabic", rtl: true, voice: "ar"),
-        FridayAppLanguage(code: "pt-BR", native: "Português (Brasil)", english: "Portuguese (Brazil)", rtl: false, voice: "pt"),
-        FridayAppLanguage(code: "hi", native: "हिन्दी", english: "Hindi", rtl: false, voice: "hi"),
-        FridayAppLanguage(code: "fr", native: "Français", english: "French", rtl: false, voice: "fr"),
-        FridayAppLanguage(code: "de", native: "Deutsch", english: "German", rtl: false, voice: "de"),
-        FridayAppLanguage(code: "ru", native: "Русский", english: "Russian", rtl: false, voice: "ru"),
-        FridayAppLanguage(code: "it", native: "Italiano", english: "Italian", rtl: false, voice: "it"),
-        FridayAppLanguage(code: "zh-Hans", native: "简体中文", english: "Chinese (Simplified)", rtl: false, voice: "zh-Hans"),
-        FridayAppLanguage(code: "nl", native: "Nederlands", english: "Dutch", rtl: false, voice: "nl"),
-        FridayAppLanguage(code: "tr", native: "Türkçe", english: "Turkish", rtl: false, voice: "tr"),
-        FridayAppLanguage(code: "id", native: "Bahasa Indonesia", english: "Indonesian", rtl: false, voice: "id"),
-        FridayAppLanguage(code: "ko", native: "한국어", english: "Korean", rtl: false, voice: "ko"),
-        FridayAppLanguage(code: "ja", native: "日本語", english: "Japanese", rtl: false, voice: "ja"),
-        FridayAppLanguage(code: "pl", native: "Polski", english: "Polish", rtl: false, voice: "pl"),
+    public static let liveLanguageCodes: [String] = [
+        "en", "af", "ak", "sq", "am", "ar", "hy", "as", "az", "eu", "be",
+        "bn", "bs", "bg", "my", "ca", "ceb", "zh-Hans", "zh-Hant", "hr", "cs", "da",
+        "nl", "et", "fo", "fil", "fi", "fr", "gl", "ka", "de", "el", "gu",
+        "ha", "he", "hi", "hu", "is", "id", "ga", "it", "ja", "kn", "kk",
+        "km", "rw", "ko", "ku", "ky", "lo", "lv", "lt", "mk", "ms", "ml",
+        "mt", "mi", "mr", "mn", "ne", "no", "or", "om", "ps", "fa", "pl",
+        "pt-BR", "pt-PT", "pa", "qu", "ro", "rm", "ru", "sr", "sd", "si", "sk",
+        "sl", "so", "st", "es", "sw", "sv", "tg", "ta", "te", "th", "tn",
+        "tr", "tk", "uk", "ur", "uz", "vi", "cy", "fy", "wo", "yo", "zu",
     ]
+
+    public static let languages: [FridayAppLanguage] = liveLanguageCodes.map { code in
+        let english = Locale(identifier: "en").localizedString(forIdentifier: code) ?? code
+        let native = Locale(identifier: code).localizedString(forIdentifier: code) ?? english
+        return FridayAppLanguage(
+            code: code,
+            native: native.prefix(1).uppercased() + native.dropFirst(),
+            english: english,
+            rtl: Locale.Language(identifier: code).characterDirection == .rightToLeft,
+            voice: code == "en" ? nil : code
+        )
+    }
 
     public static let voices: [FridayVoiceOption] = [
         FridayVoiceOption(id: "Aoede", name: "Aoede", trait: "Warm default", blurb: "Warm, clear, and easy to listen to."),
@@ -465,16 +393,6 @@ public enum FridayOnboardingCatalog {
         FridayHermesSkill(id: "polymarket", displayName: "Polymarket", subtitle: "Markets, prices, and orderbooks", category: "Media", assetName: "polymarket-logo", fallbackSymbol: "chart.line.uptrend.xyaxis", preselected: false),
     ]
 
-    public static let drawDemoPrompts: [String] = [
-        "Explain what's on my screen",
-        "Show me a heart in 3D",
-        "Open the Bitcoin paper and draw on it",
-        "Quiz me on the periodic table",
-        "Help me think something through",
-        "Test me on what's on my screen",
-        "Help me make sense of the latest headlines",
-    ]
-
     public static let defaultStarterAgents: [FridayStarterAgent] = [
         FridayStarterAgent(
             id: "research-buddy",
@@ -498,89 +416,6 @@ public enum FridayOnboardingCatalog {
             isPersonalized: false,
             characterIndex: 1
         ),
-    ]
-
-    public static let paywallPlans: [FridayPaywallPlan] = [
-        FridayPaywallPlan(
-            key: .free,
-            name: "Free",
-            monthlyPrice: "$0",
-            yearlyPrice: "$0",
-            yearlyNote: "Always free",
-            subtitle: "For getting started",
-            badge: nil,
-            featuresHeading: "You get",
-            features: [
-                "Voice answers about your screen",
-                "Drawn explanations on your screen",
-                "Dictation in any app",
-                "Free resets daily, paid plans monthly.",
-            ],
-            ctaLabel: "Continue on Free",
-            welcomeReply: "You're on Free. Hold Right Option anytime to talk to me."
-        ),
-        FridayPaywallPlan(
-            key: .mini,
-            name: "Mini",
-            monthlyPrice: "$8/mo",
-            yearlyPrice: "$8/mo",
-            yearlyNote: "Billed monthly.",
-            subtitle: "More usage than Free",
-            badge: nil,
-            featuresHeading: "Everything in Free, plus:",
-            features: [
-                "Agents for quick research and writing",
-                "Drawings when you need one",
-                "Every drawing kept in your chat to replay",
-                "Voice and agents, one monthly allowance",
-            ],
-            ctaLabel: "Get Friday Mini",
-            welcomeReply: "(＾▽＾) welcome to mini! thank you for making me more powerful."
-        ),
-        FridayPaywallPlan(
-            key: .pro,
-            name: "Pro",
-            monthlyPrice: "$20/mo",
-            yearlyPrice: "$16/mo",
-            yearlyNote: "billed annually ($192)",
-            subtitle: "2.5x the usage of Mini, every month.",
-            badge: "MOST POPULAR",
-            featuresHeading: "Everything in Mini, plus:",
-            features: [
-                "Agents that research, write and build",
-                "Drawings whenever you ask",
-                "Custom connectors (MCP)",
-                "Dictation stays unlimited",
-            ],
-            ctaLabel: "Get Friday Pro",
-            welcomeReply: "(＾▽＾) welcome to pro! thank you for making me more powerful."
-        ),
-        FridayPaywallPlan(
-            key: .max,
-            name: "Max",
-            monthlyPrice: "$100/mo",
-            yearlyPrice: "$80/mo",
-            yearlyNote: "billed annually ($960)",
-            subtitle: "Big projects, day after day",
-            badge: nil,
-            featuresHeading: "Everything in Pro, plus:",
-            features: [
-                "5x the usage of Pro, every month",
-                "More of everything in Pro",
-                "Priority agent queues & long runs",
-                "Unlimited dictation in any app",
-            ],
-            ctaLabel: "Get Friday Max",
-            welcomeReply: "＼(^o^)／ welcome to max! thank you for making me extra powerful."
-        ),
-    ]
-
-    public static let testimonials: [FridayTestimonial] = [
-        FridayTestimonial(id: "note-1", name: "", handle: "", quote: "Having voice and screen context right in the notch makes every workflow faster.", assetName: ""),
-        FridayTestimonial(id: "note-2", name: "", handle: "", quote: "Circling something on screen and getting a drawn answer right on top of it just clicks.", assetName: ""),
-        FridayTestimonial(id: "note-3", name: "", handle: "", quote: "One tap to draft a reply right inside any text field saves dozens of context switches.", assetName: ""),
-        FridayTestimonial(id: "note-4", name: "", handle: "", quote: "Local memory and daily summaries keep track of what I was working on without filing notes.", assetName: ""),
-        FridayTestimonial(id: "note-5", name: "", handle: "", quote: "Background helpers that work on the side while I stay in my own windows feel natural.", assetName: ""),
     ]
 
     public static let skipPills: [String] = [
@@ -760,6 +595,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var isSignedIn = false
     @Published public var signedInFirstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? "friend"
     @Published public var signInError: String?
+    @Published public var waitingForModel: FridayModelPath?
 
     @Published public var notchCardPhase: FridayNotchCardPhase = .permissionIntro
     @Published public var activePermissionStep: FridayPermissionStepKind = .microphone
@@ -802,40 +638,18 @@ public final class FridayOnboardingState: ObservableObject {
     private var interviewSaved = false
     @Published public var starterAgents: [FridayStarterAgent] = FridayOnboardingCatalog.defaultStarterAgents
 
-    @Published public var drawDemoRan = false
-    @Published public var activeDrawPrompt = "Explain what's on my screen"
-    @Published public var drawDemoProgress: Double = 0
 
-    @Published public var lassoPoints: [CGPoint] = []
-    @Published public var lassoCompleted = false
-    @Published public var lassoAnswer = ""
 
-    @Published public var driveStatus: FridayDriveStatus = .idle
-    @Published public var driveRows: [FridayDriveRow] = []
-    @Published public var driveCaption = ""
-    @Published public var driveCursorPos: CGPoint = CGPoint(x: 420, y: 80)
 
-    @Published public var textModeNotchOpen = false
-    @Published public var textModeInput = ""
-    @Published public var textModeReply = ""
-    @Published public var textModeCompleted = false
 
     @Published public var emailDraftText = ""
-    @Published public var emailDraftRunning = false
-    @Published public var emailDraftCompleted = false
 
     @Published public var dictationText = ""
-    @Published public var dictationRunning = false
-    @Published public var dictationCompleted = false
 
     @Published public var finaleDrawingShown = false
     @Published public var homeTourActive = false
     @Published public var homeTourBeatIndex = 0
 
-    @Published public var paywallInterval: FridayPaywallInterval = .year
-    @Published public var paywallComparingPlans = false
-    @Published public var selectedPlanKey: FridayPaywallPlanKey?
-    @Published public var paywallConfirmation: String?
 
     @Published public var cleanCaptureMode = false
     @Published public var showStepJumper = true
@@ -847,17 +661,17 @@ public final class FridayOnboardingState: ObservableObject {
     public var onStopLiveVoice: (() -> Void)?
     public var onInterviewSpeak: ((String) -> Void)?
     public var onInterviewFinished: (([(question: String, answer: String)]) -> Void)?
-    public var onPlanChosen: ((String) -> Void)?
     public var onDiscoveryPicked: ((String, String?) -> Void)?
     public var onSkillsChosen: (([String]) -> Void)?
     public var onSkipOnboarding: (() -> Void)?
     public var onDockChosen: ((Bool) -> Void)?
+    public var onModelPath: ((FridayModelPath) -> Void)?
     public var canTalk: (() -> Bool)?
 
     public var activeVoiceTutorialStep: FridayTutorialStep? {
         guard case .tutorial(let step) = stage else { return nil }
         switch step {
-        case .voiceHello, .fridayInterview, .drawDemo, .drawToAsk, .fridayDrive, .dictation:
+        case .voiceHello, .fridayInterview, .drawDemo, .drawHologram, .drawToAsk, .fridayDrive, .dictation:
             return step
         default:
             return nil
@@ -882,7 +696,6 @@ public final class FridayOnboardingState: ObservableObject {
         case .notchPermissions: return .notchPermissions
         case .tourInvite: return .tourInvite
         case .tutorial(let t): return FridayJumpStep(rawValue: t.rawValue) ?? .micCheck
-        case .paywallPlans: return .paywallPlans
         case .completed: return .completed
         }
     }
@@ -920,10 +733,8 @@ public final class FridayOnboardingState: ObservableObject {
         case .fridayInterview:
             interviewSaved = false
             enterTutorial(.fridayInterview)
-        case .fridayReveal:
-            buildStarterCastFromInterview()
-            enterTutorial(.fridayReveal)
         case .drawDemo: enterTutorial(.drawDemo)
+        case .drawHologram: enterTutorial(.drawHologram)
         case .drawToAsk: enterTutorial(.drawToAsk)
         case .fridayDrive: enterTutorial(.fridayDrive)
         case .textMode: enterTutorial(.textMode)
@@ -933,8 +744,6 @@ public final class FridayOnboardingState: ObservableObject {
         case .skipWinBack:
             enterTutorial(.voiceHello)
             showSkipWinBack = true
-        case .paywallPlans:
-            stage = .paywallPlans
         case .completed:
             stage = .completed
         }
@@ -991,8 +800,19 @@ public final class FridayOnboardingState: ObservableObject {
         }
     }
 
+    public func chooseModelPath(_ path: FridayModelPath) {
+        guard let onModelPath else {
+            completeLocalSignIn()
+            return
+        }
+        signInError = nil
+        waitingForModel = path
+        onModelPath(path)
+    }
+
     public func completeLocalSignIn() {
         signInError = nil
+        waitingForModel = nil
         isSignedIn = true
         onPlaySound?("ding-1.wav")
         notchCardPhase = .permissionIntro
@@ -1052,15 +872,10 @@ public final class FridayOnboardingState: ObservableObject {
         guard case .tutorial(let current) = stage else { return }
         let all = FridayTutorialStep.allCases
         if let idx = all.firstIndex(of: current), idx + 1 < all.count {
-            let next = all[idx + 1]
-            if next == .fridayReveal {
-                buildStarterCastFromInterview()
-                onPlaySound?("home-reveal.wav")
-            }
-            enterTutorial(next)
+            enterTutorial(all[idx + 1])
         } else {
             onToggleTourMusic?(false)
-            stage = .paywallPlans
+            stage = .completed
         }
     }
 
@@ -1077,7 +892,7 @@ public final class FridayOnboardingState: ObservableObject {
         skippedTour = true
         onToggleTourMusic?(false)
         onPlaySound?("whoosh-2.wav")
-        stage = .paywallPlans
+        stage = .completed
     }
 
     public func triggerOutOfTurnShortcutGuard() {
@@ -1184,9 +999,7 @@ public final class FridayOnboardingState: ObservableObject {
         interviewDone = true
         onStopLiveVoice?()
         completedTutorialSteps.insert(.fridayInterview)
-        buildStarterCastFromInterview()
-        enterTutorial(.fridayReveal)
-        onPlaySound?("home-reveal.wav")
+        enterTutorial(.drawDemo)
     }
 
     public func buildStarterCastFromInterview() {
@@ -1232,31 +1045,9 @@ public final class FridayOnboardingState: ObservableObject {
     }
 
     public func triggerTextModeDoubleTap() {
-        guard !textModeNotchOpen else { return }
-        textModeNotchOpen = true
+        guard stage == .tutorial(.textMode) else { return }
+        completedTutorialSteps.insert(.textMode)
         onPlaySound?("friday-text-open.wav")
-    }
-
-    public func stopDriveDemo(reason: String) {
-        if reason == "esc" {
-            driveStatus = .stoppedByEsc
-            driveCaption = "Okay, it's all yours. (Stopped by Esc)"
-        } else {
-            driveStatus = .stoppedByMouseMove
-            driveCaption = "You moved the mouse — it's yours again."
-        }
-        completedTutorialSteps.insert(.fridayDrive)
-        onPlaySound?("whoosh-1.wav")
-    }
-
-    public func choosePlan(_ key: FridayPaywallPlanKey) {
-        selectedPlanKey = key
-        if let plan = FridayOnboardingCatalog.paywallPlans.first(where: { $0.key == key }) {
-            paywallConfirmation = plan.welcomeReply
-        }
-        onPlanChosen?(key.rawValue)
-        onPlaySound?("tada-2.wav")
-        if key == .free { stage = .completed }
     }
 
     public func replayFromBeginning() {
@@ -1282,24 +1073,11 @@ public final class FridayOnboardingState: ObservableObject {
         micSpeechRun = 0
         interviewDone = false
         interviewSaved = false
-        drawDemoRan = false
-        lassoPoints = []
-        lassoCompleted = false
-        driveStatus = .idle
-        driveRows = []
-        textModeNotchOpen = false
-        textModeInput = ""
-        textModeReply = ""
-        textModeCompleted = false
         emailDraftText = ""
-        emailDraftCompleted = false
         dictationText = ""
-        dictationCompleted = false
         finaleDrawingShown = false
         homeTourActive = false
         homeTourBeatIndex = 0
-        paywallConfirmation = nil
-        selectedPlanKey = nil
         onToggleTourMusic?(false)
     }
 
@@ -1353,22 +1131,22 @@ public final class FridayOnboardingState: ObservableObject {
               state.starterAgents.contains(where: { $0.name == "Research Buddy" }),
               state.starterAgents.contains(where: { $0.name == "Shippy" }) else { return false }
 
-        state.jump(to: .fridayDrive)
-        state.stopDriveDemo(reason: "esc")
-        guard state.driveStatus == .stoppedByEsc else { return false }
-        state.stopDriveDemo(reason: "mouse")
-        guard state.driveStatus == .stoppedByMouseMove else { return false }
+        state.jump(to: .readyToStart)
+        var asked: FridayModelPath?
+        state.onModelPath = { asked = $0 }
+        state.chooseModelPath(.ownKey)
+        guard asked == .ownKey, state.waitingForModel == .ownKey, case .preSignIn(.readyToStart) = state.stage else { return false }
+        state.completeLocalSignIn()
+        guard state.waitingForModel == nil, case .notchPermissions = state.stage else { return false }
+
+        state.jump(to: .textMode)
+        state.triggerTextModeDoubleTap()
+        guard state.completedTutorialSteps.contains(.textMode) else { return false }
 
         state.jump(to: .skipWinBack)
         guard state.showSkipWinBack else { return false }
         state.confirmSkipTour()
-        guard case .paywallPlans = state.stage, state.skippedTour, !state.showSkipWinBack else { return false }
-
-        state.paywallInterval = .month
-        state.paywallComparingPlans = true
-        state.choosePlan(.pro)
-        guard state.selectedPlanKey == .pro,
-              state.paywallConfirmation?.contains("welcome to pro") == true else { return false }
+        guard case .completed = state.stage, state.skippedTour, !state.showSkipWinBack else { return false }
 
         for step in FridayJumpStep.screenshotMatrix {
             state.jump(to: step)
@@ -1380,9 +1158,9 @@ public final class FridayOnboardingState: ObservableObject {
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
             .skillSelection, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
-            .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
+            .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallPlans, .completed,
+            .finale, .skipWinBack, .completed,
         ]
         guard FridayJumpStep.screenshotMatrix == expectedMatrix,
               FridayPreSignInStep.allCases.count == 10,

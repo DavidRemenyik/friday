@@ -19,6 +19,7 @@ final class Onboarding {
     private var permissionWatch: AnyCancellable?
     private var seeding: Task<Void, Never>?
     private var previewPlayer: AVAudioPlayer?
+    private var modelWait: Timer?
 
     init(file: URL, presents: Bool = true) {
         self.file = file
@@ -27,7 +28,10 @@ final class Onboarding {
     }
 
     var isNeeded: Bool { progress.completedAt == nil }
-    var practicing: Bool { isNeeded && FridayOnboardingCoordinator.shared.state.stage == .tutorial(.dictation) }
+    var practicing: Bool {
+        let stage = FridayOnboardingCoordinator.shared.state.stage
+        return isNeeded && (stage == .tutorial(.dictation) || stage == .tutorial(.emailDraft))
+    }
 
     func allows(_ actions: [TalkKey.Action]) -> Bool {
         guard isNeeded else { return true }
@@ -46,9 +50,12 @@ final class Onboarding {
 
     func noteGesture(_ id: String) {
         let tour = FridayOnboardingCoordinator.shared.state
-        guard id == "draw", tour.stage == .tutorial(.drawDemo) else { return }
-        tour.drawDemoRan = true
-        tour.completedTutorialSteps.insert(.drawDemo)
+        guard case .tutorial(let step) = tour.stage else { return }
+        let completes: [FridayTutorialStep: Set<String>] = [
+            .drawDemo: ["draw"], .drawHologram: ["draw"], .drawToAsk: ["circle"], .fridayDrive: ["drive"],
+            .emailDraft: ["tap"], .dictation: ["twice", "dictate"],
+        ]
+        if completes[step]?.contains(id) == true { tour.completedTutorialSteps.insert(step) }
     }
 
     func start(
@@ -76,6 +83,22 @@ final class Onboarding {
             speakPrompt("[App] The user typed this answer instead of speaking, carry on with the interview: \(answer)")
         }
         coordinator.state.canTalk = { Provider.shared.canTalk }
+        coordinator.state.onModelPath = { [weak self] path in
+            switch path {
+            case .signIn: if !isSignedIn() { signIn() }
+            case .local: DashboardWindow.shared.show(page: .local)
+            case .ownKey: DashboardWindow.shared.show(page: .account)
+            }
+            self?.modelWait?.invalidate()
+            self?.modelWait = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+                Task { @MainActor in
+                    guard coordinator.state.waitingForModel != nil else { return timer.invalidate() }
+                    guard isSignedIn() || Provider.shared.canTalk || Config.localEnabled else { return }
+                    timer.invalidate()
+                    coordinator.state.completeLocalSignIn()
+                }
+            }
+        }
         coordinator.state.onDockChosen = { inDock in
             Config.showInDock = inDock
             NSApp.setActivationPolicy(inDock ? .regular : .accessory)
@@ -86,13 +109,6 @@ final class Onboarding {
         coordinator.state.unavailableSkillIDs = Skills.shared.unavailableIDs
         coordinator.state.onSkillsChosen = { ids in
             Skills.shared.setEnabled(ids)
-        }
-        coordinator.state.onPlanChosen = { key in
-            if key != "free" {
-                let name = key.capitalized
-                coordinator.state.paywallConfirmation = "\(name) is coming soon. You're on Free for now, and I've noted that you want \(name)."
-            }
-            Task { _ = await Account.shared.choosePlan(key) }
         }
         coordinator.state.onDiscoveryPicked = { [weak self] channel, detail in
             self?.discovery = (channel, detail)

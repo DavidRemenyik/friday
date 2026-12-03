@@ -17,7 +17,7 @@ Library target (10 files, ~5.3k lines) with the public UI types the app and `Isl
 | Composer and bubbles | `DropComposerView.swift` | `DropComposerBar`, `DropBubbleStackView` |
 | Drop outline | `NotchShape.swift` | `DockedDropShape`, `DockedDropContourShape` |
 | Hover icons | `DropIcons.swift` | |
-| Onboarding flow | `FridayOnboarding/` | `FridayOnboardingCoordinator` presents the pre-sign-in modal (Skip onboarding on its first screen, eyes and colour picker, optional Dock icon), notch permissions, the welcome tour (Friday Live answers in the talk step, words the interview herself and draws on a real ask), skip win-back, a one-click paywall, and modal-to-island mark flight |
+| Onboarding flow | `FridayOnboarding/` | `FridayOnboardingCoordinator` presents the pre-sign-in modal (Skip onboarding on its first screen, eyes and colour picker, optional Dock icon, a model screen with real sign-in, local models or an own key), notch permissions, the welcome tour (every step completes on the real gesture through `Onboarding.noteGesture`: live talk, interview, 2D draw, 3D hologram, circle, take-over, Control double-tap, writer tap, dictation), skip win-back, and modal-to-island mark flight; no plans screen |
 
 ## CONVENTIONS
 - The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat). `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose`, `setForcedAgentHome` and `triggerAnimated*` exist for `IslandDemo`.

@@ -1,4 +1,5 @@
 import Foundation
+import FridayUI
 
 @MainActor
 final class LiveSession {
@@ -108,7 +109,8 @@ final class LiveSession {
     static let screenshotCaption = "[screenshot] The screen after your action. Check it before your next step and take coordinates only from it."
 
     static func speechLanguageCode(for code: String) -> String? {
-        switch code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        let key = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch key {
         case "", "auto": return nil
         case "en", "en-us": return "en-US"
         case "es": return "es-US"
@@ -126,7 +128,7 @@ final class LiveSession {
         case "ko": return "ko-KR"
         case "ja": return "ja-JP"
         case "pl": return "pl-PL"
-        default: return nil
+        default: return FridayOnboardingCatalog.liveLanguageCodes.first { $0.lowercased() == key }
         }
     }
 

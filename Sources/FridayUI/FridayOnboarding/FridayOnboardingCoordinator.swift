@@ -291,13 +291,8 @@ public final class FridayOnboardingCoordinator {
             return NSSize(width: 480 + apron, height: 530 + apron + extraH)
         case .tourInvite:
             return NSSize(width: 420 + apron, height: 310 + apron + extraH)
-        case .tutorial(let step):
-            let isWide = step == .fridayReveal || step == .fridayDrive || step == .emailDraft || step == .drawToAsk
-            let w: CGFloat = isWide ? 642 : 500
-            let h: CGFloat = isWide ? 580 : 510
-            return NSSize(width: w + apron, height: h + apron + extraH)
-        case .paywallPlans:
-            return NSSize(width: 880 + apron, height: 690 + apron + extraH)
+        case .tutorial:
+            return NSSize(width: 500 + apron, height: 510 + apron + extraH)
         case .completed:
             return NSSize(width: 460 + apron, height: 420 + apron + extraH)
         }
@@ -388,8 +383,6 @@ public struct FridayOnboardingRootView: View {
             FridayTourInviteView(state: state)
         case .tutorial:
             FridayWelcomeTourView(state: state)
-        case .paywallPlans:
-            FridayPaywallPlansView(state: state)
         case .completed:
             FridayCompletedView(state: state)
         }
