@@ -427,18 +427,11 @@ final class Subagents {
                 choice = ["--provider", "omo", "--model", "default"]
             }
         }
-        let context = Self.context(folder: folder, goal: goal)
-        let brief = """
-        Task from the user, handed to you by Friday: \(goal)
-
-        Before you start, read AGENTS.md and the project docs that relate to the task\(context.docs.isEmpty ? "" : " (start with: \(context.docs.joined(separator: ", ")))").
-        Reply in plain text only. When a decision belongs to the user (direction, scope, anything that cannot be undone), ask it as a question and wait for the answer. End each turn with what you did, what you checked and what is left.
-        """
         let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
         jobs.append(job)
         save()
         show(job)
-        let arguments = ["start", folder, brief, "--title", job.title] + choice
+        let arguments = ["start", folder, goal, "--title", job.title] + choice
         if cloud {
             run(job.id, arguments)
         } else {
@@ -779,7 +772,7 @@ final class Subagents {
         The job the user handed off: \(job.goal.prefix(1500))
         The latest instruction to the agent: \(job.lastAsk.prefix(1200))
         Project notes:
-        \(context.text)
+        \(context)
 
         What the agent sent:
         \(text.prefix(6000))
@@ -803,7 +796,7 @@ final class Subagents {
         }
     }
 
-    static func context(folder: String, goal: String) -> (docs: [String], text: String) {
+    static func context(folder: String, goal: String) -> String {
         let root = URL(fileURLWithPath: folder)
         let words = Set(goal.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 3 }.map(String.init))
         var candidates = ["README.md"]
@@ -822,7 +815,7 @@ final class Subagents {
         let agents = head("AGENTS.md", 3000)
         if !agents.isEmpty { sections.append("AGENTS.md:\n\(agents)") }
         sections += picked.map { "\($0):\n\(head($0, 1500))" }
-        return (picked, sections.joined(separator: "\n\n"))
+        return sections.joined(separator: "\n\n")
     }
 
     private func show(_ job: Job) {
@@ -905,7 +898,7 @@ final class Subagents {
             "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
             "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
             "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
-            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up, a small fix, run a check) for Friday's Casual agent. complex: a big, long-running job. Both run as a thread in Friday Agent Chat."],
+            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
         ],
         "required": ["goal"],
     ] }
@@ -918,7 +911,7 @@ final class Subagents {
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) and kind casual (look something up in the code, a small fix, run a check) both run as a thread in Friday Agent Chat, casual on Friday's Casual agent; a second Friday on the screen edge brings the user its questions and results. It starts at once, so first say in one short sentence what you will hand off, to which agent and project, and call it only after the user says yes. Answer questions you can answer yourself without it.",
+        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request, so give the whole job in the user's words. A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
         "parameters": handOffParameters,
     ] }
 
@@ -1313,8 +1306,7 @@ final class Subagents {
         let afterStart = log()
         guard started["started"] as? Bool == true,
               afterStart.components(separatedBy: "launch\n").count == 2,
-              afterStart.contains("thread start \(project.path)"), afterStart.contains("project add \(project.path)\n"), afterStart.contains(goal), afterStart.contains("docs/scroll.md"),
-              !afterStart.contains("docs/billing.md"), afterStart.contains("--provider omo --model default"), afterStart.contains("thread show t1"),
+              afterStart.contains("thread start \(project.path)"), afterStart.contains("project add \(project.path)\n"), afterStart.contains("thread start \(project.path) \(goal) --title"), afterStart.contains("--provider omo --model default"), afterStart.contains("thread show t1"),
               subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
               let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary.isEmpty,
