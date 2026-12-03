@@ -23,7 +23,6 @@ struct DropComposerBar: View {
     let reduceMotion: Bool
     let onSend: (String) -> Void
     let onClose: () -> Void
-    let onOpenDashboard: () -> Void
     let onOpenChatWindow: () -> Void
     let onNewChat: () -> Void
     let onPromptStepBack: () -> Void
@@ -104,7 +103,7 @@ struct DropComposerBar: View {
             }
             return "Reply to \(prompt.agent)…"
         }
-        return state.chatReplying ? "Friday is replying…" : "Ask Friday"
+        return state.chatReplying ? "Friday is replying…" : (state.dropChatKind == .complex ? "Ask Complex" : "Ask Friday")
     }
 
     private var canSendChat: Bool {
@@ -171,12 +170,16 @@ struct DropComposerBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if showsChatActionButtons {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 4) {
                         if !state.chat.isEmpty {
                             composerIconButton(kind: .newChat, label: "New chat", action: onNewChat)
                         }
-                        composerIconButton(kind: .expand, label: "Full screen", action: onOpenChatWindow)
-                        composerIconButton(kind: .dashboard, label: "Dashboard", action: onOpenDashboard)
+                        chatKindToggle
+                        composerIconButton(
+                            kind: .expand,
+                            label: state.dropChatKind == .complex ? "Open Friday Complex" : "Full screen",
+                            action: onOpenChatWindow
+                        )
                     }
                     .padding(.bottom, 4)
                 }
@@ -337,6 +340,43 @@ struct DropComposerBar: View {
                 )
         }
         .buttonStyle(.plain)
+    }
+
+    private var chatKindToggle: some View {
+        HStack(spacing: 1) {
+            ForEach(DropChatKind.allCases, id: \.self) { kind in
+                let selected = state.dropChatKind == kind
+                Button {
+                    guard state.dropChatKind != kind else { return }
+                    IslandHaptics.play(.optionSelected)
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+                        state.dropChatKind = kind
+                    }
+                } label: {
+                    Text(kind.title)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(selected ? IslandTheme.Colors.textPrimary : IslandTheme.Colors.textMuted)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(selected ? IslandTheme.Colors.surfaceButton : .clear)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .frame(height: IslandTheme.Size.composerButton)
+        .background(
+            Capsule(style: .continuous)
+                .fill(IslandTheme.Colors.surfaceRow)
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
+                )
+        )
+        .fixedSize()
     }
 
     private func composerIconButton(kind: DropIconKind, label: String, action: @escaping () -> Void) -> some View {

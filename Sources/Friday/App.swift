@@ -414,9 +414,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.watchVideo() }
         }
         state.perform = { [weak self] action in self?.perform(action) }
-        state.sendChat = { Chat.shared.send($0, fromIsland: true) }
+        state.sendChat = { [weak state] text in
+            Chat.shared.send(text, fromIsland: true, preferComplex: state?.dropChatKind == .complex)
+        }
         state.newChat = { Chat.shared.newChat() }
-        state.openChatWindow = { ChatWindow.shared.show(fullScreen: false) }
+        state.openChatWindow = { [weak state] in
+            if state?.dropChatKind == .complex {
+                Desk.openApp()
+            } else {
+                ChatWindow.shared.show(fullScreen: false)
+            }
+        }
         Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
             .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
         let engine = Chat.shared.engine

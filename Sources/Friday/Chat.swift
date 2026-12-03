@@ -69,6 +69,7 @@ final class Chat {
     private var learned: String?
     private var consolidatedChatID: String?
     private var recalledByChat: [String: Set<String>] = [:]
+    private var preferComplexNextTurn = false
     private var watch: AnyCancellable?
     private static let freshAfter: TimeInterval = 30 * 60
 
@@ -83,7 +84,11 @@ final class Chat {
     }
 
     private func instructionWithRecall() -> String {
-        let base = Persona.instruction(chat: true)
+        var base = Persona.instruction(chat: true)
+        if preferComplexNextTurn {
+            preferComplexNextTurn = false
+            base += "\n\nThe user selected Complex mode in the mini chat for this message. Hand this task off to Friday Complex using hand_off_task with kind \"complex\" in the appropriate project folder unless they are only asking a quick question."
+        }
         let chatID = engine.chat.id
         guard let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty else { return base }
         var seen = recalledByChat[chatID] ?? []
@@ -92,12 +97,13 @@ final class Chat {
         return recalled.isEmpty ? base : base + "\n\n" + recalled
     }
 
-    func send(_ text: String, fromIsland: Bool = false) {
+    func send(_ text: String, fromIsland: Bool = false, preferComplex: Bool = false) {
         if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
             consolidateCurrent()
             engine.newChat()
         }
         lastUsed = Date()
+        preferComplexNextTurn = preferComplex
         engine.send(text)
     }
 

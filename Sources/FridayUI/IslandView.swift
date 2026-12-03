@@ -487,10 +487,6 @@ struct IslandRootView: View {
                     state.sendChat(text)
                 },
                 onClose: onCloseCompose,
-                onOpenDashboard: {
-                    onCloseCompose()
-                    state.perform(.dashboard)
-                },
                 onOpenChatWindow: {
                     onCloseCompose()
                     state.openChatWindow()

@@ -31,6 +31,29 @@ struct Desk: Sendable {
         )
     }
 
+    @MainActor static func openApp() {
+        if installed && !developerCopy {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: config)
+            return
+        }
+        guard available else {
+            DashboardWindow.shared.show(page: .connections)
+            return
+        }
+        let launch = configured.launch
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: launch[0])
+        process.arguments = Array(launch.dropFirst())
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch {
+            Log.write("subagents: open Friday Complex failed: \(error.localizedDescription)")
+        }
+    }
+
     struct Turn: Sendable {
         var threadID = ""
         var status = "failed"

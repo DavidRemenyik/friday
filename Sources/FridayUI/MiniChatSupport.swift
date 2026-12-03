@@ -124,7 +124,7 @@ enum MiniChatSizing {
         if !trimmedNudge.isEmpty { samples.append(trimmedNudge) }
         guard !samples.isEmpty else { return 344 }
         let longest = samples.max(by: { score($0) < score($1) }) ?? ""
-        return textBucketWidth(longest, compact: 328, medium: 372, wide: 432)
+        return textBucketWidth(longest, compact: 344, medium: 372, wide: 432)
     }
 
     private static func score(_ text: String) -> Int {

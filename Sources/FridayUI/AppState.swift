@@ -30,6 +30,28 @@ public enum DropAction: String, CaseIterable, Sendable {
     case talk, chat, dashboard
 }
 
+public enum DropChatKind: String, CaseIterable, Sendable {
+    case casual
+    case complex
+
+    public static let storageKey = "friday.drop.chatKind"
+
+    public var title: String {
+        switch self {
+        case .casual: return "Casual"
+        case .complex: return "Complex"
+        }
+    }
+
+    public static var saved: DropChatKind {
+        guard let raw = UserDefaults.standard.string(forKey: storageKey),
+              let value = DropChatKind(rawValue: raw) else {
+            return .casual
+        }
+        return value
+    }
+}
+
 public struct ChatLine: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var fromUser: Bool
@@ -280,6 +302,12 @@ public final class AppState: ObservableObject {
 
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []
+    @Published public var dropChatKind: DropChatKind = DropChatKind.saved {
+        didSet {
+            guard oldValue != dropChatKind else { return }
+            UserDefaults.standard.set(dropChatKind.rawValue, forKey: DropChatKind.storageKey)
+        }
+    }
     @Published public var chatReplying: Bool = false
     /// Reply text is arriving, so the drop hides its working pill.
     @Published public var chatStreaming: Bool = false
