@@ -26,7 +26,9 @@ extension GoogleCalendar {
                      "attendees": [["email": "ada@example.com", "self": true]]],
             "sam": ["id": "sam", "summary": "Coffee with Sam",
                       "start": ["dateTime": "2026-12-07T15:00:00Z"], "end": ["dateTime": "2026-12-07T15:30:00Z"],
-                      "attendees": [["email": "ada@example.com", "self": true], ["email": "sam@example.net", "displayName": "Sam"]]],
+                      "attendees": [["email": "ada@example.com", "self": true], ["email": "sam@example.net", "displayName": "Sam", "responseStatus": "tentative", "organizer": true]],
+                      "organizer": ["email": "sam@example.net", "displayName": "Sam"], "location": "Monmouth, Borough",
+                      "hangoutLink": "https://meet.google.com/abc-defg-hij", "description": "<p>Agenda:</p><ul><li>Q1 plan &amp; budget</li></ul>"],
             "sync": ["id": "sync", "summary": "Weekly sync",
                        "start": ["dateTime": "2026-12-07T15:00:00Z"], "end": ["dateTime": "2026-12-07T15:45:00Z"]],
         ]
@@ -88,6 +90,10 @@ extension GoogleCalendar {
         // 3. Find by person, then a move on an event with a guest needs the email answer.
         let byPerson = await calendar.run("calendar_find", ["guest": "sam", "day": "2026-12-07"])
         check(((byPerson["events"] as? [JSON]) ?? []).map { $0["id"] as? String } == ["sam"], "found by guest name")
+        let details = (byPerson["events"] as? [JSON])?.first ?? [:]
+        check((details["guests"] as? [String]) == ["Sam (sam@example.net), maybe, organizer"] && (details["organizer"] as? String) == "Sam (sam@example.net)", "guests carry name, email and reply: \(details["guests"] ?? "")")
+        check((details["location"] as? String) == "Monmouth, Borough" && (details["call_link"] as? String) == "https://meet.google.com/abc-defg-hij", "location and call link")
+        check((details["description"] as? String) == "Agenda:\nQ1 plan & budget", "description as plain text: \(details["description"] ?? "")")
         let push: JSON = ["id": "sam", "start": "2026-12-07T15:30"]
         let ask = await calendar.run("calendar_change", push)
         check(((ask["ask"] as? String) ?? "").contains("sam@example.net"), "the question names the guest: \(ask["ask"] ?? "")")

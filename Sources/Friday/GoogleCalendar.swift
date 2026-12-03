@@ -99,7 +99,7 @@ final class GoogleCalendar {
     // MARK: tools
 
     nonisolated static let toolDeclarations: [JSON] = [
-        ["name": "calendar_find", "description": "Find events on the user's connected Google Calendars through the Calendar API. last true returns the event Friday just made or changed, for \"change it\". Otherwise pass any of query (title words), guest (a name or email), day, or from and to; account only when the user named a calendar, else every connected calendar is searched. Returns up to 5 events with id, account, title, when and guests. Several matches: read them out and ask which; none: say so.",
+        ["name": "calendar_find", "description": "Find events on the user's connected Google Calendars through the Calendar API. last true returns the event Friday just made or changed, for \"change it\". Otherwise pass any of query (title words), guest (a name or email), day, or from and to; account only when the user named a calendar, else every connected calendar is searched. Returns up to 5 events with id, account, title, when, guests (name, email, reply), organizer, location, call link and description: use it too for who is in a meeting, what it is about and where it is. Several matches: read them out and ask which; none: say so.",
          "parameters": ["type": "OBJECT", "properties": [
             "last": ["type": "BOOLEAN", "description": "The event Friday just made or changed"],
             "account": ["type": "STRING", "description": "Email of the calendar to search, only when the user named one"],
@@ -538,11 +538,36 @@ final class GoogleCalendar {
             result["when"] = CalendarEvent.spoken(start, end, zone)
             result["minutes"] = Int(end.timeIntervalSince(start) / 60)
         } else { result["when"] = "all day " + (((event["start"] as? JSON)?["date"] as? String) ?? "") }
-        let guests = others(event).compactMap { $0["email"] as? String }
+        let guests = others(event).map(guest)
         if !guests.isEmpty { result["guests"] = guests }
+        if let organizer = event["organizer"] as? JSON, organizer["self"] as? Bool != true, let email = organizer["email"] as? String {
+            result["organizer"] = (organizer["displayName"] as? String).map { "\($0) (\(email))" } ?? email
+        }
         if let location = event["location"] as? String, !location.isEmpty { result["location"] = location }
+        let video = ((event["conferenceData"] as? JSON)?["entryPoints"] as? [JSON])?.first { $0["entryPointType"] as? String == "video" }?["uri"] as? String
+        if let link = event["hangoutLink"] as? String ?? video { result["call_link"] = link }
+        if let description = event["description"] as? String {
+            let plain = Self.plainText(description)
+            if !plain.isEmpty { result["description"] = plain.count > 1500 ? String(plain.prefix(1500)) + "…" : plain }
+        }
         if lastEvent?.id == event["id"] as? String && lastEvent?.account == account { result["last_touched"] = true }
         return result
+    }
+
+    private func guest(_ attendee: JSON) -> String {
+        let email = attendee["email"] as? String ?? ""
+        let reply = ["accepted": "accepted", "declined": "declined", "tentative": "maybe"][attendee["responseStatus"] as? String ?? ""] ?? "no reply"
+        let name = (attendee["displayName"] as? String).map { "\($0) (\(email))" } ?? email
+        return name + ", " + reply + (attendee["organizer"] as? Bool == true ? ", organizer" : "")
+    }
+
+    private static func plainText(_ html: String) -> String {
+        var text = html.replacingOccurrences(of: "<br\\s*/?>|</p>|</div>|</li>", with: "\n", options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (entity, character) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: entity, with: character)
+        }
+        return text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func others(_ event: JSON) -> [JSON] {

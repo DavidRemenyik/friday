@@ -121,7 +121,8 @@ enum Guide {
             to say what to do next. Closing a card closes that task; the thread stays in Friday Complex. \
             Google Calendar: Friday books, finds, changes and deletes events on your Google Workspace calendars through \
             the Calendar API, reading each one back and waiting for your yes before saving, moving, changing guests or \
-            deleting. Each Workspace needs an Internal OAuth app with a Desktop client (scope calendar.events); save it \
+            deleting. Ask who is in a meeting, what it is about or where it is and she reads its guests and their replies, \
+            the description, the place and the call link. Each Workspace needs an Internal OAuth app with a Desktop client (scope calendar.events); save it \
             with `Friday --set-google-client <client file> <domain>`, then click Connect under Friday in other apps. \
             Without a connected calendar she opens the filled-in Google Calendar form in Chrome and you click Save.
             """,
