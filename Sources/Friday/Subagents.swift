@@ -296,7 +296,7 @@ final class Subagents {
             if fromPhone, !Config.relayAutomatic {
                 guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agent Chat.") else { return }
             }
-            let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "", ask: false)
+            let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "")
             guard let error = result["error"] as? String else { return }
             Log.write("subagents: direct message not started: \(error)")
             AppState.shared.nudge = error
@@ -330,12 +330,11 @@ final class Subagents {
         return .success(folder)
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "", ask: Bool = true) async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "") async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         var folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let agent = casual ? "casual" : agent.trimmingCharacters(in: .whitespacesAndNewlines)
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
-        var ask = ask
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
             guard !cloud else { return ["error": "A new project can only be started on this Mac."] }
@@ -347,7 +346,6 @@ final class Subagents {
             case .success(let created): folder = created
             case .failure(let error): return ["error": error.message]
             }
-            ask = false
         }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
@@ -355,11 +353,6 @@ final class Subagents {
         }
         guard cloud || desk != nil || (Desk.available && Desk.omoInstalled) else {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
-        }
-        if ask {
-            guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Agent Chat?\n\(goal)", "A second Friday watches it and comes to you.") else {
-                return ["started": false, "message": "The user said not now."]
-            }
         }
         var choice: [String] = []
         if cloud {
@@ -866,7 +859,7 @@ final class Subagents {
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) and kind casual (look something up in the code, a small fix, run a check) both run as a thread in Friday Agent Chat, casual on Friday's Casual agent; a second Friday on the screen edge brings the user its questions and results. A card asks the user first either way. Answer questions you can answer yourself without it.",
+        "description": "Hand a job in a project to a coding agent. kind complex (build or fix something big, research across a codebase) and kind casual (look something up in the code, a small fix, run a check) both run as a thread in Friday Agent Chat, casual on Friday's Casual agent; a second Friday on the screen edge brings the user its questions and results. It starts at once, so first say in one short sentence what you will hand off, to which agent and project, and call it only after the user says yes. Answer questions you can answer yourself without it.",
         "parameters": handOffParameters,
     ] }
 
@@ -1213,10 +1206,12 @@ final class Subagents {
         subagents.start()
         var allowed = false
         subagents.consent = { _, _ in allowed }
+        subagents.projectsRoot = folder.path
         let goal = "Fix the slow chat scroll"
 
-        let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "")
-        guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty else {
+        let declined = await subagents.handOff(goal: goal, folder: project.path, agent: "", newProject: "fresh")
+        guard declined["started"] as? Bool == false, log().isEmpty, subagents.jobs.isEmpty,
+              !FileManager.default.fileExists(atPath: folder.appendingPathComponent("fresh").path) else {
             print("subagents: a declined hand-off still did something: \(declined) \(log())")
             return false
         }
