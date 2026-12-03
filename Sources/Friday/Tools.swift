@@ -3,7 +3,7 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let handoff = Desk.omoInstalled ? [Subagents.declaration] : []
+        let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate", "use_computer"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
@@ -54,6 +54,7 @@ enum Tools {
         case "agent_send_prompt": return "Prompting your agent"
         case "agent_answer_question": return "Answering your agent"
         case "hand_off_task": return "Handing it off"
+        case "list_projects": return "Checking your projects"
         case "hand_off_task_cloud": return "Handing it to the cloud"
         case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
@@ -104,7 +105,11 @@ enum Tools {
         case "animate": return await Manim.shared.animate(request: text("request"), speak: false)
         case "use_computer": return await TakeOver.shared.startUnattended(text("goal"))
         case "take_over": return await TakeOver.shared.offerAndWait(text("goal"))
-        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual")
+        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual", newProject: text("new_project"))
+        case "list_projects":
+            let projects = await Subagents.shared.projects()
+            guard !projects.isEmpty else { return ["projects": [JSON](), "message": "Friday Agent Chat has no projects, or is not installed."] }
+            return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
         case "hand_off_task_cloud": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), cloud: true)
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":

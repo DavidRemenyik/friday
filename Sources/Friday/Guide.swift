@@ -74,7 +74,8 @@ enum Guide {
             The plus button starts a new chat, and a new chat starts on its own after 30 idle minutes. Pick Casual \
             or Complex in the drop's line to send your message straight to that coding agent in Friday Agent Chat \
             instead: a second Friday on the screen edge brings its questions and answer. Tap the picked one again \
-            to talk to Friday herself. The arrows button opens Friday Agent Chat. With cloud context on, chats also \
+            to talk to Friday herself. The folder button picks the project they work in, from the same list as \
+            Friday Agent Chat, or starts a new one. The arrows button opens Friday Agent Chat. With cloud context on, chats also \
             appear in Friday on your iPhone, and a task sent from the iPhone asks on the island before it starts as \
             a Casual thread; Account, Cloud context has a switch to run those without asking.
             """,

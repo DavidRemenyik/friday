@@ -330,11 +330,25 @@ final class Subagents {
         return .success(folder)
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, ask: Bool = true) async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "", ask: Bool = true) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+        var folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let agent = casual ? "casual" : agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
+        var ask = ask
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
+        if !newProject.isEmpty {
+            guard !cloud else { return ["error": "A new project can only be started on this Mac."] }
+            let place = ((projectsRoot as NSString).appendingPathComponent(newProject) as NSString).abbreviatingWithTildeInPath
+            guard await consent("Create a new project at \(place) and start this as a \(agent.isEmpty ? "new" : agent) thread there?\n\(goal)", "Friday creates the folder with git and adds it to Friday Agent Chat.") else {
+                return ["started": false, "message": "The user said not now. Nothing was created."]
+            }
+            switch await createProject(named: newProject) {
+            case .success(let created): folder = created
+            case .failure(let error): return ["error": error.message]
+            }
+            ask = false
+        }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
@@ -837,11 +851,18 @@ final class Subagents {
         "type": "OBJECT",
         "properties": [
             "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
-            "folder": ["type": "STRING", "description": "Path of the project folder the job is about"],
+            "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
+            "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. A card asks them, then Friday creates ~/projects/<name> with git and starts the agent there."],
             "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
             "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up, a small fix, run a check) for Friday's Casual agent. complex: a big, long-running job. Both run as a thread in Friday Agent Chat."],
         ],
-        "required": ["goal", "folder"],
+        "required": ["goal"],
+    ] }
+
+    nonisolated static var listProjectsDeclaration: JSON { [
+        "name": "list_projects",
+        "description": "The user's coding projects from Friday Agent Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
+        "parameters": ["type": "OBJECT", "properties": [:] as JSON],
     ] }
 
     nonisolated static var declaration: JSON { [
@@ -1345,6 +1366,28 @@ final class Subagents {
             return false
         }
         subagents.jobs.suffix(2).forEach { subagents.dismiss($0.id) }
+
+        subagents.projectsRoot = folder.appendingPathComponent("projects").path
+        let garden = folder.appendingPathComponent("projects/garden").path
+        allowed = false
+        try? "".write(to: calls, atomically: true, encoding: .utf8)
+        let declinedNew = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
+        guard declinedNew["started"] as? Bool == false, !FileManager.default.fileExists(atPath: garden), log().isEmpty else {
+            print("subagents: a declined new project still created something: \(declinedNew) | \(log())")
+            return false
+        }
+        allowed = true
+        let startedNew = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
+        await subagents.idle()
+        let clash = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true, newProject: "garden")
+        let noFolder = await subagents.handOff(goal: goal, folder: "", agent: "", casual: true)
+        guard startedNew["started"] as? Bool == true, FileManager.default.fileExists(atPath: garden + "/.git"),
+              log().contains("project add \(garden)\n"), log().contains("thread start \(garden) "), log().contains("--provider casual --model default"),
+              clash["error"] != nil, (noFolder["error"] as? String ?? "").contains("Ask the user which project") else {
+            print("subagents: new project hand-off wrong: \(startedNew) | \(clash) | \(noFolder) | \(log())")
+            return false
+        }
+        if let job = subagents.jobs.last { subagents.dismiss(job.id) }
 
         let cardState = AppState()
         let bridge = AgentBridge()
