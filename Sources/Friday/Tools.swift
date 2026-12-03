@@ -6,7 +6,7 @@ enum Tools {
         let handoff = Desk.omoInstalled ? [Subagents.declaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
-        return (list + liveOnly).map { $0.merging(["behavior": "NON_BLOCKING"]) { $1 } }
+        return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate", "use_computer"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
     static let showsScreen: Set<String> = ["look_at_screen", "show_screen"]

@@ -725,8 +725,10 @@ final class Agent {
                 let started = Date()
                 let drawing = self.visualNarration.active
                 let result: JSON
+                var silent = false
                 if let refusal = Agent.refusal(name, drawing: drawing) {
                     result = ["status": "error", "message": refusal]
+                    silent = true
                 } else {
                     result = await self.perform(name, arguments)
                     if Tools.showsScreen.contains(name) { showsScreen = true }
@@ -734,7 +736,9 @@ final class Agent {
                 let elapsed = Date().timeIntervalSince(started)
                 self.toolTime += elapsed
                 Log.write("tool result (\(Int(elapsed * 1000)) ms): \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
-                responses.append(["id": (call["id"] as? String) ?? "", "name": name, "response": result])
+                var response: JSON = ["id": (call["id"] as? String) ?? "", "name": name, "response": result]
+                if silent { response["scheduling"] = "SILENT" }
+                responses.append(response)
             }
             guard let self, !Task.isCancelled else { return }
             if self.noiseEnd {
@@ -763,9 +767,9 @@ final class Agent {
         if deferred {
             let started: JSON
             if streamingDraw {
-                started = ["id": id, "name": tool, "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
+                started = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
             } else {
-                started = ["id": id, "name": tool, "response": ["status": "ok", "message": "Rendering the Manim animation now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
+                started = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Rendering the Manim animation now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
             }
             session?.sendToolResponses([started])
         }
@@ -785,7 +789,7 @@ final class Agent {
             Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): \(tool) \(failed ? "failed" : "finished")")
             if failed {
                 self.visualNarration = VisualNarration()
-                let reply: JSON = ["id": id, "name": tool, "response": drawn]
+                let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": drawn]
                 self.session?.sendToolResponses([reply], screenshot: nil)
                 return
             }
@@ -816,7 +820,7 @@ final class Agent {
 
     private func computerAloud(id: String, goal: String) {
         visualNarration = VisualNarration(call: id, tool: "use_computer")
-        session?.sendToolResponses([["id": id, "name": "use_computer", "response": ["status": "ok", "message": "The driver is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; the progress lines to speak arrive next. Do not call any tools."] as JSON]])
+        session?.sendToolResponses([["id": id, "name": "use_computer", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "The driver is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; the progress lines to speak arrive next. Do not call any tools."] as JSON]])
         Task { [weak self] in
             let result = Tools.finished(await TakeOver.shared.startUnattended(goal) { line in
                 guard let self, self.visualNarration.call == id else { return }
@@ -832,7 +836,7 @@ final class Agent {
                 return
             }
             self.visualNarration = VisualNarration()
-            self.session?.sendToolResponses([["id": id, "name": "use_computer", "response": result]], screenshot: nil)
+            self.session?.sendToolResponses([["id": id, "name": "use_computer", "scheduling": "WHEN_IDLE", "response": result]], screenshot: nil)
         }
     }
 
@@ -846,12 +850,8 @@ final class Agent {
         let id = visualNarration.call
         Log.write("\(tool): script to Live: \(script)")
         let readyLine = tool == "animate" ? "The animation is playing on screen now." : tool == "use_computer" ? "The driver is working on the screen." : "The drawing is on screen now."
-        let message = "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools."
-        if session?.supportsDeferredToolReply ?? true {
-            session?.sendText("\(message)\n\n\(script)")
-        } else {
-            session?.sendToolResponses([["id": id, "name": tool, "response": ["status": "ok", "message": message, "say": script] as JSON]], screenshot: nil)
-        }
+        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools.", "say": script] as JSON]
+        session?.sendToolResponses([reply], screenshot: nil)
     }
 
     static func refusal(_ name: String, drawing: Bool) -> String? {
