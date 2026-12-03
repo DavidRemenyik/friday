@@ -418,6 +418,32 @@ private struct Clipboard {
         return false
     }
 
+    private static let noField = "No text field is focused. Ask the user to click into the field first."
+
+    func readField() -> JSON {
+        guard let el = focused(), let t = snapshot(el) else { return ["error": Self.noField] }
+        let app = NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? ""
+        if t.paste { return ["app": app, "note": "This field's text can't be read; look at the screen instead. write_text still inserts at the cursor."] }
+        return ["app": app, "text": Capture.maskSecrets(t.text), "selected": Capture.maskSecrets((t.text as NSString).substring(with: t.selection))]
+    }
+
+    func write(_ text: String, whole: Bool) async -> JSON {
+        guard work == nil else { return ["error": "The writer is busy in that field."] }
+        guard !text.isEmpty else { return ["error": "No text to write."] }
+        guard let el = focused(), let t = snapshot(el) else { return ["error": Self.noField] }
+        let app = NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? ""
+        let range = whole ? NSRange(location: 0, length: (t.text as NSString).length) : t.selection
+        do {
+            guard try await deliver(text, to: t, range: range, erase: 0) else {
+                return ["error": "Couldn't confirm the edit in \(app); the text is on the clipboard."]
+            }
+            Log.write("writer: write_text \(app) \(whole ? "replaced field" : t.selection.length > 0 ? "replaced selection" : "inserted") \(text.count) chars")
+            var result: JSON = ["app": app, "written": text.count]
+            if whole, t.paste { result["note"] = "The field could not be read, so the text was inserted at the cursor instead of replacing it." }
+            return result
+        } catch { return ["error": (error as? FridayError)?.message ?? error.localizedDescription] }
+    }
+
     private func sendKey(_ key: CGKeyCode, flags: CGEventFlags = .maskCommand, to pid: pid_t?) {
         let source = CGEventSource(stateID: .privateState)
         for down in [true, false] {
@@ -613,6 +639,16 @@ extension Writer {
         }
         if !moved { print("writer moved: text \(view.string.debugDescription), notice \(writer.notice)") }
 
+        var tools = false
+        if await target("Hi team, lunch at noon", NSRange(location: 3, length: 4)) != nil {
+            let read = writer.readField()
+            _ = await writer.write("folks", whole: false)
+            let inserted = view.string == "Hi folks, lunch at noon"
+            let result = await writer.write("Lunch moved to 1.", whole: true)
+            tools = read["selected"] as? String == "team" && inserted && view.string == "Lunch moved to 1." && result["error"] == nil
+            if !tools { print("writer tools: read \(read) text \(view.string.debugDescription) result \(result)") }
+        }
+
         var live = false
         let draft = "i can meet tomorow at 3 if that work for you."
         if let target = await target(draft, NSRange(location: (draft as NSString).length, length: 0)) {
@@ -628,7 +664,7 @@ extension Writer {
                 print("writer live failed: \(error.localizedDescription)")
             }
         }
-        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) editPanel \(editPanel) clarifyTap \(clarifyTap) clarifyEdit \(clarifyEdit) clarifyCancel \(clarifyCancel) secure \(refused) moved \(moved) live \(live)")
-        return gestures && reply && fix && selection && extend && ask && edit && editPanel && clarifyTap && clarifyEdit && clarifyCancel && refused && moved && live
+        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) editPanel \(editPanel) clarifyTap \(clarifyTap) clarifyEdit \(clarifyEdit) clarifyCancel \(clarifyCancel) secure \(refused) moved \(moved) tools \(tools) live \(live)")
+        return gestures && reply && fix && selection && extend && ask && edit && editPanel && clarifyTap && clarifyEdit && clarifyCancel && refused && moved && tools && live
     }
 }

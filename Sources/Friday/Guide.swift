@@ -34,7 +34,11 @@ enum Guide {
             Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
             right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
-            left on the clipboard instead. Writing uses the text of the front window and your recent activity as context.
+            left on the clipboard instead. Writing uses the text of the front window and your recent activity as context. \
+            In a conversation or chat you can also ask Friday to write or edit the focused field ("reply to this", \
+            "make that shorter"): she writes the text herself, it goes in straight away, and Cmd+Z undoes it. She can \
+            also read your projects and their docs anywhere in your home folder, read-only, except private keys, \
+            ~/Library and .env files.
             """,
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \

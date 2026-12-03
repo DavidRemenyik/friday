@@ -50,6 +50,7 @@ final class Selftest {
         case "capture": passed = await Capture.selftest()
         case "capture-live": passed = await Capture.liveSelftest()
         case "writer": passed = await Writer.selftest()
+        case "files": passed = Files.selftest()
         case "lessons": passed = await Lessons.selftest()
         case "manim": passed = await Manim.selftest()
         case "lasso": passed = Lasso.selftest(shot: arguments.dropFirst().first)

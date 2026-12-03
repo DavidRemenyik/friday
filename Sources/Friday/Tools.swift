@@ -38,6 +38,11 @@ enum Tools {
         case "take_over": return "Asking to take over"
         case "use_computer": return "Working on your screen"
         case "web_search": return "Searching the web"
+        case "list_files": return "Looking through \(text("path"))"
+        case "read_file": return "Reading \((text("path") as NSString).lastPathComponent)"
+        case "search_files": return "Searching for \(text("query"))"
+        case "read_field": return "Reading the field"
+        case "write_text": return "Writing"
         case "replay_lesson": return "Replaying a lesson"
         case "remember": return "Saving to memory"
         case "recall": return "Checking memory"
@@ -90,6 +95,11 @@ enum Tools {
         case "web_search":
             do { return try await Provider.webSearch(text("query"), snapshot: await MainActor.run { Provider.shared.snapshot() }) }
             catch { return ["error": (error as? FridayError)?.message ?? error.localizedDescription] }
+        case "list_files": return await offMain { Files.list(text("path")) }
+        case "read_file": return await offMain { Files.read(text("path"), from: Int(number("from_line"))) }
+        case "search_files": return await offMain { Files.search(text("path"), for: text("query")) }
+        case "read_field": return await Writer.shared.readField()
+        case "write_text": return await Writer.shared.write(text("text"), whole: arguments["replace_all"] as? Bool ?? false)
         case "open_app": return await input { computer.openApp(text("name")) }
         case "open_url": return await input { computer.openURL(text("url")) }
         case "calendar_event": return await GoogleCalendar.shared.book(arguments)
@@ -177,6 +187,15 @@ enum Tools {
                      "title": string("Optional short 2-5 word title")], required: ["text"]),
         declaration("read_snapshots", "Read the full verbatim captured text of activity snapshots by comma-separated id. Always call this before quoting exact wording or numbers from a screen search.",
                     ["ids": string("Comma-separated snapshot ids from recall")], required: ["ids"]),
+        declaration("list_files", "List a folder's files and subfolders (three levels deep) on the Mac, read-only. Use it to find your way around the user's projects (list_projects gives their folders) and their docs: README, AGENTS.md, docs/.",
+                    ["path": string("Folder, absolute or starting with ~, for example ~/projects/friday")], required: ["path"]),
+        declaration("read_file", "Read a text file on the Mac, read-only, such as source code, a README or other documentation. Long files come in parts: pass next_line from the result as from_line to read on.",
+                    ["path": string("File, absolute or starting with ~"), "from_line": ["type": "INTEGER", "description": "First line to read, default 1"]], required: ["path"]),
+        declaration("search_files", "Search the text of every file under a folder, case-insensitive, read-only. Returns file:line: text for each match.",
+                    ["path": string("Folder to search, absolute or starting with ~"), "query": string("Exact text to find")], required: ["path", "query"]),
+        declaration("read_field", "Read the text field where the user's cursor is, in any app: its whole text, what is selected, and the app. Call it before editing text that is already there."),
+        declaration("write_text", "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with Cmd+Z.",
+                    ["text": string("The exact text to put in the field"), "replace_all": boolean("Replace the field's whole text, for rewriting or editing what is there (read it first with read_field)")], required: ["text"]),
         declaration("pause_capture", "Pause passive screen capture for a number of minutes, indefinitely if omitted, or resume with 0.",
                     ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
     ]
