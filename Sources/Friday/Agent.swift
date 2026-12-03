@@ -719,6 +719,7 @@ final class Agent {
                 self.state.actionText = description
                 self.actions.append(description)
                 Log.write("tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
+                if name == "web_search", let query = arguments["query"] as? String { self.webSearchQueries.append(query) }
                 if name == "draw" || name == "animate" {
                     self.visualAloud(tool: name, id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
                     continue

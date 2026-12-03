@@ -211,6 +211,49 @@ final class Provider: ObservableObject {
 
     var canUseComputerUse: Bool { usesLocal || usesOpenAIVoice ? false : canTalk }
 
+    nonisolated static let openAISearchModel = "gpt-5-nano"
+
+    nonisolated static func webSearch(_ query: String, snapshot: Snapshot, session: URLSession = .shared) async throws -> JSON {
+        guard snapshot.backend == .openai, !snapshot.textKey.isEmpty else { throw FridayError("Web search needs your OpenAI API key in Account settings.") }
+        guard let url = URL(string: snapshot.openaiBase + "/responses") else { throw FridayError("Invalid OpenAI URL") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(snapshot.textKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = encodeJSON([
+            "model": openAISearchModel,
+            "reasoning": ["effort": "low"],
+            "tools": [["type": "web_search"]],
+            "instructions": "Search the web and answer briefly and exactly in plain sentences. Include dates and numbers as published. No markdown.",
+            "input": query,
+        ])
+        let (data, response) = try await session.data(for: request)
+        try checkHTTP(response, data, service: "OpenAI")
+        guard let reply = decodeJSON(data) else {
+            throw FridayError("OpenAI returned an unreadable search reply")
+        }
+        var answer = ""
+        var sources: [String] = []
+        for item in (reply["output"] as? [JSON]) ?? [] where (item["type"] as? String) == "message" {
+            for content in (item["content"] as? [JSON]) ?? [] {
+                answer += (content["text"] as? String) ?? ""
+                for note in (content["annotations"] as? [JSON]) ?? [] {
+                    if let link = note["url"] as? String, !sources.contains(link) { sources.append(link) }
+                }
+            }
+        }
+        answer = answer.replacingOccurrences(of: #"\s*\(\[[^\]]*\]\([^)]*\)\)"#, with: "", options: .regularExpression)
+        guard !answer.isEmpty else { throw FridayError("The web search found nothing.") }
+        return ["ok": true, "answer": answer, "sources": Array(sources.prefix(5))]
+    }
+
+    nonisolated static let webSearchDeclaration: JSON = [
+        "name": "web_search",
+        "description": "Search the web for current facts: news, prices, versions, opening hours, anything that may have changed. Returns a short answer and its sources.",
+        "parameters": ["type": "OBJECT", "properties": ["query": ["type": "STRING", "description": "What to find, as a full question"]], "required": ["query"]],
+    ]
+
     var statusTitle: String {
         if usesLocal { return "Local (Incognito)" }
         switch settings.backend {
@@ -623,7 +666,13 @@ final class Provider: ObservableObject {
             request.setValue("https://friday.vastveit.dev", forHTTPHeaderField: "HTTP-Referer")
             request.setValue("Friday", forHTTPHeaderField: "X-Title")
         }
-        request.httpBody = encodeJSON(openAIRequestBody(model: resolved, gemini: body, stream: stream))
+        var payload = openAIRequestBody(model: resolved, gemini: body, stream: stream)
+        if snapshot.backend == .openai, ((body["tools"] as? [JSON]) ?? []).contains(where: { $0["googleSearch"] != nil }) {
+            let search: JSON = ["type": "function", "function": ["name": "web_search", "description": webSearchDeclaration["description"] ?? "",
+                                                                  "parameters": normalizeSchema(webSearchDeclaration["parameters"] ?? JSON())]]
+            payload["tools"] = ((payload["tools"] as? [JSON]) ?? []) + [search]
+        }
+        request.httpBody = encodeJSON(payload)
         return request
     }
 
@@ -948,6 +997,8 @@ final class Provider: ObservableObject {
               let realtime = try? reloaded.realtimeRequest(model: RealtimeSession.modelName("")),
               realtime.url?.absoluteString == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
               realtime.value(forHTTPHeaderField: "Authorization") == "Bearer sk-test",
+              let searching = try? openAIRequest(snapshot: reloaded.snapshot(), model: "gpt-4.1", body: ["tools": [["googleSearch": JSON()]]], stream: false, timeout: 5),
+              (decodeJSON(searching.httpBody ?? Data())?["tools"] as? [JSON])?.contains(where: { ($0["function"] as? JSON)?["name"] as? String == "web_search" }) == true,
               RealtimeSession.tools(Tools.declarations(live: true)).allSatisfy({ ($0["parameters"] as? JSON)?["type"] as? String == "object" }) else {
             print("provider selftest: storage or capability check failed")
             return false
