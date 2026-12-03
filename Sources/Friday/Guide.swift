@@ -69,14 +69,14 @@ enum Guide {
             A dot means Friday has something for you; click her message to read it.
             """,
         "chat": """
-            There are two places to chat, sharing one conversation. Double-tap Control (⌃) anywhere or click Friday's eyes to type right in the drop, \
-            or open the chat window: the arrows button in the drop's line opens it full screen, and Chat Window in \
-            the menu (⌘O) or the dashboard's Chat page opens it as a normal window. The window keeps every earlier \
-            chat in a list on the left, with search. Type and press Enter; Friday can use the same tools and memory \
-            as by voice. Messages sent while she replies wait their turn. The plus button starts a new chat, and in \
-            the drop a new chat starts on its own after 30 idle minutes. With cloud context on, chats also appear \
-            in Friday on your iPhone, and a task sent from the iPhone shows up in the chat window with Run and \
-            Dismiss; Account, Cloud context has a switch to run those without asking.
+            Double-tap Control (⌃) anywhere or click Friday's eyes to type right in the drop. Type and press Enter; \
+            Friday can use the same tools and memory as by voice. Messages sent while she replies wait their turn. \
+            The plus button starts a new chat, and a new chat starts on its own after 30 idle minutes. Pick Casual \
+            or Complex in the drop's line to send your message straight to that coding agent in Friday Agent Chat \
+            instead: a second Friday on the screen edge brings its questions and answer. Tap the picked one again \
+            to talk to Friday herself. The arrows button opens Friday Agent Chat. With cloud context on, chats also \
+            appear in Friday on your iPhone, and a task sent from the iPhone asks on the island before it starts as \
+            a Casual thread; Account, Cloud context has a switch to run those without asking.
             """,
         "memory": """
             Friday keeps a local Git-backed Markdown memory under memory/ (core.md for standing notes and your profile, \

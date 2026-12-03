@@ -273,7 +273,22 @@ final class Subagents {
         heads[id]?.slot
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false) async -> JSON {
+    func direct(_ text: String, casual: Bool, fromPhone: Bool = false) {
+        work.append(Task { [weak self] in
+            guard let self else { return }
+            if fromPhone, !Config.relayAutomatic {
+                guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agent Chat.") else { return }
+            }
+            let last = jobs.last?.folder ?? ""
+            let folder = FileManager.default.fileExists(atPath: last) ? last : NSHomeDirectory()
+            let result = await handOff(goal: text, folder: folder, agent: casual ? "casual" : "", ask: false)
+            guard let error = result["error"] as? String else { return }
+            Log.write("subagents: direct message not started: \(error)")
+            AppState.shared.nudge = error
+        })
+    }
+
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, ask: Bool = true) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let agent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,8 +301,10 @@ final class Subagents {
         guard cloud || desk != nil || (Desk.available && Desk.omoInstalled) else {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
-        guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Agent Chat?\n\(goal)", "A second Friday watches it and comes to you.") else {
-            return ["started": false, "message": "The user said not now."]
+        if ask {
+            guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Agent Chat?\n\(goal)", "A second Friday watches it and comes to you.") else {
+                return ["started": false, "message": "The user said not now."]
+            }
         }
         var choice: [String] = []
         if cloud {
@@ -1182,7 +1199,7 @@ final class Subagents {
         print -r -- "$@" >> $dir/calls.log
         case $2 in
           list) print '[]' ;;
-          providers) print '[{"providerInstanceId":"omo","defaultModel":null,"ready":true},{"providerInstanceId":"pi","defaultModel":"auto","ready":false}]' ;;
+          providers) print '[{"providerInstanceId":"omo","defaultModel":null,"ready":true},{"providerInstanceId":"pi","defaultModel":"auto","ready":false},{"providerInstanceId":"casual","defaultModel":"default","ready":true}]' ;;
           start) [[ -e $dir/added ]] || { print -u2 "No T3 Code project matches '$3'. Pass a project id or a path inside a project."; exit 1; }
             print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
           answer) print '{"threadId":"t1","status":"completed","reply":"Fixed the scroll. Tests pass.","error":null}' ;;
@@ -1243,7 +1260,7 @@ final class Subagents {
             return false
         }
         let unknown = await subagents.handOff(goal: goal, folder: project.path, agent: "nope")
-        guard (unknown["error"] as? String ?? "").contains("omo, pi"), !log().contains("start") else {
+        guard (unknown["error"] as? String ?? "").contains("casual, omo, pi"), !log().contains("start") else {
             print("subagents: unknown agent not refused with the list: \(unknown)")
             return false
         }
@@ -1324,6 +1341,29 @@ final class Subagents {
             print("subagents: two heads share a position: \(subagents.jobs.map { subagents.slot(for: $0.id) })")
             return false
         }
+
+        let automatic = Config.relayAutomatic
+        defer { Config.relayAutomatic = automatic }
+        Config.relayAutomatic = false
+        allowed = false
+        try? "".write(to: calls, atomically: true, encoding: .utf8)
+        subagents.direct("From the phone", casual: true, fromPhone: true)
+        await subagents.idle()
+        let declinedPhone = log()
+        subagents.direct("Typed with Casual picked", casual: true)
+        await subagents.idle()
+        let casualCall = log()
+        subagents.direct("Typed with Complex picked", casual: false)
+        await subagents.idle()
+        allowed = true
+        let complexCall = String(log().dropFirst(casualCall.count))
+        guard declinedPhone.isEmpty, subagents.jobs.count == 4,
+              casualCall.contains("thread start \(project.path)"), casualCall.contains("Typed with Casual picked"), casualCall.contains("--provider casual --model default"),
+              complexCall.contains("Typed with Complex picked"), !complexCall.contains("--provider") else {
+            print("subagents: a direct message went wrong: \(declinedPhone) | \(casualCall) | \(complexCall)")
+            return false
+        }
+        subagents.jobs.suffix(2).forEach { subagents.dismiss($0.id) }
 
         let cardState = AppState()
         let bridge = AgentBridge()

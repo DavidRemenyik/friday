@@ -59,7 +59,6 @@ final class Selftest {
         case "subagents-zoo": passed = await Subagents.zooSelftest()
         case "dashboard": passed = await DashboardSelftest.selftest()
         case "dashboard-shot": passed = await DashboardSelftest.shot(Array(arguments.dropFirst()))
-        case "chat-shots": passed = await ChatWindow.shots(Array(arguments.dropFirst()))
         case "doctor": passed = await test.doctor(arguments)
         case "audio": passed = await test.audio()
         case "live": passed = await test.live()

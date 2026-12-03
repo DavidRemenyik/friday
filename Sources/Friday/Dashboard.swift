@@ -228,7 +228,6 @@ struct KeyCap: View {
 
 enum DashboardPage: String, CaseIterable, Identifiable {
     case home
-    case chat
     case voice
     case appearance
     case memory
@@ -246,7 +245,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .home: return "Home"
-        case .chat: return "Chat"
         case .voice: return "Voice & Keys"
         case .appearance: return "Appearance"
         case .memory: return "Memory"
@@ -264,7 +262,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .home: return "Status, permissions, and cloud context."
-        case .chat: return "Your conversations with Friday."
         case .voice: return "Pick how Friday sounds and review the global talk shortcuts."
         case .appearance: return "Friday's face, eye color and Liquid Glass style."
         case .memory: return "Git-backed Markdown memory: standing notes in core.md, notes, and people."
@@ -282,7 +279,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home: return "house"
-        case .chat: return "bubble.left"
         case .voice: return "waveform"
         case .appearance: return "paintbrush"
         case .memory: return "brain.head.profile"
@@ -566,8 +562,6 @@ private struct DashboardRootView: View {
         switch model.page {
         case .home:
             HomePage(navigate: { model.page = $0 })
-        case .chat:
-            ChatPage()
         case .voice:
             VoicePage()
         case .appearance:

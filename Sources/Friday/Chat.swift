@@ -69,7 +69,6 @@ final class Chat {
     private var learned: String?
     private var consolidatedChatID: String?
     private var recalledByChat: [String: Set<String>] = [:]
-    private var preferComplexNextTurn = false
     private var watch: AnyCancellable?
     private static let freshAfter: TimeInterval = 30 * 60
 
@@ -84,11 +83,7 @@ final class Chat {
     }
 
     private func instructionWithRecall() -> String {
-        var base = Persona.instruction(chat: true)
-        if preferComplexNextTurn {
-            preferComplexNextTurn = false
-            base += "\n\nThe user selected Complex mode in the mini chat for this message. Hand this task off to Friday Complex using hand_off_task with kind \"complex\" in the appropriate project folder unless they are only asking a quick question."
-        }
+        let base = Persona.instruction(chat: true)
         let chatID = engine.chat.id
         guard let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty else { return base }
         var seen = recalledByChat[chatID] ?? []
@@ -97,18 +92,16 @@ final class Chat {
         return recalled.isEmpty ? base : base + "\n\n" + recalled
     }
 
-    func send(_ text: String, fromIsland: Bool = false, preferComplex: Bool = false) {
+    func send(_ text: String, fromIsland: Bool = false) {
         if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
             consolidateCurrent()
             engine.newChat()
         }
         lastUsed = Date()
-        preferComplexNextTurn = preferComplex
         engine.send(text)
     }
 
     func newChat() {
-        Relay.shared.clearUnattended()
         consolidateCurrent()
         engine.newChat()
     }
@@ -146,104 +139,5 @@ final class Chat {
         if let failure = chat.engine.failure { print("chat failure: \(failure)") }
         let saved = chat.engine.summaries.contains { $0.id == chat.engine.chat.id }
         return answer.contains("42") && chat.engine.failure == nil && saved
-    }
-}
-
-@MainActor
-final class Relay: ObservableObject {
-    static let shared = Relay()
-
-    @Published private(set) var pending: [String] = []
-    private(set) var unattendedChatID: String?
-    private var relayWatch: AnyCancellable?
-
-    var allowsUnattendedTakeOver: Bool {
-        Config.relayAutomatic && unattendedChatID != nil && Chat.shared.engine.chat.id == unattendedChatID
-    }
-
-    func clearUnattended() {
-        unattendedChatID = nil
-    }
-
-    func receive(_ text: String) {
-        if Config.relayAutomatic {
-            Log.write("relay: running a task from the phone")
-            run(text, unattended: true)
-        } else {
-            Log.write("relay: a task from the phone waits for approval")
-            pending.append(text)
-            AppState.shared.nudge = "Your iPhone asks: \(text)"
-        }
-    }
-
-    func approve(_ text: String) {
-        dismiss(text)
-        run(text, unattended: false)
-    }
-
-    func dismiss(_ text: String) {
-        if let index = pending.firstIndex(of: text) { pending.remove(at: index) }
-        if pending.isEmpty, AppState.shared.nudge.hasPrefix("Your iPhone asks:") { AppState.shared.nudge = "" }
-    }
-
-    private func run(_ text: String, unattended: Bool) {
-        Chat.shared.newChat()
-        let chatID = Chat.shared.engine.chat.id
-        unattendedChatID = unattended ? chatID : nil
-        let taskID = "relay-\(chatID)"
-        AppState.shared.launchAgentEyes(id: taskID, name: "iPhone task")
-        var sawReplying = false
-        relayWatch?.cancel()
-        relayWatch = Chat.shared.engine.$replying
-            .receive(on: RunLoop.main)
-            .sink { [weak self] replying in
-                if replying {
-                    sawReplying = true
-                    return
-                }
-                guard sawReplying, Chat.shared.engine.chat.id == chatID else { return }
-                self?.relayWatch?.cancel()
-                self?.relayWatch = nil
-                let reply = Chat.shared.engine.chat.messages.last(where: { $0.role != .user })?.text
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let summary = reply.isEmpty ? "Finished: \(text)" : reply
-                let item = IslandPromptItem(
-                    id: taskID,
-                    kind: .agentFinished,
-                    agent: "Relay",
-                    sessionID: taskID,
-                    sessionTitle: String(text.prefix(36)),
-                    preview: String(summary.prefix(100)),
-                    summary: summary
-                )
-                AppState.shared.upsertLocalAgentPrompt(item)
-            }
-        Chat.shared.send(text)
-    }
-
-    static func selftest() async -> Bool {
-        let wasAuto = Config.relayAutomatic
-        let prevDesk = TakeOver.shared.desk
-        defer {
-            Config.relayAutomatic = wasAuto
-            TakeOver.shared.desk = prevDesk
-            Relay.shared.clearUnattended()
-        }
-        Config.relayAutomatic = false
-        Relay.shared.receive("Check Safari")
-        guard Relay.shared.pending.contains("Check Safari"), !Relay.shared.allowsUnattendedTakeOver else { return false }
-        Relay.shared.dismiss("Check Safari")
-        Chat.shared.newChat()
-        Config.relayAutomatic = true
-        Relay.shared.unattendedChatID = Chat.shared.engine.chat.id
-        guard Relay.shared.allowsUnattendedTakeOver else { return false }
-        TakeOver.shared.desk = TakeOver.Desk(capture: { _, _ in nil }, act: { _, _ in [:] }, settle: {}, real: false)
-        let result = await Tools.run("take_over", ["goal": "Check Safari"])
-        guard (result["message"] as? String) == "I can't see the screen right now." else { return false }
-        Config.relayAutomatic = false
-        guard !Relay.shared.allowsUnattendedTakeOver else { return false }
-        Config.relayAutomatic = true
-        Chat.shared.newChat()
-        return !Relay.shared.allowsUnattendedTakeOver
     }
 }

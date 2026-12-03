@@ -43,12 +43,8 @@ public enum DropChatKind: String, CaseIterable, Sendable {
         }
     }
 
-    public static var saved: DropChatKind {
-        guard let raw = UserDefaults.standard.string(forKey: storageKey),
-              let value = DropChatKind(rawValue: raw) else {
-            return .casual
-        }
-        return value
+    public static var saved: DropChatKind? {
+        UserDefaults.standard.string(forKey: storageKey).flatMap(DropChatKind.init)
     }
 }
 
@@ -302,10 +298,11 @@ public final class AppState: ObservableObject {
 
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []
-    @Published public var dropChatKind: DropChatKind = DropChatKind.saved {
+    /// The agent the drop chat sends to; nil means Friday herself answers.
+    @Published public var dropChatKind: DropChatKind? = DropChatKind.saved {
         didSet {
             guard oldValue != dropChatKind else { return }
-            UserDefaults.standard.set(dropChatKind.rawValue, forKey: DropChatKind.storageKey)
+            UserDefaults.standard.set(dropChatKind?.rawValue, forKey: DropChatKind.storageKey)
         }
     }
     @Published public var chatReplying: Bool = false

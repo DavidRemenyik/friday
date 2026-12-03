@@ -679,7 +679,7 @@ struct CloudContextSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Run tasks from your iPhone automatically")
                             .font(.body.weight(.medium))
-                        Text("On: runs phone tasks and screen control right away. Off: asks before running on this Mac.")
+                        Text("On: starts phone tasks as a Casual thread right away. Off: asks on the island first.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

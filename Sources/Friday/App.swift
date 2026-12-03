@@ -421,18 +421,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { [weak state] text in
-            Chat.shared.send(text, fromIsland: true, preferComplex: state?.dropChatKind == .complex)
-        }
-        state.newChat = { Chat.shared.newChat() }
-        state.openChatWindow = { [weak state] in
-            if state?.dropChatKind == .complex {
-                Desk.openApp()
+            if let kind = state?.dropChatKind {
+                Subagents.shared.direct(text, casual: kind == .casual)
             } else {
-                ChatWindow.shared.show(fullScreen: false)
+                Chat.shared.send(text, fromIsland: true)
             }
         }
-        Relay.shared.$pending.filter { !$0.isEmpty }.receive(on: RunLoop.main)
-            .sink { _ in ChatWindow.shared.show(fullScreen: false, activate: false) }.store(in: &chatWatch)
+        state.newChat = { Chat.shared.newChat() }
+        state.openChatWindow = { Desk.openApp() }
         let engine = Chat.shared.engine
         engine.onQuestionPresented = { pending in
             AgentBridge.shared.mirrorChatQuestion(pending)
@@ -579,7 +575,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(agent.isActive ? "End Conversation" : "Talk to Friday", symbol: "waveform", #selector(toggleConversation)))
         menu.addItem(item("Chat", symbol: "bubble.left", #selector(openChat)))
-        menu.addItem(item("Chat Window", symbol: "macwindow", #selector(openChatWindow), key: "o", modifiers: [.command]))
         menu.addItem(item("Dashboard", symbol: "square.grid.2x2", #selector(openDashboard), key: ",", modifiers: [.command]))
         menu.addItem(item("Run Onboarding", symbol: "play.circle", #selector(runOnboarding)))
         menu.addItem(.separator())
@@ -662,7 +657,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openChat() { perform(.chat) }
-    @objc private func openChatWindow() { ChatWindow.shared.show(fullScreen: false) }
     @objc private func openDashboard() { perform(.dashboard) }
     @objc private func runOnboarding() { Onboarding.shared.replay() }
     @objc private func openUpdates() {

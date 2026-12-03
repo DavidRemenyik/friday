@@ -361,7 +361,7 @@ final class CloudContext: ObservableObject {
             }
             guard let text = entry["text"] as? String else { continue }
             if tool == "friday_task" {
-                Relay.shared.receive(text)
+                Subagents.shared.direct(text, casual: true, fromPhone: true)
                 continue
             }
             guard tool == "friday_remember" else { continue }
@@ -678,14 +678,19 @@ final class CloudContext: ObservableObject {
             print("Cloud context selftest: face preferences synced across devices and survived fresh sync")
             let errand = "Open the \(marker) report"
             Config.relayAutomatic = false
+            let consent = Subagents.shared.consent
+            var asked = ""
+            Subagents.shared.consent = { question, _ in
+                asked = question
+                return false
+            }
             _ = try await Account.shared.contextRequest("context/task", method: "POST", body: encodeJSON(["text": errand]),
                                                         session: cloud.session)
             try await cloud.sync()
-            guard Relay.shared.pending == [errand] else { return fail("a task from another device did not wait for approval") }
-            Relay.shared.dismiss(errand)
+            await Subagents.shared.idle()
+            Subagents.shared.consent = consent
+            guard asked.contains(errand), Subagents.shared.jobs.isEmpty else { return fail("a task from another device did not wait for approval") }
             print("Cloud context selftest: a task from another device waits for approval")
-            guard await Relay.selftest() else { return fail("unattended phone relay takeover check failed") }
-            print("Cloud context selftest: automatic phone relay unlocks unattended take_over and clears on normal chat")
             try await cloud.erase()
             return !FileManager.default.fileExists(atPath: cloud.keyFile.path)
                 && !FileManager.default.fileExists(atPath: cloud.stateFile.path)

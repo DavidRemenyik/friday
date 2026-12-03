@@ -103,7 +103,7 @@ struct DropComposerBar: View {
             }
             return "Reply to \(prompt.agent)…"
         }
-        return state.chatReplying ? "Friday is replying…" : (state.dropChatKind == .complex ? "Ask Complex" : "Ask Friday")
+        return state.chatReplying ? "Friday is replying…" : "Ask \(state.dropChatKind?.title ?? "Friday")"
     }
 
     private var canSendChat: Bool {
@@ -177,7 +177,7 @@ struct DropComposerBar: View {
                         chatKindToggle
                         composerIconButton(
                             kind: .expand,
-                            label: state.dropChatKind == .complex ? "Open Friday Complex" : "Full screen",
+                            label: "Open Friday Agent Chat",
                             action: onOpenChatWindow
                         )
                     }
@@ -347,10 +347,9 @@ struct DropComposerBar: View {
             ForEach(DropChatKind.allCases, id: \.self) { kind in
                 let selected = state.dropChatKind == kind
                 Button {
-                    guard state.dropChatKind != kind else { return }
                     IslandHaptics.play(.optionSelected)
                     withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-                        state.dropChatKind = kind
+                        state.dropChatKind = selected ? nil : kind
                     }
                 } label: {
                     Text(kind.title)
