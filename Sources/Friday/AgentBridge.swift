@@ -886,16 +886,16 @@ final class AgentBridge: ObservableObject {
             ],
             [
                 "name": "agent_list_sessions",
-                "description": "List live open interactive coding-agent sessions (such as omo native terminals or OmO desktop) connected to Friday.",
+                "description": "List live open interactive coding-agent sessions (such as omo native terminals or OmO desktop) connected to Friday, and Friday's own sub-agents started with hand_off_task.",
             ],
             [
                 "name": "agent_read_context",
-                "description": "Read the recent conversation context from a connected coding-agent session so you can summarize it or craft a follow-up prompt.",
+                "description": "Read the recent turns of a connected coding-agent session or one of Friday's sub-agents, each trimmed, so you can summarize it or craft a follow-up prompt.",
                 "parameters": [
                     "type": "OBJECT",
                     "properties": [
                         "session_id": ["type": "STRING", "description": "Session id from agent_list_sessions"],
-                        "max_messages": ["type": "INTEGER", "description": "Number of recent messages to read (default 8)"],
+                        "max_messages": ["type": "INTEGER", "description": "Number of recent turns to read (default 6, at most 20)"],
                     ],
                     "required": ["session_id"],
                 ],
@@ -939,7 +939,7 @@ final class AgentBridge: ObservableObject {
         case "agent_list_sessions":
             return shared.toolListSessions()
         case "agent_read_context":
-            return shared.toolReadContext(arguments)
+            return await shared.toolReadContext(arguments)
         case "agent_send_prompt":
             return shared.toolSendPrompt(arguments)
         case "agent_answer_question":
@@ -961,16 +961,27 @@ final class AgentBridge: ObservableObject {
                 "pane_id": s.paneID,
             ]
         }
-        return ["sessions": rows]
+        let subagents: [JSON] = Subagents.shared.jobs.filter { !$0.threadID.isEmpty && !$0.cloud }.map { job in
+            ["agent": job.agent, "session_id": job.threadID, "title": job.title, "cwd": job.folder, "surface": "friday-subagent", "state": job.stage.rawValue]
+        }
+        return ["sessions": rows + subagents]
     }
 
-    private func toolReadContext(_ arguments: JSON) -> JSON {
+    private func toolReadContext(_ arguments: JSON) async -> JSON {
         let sid = (arguments["session_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let maxMessages = max(2, min(20, (arguments["max_messages"] as? Int) ?? 6))
+        if let job = Subagents.shared.jobs.first(where: { $0.threadID == sid }) {
+            guard let messages = await (Subagents.shared.desk ?? .configured).messages(sid, limit: maxMessages) else {
+                return ["error": "Couldn't read this sub-agent's thread from Friday Agent Chat."]
+            }
+            guard !messages.isEmpty else { return ["error": "This sub-agent's thread has no messages yet."] }
+            return ["session_id": sid, "agent": job.agent, "title": job.title, "cwd": job.folder, "messages": messages]
+        }
         guard let session = sessions.first(where: { $0.sessionID == sid }) else {
             return ["error": "No live connected session with id \(sid)."]
         }
-        let maxMessages = max(2, min(20, (arguments["max_messages"] as? Int) ?? 8))
-        let messages = Self.readTranscriptMessages(path: session.transcriptPath, limit: maxMessages)
+        let path = session.transcriptPath
+        let messages = await Task.detached(priority: .userInitiated) { Self.readTranscriptMessages(path: path, limit: maxMessages) }.value
         if !messages.isEmpty {
             return ["session_id": sid, "agent": session.agent, "title": session.title, "cwd": session.cwd, "messages": messages]
         }
@@ -986,7 +997,9 @@ final class AgentBridge: ObservableObject {
                 ],
             ]
         }
-        return ["session_id": sid, "agent": session.agent, "title": session.title, "cwd": session.cwd, "messages": []]
+        return ["error": path.isEmpty
+            ? "This session did not share its transcript, so its conversation can't be read."
+            : "No readable conversation was found in this session's transcript."]
     }
 
     private func toolSendPrompt(_ arguments: JSON) -> JSON {
@@ -1180,38 +1193,51 @@ final class AgentBridge: ObservableObject {
         return clipped.isEmpty ? prefix : clipped
     }
 
-    static func readTranscriptMessages(path: String, limit: Int) -> [JSON] {
+    nonisolated static func trimmedTurn(role: String, text: String) -> JSON {
+        ["role": role, "text": text.count > 500 ? String(text.prefix(499)) + "…" : text]
+    }
+
+    nonisolated static func readTranscriptMessages(path: String, limit: Int) -> [JSON] {
         guard !path.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return [] }
         defer { try? fh.close() }
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
-        let tailBytes: UInt64 = 128 * 1024
-        if fileSize > tailBytes {
-            try? fh.seek(toOffset: fileSize - tailBytes)
-        }
-        let data = fh.readDataToEndOfFile()
-        guard let text = String(data: data, encoding: .utf8) else { return [] }
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
-        if fileSize > tailBytes, !lines.isEmpty { lines.removeFirst() }
-        var extracted: [JSON] = []
-        for raw in lines {
-            guard let obj = decodeJSON(Data(raw.utf8)) else { continue }
-            let msg = (obj["message"] as? JSON) ?? obj
-            guard let role = msg["role"] as? String, role == "user" || role == "assistant" else { continue }
-            var body = ""
-            if let str = msg["content"] as? String {
-                body = str
-            } else if let parts = msg["content"] as? [JSON] {
-                body = parts.compactMap { part in
-                    (part["type"] as? String) == "text" ? (part["text"] as? String) : nil
-                }.joined(separator: "\n")
-            } else if let str = msg["text"] as? String {
-                body = str
+        var tailBytes: UInt64 = 256 * 1024
+        while true {
+            let partial = fileSize > tailBytes
+            try? fh.seek(toOffset: partial ? fileSize - tailBytes : 0)
+            let text = String(decoding: fh.readDataToEndOfFile(), as: UTF8.self)
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+            if partial, !lines.isEmpty { lines.removeFirst() }
+            let turns = lines.compactMap(transcriptTurn)
+            if turns.count >= limit || !partial || tailBytes >= 16 * 1024 * 1024 {
+                return Array(turns.suffix(limit))
             }
-            let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { continue }
-            extracted.append(["role": role, "text": String(trimmed.prefix(1500))])
+            tailBytes *= 4
         }
-        return Array(extracted.suffix(limit))
+    }
+
+    nonisolated private static func transcriptTurn(_ raw: Substring) -> JSON? {
+        guard let obj = decodeJSON(Data(raw.utf8)) else { return nil }
+        let msg = (obj["message"] as? JSON) ?? obj
+        guard let role = msg["role"] as? String, role == "user" || role == "assistant" else { return nil }
+        var body = ""
+        if let str = msg["content"] as? String {
+            body = str
+        } else if let parts = msg["content"] as? [JSON] {
+            body = parts.compactMap { part -> String? in
+                let type = part["type"] as? String ?? ""
+                if type == "text" { return part["text"] as? String }
+                guard type == "tool_use" || type == "toolCall",
+                      let args = (part["arguments"] as? JSON) ?? (part["input"] as? JSON),
+                      let questions = args["questions"] as? [JSON] else { return nil }
+                let asked = questions.compactMap { $0["question"] as? String }.joined(separator: " ")
+                return asked.isEmpty ? nil : "Asked: \(asked)"
+            }.joined(separator: "\n")
+        } else if let str = msg["text"] as? String {
+            body = str
+        }
+        let cleaned = stripScaffolding(body)
+        return cleaned.isEmpty ? nil : trimmedTurn(role: role, text: cleaned)
     }
 
     nonisolated static func readLatestOutput(path: String) -> String {
@@ -1386,6 +1412,21 @@ final class AgentBridge: ObservableObject {
         let stripped = AgentBridge.stripScaffolding("<ultrawork-mode>NOISE</ultrawork-mode><system-reminder>x</system-reminder>Ship build 266")
         guard stripped == "Ship build 266" else {
             print("agent-bridge: stripScaffolding failed: \(stripped)")
+            return false
+        }
+        let transcript = FileManager.default.temporaryDirectory.appendingPathComponent("friday-ab-transcript-\(getpid()).jsonl")
+        defer { try? FileManager.default.removeItem(at: transcript) }
+        let turnLines = [
+            ["type": "message", "message": ["role": "user", "content": [["type": "text", "text": "<system-reminder>x</system-reminder>Pick a lane"]]]],
+            ["type": "message", "message": ["role": "assistant", "content": [["type": "text", "text": String(repeating: "a", count: 900)]]]],
+            ["type": "message", "message": ["role": "assistant", "content": [["type": "thinking", "thinking": "hm"], ["type": "toolCall", "name": "ask_user_question", "arguments": ["questions": [["question": "Which lane?"]]]]]]],
+        ].map { String(decoding: encodeJSON($0), as: UTF8.self) }
+        let padding = Array(repeating: #"{"type":"custom","customType":"work-custody","data":"\#(String(repeating: "x", count: 1000))"}"#, count: 400)
+        try? (turnLines + padding).joined(separator: "\n").write(to: transcript, atomically: true, encoding: .utf8)
+        let turns = AgentBridge.readTranscriptMessages(path: transcript.path, limit: 6)
+        guard turns.count == 3, turns[0]["text"] as? String == "Pick a lane", (turns[1]["text"] as? String)?.count == 500,
+              turns[2]["text"] as? String == "Asked: Which lane?" else {
+            print("agent-bridge: transcript turns not read back: \(turns)")
             return false
         }
         let handoffFallback = AgentBridge.fallbackSummary(

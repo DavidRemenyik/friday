@@ -220,6 +220,16 @@ struct Desk: Sendable {
         progress.turn = turn
         return progress
     }
+
+    func messages(_ threadID: String, limit: Int) async -> [JSON]? {
+        let result = await thread(["show", threadID, "--messages", "\(limit)", "--json"], timeout: 15)
+        guard let json = decodeJSON(Data(result.stdout.utf8)), let messages = json["messages"] as? [JSON] else { return nil }
+        return messages.compactMap { message in
+            guard let role = message["role"] as? String,
+                  let text = (message["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return AgentBridge.trimmedTurn(role: role, text: text)
+        }
+    }
 }
 
 @MainActor
