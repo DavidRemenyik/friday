@@ -1247,6 +1247,37 @@ final class AgentBridge: ObservableObject {
         return (done, total, now)
     }
 
+    nonisolated private static func describeToolCall(name: String, args: [String: Any]?) -> String {
+        if let args {
+            for key in ["summary", "task_summary", "description"] {
+                if let text = args[key] as? String {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { return trimmed }
+                }
+            }
+            if let path = args["path"] as? String {
+                let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    let file = (trimmed as NSString).lastPathComponent
+                    switch name {
+                    case "read": return "Reading \(file)"
+                    case "edit": return "Editing \(file)"
+                    case "write": return "Writing \(file)"
+                    default: return "\(name) \(file)"
+                    }
+                }
+            }
+            if let cmd = args["command"] as? String {
+                let first = cmd.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
+                let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return trimmed.count > 64 ? String(trimmed.prefix(63)) + "…" : trimmed
+                }
+            }
+        }
+        return "[\(name)]"
+    }
+
     nonisolated static func readLiveProgress(path: String) -> LiveProgress {
         guard !path.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return LiveProgress() }
         defer { try? fh.close() }
@@ -1273,23 +1304,25 @@ final class AgentBridge: ObservableObject {
                     result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
                     result.totalSteps = parsed.total
                     result.progress = Double(parsed.done) / Double(parsed.total)
-                    if !parsed.now.isEmpty { result.step = parsed.now }
+                    if !parsed.now.isEmpty && !parsed.now.lowercased().hasPrefix("none") { result.step = parsed.now }
                     foundTodo = true
                 } else if let parts = msg["content"] as? [[String: Any]] {
                     for part in parts.reversed() {
                         let type = part["type"] as? String ?? ""
-                        if type == "tool_result", let content = part["content"] as? String,
-                           let parsed = parseProgressCounts(in: content) {
+                        let toolText: String? =
+                            (type == "tool_result" ? (part["content"] as? String) : nil) ??
+                            (role == "toolResult" && type == "text" ? (part["text"] as? String) : nil)
+                        if let toolText, let parsed = parseProgressCounts(in: toolText) {
                             result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
                             result.totalSteps = parsed.total
                             result.progress = Double(parsed.done) / Double(parsed.total)
-                            if !parsed.now.isEmpty { result.step = parsed.now }
+                            if !parsed.now.isEmpty && !parsed.now.lowercased().hasPrefix("none") { result.step = parsed.now }
                             foundTodo = true
                             break
                         }
                         if (type == "tool_use" || type == "toolCall"),
                            (part["name"] as? String) == "TodoWrite",
-                           let input = part["input"] as? [String: Any],
+                           let input = (part["input"] as? [String: Any]) ?? (part["arguments"] as? [String: Any]),
                            let todos = input["todos"] as? [[String: Any]], !todos.isEmpty {
                             let done = todos.filter { ($0["status"] as? String) == "completed" }.count
                             let active = todos.first { ($0["status"] as? String) == "in_progress" }
@@ -1314,7 +1347,8 @@ final class AgentBridge: ObservableObject {
                         let type = part["type"] as? String ?? ""
                         if type == "text" { return part["text"] as? String }
                         if type == "tool_use" || type == "toolCall", let name = part["name"] as? String {
-                            return "[\(name)]"
+                            let args = (part["arguments"] as? [String: Any]) ?? (part["input"] as? [String: Any])
+                            return describeToolCall(name: name, args: args)
                         }
                         return nil
                     }

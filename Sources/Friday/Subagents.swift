@@ -829,10 +829,20 @@ final class Subagents {
         let transcript = scratch.appendingPathComponent("session.jsonl")
         let jsonl = """
         {"role":"user","content":"Check tests"}
-        {"role":"tool","output":"Now: Run integration checks (Verify)\\nOverall: 2/4 done, 2 open."}
-        {"role":"assistant","content":[{"type":"text","text":"Running swift test on AgentZoo...\\n12/12 checks green so far"}]}
+        {"type":"message","message":{"role":"toolResult","toolName":"todo","content":[{"type":"text","text":"Now: Run integration checks (Verify)\\nOverall: 2/4 done, 2 open."}]}}
+        {"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"eval","arguments":{"summary":"Running swift test on AgentZoo"}},{"type":"text","text":"12/12 checks green so far"}]}}
         """
         try? jsonl.write(to: transcript, atomically: true, encoding: .utf8)
+        let evalOnlyTranscript = scratch.appendingPathComponent("eval-only.jsonl")
+        let evalOnlyJsonl = """
+        {"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"eval","arguments":{"summary":"Checking git diff and staging hunks"}}]}}
+        """
+        try? evalOnlyJsonl.write(to: evalOnlyTranscript, atomically: true, encoding: .utf8)
+        let evalOnlyProg = AgentBridge.readLiveProgress(path: evalOnlyTranscript.path)
+        guard evalOnlyProg.step == "Checking git diff and staging hunks" else {
+            print("subagents-zoo: eval summary was not extracted: \(evalOnlyProg)")
+            return false
+        }
 
         let zooState = AppState()
         let zoo = AgentZooController()
