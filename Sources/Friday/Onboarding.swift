@@ -110,6 +110,10 @@ final class Onboarding {
         coordinator.state.onSkillsChosen = { ids in
             Skills.shared.setEnabled(ids)
         }
+        coordinator.state.omoInstalled = Desk.omoInstalled
+        coordinator.state.onInstallOmo = { onProgress in
+            await OmoInstaller.shared.install(onProgress: onProgress)
+        }
         coordinator.state.onDiscoveryPicked = { [weak self] channel, detail in
             self?.discovery = (channel, detail)
             self?.sendDiscovery()

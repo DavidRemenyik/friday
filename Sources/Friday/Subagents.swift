@@ -7,24 +7,40 @@ struct Desk: Sendable {
     var launch: [String]
 
     static let turnLimit: Double = 6 * 3600
-    static let app = "/Applications/Friday Complex.app"
+    static var app: String {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agent Chat.app").path
+    }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
+    static var omoInstalled: Bool {
+        if let override = ProcessInfo.processInfo.environment["FRIDAY_OMO_BIN"], !override.isEmpty {
+            return FileManager.default.isExecutableFile(atPath: override)
+        }
+        let home = NSHomeDirectory()
+        let candidates = [
+            "\(home)/.local/bin/omo",
+            "/opt/homebrew/bin/omo",
+            "/usr/local/bin/omo",
+        ]
+        if candidates.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            return true
+        }
+        return FileManager.default.fileExists(atPath: "\(home)/.omo/binary-runtime")
+    }
     private static var developerCopy: Bool { UserDefaults.standard.string(forKey: "deskPath") != nil || !installed }
     static var available: Bool {
         installed || FileManager.default.fileExists(atPath: (Config.deskPath as NSString).expandingTildeInPath + "/apps/server/dist/bin.mjs")
     }
 
     static var configured: Desk {
+        let home = (Config.deskHome as NSString).expandingTildeInPath
         guard developerCopy else {
-            let home = ("~/.friday-complex" as NSString).expandingTildeInPath
             return Desk(
-                command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$0/Contents/MacOS/Friday Complex\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:2}\"", app, home],
+                command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$0/Contents/MacOS/Friday Agent Chat\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:2}\"", app, home],
                 launch: ["/usr/bin/open", "-a", app]
             )
         }
         let root = (Config.deskPath as NSString).expandingTildeInPath
-        let home = (Config.deskHome as NSString).expandingTildeInPath
         return Desk(
             command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" exec node \"$0\" \"${@:2}\"", root + "/apps/server/dist/bin.mjs", home],
             launch: ["/bin/zsh", "-lc", "cd \"$0/apps/desktop\" && unset ELECTRON_RUN_AS_NODE VITE_DEV_SERVER_URL && T3CODE_HOME=\"$1\" exec node scripts/start-electron.mjs", root, home]
@@ -143,51 +159,36 @@ struct Desk: Sendable {
 }
 
 @MainActor
-final class ComplexInstaller: ObservableObject {
-    static let shared = ComplexInstaller()
-    static let download = URL(string: "https://friday.vastveit.dev/download/FridayComplex.dmg")!
+final class OmoInstaller: ObservableObject {
+    static let shared = OmoInstaller()
+    static let installCommand = "curl -fsSL https://get.omo.dev/install.sh | bash"
 
     @Published private(set) var busy = false
     @Published private(set) var status = ""
 
-    func install() async {
-        guard !busy else { return }
+    @discardableResult
+    func install(onProgress: ((String) -> Void)? = nil) async -> Bool {
+        guard !busy else { return false }
+        if Desk.omoInstalled {
+            status = "Installed."
+            onProgress?(status)
+            return true
+        }
         busy = true
         defer { busy = false }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-complex-\(UUID().uuidString)")
-        let dmg = folder.appendingPathComponent("FridayComplex.dmg")
-        var mounted: URL?
-        defer {
-            if let mounted { Task.detached { _ = await Updater.runProcess("/usr/bin/hdiutil", ["detach", mounted.path, "-quiet"]) } }
-            try? FileManager.default.removeItem(at: folder)
-        }
-        do {
-            status = "Downloading Friday Complex…"
-            let (file, response) = try await URLSession.shared.download(from: Self.download)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 else { throw FridayError("Download failed (HTTP \(code)).") }
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: file, to: dmg)
-            status = "Checking the signature…"
-            let image = try await Updater.mountDMG(at: dmg)
-            mounted = image.mountPoint
-            if case .failure(let error) = await Updater.verifyAppSignature(at: image.appURL, expectedTeamID: Config.expectedTeamID) { throw error }
-            status = "Installing…"
-            try? FileManager.default.removeItem(atPath: Desk.app)
-            let copy = await Updater.runProcess("/usr/bin/ditto", [image.appURL.path, Desk.app], timeout: 600)
-            guard copy.succeeded else { throw FridayError("Could not copy it to Applications: \(copy.stderr.trimmingCharacters(in: .whitespacesAndNewlines))") }
-            if await !Updater.runProcess("/bin/zsh", ["-lc", "command -v omo"]).succeeded {
-                status = "Installing omo…"
-                let omo = await Updater.runProcess("/bin/zsh", ["-lc", "curl -fsSL https://get.omo.dev/install.sh | bash"], timeout: 900)
-                guard omo.succeeded else {
-                    throw FridayError("Friday Complex is installed, but omo did not install: \(omo.stderr.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))")
-                }
-            }
+        status = "Downloading omo…"
+        onProgress?(status)
+        let result = await Updater.runProcess("/bin/zsh", ["-lc", Self.installCommand], timeout: 900)
+        if result.succeeded && Desk.omoInstalled {
             status = "Installed."
-        } catch {
-            Log.write("complex install: \(error.localizedDescription)")
-            status = error.localizedDescription
+            onProgress?(status)
+            return true
         }
+        let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).suffix(240)
+        status = detail.isEmpty ? "omo install failed." : "omo install failed: \(detail)"
+        Log.write("omo install: \(status)")
+        onProgress?(status)
+        return false
     }
 }
 
@@ -277,10 +278,10 @@ final class Subagents {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
         if casual { return await quickJob(goal: goal, folder: folder, agent: agent) }
-        guard cloud || desk != nil || Desk.available else {
-            return ["error": "Friday Complex is not installed. The user can install it in the dashboard under Connections; until then use kind casual."]
+        guard cloud || desk != nil || (Desk.available && Desk.omoInstalled) else {
+            return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
-        guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Complex?\n\(goal)", "A second Friday watches it and comes to you.") else {
+        guard await consent("Start this as a \(agent.isEmpty ? "new" : agent) thread in Friday Agent Chat?\n\(goal)", "A second Friday watches it and comes to you.") else {
             return ["started": false, "message": "The user said not now."]
         }
         var choice: [String] = []

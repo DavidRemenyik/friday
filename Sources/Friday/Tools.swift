@@ -3,7 +3,8 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let list = shared + [Guide.declaration, Subagents.declaration, IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
+        let handoff = Desk.omoInstalled ? [Subagents.declaration] : []
+        let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": "NON_BLOCKING"]) { $1 } }
     }

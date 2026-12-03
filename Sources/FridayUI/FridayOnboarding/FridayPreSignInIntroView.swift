@@ -85,6 +85,8 @@ public struct FridayPreSignInIntroView: View {
             HatchedAndVoiceStepView(state: state, onContinue: advanceWithSpring)
         case .skillSelection:
             SkillSelectionStepView(state: state, onContinue: advanceWithSpring)
+        case .subagents:
+            SubagentsInstallStepView(state: state, onContinue: advanceWithSpring)
         case .readyToStart:
             ReadyToStartStepView(state: state)
         }
@@ -1658,6 +1660,72 @@ private struct SkillSelectionStepView: View {
         }
         .buttonStyle(.plain)
         .disabled(isUnavailable)
+    }
+}
+
+private struct SubagentsInstallStepView: View {
+    @ObservedObject var state: FridayOnboardingState
+    let onContinue: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 8)
+
+            FridayBrandMark(color: state.pickedCursorColor.color, size: 46, asCursor: true, glowing: true)
+                .padding(.bottom, 14)
+
+            IntroHeaderBlock(
+                title: "Install omo sub-agents?",
+                subtitle: "Sub-agents work for you while Friday monitors them."
+            )
+
+            Spacer(minLength: 16)
+
+            if state.omoInstalling {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    Text(state.omoStatus.isEmpty ? "Downloading omo…" : state.omoStatus)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.bottom, 14)
+            } else if !state.omoStatus.isEmpty && !state.omoInstalled {
+                Text(state.omoStatus)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color(red: 1, green: 0.48, blue: 0.48))
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 12)
+            }
+
+            if state.omoInstalled {
+                Button("Continue", action: onContinue)
+                    .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
+            } else {
+                VStack(spacing: 8) {
+                    Button("Install") {
+                        Task {
+                            state.omoInstalling = true
+                            state.omoStatus = "Downloading omo…"
+                            let ok = await state.onInstallOmo?({ status in
+                                state.omoStatus = status
+                            }) ?? false
+                            state.omoInstalling = false
+                            state.omoInstalled = ok
+                            if ok { onContinue() }
+                        }
+                    }
+                    .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
+                    .disabled(state.omoInstalling)
+
+                    Button("Skip", action: onContinue)
+                        .buttonStyle(FridayGelButtonStyle(fill: Color.white.opacity(0.12), foreground: .white))
+                        .disabled(state.omoInstalling)
+                }
+            }
+        }
     }
 }
 

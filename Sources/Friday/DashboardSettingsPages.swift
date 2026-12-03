@@ -463,7 +463,7 @@ struct ConnectionsPage: View {
     @ObservedObject private var connections = Connections.shared
     @ObservedObject private var skills = Skills.shared
     @ObservedObject private var agentBridge = AgentBridge.shared
-    @ObservedObject private var complex = ComplexInstaller.shared
+    @ObservedObject private var omo = OmoInstaller.shared
     @AppStorage("agentBridgeEnabled") private var bridgeEnabled = true
     @AppStorage("deskPath") private var deskPath = "~/projects/friday-desktop"
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
@@ -542,17 +542,17 @@ struct ConnectionsPage: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Friday Complex")
+                        Text("omo sub-agents")
                             .font(.body)
-                        Text(complex.status.isEmpty ? (Desk.installed ? "Installed. Friday hands big jobs to coding agents there." : "For complex tasks: Friday hands big jobs to coding agents. Installs the app and omo.") : complex.status)
+                        Text(omo.status.isEmpty ? (Desk.omoInstalled ? "Installed. Friday can hand jobs to sub-agents in Friday Agent Chat." : "Install omo sub-agents that work for you and Friday can monitor.") : omo.status)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(Desk.installed ? "Reinstall" : "Install") { Task { await complex.install() } }
+                    Button(Desk.omoInstalled ? "Installed" : "Install") { Task { await omo.install() } }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(complex.busy)
+                        .disabled(omo.busy || Desk.omoInstalled)
                 }
 
                 DashboardDivider()
@@ -561,7 +561,7 @@ struct ConnectionsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Developer copy")
                             .font(.body)
-                        Text("A Friday Complex checkout. When set, hand-offs run there instead of the installed app.")
+                        Text("A Friday Agent Chat checkout. When set, hand-offs run there instead of the bundled app.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

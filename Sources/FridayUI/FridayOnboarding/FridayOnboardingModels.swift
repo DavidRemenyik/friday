@@ -15,6 +15,7 @@ public enum FridayPreSignInStep: String, CaseIterable, Identifiable, Sendable {
     case openFriday
     case hatched
     case skillSelection
+    case subagents
     case readyToStart
 
     public var id: String { rawValue }
@@ -152,6 +153,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case openFriday
     case hatched
     case skillSelection
+    case subagents
     case readyToStart
     case notchPermissions
     case tourInvite
@@ -183,7 +185,8 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .openFriday: return "A7 Color"
         case .hatched: return "A8 Hatch+Voice"
         case .skillSelection: return "A9 Skills"
-        case .readyToStart: return "A10 Sign In"
+        case .subagents: return "A10 Sub-agents"
+        case .readyToStart: return "A11 Sign In"
         case .notchPermissions: return "B Permissions"
         case .tourInvite: return "D Tour Invite"
         case .micCheck: return "E1 Mic"
@@ -207,7 +210,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         [
             .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
-            .skillSelection, .readyToStart, .notchPermissions,
+            .skillSelection, .subagents, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
@@ -592,6 +595,9 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var pickedVoiceID = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
     @Published public var selectedSkillIDs: Set<String> = Set(FridayOnboardingCatalog.skills.filter(\.preselected).map(\.id))
     @Published public var unavailableSkillIDs: Set<String> = []
+    @Published public var omoInstalled = false
+    @Published public var omoInstalling = false
+    @Published public var omoStatus = ""
     @Published public var isSignedIn = false
     @Published public var signedInFirstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? "friend"
     @Published public var signInError: String?
@@ -663,6 +669,7 @@ public final class FridayOnboardingState: ObservableObject {
     public var onInterviewFinished: (([(question: String, answer: String)]) -> Void)?
     public var onDiscoveryPicked: ((String, String?) -> Void)?
     public var onSkillsChosen: (([String]) -> Void)?
+    public var onInstallOmo: ((@escaping @MainActor (String) -> Void) async -> Bool)?
     public var onSkipOnboarding: (() -> Void)?
     public var onDockChosen: ((Bool) -> Void)?
     public var onModelPath: ((FridayModelPath) -> Void)?
@@ -717,6 +724,7 @@ public final class FridayOnboardingState: ObservableObject {
             hatchCompleted = true
             stage = .preSignIn(.hatched)
         case .skillSelection: stage = .preSignIn(.skillSelection)
+        case .subagents: stage = .preSignIn(.subagents)
         case .readyToStart: stage = .preSignIn(.readyToStart)
         case .notchPermissions:
             isSignedIn = true
@@ -1089,7 +1097,7 @@ public final class FridayOnboardingState: ObservableObject {
             guard case .preSignIn(let actual) = state.stage, actual == expected else { return false }
         }
         state.backPreSignIn()
-        guard case .preSignIn(.skillSelection) = state.stage else { return false }
+        guard case .preSignIn(.subagents) = state.stage else { return false }
         state.advancePreSignIn()
         state.advancePreSignIn()
         guard case .notchPermissions = state.stage, state.isSignedIn else { return false }
@@ -1156,14 +1164,14 @@ public final class FridayOnboardingState: ObservableObject {
         let expectedMatrix: [FridayJumpStep] = [
             .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
-            .skillSelection, .readyToStart, .notchPermissions,
+            .skillSelection, .subagents, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
             .finale, .skipWinBack, .completed,
         ]
         guard FridayJumpStep.screenshotMatrix == expectedMatrix,
-              FridayPreSignInStep.allCases.count == 10,
+              FridayPreSignInStep.allCases.count == 11,
               FridayTutorialStep.allCases.count == 12 else { return false }
 
         let islandRect = CGRect(x: 620, y: 860, width: 200, height: 34)
