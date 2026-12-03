@@ -30,9 +30,9 @@ enum Guide {
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
-            Hold right ⌥ in any focused text field to dictate directly into that field using the on-device speech engine. \
-            Tap twice quickly to open the edit bar over the field: type what to change and press Return, or hold the \
-            right ⌥ key and say it. The bar stays open for more rounds; Esc or a click outside closes it. \
+            Tap twice quickly to open the edit bar over the field. It starts listening right away: say what to change \
+            and tap right ⌥ to send, transcribed on this Mac. Start typing instead and the listening stops; press Return \
+            to send. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
             left on the clipboard instead. Writing uses the text of the front window and your recent activity as context. \
             In a conversation or chat you can also ask Friday to write or edit the focused field ("reply to this", \
@@ -43,8 +43,8 @@ enum Guide {
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \
             or use an existing Google Cloud project. You can say Yes or Skip when asked to seed memory from your \
-            Mac account, git config, and local GitHub CLI account. Then a lesson window walks through the right ⌥ key one step at a time: tap to reply, double tap for the edit bar, \
-            hold in the edit bar to dictate, hold to talk, “Hey Friday” to talk freely, tap to stop, and Appearance in the dashboard. \
+            Mac account, git config, and local GitHub CLI account. Then a lesson window walks through the right ⌥ key one step at a time: tap to reply, double tap and talk, \
+            double tap and type, hold to talk, “Hey Friday” to talk freely, tap to stop, and Appearance in the dashboard. \
             Only the current step's gesture works until it is done. \
             If a permission was denied, reopen it from the checklist or System Settings → Privacy & Security.
             """,

@@ -50,7 +50,8 @@ import ServiceManagement
             }
             switch down.route {
             case .conversation: return [.press, .release(false)]
-            case .voice, .editor: return []
+            case .voice: return []
+            case .editor: return [.submit]
             case .field(let field):
                 if second { return [.edit(field)] }
                 first = (field, time + 0.3)

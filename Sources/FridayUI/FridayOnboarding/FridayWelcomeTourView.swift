@@ -14,6 +14,7 @@ public struct FridayWelcomeTourView: View {
 
     @State private var micSimTask: Task<Void, Never>?
     @FocusState private var dictationFocused: Bool
+    @FocusState private var editFocused: Bool
 
     public init(state: FridayOnboardingState) {
         self.state = state
@@ -272,7 +273,8 @@ public struct FridayWelcomeTourView: View {
         case .textMode: return "tap Ctrl twice, quickly"
         case .fridayDrive: return "Esc stops driving"
         case .emailDraft: return "tap in a field to write"
-        case .dictation: return "double-tap, then hold to dictate"
+        case .dictation: return "double-tap, talk, tap to send"
+        case .editText: return "double-tap, type, Return"
         case .drawToAsk: return "hold + drag circle"
         default: return "hold to talk"
         }
@@ -292,6 +294,7 @@ public struct FridayWelcomeTourView: View {
         case .textMode: textModePage
         case .emailDraft: emailDraftPage
         case .dictation: dictationPage
+        case .editText: editTextPage
         case .finale: finalePage
         }
     }
@@ -953,7 +956,7 @@ public struct FridayWelcomeTourView: View {
                 body: "Click in the reply box, then tap Right Option once. I read the message and write the reply at your cursor."
             )
             practiceBox {
-                Text("Sam: Bro, you owe me $20 for the tacos on Friday.")
+                Text("Mom: Why is there a goat in the backyard? It's eating the patio chairs and looks proud of itself.")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.85))
                 practiceField("Your reply…", text: $state.emailDraftText)
@@ -969,7 +972,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 14) {
             stepHeader(
                 title: "Dictate anywhere",
-                body: "Click in the box, double-tap Right Option to open the edit bar, then hold it and talk. I type what you say and clean it up."
+                body: "Click in the box and double-tap Right Option. I start listening right away, so just talk, then tap Right Option to send."
             )
             practiceBox {
                 practiceField("Your words land here…", text: $state.dictationText)
@@ -977,6 +980,23 @@ public struct FridayWelcomeTourView: View {
             }
             if isStepCompleted {
                 successPill("typed from your voice")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var editTextPage: some View {
+        VStack(spacing: 14) {
+            stepHeader(
+                title: "Or just type",
+                body: "Click in the box and double-tap Right Option. Start typing a change, like \"make it fancy\", and the listening stops. Press Return."
+            )
+            practiceBox {
+                practiceField("Your words land here…", text: $state.editText)
+                    .focused($editFocused)
+            }
+            if isStepCompleted {
+                successPill("changed as you typed")
             }
             Spacer(minLength: 0)
         }
@@ -1076,6 +1096,12 @@ public struct FridayWelcomeTourView: View {
             if !state.cleanCaptureMode {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     dictationFocused = true
+                }
+            }
+        case .editText:
+            if !state.cleanCaptureMode {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    editFocused = true
                 }
             }
         default:

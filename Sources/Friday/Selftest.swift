@@ -212,7 +212,8 @@ final class Selftest {
         let gestures: [(FridayJumpStep, FridayTutorialStep, String, String)] = [
             (.drawDemo, .drawDemo, "circle", "draw"), (.drawHologram, .drawHologram, "tap", "draw"),
             (.drawToAsk, .drawToAsk, "draw", "circle"), (.fridayDrive, .fridayDrive, "draw", "drive"),
-            (.emailDraft, .emailDraft, "dictate", "tap"), (.dictation, .dictation, "tap", "dictate"),
+            (.emailDraft, .emailDraft, "dictate", "tap"), (.dictation, .dictation, "twice", "dictate"),
+            (.editText, .editText, "dictate", "twice"),
         ]
         for (jump, step, wrong, right) in gestures {
             tour.completedTutorialSteps = []

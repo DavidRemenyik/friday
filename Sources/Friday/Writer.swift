@@ -467,7 +467,7 @@ extension Writer {
             gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
             gesture("voice hold", [[.press], [], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
             gesture("editor dictate", [[], [.record], [.submit]]) { [$0.press(.editor, 0), $0.tick(0.41), $0.release(1)] },
-            gesture("editor tap ignored", [[], []]) { [$0.press(.editor, 0), $0.release(0.1)] },
+            gesture("editor tap sends", [[], [.submit]]) { [$0.press(.editor, 0), $0.release(0.1)] },
             gesture("slow chord", [[.press], [], [.cancel], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
         ].allSatisfy { $0 }
 

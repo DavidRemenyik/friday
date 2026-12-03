@@ -34,6 +34,7 @@ public enum FridayTutorialStep: String, CaseIterable, Identifiable, Sendable {
     case textMode
     case emailDraft
     case dictation
+    case editText
     case finale
 
     public var id: String { rawValue }
@@ -52,6 +53,7 @@ public enum FridayTutorialStep: String, CaseIterable, Identifiable, Sendable {
         case .textMode: return "Text"
         case .emailDraft: return "Email"
         case .dictation: return "Dictate"
+        case .editText: return "Edit"
         case .finale: return "Finale"
         }
     }
@@ -168,6 +170,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case textMode
     case emailDraft
     case dictation
+    case editText
     case finale
     case skipWinBack
     case completed
@@ -200,7 +203,8 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .textMode: return "E8 Text Mode"
         case .emailDraft: return "E9 Email"
         case .dictation: return "E10 Dictate"
-        case .finale: return "E11 Finale"
+        case .editText: return "E11 Edit"
+        case .finale: return "E12 Finale"
         case .skipWinBack: return "F Win-Back"
         case .completed: return "Done"
         }
@@ -214,7 +218,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .completed
+            .editText, .finale, .skipWinBack, .completed
         ]
     }
 }
@@ -651,6 +655,8 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var emailDraftText = ""
 
     @Published public var dictationText = ""
+    @Published public var editText = FridayOnboardingState.editTextSample
+    public static let editTextSample = "hey can u send me the goat pics"
 
     @Published public var finaleDrawingShown = false
     @Published public var homeTourActive = false
@@ -748,6 +754,7 @@ public final class FridayOnboardingState: ObservableObject {
         case .textMode: enterTutorial(.textMode)
         case .emailDraft: enterTutorial(.emailDraft)
         case .dictation: enterTutorial(.dictation)
+        case .editText: enterTutorial(.editText)
         case .finale: enterTutorial(.finale)
         case .skipWinBack:
             enterTutorial(.voiceHello)
@@ -1083,6 +1090,7 @@ public final class FridayOnboardingState: ObservableObject {
         interviewSaved = false
         emailDraftText = ""
         dictationText = ""
+        editText = Self.editTextSample
         finaleDrawingShown = false
         homeTourActive = false
         homeTourBeatIndex = 0
@@ -1168,11 +1176,11 @@ public final class FridayOnboardingState: ObservableObject {
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .completed,
+            .editText, .finale, .skipWinBack, .completed,
         ]
         guard FridayJumpStep.screenshotMatrix == expectedMatrix,
               FridayPreSignInStep.allCases.count == 11,
-              FridayTutorialStep.allCases.count == 12 else { return false }
+              FridayTutorialStep.allCases.count == 13 else { return false }
 
         let islandRect = CGRect(x: 620, y: 860, width: 200, height: 34)
         let flightEnd = FridayOnboardingCoordinator.flightFrame(

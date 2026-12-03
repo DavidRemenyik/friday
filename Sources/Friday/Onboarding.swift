@@ -30,12 +30,13 @@ final class Onboarding {
     var isNeeded: Bool { progress.completedAt == nil }
     var practicing: Bool {
         let stage = FridayOnboardingCoordinator.shared.state.stage
-        return isNeeded && (stage == .tutorial(.dictation) || stage == .tutorial(.emailDraft))
+        guard isNeeded, case .tutorial(let step) = stage else { return false }
+        return [.emailDraft, .dictation, .editText].contains(step)
     }
 
     func allows(_ actions: [TalkKey.Action]) -> Bool {
         guard isNeeded else { return true }
-        return FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep != nil
+        return practicing || FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep != nil
     }
 
     func optionKey(_ event: NSEvent) {
@@ -53,7 +54,7 @@ final class Onboarding {
         guard case .tutorial(let step) = tour.stage else { return }
         let completes: [FridayTutorialStep: Set<String>] = [
             .drawDemo: ["draw"], .drawHologram: ["draw"], .drawToAsk: ["circle"], .fridayDrive: ["drive"],
-            .emailDraft: ["tap"], .dictation: ["twice", "dictate"],
+            .emailDraft: ["tap"], .dictation: ["dictate"], .editText: ["twice"],
         ]
         if completes[step]?.contains(id) == true { tour.completedTutorialSteps.insert(step) }
     }

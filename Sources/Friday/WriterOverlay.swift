@@ -4,7 +4,7 @@ import FridayUI
 import Speech
 import SwiftUI
 
-@MainActor final class WriterOverlay: NSObject {
+@MainActor final class WriterOverlay: NSObject, NSTextFieldDelegate {
     private final class EditPanel: NSPanel { override var canBecomeKey: Bool { true } }
     private static let idleHint = "This draft · Hold Right Option (⌥) to dictate"
     private static let clarifyHint = "Enter to apply · Hold Right Option (⌥) to dictate"
@@ -62,7 +62,7 @@ import SwiftUI
         input.placeholderString = placeholder; input.setAccessibilityLabel(accessibility)
         input.isBordered = false; input.drawsBackground = false
         input.font = .systemFont(ofSize: 15); input.focusRingType = .none
-        input.target = self; input.action = #selector(applyTyped)
+        input.target = self; input.action = #selector(applyTyped); input.delegate = self
         (input.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         activeHint = hintText
         hint.frame = CGRect(x: 14, y: 9, width: width - 28, height: 16)
@@ -78,7 +78,7 @@ import SwiftUI
         configureInput(width: width, placeholder: "Tell Friday what to change…", accessibility: "Edit instruction", hintText: Self.idleHint)
         body.addSubview(input); body.addSubview(hint)
         editor = panel; self.submit = submit; self.close = close
-        watch(); resumeEditor()
+        watch(); resumeEditor(); record()
     }
 
     func clarify(at rect: CGRect, messages: [ChatMessage], question: String, submit: @escaping (String, Bool) -> Void, close: @escaping () -> Void) {
@@ -119,9 +119,16 @@ import SwiftUI
         NSAnimationContext.runAnimationGroup { $0.duration = 0.24; editor.animator().alphaValue = 1 }
     }
 
-    @objc private func applyTyped() { apply(dictated: false) }
+    @objc private func applyTyped() {
+        if recorder != nil { dictateUp() } else { apply(dictated: false) }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if recorder != nil { dictateCancel() }
+    }
 
     func submitForTest(_ text: String, dictated: Bool = false) {
+        dictateCancel()
         input.stringValue = text
         apply(dictated: dictated)
     }
@@ -221,6 +228,10 @@ import SwiftUI
             Log.write("writer: dictate ignored (key=\(editor?.isKeyWindow == true) recording=\(recorder != nil) transcribing=\(speech != nil))")
             return
         }
+        record()
+    }
+    private func record() {
+        guard editor != nil, recorder == nil, speech == nil else { return }
         if Config.speechEngine == .apple, #unavailable(macOS 26) {
             hint.stringValue = "Apple dictation needs macOS 26. Type an instruction."; return
         }
@@ -229,7 +240,7 @@ import SwiftUI
         }
         do {
             recorder = try Self.makeRecorder()
-            hint.stringValue = "Listening · Release Right Option (⌥) to apply"
+            hint.stringValue = "Listening · Tap Right Option (⌥) to send, or type"
             Log.write("writer: dictate recording")
         } catch {
             Log.write("writer: dictate record failed: \(error.localizedDescription)")
