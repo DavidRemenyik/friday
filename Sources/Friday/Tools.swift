@@ -192,7 +192,7 @@ enum Tools {
                     ["path": string("Folder, absolute or starting with ~, for example ~/projects/friday")], required: ["path"]),
         declaration("read_file", "Read a text file on the Mac, read-only, such as source code, a README or other documentation. Long files come in parts: pass next_line from the result as from_line to read on.",
                     ["path": string("File, absolute or starting with ~"), "from_line": ["type": "INTEGER", "description": "First line to read, default 1"]], required: ["path"]),
-        declaration("search_files", "Search the text of every file under a folder, case-insensitive, read-only. Returns file:line: text for each match.",
+        declaration("search_files", "Find files under a folder on the Mac, read-only, case-insensitive. names lists files and folders whose name contains the query (instant, so search by a word from the name first); matches lists file:line: text where a file's text contains it.",
                     ["path": string("Folder to search, absolute or starting with ~"), "query": string("Exact text to find")], required: ["path", "query"]),
         declaration("read_field", "Read the text field where the user's cursor is, in any app: its whole text, what is selected, and the app. Call it before editing text that is already there."),
         declaration("write_text", "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with Cmd+Z.",

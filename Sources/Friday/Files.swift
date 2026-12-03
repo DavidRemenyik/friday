@@ -79,34 +79,48 @@ enum Files {
         guard !query.isEmpty else { return ["error": "Say what to search for."] }
         do {
             let url = try resolve(raw)
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/grep")
+            let names = try lines("/usr/bin/mdfind", ["-onlyin", url.path, "-name", query], limit: 50, seconds: 5) { row in
+                guard row.hasPrefix(url.path + "/"), !isPrivate(row) else { return nil }
+                let relative = String(row.dropFirst(url.path.count + 1))
+                return relative.split(separator: "/").contains { skipped.contains(String($0)) } ? nil : relative
+            }.rows
             let excluded = (skipped.map { "--exclude-dir=\($0)" }) + ["--exclude-dir=Library", "--exclude-dir=.ssh", "--exclude-dir=.gnupg", "--exclude=.env", "--exclude=.env.*"]
-            process.arguments = ["-rnIiF", "-m", "5"] + excluded + ["--", query, url.path]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-            try process.run()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { if process.isRunning { process.terminate() } }
-            var buffer = Data()
-            var matches: [String] = []
-            while matches.count < 100 {
-                let data = pipe.fileHandleForReading.availableData
-                if data.isEmpty { break }
-                buffer.append(data)
-                while let end = buffer.firstIndex(of: 10), matches.count < 100 {
-                    let row = String(decoding: buffer[..<end], as: UTF8.self)
-                    buffer.removeSubrange(...end)
-                    guard row.hasPrefix(url.path), !isPrivate(String(row.prefix { $0 != ":" })) else { continue }
-                    matches.append(Capture.maskSecrets(String(row.dropFirst(url.path.count).drop { $0 == "/" }.prefix(300))))
-                }
+            let text = try lines("/usr/bin/grep", ["-rnIiF", "-m", "5"] + excluded + ["--", query, url.path], limit: 100, seconds: names.isEmpty ? 15 : 3) { row in
+                guard row.hasPrefix(url.path), !isPrivate(String(row.prefix { $0 != ":" })) else { return nil }
+                return Capture.maskSecrets(String(row.dropFirst(url.path.count).drop { $0 == "/" }.prefix(300)))
             }
-            if process.isRunning { process.terminate() }
-            var result: JSON = ["folder": url.path, "matches": matches]
-            if matches.count >= 100 { result["note"] = "Stopped at 100 matches. Search a narrower folder or phrase." }
-            else if matches.isEmpty { result["note"] = "No matches." }
+            var result: JSON = ["folder": url.path, "names": names, "matches": text.rows]
+            if text.rows.count >= 100 { result["note"] = "Stopped at 100 text matches. Search a narrower folder or phrase." }
+            else if text.timedOut { result["note"] = "Stopped reading file text early, so text matches are incomplete. Search a smaller folder for more." }
+            else if names.isEmpty, text.rows.isEmpty { result["note"] = "No matches." }
             return result
         } catch { return failure(error) }
+    }
+
+    private static func lines(_ tool: String, _ arguments: [String], limit: Int, seconds: Double, keep: (String) -> String?) throws -> (rows: [String], timedOut: Bool) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let deadline = Date().addingTimeInterval(seconds)
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { if process.isRunning { process.terminate() } }
+        var buffer = Data()
+        var rows: [String] = []
+        while rows.count < limit {
+            let data = pipe.fileHandleForReading.availableData
+            if data.isEmpty { break }
+            buffer.append(data)
+            while let end = buffer.firstIndex(of: 10), rows.count < limit {
+                let row = String(decoding: buffer[..<end], as: UTF8.self)
+                buffer.removeSubrange(...end)
+                if let kept = keep(row) { rows.append(kept) }
+            }
+        }
+        if process.isRunning { process.terminate() }
+        return (rows, rows.count < limit && Date() >= deadline)
     }
 
     static func selftest() -> Bool {
