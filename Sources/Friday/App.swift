@@ -309,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !Onboarding.shared.isNeeded { agent.toggle() }
+        if !Onboarding.shared.isNeeded { Desk.openApp() }
         return false
     }
 
