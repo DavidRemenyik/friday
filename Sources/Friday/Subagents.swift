@@ -6,7 +6,8 @@ struct Desk: Sendable {
     var command: [String]
     var launch: [String]
 
-    static let turnLimit: Double = 6 * 3600
+    static let checkInterval = Duration.milliseconds(1500)
+    private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agent Chat.app").path
     }
@@ -95,7 +96,11 @@ struct Desk: Sendable {
             status = json["status"] as? String ?? "failed"
             reply = json["reply"] as? String ?? ""
             error = json["error"] as? String ?? ""
-            guard let request = (json["pendingRequests"] as? [JSON])?.first else { return }
+            readRequest((json["pendingRequests"] as? [JSON])?.first)
+        }
+
+        @MainActor mutating func readRequest(_ request: JSON?) {
+            guard let request else { return }
             requestID = request["requestId"] as? String ?? ""
             questions = AgentBridge.parseQuestions(request["questions"] as? [JSON] ?? [])
             if questions.isEmpty {
@@ -171,11 +176,49 @@ struct Desk: Sendable {
         }
     }
 
-    @MainActor func turn(_ arguments: [String]) async -> Turn {
-        let first = Turn(await thread(arguments + ["--wait", "--json"], timeout: Desk.turnLimit))
-        guard arguments.first == "start", first.error.contains("project matches") else { return first }
-        _ = await cli(["project", "add", arguments[1]])
-        return Turn(await thread(arguments + ["--wait", "--json"], timeout: Desk.turnLimit))
+    struct Launch: Sendable {
+        var threadID = ""
+        var runID = ""
+        var error = ""
+    }
+
+    func launch(_ arguments: [String]) async -> Launch {
+        var result = await thread(arguments + ["--json"])
+        if arguments.first == "start", !result.succeeded, (result.stderr + result.stdout).contains("project matches") {
+            _ = await cli(["project", "add", arguments[1]])
+            result = await thread(arguments + ["--json"])
+        }
+        guard result.succeeded, let json = decodeJSON(Data(result.stdout.utf8)) else {
+            let error = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            return Launch(error: error.isEmpty ? "Friday Agent Chat gave no answer." : String(error.prefix(600)))
+        }
+        return Launch(threadID: json["threadId"] as? String ?? "", runID: json["runId"] as? String ?? "")
+    }
+
+    struct Progress {
+        var turn: Turn?
+        var run = ""
+        var output = ""
+        var closed = false
+    }
+
+    @MainActor func check(_ threadID: String) async -> Progress {
+        let result = await thread(["show", threadID, "--messages", "3", "--json"], timeout: 15)
+        guard let json = decodeJSON(Data(result.stdout.utf8)), let thread = json["thread"] as? JSON else {
+            guard Desk.serverDown(result) else { return Progress() }
+            return Progress(turn: Turn(status: "failed", error: "Friday Agent Chat closed while this was running. Open it to see the thread."), closed: true)
+        }
+        let status = thread["status"] as? String ?? ""
+        let run = thread["latestRunId"] as? String ?? ""
+        let replies = (json["messages"] as? [JSON] ?? []).filter { $0["role"] as? String == "assistant" }
+        var progress = Progress(run: run, output: replies.last?["text"] as? String ?? "")
+        let request = (json["pendingRequests"] as? [JSON])?.first
+        guard request != nil || Desk.ended.contains(status) else { return progress }
+        let reply = status == "completed" ? replies.last { $0["runId"] as? String == run }?["text"] as? String ?? "" : ""
+        var turn = Turn(status: request == nil ? status : "waiting", reply: reply, error: json["error"] as? String ?? "")
+        turn.readRequest(request)
+        progress.turn = turn
+        return progress
     }
 }
 
@@ -229,6 +272,7 @@ final class Subagents {
         var summary = ""
         var questions: [PromptQuestion] = []
         var threadID = ""
+        var runID: String?
         var requestID = ""
         var approval = false
         var goal: String
@@ -275,12 +319,20 @@ final class Subagents {
     func start() {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Job].self, from: data) { jobs = saved }
         for index in jobs.indices where jobs[index].stage == .working {
-            jobs[index].stage = .problem
-            jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Complex to see where it is, or tell it what to do next."
+            if jobs[index].threadID.isEmpty || jobs[index].cloud {
+                jobs[index].stage = .problem
+                jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Agent Chat to see where it is, or tell it what to do next."
+            } else {
+                jobs[index].runID = nil
+            }
         }
         restoring = true
-        defer { restoring = false }
         jobs.forEach(show)
+        restoring = false
+        let desk = desk ?? .configured
+        for job in jobs where job.stage == .working {
+            work.append(Task { [weak self] in await self?.watch(job.id, desk) })
+        }
     }
 
     func state(for id: String) -> AppState? {
@@ -352,13 +404,13 @@ final class Subagents {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
         var choice: [String] = []
+        let desk = desk ?? .configured
         if cloud {
             guard Account.shared.isSignedIn, Config.gatewayURL != nil else {
                 return ["error": "Sign in to Friday Cloud to run a hand-off in the cloud."]
             }
             if !agent.isEmpty { choice = ["--provider", agent] }
         } else {
-            let desk = desk ?? .configured
             guard await desk.ready() else {
                 return ["error": "Friday Complex did not start. Its folder is set in the dashboard under Connections."]
             }
@@ -371,6 +423,8 @@ final class Subagents {
                     return ["error": "\(agent) has no default model in Friday Complex. Leave the agent out to use Friday Complex's own default."]
                 }
                 choice = ["--provider", agent, "--model", model]
+            } else {
+                choice = ["--provider", "omo", "--model", "default"]
             }
         }
         let context = Self.context(folder: folder, goal: goal)
@@ -384,7 +438,17 @@ final class Subagents {
         jobs.append(job)
         save()
         show(job)
-        run(job.id, ["start", folder, brief, "--title", job.title] + choice)
+        let arguments = ["start", folder, brief, "--title", job.title] + choice
+        if cloud {
+            run(job.id, arguments)
+        } else {
+            let launched = await desk.launch(arguments)
+            guard adopt(job.id, launched) else {
+                dismiss(job.id)
+                return ["error": "Friday Agent Chat did not start the thread: \(launched.error)"]
+            }
+            work.append(Task { [weak self] in await self?.watch(job.id, desk) })
+        }
         return ["started": true, "message": cloud
             ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
             : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
@@ -576,8 +640,7 @@ final class Subagents {
     }
 
     private func updateLivePollTimer() {
-        let hasWorking = jobs.contains(where: { $0.stage == .working }) || !workingSessions.isEmpty
-        if hasWorking {
+        if !workingSessions.isEmpty {
             guard livePollTimer == nil else { return }
             livePollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
@@ -606,47 +669,6 @@ final class Subagents {
             }
         }
 
-        let deskJobs = jobs.filter { $0.stage == .working && !$0.cloud }
-        guard !deskJobs.isEmpty, desk == nil else { return }
-        let activeDesk = Desk.configured
-        for job in deskJobs {
-            var threadID = job.threadID
-            if threadID.isEmpty {
-                let listResult = await activeDesk.thread(["list", "--json"], timeout: 8)
-                if let rows = (try? JSONSerialization.jsonObject(with: Data(listResult.stdout.utf8))) as? [JSON],
-                   let match = rows.first(where: { ($0["title"] as? String) == job.title }),
-                   let foundID = match["id"] as? String, !foundID.isEmpty,
-                   let idx = jobs.firstIndex(where: { $0.id == job.id }) {
-                    jobs[idx].threadID = foundID
-                    threadID = foundID
-                    syncZoo()
-                }
-            }
-            guard !threadID.isEmpty else { continue }
-            let showResult = await activeDesk.thread(["show", threadID, "--messages", "3", "--json"], timeout: 8)
-            if let text = Self.extractLatestDeskOutput(from: showResult.stdout), !text.isEmpty {
-                updateLiveOutput(id: job.id, text: text)
-            }
-        }
-    }
-
-    private static func extractLatestDeskOutput(from raw: String) -> String? {
-        guard let data = raw.data(using: .utf8),
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { return nil }
-        if let messages = json["messages"] as? [JSON] {
-            for msg in messages.reversed() {
-                let role = (msg["role"] as? String ?? "").lowercased()
-                guard role == "assistant" || role == "agent" else { continue }
-                let text = (msg["text"] as? String) ?? (msg["content"] as? String) ?? ""
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { return String(trimmed.suffix(2000)) }
-            }
-        }
-        if let latest = (json["latestOutput"] as? String) ?? (json["reply"] as? String) {
-            let trimmed = latest.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return String(trimmed.suffix(2000)) }
-        }
-        return nil
     }
 
     func dismiss(_ id: String) {
@@ -667,20 +689,60 @@ final class Subagents {
     }
 
     private func run(_ id: String, _ arguments: [String]) {
-        let job = jobs.first(where: { $0.id == id })
-        let folder = job?.folder ?? ""
-        let useCloud = job?.cloud ?? false
+        guard let job = jobs.first(where: { $0.id == id }) else { return }
+        if job.cloud {
+            let cloudDesk = cloudDesk ?? CloudDesk()
+            work.append(Task { [weak self] in
+                let turn = await cloudDesk.turn(arguments, folder: job.folder)
+                await self?.finish(id, turn)
+            })
+            return
+        }
         let desk = desk ?? .configured
-        let cloudDesk = cloudDesk ?? CloudDesk()
         work.append(Task { [weak self] in
-            let turn = useCloud ? await cloudDesk.turn(arguments, folder: folder) : await desk.turn(arguments)
-            await self?.finish(id, turn)
+            let launched = await desk.launch(arguments)
+            guard let self else { return }
+            guard self.adopt(id, launched) else {
+                await self.finish(id, Desk.Turn(status: "failed", error: launched.error))
+                return
+            }
+            await self.watch(id, desk)
         })
+    }
+
+    private func adopt(_ id: String, _ launched: Desk.Launch) -> Bool {
+        guard launched.error.isEmpty, let index = jobs.firstIndex(where: { $0.id == id }) else { return false }
+        if !launched.threadID.isEmpty { jobs[index].threadID = launched.threadID }
+        jobs[index].runID = launched.runID.isEmpty ? nil : launched.runID
+        save()
+        syncZoo()
+        return true
+    }
+
+    private func watch(_ id: String, _ desk: Desk) async {
+        while let job = jobs.first(where: { $0.id == id }), job.stage == .working, !job.threadID.isEmpty {
+            let progress = await desk.check(job.threadID)
+            guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].stage == .working else { return }
+            if progress.closed, let turn = progress.turn {
+                await finish(id, turn)
+                return
+            }
+            if jobs[index].runID == progress.run { jobs[index].runID = nil }
+            if jobs[index].runID == nil {
+                if !progress.output.isEmpty { updateLiveOutput(id: id, text: progress.output) }
+                if let turn = progress.turn {
+                    await finish(id, turn)
+                    return
+                }
+            }
+            try? await Task.sleep(for: Desk.checkInterval)
+        }
     }
 
     private func finish(_ id: String, _ turn: Desk.Turn) async {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         if !turn.threadID.isEmpty { jobs[index].threadID = turn.threadID }
+        jobs[index].runID = nil
         jobs[index].requestID = turn.requestID
         jobs[index].approval = turn.approval
         let job = jobs[index]
@@ -1176,9 +1238,14 @@ final class Subagents {
           list) print '[]' ;;
           providers) print '[{"providerInstanceId":"omo","defaultModel":null,"ready":true},{"providerInstanceId":"pi","defaultModel":"auto","ready":false},{"providerInstanceId":"casual","defaultModel":"default","ready":true}]' ;;
           start) [[ -e $dir/added ]] || { print -u2 "No T3 Code project matches '$3'. Pass a project id or a path inside a project."; exit 1; }
-            print '{"threadId":"t1","status":"waiting","reply":null,"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}'; exit 2 ;;
-          answer) print '{"threadId":"t1","status":"completed","reply":"Fixed the scroll. Tests pass.","error":null}' ;;
-          send) print '{"threadId":"t1","status":"failed","reply":null,"error":"Provider is signed out."}'; exit 1 ;;
+            print asked > $dir/state; print '{"threadId":"t1","runId":"r1"}' ;;
+          answer) print answered > $dir/state; print '{"threadId":"t1","requestId":"req-1","runId":"r2"}' ;;
+          send) print failed > $dir/state; print '{"runId":"r3","delivery":"sent"}' ;;
+          show) case $(<$dir/state) in
+              asked) print '{"thread":{"threadId":"t1","status":"waiting","latestRunId":"r1","pendingRequestCount":1},"messages":[],"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}' ;;
+              answered) print '{"thread":{"threadId":"t1","status":"completed","latestRunId":"r2","pendingRequestCount":0},"messages":[{"role":"user","runId":"r2","text":"Cache"},{"role":"assistant","runId":"r2","text":"Fixed the scroll. Tests pass."}],"error":null,"pendingRequests":[]}' ;;
+              failed) print '{"thread":{"threadId":"t1","status":"failed","latestRunId":"r3","pendingRequestCount":0},"messages":[],"error":"Provider is signed out.","pendingRequests":[]}' ;;
+            esac ;;
         esac
         """
         do {
@@ -1238,12 +1305,16 @@ final class Subagents {
         FileManager.default.createFile(atPath: down.path, contents: nil)
         try? "".write(to: calls, atomically: true, encoding: .utf8)
         let started = await subagents.handOff(goal: goal, folder: project.path, agent: "")
+        guard subagents.jobs.first?.threadID == "t1", subagents.jobs.first?.stage == .working, !log().contains("--wait") else {
+            print("subagents: the thread id was not kept as soon as the thread started: \(subagents.jobs) | \(log())")
+            return false
+        }
         await subagents.idle()
         let afterStart = log()
         guard started["started"] as? Bool == true,
               afterStart.components(separatedBy: "launch\n").count == 2,
               afterStart.contains("thread start \(project.path)"), afterStart.contains("project add \(project.path)\n"), afterStart.contains(goal), afterStart.contains("docs/scroll.md"),
-              !afterStart.contains("docs/billing.md"), !afterStart.contains("--provider"),
+              !afterStart.contains("docs/billing.md"), afterStart.contains("--provider omo --model default"), afterStart.contains("thread show t1"),
               subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
               let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary.isEmpty,
@@ -1278,6 +1349,23 @@ final class Subagents {
         reloaded.start()
         guard reloaded.jobs.map(\.id) == [id], reloaded.state(for: id)?.prompts.first?.summary == "S: Provider is signed out." else {
             print("subagents: tasks did not survive a restart")
+            return false
+        }
+        try? "answered".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)
+        let running = [
+            Job(title: "Running", agent: "Friday Complex", threadID: "t1", runID: "r1", goal: goal, folder: project.path, lastAsk: goal),
+            Job(title: "Not started", agent: "Friday Complex", goal: goal, folder: project.path, lastAsk: goal),
+        ]
+        let runningFile = folder.appendingPathComponent("running.json")
+        try? JSONEncoder().encode(running).write(to: runningFile)
+        let reattached = Subagents(file: runningFile)
+        reattached.showsHeads = false
+        reattached.desk = subagents.desk
+        reattached.summarizer = { "S: " + ($0.components(separatedBy: "What the agent sent:\n").last ?? "") }
+        reattached.start()
+        await reattached.idle()
+        guard reattached.jobs.map(\.stage) == [.result, .problem], reattached.jobs.first?.summary == "S: Fixed the scroll. Tests pass." else {
+            print("subagents: a running task was not picked up again after a restart: \(reattached.jobs)")
             return false
         }
         head.dismissPrompt(asked.id)
@@ -1345,7 +1433,7 @@ final class Subagents {
         guard declinedPhone.isEmpty, subagents.jobs.count == 4,
               casualCall.contains("thread start \(picked.path) "), casualCall.contains("Typed with Casual picked"), casualCall.contains("--provider casual --model default"),
               complexCall.contains("thread start \(project.path) "),
-              complexCall.contains("Typed with Complex picked"), !complexCall.contains("--provider") else {
+              complexCall.contains("Typed with Complex picked"), complexCall.contains("--provider omo --model default") else {
             print("subagents: a direct message went wrong: \(declinedPhone) | \(casualCall) | \(complexCall)")
             return false
         }
