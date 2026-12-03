@@ -453,7 +453,7 @@ final class Subagents {
         jobs.append(job)
         save()
         show(job)
-        let arguments = ["start", folder, goal, "--title", job.title] + choice
+        let arguments = ["start", folder, goal, "--title", job.title, "--generate-title"] + choice
         if cloud {
             run(job.id, arguments)
         } else {
