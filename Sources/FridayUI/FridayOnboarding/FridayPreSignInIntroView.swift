@@ -50,24 +50,6 @@ public struct FridayPreSignInIntroView: View {
             movingForward = newStep.index >= previousStepIndex
             previousStepIndex = newStep.index
         }
-        .sheet(isPresented: $state.showGoogleWarningHelper) {
-            HelperImagePreviewSheet(
-                title: "Google Unverified App Notice",
-                subtitle: "If Google shows a verification warning during early access, choose Advanced and continue to Friday.",
-                imageName: "onboarding-google-unverified-warning",
-                fallbackSymbol: "exclamationmark.shield.fill",
-                accent: accentColor
-            )
-        }
-        .sheet(isPresented: $state.showKeychainHelper) {
-            HelperImagePreviewSheet(
-                title: "macOS Keychain Access",
-                subtitle: "Choose Always Allow so macOS remembers your Friday session across restarts.",
-                imageName: "onboarding-keychain-allow-prompt",
-                fallbackSymbol: "key.fill",
-                accent: accentColor
-            )
-        }
     }
 
     private var stepTransition: AnyTransition {
@@ -1718,17 +1700,6 @@ private struct ReadyToStartStepView: View {
                 }
                 .buttonStyle(FridaySecondaryButtonStyle())
             }
-
-            HStack(spacing: 10) {
-                helperLink(title: "Google warning guide", symbol: "exclamationmark.shield") {
-                    state.showGoogleWarningHelper = true
-                }
-
-                helperLink(title: "Keychain prompt guide", symbol: "key") {
-                    state.showKeychainHelper = true
-                }
-            }
-            .padding(.top, 14)
         }
     }
 
@@ -1797,102 +1768,6 @@ private struct ReadyToStartStepView: View {
                         .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.7)
                 )
         )
-    }
-
-    private func helperLink(title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .foregroundStyle(Color.white.opacity(0.5))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 999, style: .circular)
-                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.6)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct HelperImagePreviewSheet: View {
-    let title: String
-    let subtitle: String
-    let imageName: String
-    let fallbackSymbol: String
-    let accent: Color
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        FridayDarkPanelSurface(cornerRadius: 20) {
-            VStack(spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                        Text(subtitle)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.62))
-                            .lineSpacing(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .buttonStyle(FridaySecondaryButtonStyle())
-                }
-
-                if let nsImage = FridayAssetLoader.shared.image(named: imageName) {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 420, maxHeight: 300)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
-                        )
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: fallbackSymbol)
-                            .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(accent)
-                        Text(imageName)
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.5))
-                        Text("Preview asset appears here when Friday resources are available.")
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.62))
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, minHeight: 190)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(0.05))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
-                            )
-                    )
-                }
-            }
-            .padding(22)
-        }
-        .frame(width: 460)
-        .padding(8)
-        .background(Color.clear)
     }
 }
 

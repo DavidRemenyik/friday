@@ -154,16 +154,14 @@ public enum FridayNotchCardPhase: String, Equatable, Sendable {
     case signedOut
     case permissionIntro
     case permissionActive
-    case readyForVideo
+    case ready
 }
 
 public enum FridayOnboardingStage: Equatable, Sendable {
     case preSignIn(FridayPreSignInStep)
     case notchPermissions
-    case introVideo
     case tourInvite
     case tutorial(FridayTutorialStep)
-    case paywallVideo
     case paywallPlans
     case completed
 }
@@ -180,7 +178,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case skillSelection
     case readyToStart
     case notchPermissions
-    case introVideo
     case tourInvite
     case micCheck
     case speakerCheck
@@ -195,7 +192,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     case dictation
     case finale
     case skipWinBack
-    case paywallVideo
     case paywallPlans
     case completed
 
@@ -214,7 +210,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .skillSelection: return "A9 Skills"
         case .readyToStart: return "A10 Sign In"
         case .notchPermissions: return "B Permissions"
-        case .introVideo: return "C Intro"
         case .tourInvite: return "D Tour Invite"
         case .micCheck: return "E1 Mic"
         case .speakerCheck: return "E2 Speaker"
@@ -229,8 +224,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .dictation: return "E10 Dictate"
         case .finale: return "E11 Finale"
         case .skipWinBack: return "F Win-Back"
-        case .paywallVideo: return "G1 Plans Intro"
-        case .paywallPlans: return "G2 Paywall"
+        case .paywallPlans: return "G Paywall"
         case .completed: return "Done"
         }
     }
@@ -239,11 +233,11 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         [
             .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
-            .skillSelection, .readyToStart, .notchPermissions, .introVideo,
+            .skillSelection, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallVideo, .paywallPlans, .completed
+            .finale, .skipWinBack, .paywallPlans, .completed
         ]
     }
 }
@@ -816,8 +810,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var unavailableSkillIDs: Set<String> = []
     @Published public var isSignedIn = false
     @Published public var signedInFirstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? "friend"
-    @Published public var showGoogleWarningHelper = false
-    @Published public var showKeychainHelper = false
     @Published public var signInError: String?
 
     @Published public var notchCardPhase: FridayNotchCardPhase = .permissionIntro
@@ -826,8 +818,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var screenRecordingNeedsReopen = false
     @Published public var showPermissionGuide = false
     @Published public var guideDragCompleted = false
-
-    @Published public var videoSkipped = false
 
     @Published public var tourMusicMuted = false
     @Published public var completedTutorialSteps: Set<FridayTutorialStep> = []
@@ -909,10 +899,6 @@ public final class FridayOnboardingState: ObservableObject {
     public var onStartLiveVoice: ((String?) -> Void)?
     public var onStopLiveVoice: (() -> Void)?
     public var onInterviewSpeak: ((String) -> Void)?
-    public var onIntroNarrate: ((_ line: String, _ first: Bool) -> Bool)?
-    public var onIntroLineFinished: ((Bool) -> Void)?
-    public var onIntroWrite: ((String) -> Void)?
-    public var onIntroScreenTarget: (() -> CGPoint?)?
     public var onInterviewFinished: (([(question: String, answer: String)]) -> Void)?
     public var onPlanChosen: ((String) -> Void)?
     public var onDiscoveryPicked: ((String, String?) -> Void)?
@@ -944,10 +930,8 @@ public final class FridayOnboardingState: ObservableObject {
         switch stage {
         case .preSignIn(let s): return FridayJumpStep(rawValue: s.rawValue) ?? .whatIsFriday
         case .notchPermissions: return .notchPermissions
-        case .introVideo: return .introVideo
         case .tourInvite: return .tourInvite
         case .tutorial(let t): return FridayJumpStep(rawValue: t.rawValue) ?? .micCheck
-        case .paywallVideo: return .paywallVideo
         case .paywallPlans: return .paywallPlans
         case .completed: return .completed
         }
@@ -978,8 +962,6 @@ public final class FridayOnboardingState: ObservableObject {
             activePermissionStep = .screenRecording
             showPermissionGuide = true
             stage = .notchPermissions
-        case .introVideo:
-            stage = .introVideo
         case .tourInvite:
             stage = .tourInvite
         case .micCheck: enterTutorial(.micCheck)
@@ -1001,8 +983,6 @@ public final class FridayOnboardingState: ObservableObject {
         case .skipWinBack:
             enterTutorial(.voiceHello)
             showSkipWinBack = true
-        case .paywallVideo:
-            stage = .paywallVideo
         case .paywallPlans:
             stage = .paywallPlans
         case .completed:
@@ -1086,19 +1066,13 @@ public final class FridayOnboardingState: ObservableObject {
                 showPermissionGuide = true
             } else {
                 showPermissionGuide = false
-                notchCardPhase = .readyForVideo
-                stage = .introVideo
+                notchCardPhase = .ready
+                stage = .tourInvite
             }
-        case .readyForVideo:
+        case .ready:
             showPermissionGuide = false
-            stage = .introVideo
+            stage = .tourInvite
         }
-    }
-
-    public func finishIntroVideo(skipped: Bool) {
-        videoSkipped = skipped
-        if skipped { onPlaySound?("whoosh-1.wav") }
-        stage = .tourInvite
     }
 
     public func startWelcomeTour() {
@@ -1130,7 +1104,7 @@ public final class FridayOnboardingState: ObservableObject {
             enterTutorial(next)
         } else {
             onToggleTourMusic?(false)
-            stage = .paywallVideo
+            stage = .paywallPlans
         }
     }
 
@@ -1311,7 +1285,6 @@ public final class FridayOnboardingState: ObservableObject {
         notchCardPhase = .permissionIntro
         activePermissionStep = .microphone
         showPermissionGuide = false
-        videoSkipped = false
         completedTutorialSteps = []
         furthestTutorialStepIndex = 0
         showSkipWinBack = false
@@ -1346,55 +1319,6 @@ public final class FridayOnboardingState: ObservableObject {
         onToggleTourMusic?(false)
     }
 
-    public static func introSelftest() async -> Bool {
-        let state = FridayOnboardingState()
-        state.jump(to: .introVideo)
-        state.cleanCaptureMode = true
-        let intro = FridayIntroController()
-        defer { intro.stop(state: state) }
-        let lines = FridayIntroNarration.lines
-        var spoken: [String] = []
-        state.onIntroNarrate = { line, _ in spoken.append(line); return true }
-        intro.start(state: state)
-        guard spoken == [lines[0].text], intro.caption == nil else {
-            print("friday-onboarding: Live intro did not wait for its first turn")
-            return false
-        }
-        state.onIntroLineFinished?(true)
-        guard spoken == [lines[0].text, lines[1].text], intro.caption == nil else {
-            print("friday-onboarding: Live completion did not advance one line")
-            return false
-        }
-        intro.stop(state: state)
-        state.onIntroNarrate = { _, _ in false }
-        intro.start(state: state)
-        guard intro.caption == lines[0].text else {
-            print("friday-onboarding: unavailable Live did not show a caption")
-            return false
-        }
-        try? await Task.sleep(for: .seconds(2))
-        guard intro.caption == lines[1].text else {
-            print("friday-onboarding: caption timer did not advance")
-            return false
-        }
-
-        let director = FridayLiveDesktopDirector()
-        defer { director.reset() }
-        state.cleanCaptureMode = false
-        director.fire(.handOff(task: "Research a topic"), state: state)
-        guard !director.handoffHasJobs, AppState.shared.runningAgents.isEmpty else {
-            print("friday-onboarding: hand-off created a job")
-            return false
-        }
-        try? await Task.sleep(for: .milliseconds(1800))
-        guard director.dockedHandoff == "Research a topic", !director.handoffHasJobs,
-              AppState.shared.runningAgents.isEmpty, AppState.shared.localAgentPrompts.isEmpty else {
-            print("friday-onboarding: eyes did not dock independently of job state")
-            return false
-        }
-        return true
-    }
-
     public static func selftest() -> Bool {
         let state = FridayOnboardingState()
         guard case .preSignIn(.whatIsFriday) = state.stage else { return false }
@@ -1411,12 +1335,10 @@ public final class FridayOnboardingState: ObservableObject {
         state.advancePermissionFlow(simulateGrant: true)
         state.advancePermissionFlow(simulateGrant: true)
         state.advancePermissionFlow(simulateGrant: true)
-        guard case .introVideo = state.stage,
+        guard case .tourInvite = state.stage,
               state.grantedPermissions.contains(.microphone),
               state.grantedPermissions.contains(.screenRecording),
               state.grantedPermissions.contains(.accessibility) else { return false }
-        state.finishIntroVideo(skipped: true)
-        guard case .tourInvite = state.stage, state.videoSkipped else { return false }
         state.startWelcomeTour()
         guard case .tutorial(.micCheck) = state.stage else { return false }
 
@@ -1457,11 +1379,11 @@ public final class FridayOnboardingState: ObservableObject {
         let expectedMatrix: [FridayJumpStep] = [
             .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
             .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
-            .skillSelection, .readyToStart, .notchPermissions, .introVideo,
+            .skillSelection, .readyToStart, .notchPermissions,
             .tourInvite, .micCheck, .speakerCheck, .voiceHello,
             .fridayInterview, .fridayReveal, .drawDemo, .drawToAsk,
             .fridayDrive, .textMode, .emailDraft, .dictation,
-            .finale, .skipWinBack, .paywallVideo, .paywallPlans, .completed,
+            .finale, .skipWinBack, .paywallPlans, .completed,
         ]
         guard FridayJumpStep.screenshotMatrix == expectedMatrix,
               FridayPreSignInStep.allCases.count == 10,

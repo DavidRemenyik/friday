@@ -16,11 +16,8 @@ public final class FridayOnboardingCoordinator {
     private var window: NSWindow?
     private var stageWatch: AnyCancellable?
     private var winBackWatch: AnyCancellable?
-    private var videoPoseWatch: AnyCancellable?
     private var closeObserver: NSObjectProtocol?
     private var hostingView: NSHostingView<FridayOnboardingRootView>?
-    private var skipHintPanel: NSPanel?
-    private var introGlideTask: Task<Void, Never>?
     private var flightPanel: NSPanel?
     private var flightTask: Task<Void, Never>?
 
@@ -90,9 +87,6 @@ public final class FridayOnboardingCoordinator {
         }
         stageWatch = state.$stage.receive(on: DispatchQueue.main).sink { [weak self] stage in
             guard let self, let win = self.window else { return }
-            if stage != .introVideo {
-                FridayLiveDesktopDirector.shared.reset()
-            }
             if stage == .completed && !self.state.cleanCaptureMode {
                 self.flyMarkToIsland()
                 return
@@ -102,11 +96,6 @@ public final class FridayOnboardingCoordinator {
         winBackWatch = state.$showSkipWinBack.receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, let win = self.window else { return }
             self.positionWindow(win, for: self.state.stage, showJumper: self.state.showStepJumper, animate: false)
-        }
-        videoPoseWatch = FridayLiveDesktopDirector.shared.$cursorScreenPoint.receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, let win = self.window, self.state.stage == .introVideo, !self.state.cleanCaptureMode else { return }
-            self.positionWindow(win, for: .introVideo, showJumper: false, animate: true)
-            self.updateSkipHintPanel()
         }
         if !clean {
             NSApp.activate(ignoringOtherApps: true)
@@ -124,21 +113,14 @@ public final class FridayOnboardingCoordinator {
 
     private func cleanupResources() {
         FridayAssetLoader.shared.stopAllAudio()
-        FridayLiveDesktopDirector.shared.reset()
         stageWatch?.cancel()
         stageWatch = nil
         winBackWatch?.cancel()
         winBackWatch = nil
-        videoPoseWatch?.cancel()
-        videoPoseWatch = nil
-        introGlideTask?.cancel()
-        introGlideTask = nil
         flightTask?.cancel()
         flightTask = nil
         flightPanel?.close()
         flightPanel = nil
-        skipHintPanel?.close()
-        skipHintPanel = nil
         if let observer = closeObserver {
             NotificationCenter.default.removeObserver(observer)
             closeObserver = nil
@@ -282,7 +264,7 @@ public final class FridayOnboardingCoordinator {
             if let win = window {
                 positionWindow(win, for: state.stage, showJumper: false, animate: false)
             }
-            let delayMs: UInt64 = (step == .introVideo || step == .drawToAsk) ? 650 : 320
+            let delayMs: UInt64 = step == .drawToAsk ? 650 : 320
             try? await Task.sleep(for: .milliseconds(delayMs))
             let target = directory.appendingPathComponent("\(step.rawValue).png")
             let ok = await captureCurrentWindow(to: target)
@@ -308,13 +290,6 @@ public final class FridayOnboardingCoordinator {
             return NSSize(width: 440 + apron, height: h + apron + extraH)
         case .notchPermissions:
             return NSSize(width: 480 + apron, height: 530 + apron + extraH)
-        case .introVideo:
-            if state.cleanCaptureMode {
-                return NSSize(width: 980 + apron, height: 590 + apron)
-            }
-            return FridayIntroNarration.cardSize
-        case .paywallVideo:
-            return NSSize(width: 980 + apron, height: 590 + apron + extraH)
         case .tourInvite:
             return NSSize(width: 420 + apron, height: 310 + apron + extraH)
         case .tutorial(let step):
@@ -335,12 +310,6 @@ public final class FridayOnboardingCoordinator {
         let size = preferredSize(for: stage, showJumper: showJumper)
         let frame: NSRect
         switch stage {
-        case .introVideo where !state.cleanCaptureMode:
-            let cursor = FridayLiveDesktopDirector.shared.cursorScreenPoint
-            let cardTopLeft = CGPoint(x: cursor.x + FridayIntroNarration.cursorOffset.x, y: cursor.y + FridayIntroNarration.cursorOffset.y)
-            let topMaxY = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
-            let appKitY = topMaxY - cardTopLeft.y - size.height
-            frame = NSRect(x: cardTopLeft.x, y: appKitY, width: size.width, height: size.height)
         case .notchPermissions, .tourInvite:
             let originY = max(area.minY + 24, area.maxY - size.height + 16)
             frame = NSRect(x: area.midX - size.width / 2, y: originY, width: size.width, height: size.height)
@@ -348,9 +317,7 @@ public final class FridayOnboardingCoordinator {
             let originY = area.midY - size.height / 2
             frame = NSRect(x: area.midX - size.width / 2, y: originY, width: size.width, height: size.height)
         }
-        if animate && stage == .introVideo && !state.cleanCaptureMode {
-            glideIntroWindow(win, to: frame)
-        } else if animate {
+        if animate {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.34
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -361,84 +328,8 @@ public final class FridayOnboardingCoordinator {
         }
         win.backgroundColor = .clear
         win.appearance = NSAppearance(named: .darkAqua)
-        updateSkipHintPanel()
     }
 
-    private func glideIntroWindow(_ win: NSWindow, to target: NSRect) {
-        introGlideTask?.cancel()
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            win.setFrame(target, display: true, animate: false)
-            return
-        }
-        let start = win.frame
-        introGlideTask = Task { @MainActor [weak self, weak win] in
-            let clock = ContinuousClock()
-            let began = clock.now
-            let frequency = 2.0 * Double.pi / 0.28
-            let damping = 0.98
-            let decay = frequency * damping
-            let osc = frequency * sqrt(max(0.0001, 1.0 - damping * damping))
-            while let self, let win, !Task.isCancelled {
-                let comp = began.duration(to: clock.now).components
-                let t = Double(comp.seconds) + Double(comp.attoseconds) / 1e18
-                if t >= 0.42 {
-                    win.setFrame(target, display: true, animate: false)
-                    self.updateSkipHintPanel()
-                    return
-                }
-                let p = 1.0 - exp(-decay * t) * (cos(osc * t) + (decay / osc) * sin(osc * t))
-                let cur = NSRect(
-                    x: start.origin.x + (target.origin.x - start.origin.x) * p,
-                    y: start.origin.y + (target.origin.y - start.origin.y) * p,
-                    width: target.size.width,
-                    height: target.size.height
-                )
-                win.setFrame(cur, display: true, animate: false)
-                self.updateSkipHintPanel()
-                do { try await Task.sleep(for: .milliseconds(8)) } catch { return }
-            }
-        }
-    }
-
-    private func updateSkipHintPanel() {
-        guard state.stage == .introVideo, !state.cleanCaptureMode, let win = window else {
-            skipHintPanel?.orderOut(nil)
-            return
-        }
-        if skipHintPanel == nil {
-            let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 236, height: 28),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = false
-            panel.ignoresMouseEvents = true
-            panel.level = .floating
-            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            let view = Text("Press Esc or shake your mouse to skip")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.88))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(
-                    Capsule()
-                        .fill(Color.black.opacity(0.84))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
-                )
-            panel.contentView = NSHostingView(rootView: view)
-            skipHintPanel = panel
-        }
-        let f = win.frame
-        let hintSize = NSSize(width: 236, height: 28)
-        skipHintPanel?.setFrame(
-            NSRect(x: f.midX - hintSize.width / 2, y: max(8, f.minY - hintSize.height - 8), width: hintSize.width, height: hintSize.height),
-            display: true
-        )
-        skipHintPanel?.orderFrontRegardless()
-    }
 }
 
 public struct FridayOnboardingRootView: View {
@@ -478,11 +369,11 @@ public struct FridayOnboardingRootView: View {
             .animation(.spring(duration: 0.28, bounce: 0.14), value: state.showSkipWinBack)
             .animation(.spring(duration: 0.32, bounce: 0.12), value: state.homeTourActive)
 
-            if state.showStepJumper && !state.cleanCaptureMode && state.stage != .introVideo {
+            if state.showStepJumper && !state.cleanCaptureMode {
                 stepJumperBar
             }
         }
-        .padding((state.stage == .introVideo && !state.cleanCaptureMode) ? 0 : 28)
+        .padding(28)
         .background(Color.clear)
         .preferredColorScheme(.dark)
     }
@@ -494,14 +385,10 @@ public struct FridayOnboardingRootView: View {
             FridayPreSignInIntroView(state: state)
         case .notchPermissions:
             FridayNotchPermissionsView(state: state)
-        case .introVideo:
-            FridayIntroVideoView(state: state)
         case .tourInvite:
             FridayTourInviteView(state: state)
         case .tutorial:
             FridayWelcomeTourView(state: state)
-        case .paywallVideo:
-            FridayPaywallVideoView(state: state)
         case .paywallPlans:
             FridayPaywallPlansView(state: state)
         case .completed:

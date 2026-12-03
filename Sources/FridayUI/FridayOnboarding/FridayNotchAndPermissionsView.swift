@@ -60,8 +60,8 @@ public struct FridayNotchPermissionsView: View {
                         permissionIntroBlock
                     case .permissionActive:
                         permissionActiveCardBlock
-                    case .readyForVideo:
-                        readyForVideoBlock
+                    case .ready:
+                        readyBlock
                     }
                 }
                 .padding(.horizontal, 20)
@@ -315,7 +315,7 @@ public struct FridayNotchPermissionsView: View {
         }
     }
 
-    private var readyForVideoBlock: some View {
+    private var readyBlock: some View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 32))

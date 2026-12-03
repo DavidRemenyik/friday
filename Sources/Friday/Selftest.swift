@@ -266,17 +266,6 @@ final class Selftest {
             return false
         }
 
-        let cues = FridayIntroNarration.lines.compactMap(\.cue)
-        guard cues.count == 4,
-              case .writer = cues[0],
-              case .draw(let program, let label) = cues[1], !program.isEmpty, label == "this",
-              case .typeAndPoint = cues[2],
-              case .handOff = cues[3] else {
-            print("friday-onboarding: unexpected intro cues")
-            return false
-        }
-        guard await FridayOnboardingState.introSelftest() else { return false }
-
         guard case .none = FridaySpatialStrokePhase.phase(at: 0.5),
               case .drawing(let drawP) = FridaySpatialStrokePhase.phase(at: 2.0), drawP > 0 && drawP < 1,
               case .holding = FridaySpatialStrokePhase.phase(at: 3.5),

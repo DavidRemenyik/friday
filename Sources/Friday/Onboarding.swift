@@ -73,29 +73,6 @@ final class Onboarding {
         coordinator.state.onInterviewSpeak = { nextQuestion in
             speakPrompt("[App] Briefly acknowledge their answer in a few words and ask this next onboarding question out loud: \"\(nextQuestion)\"")
         }
-        coordinator.state.onIntroNarrate = { [weak state] line, first in
-            guard isSignedIn(), !Config.localEnabled, Provider.shared.canTalk, let state,
-                  !first || state.phase == .idle || state.phase == .error else { return false }
-            let prompt = "[App] Read only the following line aloud, verbatim: \(line)"
-            if first { startVoice(prompt) }
-            else { speakPrompt(prompt) }
-            return true
-        }
-        coordinator.state.onIntroWrite = { text in
-            guard let field = Writer.shared.focused() else { return }
-            var subrole: CFTypeRef?
-            AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
-            guard (subrole as? String)?.contains("Secure") != true else { return }
-            AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString)
-        }
-        coordinator.state.onIntroScreenTarget = {
-            guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid(),
-                  let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]],
-                  let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }),
-                  let raw = window[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: raw) else { return nil }
-            return CGPoint(x: bounds.midX, y: bounds.midY)
-        }
         coordinator.state.onInterviewFinished = { pairs in
             Self.saveInterviewToMemory(pairs)
         }
