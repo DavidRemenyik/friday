@@ -298,6 +298,41 @@ enum Config {
         }
     }
 
+    static let defaultWriterEditRules = """
+        - scope selection (text is highlighted, from a tap or the edit bar): replace; text is the rewritten highlight only,
+          following the instruction if one is given.
+        - scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction asks
+          for when the field is empty.
+        - Write the way the user would type it: plain, simple words in their own tone, never more formal, longer or more
+          polished than asked.
+        """
+    static let defaultWriterTapRules = """
+        - scope ask: replace; text is the answer to the /f line and replaces that line only.
+        - scope reply: replace; text is the user's next reply to the conversation, message or page shown in window or the
+          image. When no message is waiting, answer the latest visible one, or write the user's likely next message for
+          what is on screen. Leave out any fact you cannot see instead of inventing it.
+        - scope draft and the field is a request to you (a message addressed to Friday, or an instruction describing text
+          to produce): replace; text is the requested text.
+        - scope draft and draft_ends_unfinished is true: insert; text is only the words that finish the sentence the user
+          started, beginning with a space if one is needed. Do not repeat, correct or rephrase what is written.
+        - scope draft otherwise: replace; text is the same draft with spelling, grammar and clarity fixed. Ambiguous cases
+          are drafts.
+        - Sound like the user: plain, simple words in their own tone, never more formal or polished than they write.
+        """
+    static var writerEditRules: String {
+        get { UserDefaults.standard.string(forKey: "writerEditRules") ?? defaultWriterEditRules }
+        set { storeRules(newValue, default: defaultWriterEditRules, key: "writerEditRules") }
+    }
+    static var writerTapRules: String {
+        get { UserDefaults.standard.string(forKey: "writerTapRules") ?? defaultWriterTapRules }
+        set { storeRules(newValue, default: defaultWriterTapRules, key: "writerTapRules") }
+    }
+    private static func storeRules(_ rules: String, default fallback: String, key: String) {
+        let trimmed = rules.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == fallback { UserDefaults.standard.removeObject(forKey: key) }
+        else { UserDefaults.standard.set(trimmed, forKey: key) }
+    }
+
     enum SpeechEngine: String, CaseIterable, Identifiable {
         case parakeet, apple
         var id: String { rawValue }

@@ -108,6 +108,9 @@ struct VoicePage: View {
     @State private var speechEngine = Config.speechEngine
     @FocusState private var phraseFocused: Bool
     @State private var phraseSaved = false
+    @State private var tapRules = Config.writerTapRules
+    @State private var editRules = Config.writerEditRules
+    @State private var rulesSaved = false
 
     private var phraseChanged: Bool {
         wakePhrase.trimmingCharacters(in: .whitespacesAndNewlines) != Config.wakePhrase
@@ -257,6 +260,37 @@ struct VoicePage: View {
                     detail: "Ends the active voice conversation and stops whatever she is doing immediately."
                 )
             }
+
+            DashboardSection("Writer Prompts") {
+                VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                    rulesEditor("Tap right ⌥", detail: "How Friday replies, fixes, finishes your sentence and answers /f lines.", text: $tapRules)
+                    rulesEditor("Edit bar", detail: "How Friday applies what you type or say in the edit bar, and highlighted text.", text: $editRules)
+                    HStack(spacing: FridayStyle.Space.sm) {
+                        Text("The reply format and safety rules stay built in.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if rulesSaved {
+                            Label("Saved", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(FridayStyle.statusOK)
+                        }
+                        Spacer()
+                        Button("Reset to Default") {
+                            tapRules = Config.defaultWriterTapRules
+                            editRules = Config.defaultWriterEditRules
+                            saveRules()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(tapRules == Config.defaultWriterTapRules && editRules == Config.defaultWriterEditRules)
+                        Button("Save", action: saveRules)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(tapRules == Config.writerTapRules && editRules == Config.writerEditRules)
+                    }
+                }
+                .onChange(of: tapRules) { _, _ in rulesSaved = false }
+                .onChange(of: editRules) { _, _ in rulesSaved = false }
+            }
         }
         .onAppear {
             selectedVoice = Config.voice
@@ -278,6 +312,26 @@ struct VoicePage: View {
         phraseSaved = true
     }
 
+    private func saveRules() {
+        Config.writerTapRules = tapRules
+        Config.writerEditRules = editRules
+        tapRules = Config.writerTapRules
+        editRules = Config.writerEditRules
+        rulesSaved = true
+    }
+
+    private func rulesEditor(_ title: String, detail: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.body.weight(.medium))
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            DashboardTextEditor(text: text, height: 140...220)
+                .padding(.top, FridayStyle.Space.xs)
+        }
+    }
+
     private func shortcutRow(keys: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: FridayStyle.Space.md) {
             KeyCap(label: keys)
@@ -294,10 +348,41 @@ struct VoicePage: View {
     }
 }
 
-struct MemoryPage: View {
+struct DashboardTextEditor: View {
+    @Binding var text: String
+    var height: ClosedRange<CGFloat> = 120...150
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var surface: Color {
+        let active = GlassSettings.isGlassActive(
+            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
+            reduceTransparency: reduceTransparency
+        )
+        guard active else { return FridayStyle.editorFill }
+        return colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.56)
+    }
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.system(.callout, design: .monospaced))
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
+            .frame(minHeight: height.lowerBound, maxHeight: height.upperBound)
+            .padding(FridayStyle.Space.xs)
+            .background(
+                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                    .fill(surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
+                    .strokeBorder(FridayStyle.border, lineWidth: 1)
+            )
+    }
+}
+
+struct MemoryPage: View {
     @State private var coreDraft = ""
     @State private var savedCore = ""
     @State private var showSaved = false
@@ -312,36 +397,11 @@ struct MemoryPage: View {
 
     private var hasUnsavedCore: Bool { coreDraft != savedCore }
 
-    private var isGlassActive: Bool {
-        GlassSettings.isGlassActive(
-            GlassSettings.resolvedStyle(glassStyleRaw, reduceTransparency: reduceTransparency),
-            reduceTransparency: reduceTransparency
-        )
-    }
-
-    private var editorSurface: Color {
-        guard isGlassActive else { return FridayStyle.editorFill }
-        return colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.56)
-    }
-
     var body: some View {
         DashboardScroll {
             DashboardSection("Core Memory (core.md)") {
                 VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-                    TextEditor(text: $coreDraft)
-                        .font(.system(.callout, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .scrollIndicators(.hidden)
-                        .frame(minHeight: 120, maxHeight: 150)
-                        .padding(FridayStyle.Space.xs)
-                        .background(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                                .fill(editorSurface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: FridayStyle.Radius.sm, style: .continuous)
-                                .strokeBorder(FridayStyle.border, lineWidth: 1)
-                        )
+                    DashboardTextEditor(text: $coreDraft)
                         .onChange(of: coreDraft) { _, _ in showSaved = false }
 
                     HStack(spacing: FridayStyle.Space.sm) {
