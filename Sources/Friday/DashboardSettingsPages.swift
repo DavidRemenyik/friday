@@ -926,6 +926,7 @@ struct PrivacyPage: View {
     @State private var ignoreList = Capture.shared.ignoreList
     @State private var newIgnored = ""
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var showInDock = Config.showInDock
     @State private var launchRequiresApproval = LaunchAtLogin.requiresApproval
     @State private var loginError: String?
 
@@ -1044,6 +1045,26 @@ struct PrivacyPage: View {
                     Toggle("", isOn: Binding(
                         get: { launchAtLogin },
                         set: { setLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show in Dock")
+                            .font(.body.weight(.medium))
+                        Text("Keeps Friday's icon in the Dock as well as the menu bar.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { showInDock },
+                        set: {
+                            showInDock = $0
+                            Config.showInDock = $0
+                            NSApp.setActivationPolicy($0 ? .regular : .accessory)
+                        }
                     ))
                     .labelsHidden()
                     .toggleStyle(.switch)
