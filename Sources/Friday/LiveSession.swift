@@ -148,7 +148,7 @@ final class LiveSession {
             "contextWindowCompression": ["slidingWindow": JSON()],
             "sessionResumption": resumption,
         ]
-        if holdsTurns() { setup["realtimeInputConfig"] = ["automaticActivityDetection": ["silenceDurationMs": 20000]] }
+        if holdsTurns() { setup["realtimeInputConfig"] = ["automaticActivityDetection": ["silenceDurationMs": 30000]] }
         return setup
     }
 

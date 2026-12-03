@@ -147,7 +147,7 @@ final class RealtimeSession: VoiceSession {
     private func sessionConfig() -> JSON {
         let format: JSON = ["type": "audio/pcm", "rate": 24000]
         let detection: JSON = held
-            ? ["type": "server_vad", "silence_duration_ms": 20000, "create_response": true, "interrupt_response": true]
+            ? ["type": "server_vad", "silence_duration_ms": 30000, "create_response": true, "interrupt_response": true]
             : ["type": "server_vad", "silence_duration_ms": 600, "create_response": true, "interrupt_response": true]
         return [
             "type": "realtime",
