@@ -53,7 +53,7 @@ struct UpdatesPage: View {
                         }
                     }
 
-                    Text(lastCheckedLine)
+                    Text("\(lastCheckedLine) · Includes Friday Agent Chat")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

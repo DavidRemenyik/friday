@@ -263,7 +263,7 @@ enum Config {
     }
 
     static var deskHome: String {
-        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-desktop-dev"
+        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-complex"
     }
 
     static var agentBridgeEnabled: Bool {

@@ -316,9 +316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == "friday", url.host == "restart" { restart() }
-            else if url.scheme == "friday", url.host == "updates" {
+            else if url.scheme == "friday", url.host == "updates" || url.host == "update" {
                 agent.state.nudge = ""
                 DashboardWindow.shared.show(page: .updates)
+                Task { await Updater.shared.checkNow(userInitiated: true) }
             }
             else if Account.shared.handle(url: url) { agent.stopEverything() }
         }

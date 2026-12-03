@@ -4,13 +4,15 @@ cd "$(dirname "$0")/.."
 
 CONFIG="release"
 RELAUNCH=0
+SKIP_INSTALL="${FRIDAY_SKIP_INSTALL:-0}"
 for arg in "$@"; do
     case "$arg" in
         --debug) CONFIG="debug" ;;
         --release) CONFIG="release" ;;
         --relaunch) RELAUNCH=1 ;;
+        --no-install) SKIP_INSTALL=1 ;;
         -h|--help)
-            echo "Usage: scripts/bundle.sh [--debug|--release] [--relaunch]"
+            echo "Usage: scripts/bundle.sh [--debug|--release] [--relaunch] [--no-install]"
             exit 0
             ;;
         *)
@@ -71,9 +73,35 @@ PREV_AUTHORITY=""
 swift build -c "$CONFIG" --product Friday
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
 
+AGENT_CHAT_APP="${FRIDAY_AGENT_CHAT_APP:-}"
+AGENT_CHAT_STAGE=""
+cleanup_agent_chat() {
+    if [ -n "$AGENT_CHAT_STAGE" ]; then
+        rm -rf "$AGENT_CHAT_STAGE"
+    fi
+}
+trap cleanup_agent_chat EXIT
+
+if [ -z "$AGENT_CHAT_APP" ] && [ "${FRIDAY_SKIP_AGENT_CHAT:-0}" != "1" ]; then
+    AGENT_CHAT_SOURCE="${FRIDAY_AGENT_CHAT_SOURCE:-../friday-desktop}"
+    if [ -f "$AGENT_CHAT_SOURCE/scripts/build-desktop-artifact.ts" ]; then
+        AGENT_CHAT_STAGE="$(mktemp -d)"
+        echo "Building Friday Agent Chat from $AGENT_CHAT_SOURCE"
+        (
+            cd "$AGENT_CHAT_SOURCE"
+            CSC_NAME="$IDENTITY" PATH="$PWD/node_modules/.bin:$PATH" \
+                node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENT_CHAT_STAGE"
+        )
+        AGENT_CHAT_APP="$(find "$AGENT_CHAT_STAGE" -maxdepth 3 -name 'Friday Agent Chat.app' -type d | head -1 || true)"
+    fi
+fi
+
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
+if [ -n "$AGENT_CHAT_APP" ] && [ -d "$AGENT_CHAT_APP" ]; then
+    ditto "$AGENT_CHAT_APP" "$APP/Contents/Helpers/Friday Agent Chat.app"
+fi
 for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
@@ -135,6 +163,11 @@ codesign --force --options runtime "$TIMESTAMP" --entitlements scripts/Friday.en
     --sign "$IDENTITY" --identifier com.kristianvastveit.friday "$APP"
 codesign --verify --deep --strict "$APP"
 NEW_AUTHORITY="$(cert_authority "$APP" || true)"
+
+if [ "$SKIP_INSTALL" = "1" ]; then
+    echo "BUNDLED $APP"
+    exit 0
+fi
 
 if [ "$RELAUNCH" = "1" ]; then
     pkill -f "^$INSTALL/Contents/MacOS/Friday" 2>/dev/null || true
