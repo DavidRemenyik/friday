@@ -242,47 +242,6 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public enum FridayCursorColorChoice: String, CaseIterable, Identifiable, Sendable {
-    case red, blue, yellow, green
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .red: return "Red"
-        case .blue: return "Blue"
-        case .yellow: return "Yellow"
-        case .green: return "Green"
-        }
-    }
-
-    public var color: Color {
-        switch self {
-        case .red: return EyeColor.pink.color
-        case .blue: return EyeColor.sky.color
-        case .yellow: return EyeColor.amber.color
-        case .green: return EyeColor.mint.color
-        }
-    }
-
-    public var eyeColor: EyeColor {
-        switch self {
-        case .red: return .pink
-        case .blue: return .sky
-        case .yellow: return .amber
-        case .green: return .mint
-        }
-    }
-
-    public var softWash: Color {
-        color.opacity(0.14)
-    }
-
-    public var hex: String {
-        eyeColor.hex
-    }
-}
-
 public enum FridayDiscoveryChannel: String, CaseIterable, Identifiable, Sendable {
     case instagramAd, instagram, youtubeAd, youtube, tiktok, xAd, x, linkedin, reddit, chatgpt, claude, google, friend, other
 
@@ -450,7 +409,7 @@ public struct FridayTestimonial: Identifiable, Equatable, Sendable {
 }
 
 public enum FridayOnboardingCatalog {
-    public static let fallbackLanguages: [FridayAppLanguage] = [
+    public static let languages: [FridayAppLanguage] = [
         FridayAppLanguage(code: "en", native: "English", english: "English", rtl: false, voice: nil),
         FridayAppLanguage(code: "es", native: "Español", english: "Spanish", rtl: false, voice: "es"),
         FridayAppLanguage(code: "ar", native: "العربية", english: "Arabic", rtl: true, voice: "ar"),
@@ -459,7 +418,6 @@ public enum FridayOnboardingCatalog {
         FridayAppLanguage(code: "fr", native: "Français", english: "French", rtl: false, voice: "fr"),
         FridayAppLanguage(code: "de", native: "Deutsch", english: "German", rtl: false, voice: "de"),
         FridayAppLanguage(code: "ru", native: "Русский", english: "Russian", rtl: false, voice: "ru"),
-        FridayAppLanguage(code: "ur", native: "اردو", english: "Urdu", rtl: true, voice: "ur"),
         FridayAppLanguage(code: "it", native: "Italiano", english: "Italian", rtl: false, voice: "it"),
         FridayAppLanguage(code: "zh-Hans", native: "简体中文", english: "Chinese (Simplified)", rtl: false, voice: "zh-Hans"),
         FridayAppLanguage(code: "nl", native: "Nederlands", english: "Dutch", rtl: false, voice: "nl"),
@@ -468,7 +426,6 @@ public enum FridayOnboardingCatalog {
         FridayAppLanguage(code: "ko", native: "한국어", english: "Korean", rtl: false, voice: "ko"),
         FridayAppLanguage(code: "ja", native: "日本語", english: "Japanese", rtl: false, voice: "ja"),
         FridayAppLanguage(code: "pl", native: "Polski", english: "Polish", rtl: false, voice: "pl"),
-        FridayAppLanguage(code: "he", native: "עברית", english: "Hebrew", rtl: true, voice: "he"),
     ]
 
     public static let voices: [FridayVoiceOption] = [
@@ -790,11 +747,10 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var hoveredNotchDemo = false
     @Published public var pickedDiscoveryChannel: FridayDiscoveryChannel?
     @Published public var otherDiscoveryDetail = ""
-    @Published public var languages: [FridayAppLanguage] = FridayOnboardingCatalog.fallbackLanguages
     @Published public var pickedAppLanguageCode = UserDefaults.standard.string(forKey: "appLanguage") ?? "en"
     @Published public var pickedVoiceLanguageCode = UserDefaults.standard.string(forKey: "voiceLanguage") ?? "auto"
     @Published public var voiceLanguageSearch = ""
-    @Published public var pickedCursorColor: FridayCursorColorChoice = .blue
+    @Published public var pickedCursorColor = EyeColor.current
     @Published public var hatchCompleted = false
     @Published public var isHatchFlying = false
     @Published public var voicePickerVariant: FridayVoicePickerVariant = .slider
@@ -895,6 +851,7 @@ public final class FridayOnboardingState: ObservableObject {
     public var onDiscoveryPicked: ((String, String?) -> Void)?
     public var onSkillsChosen: (([String]) -> Void)?
     public var onSkipOnboarding: (() -> Void)?
+    public var onDockChosen: ((Bool) -> Void)?
     public var canTalk: (() -> Bool)?
 
     public var activeVoiceTutorialStep: FridayTutorialStep? {
@@ -1299,6 +1256,7 @@ public final class FridayOnboardingState: ObservableObject {
         }
         onPlanChosen?(key.rawValue)
         onPlaySound?("tada-2.wav")
+        if key == .free { stage = .completed }
     }
 
     public func replayFromBeginning() {

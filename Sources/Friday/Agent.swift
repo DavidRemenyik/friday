@@ -339,7 +339,7 @@ final class Agent {
         case .fridayInterview:
             onboardingNote = "You are getting to know the user in a short spoken interview. Cover these four topics one at a time, in your own words: what they are working on these days, which part of their week eats the most time or annoys them most, which apps they live in on this Mac, and the first thing they would hand off to a helper. Greet them and ask about the first topic. React to what they actually say, ask one short follow-up when an answer is thin, and move on when they want to. When all four are covered, thank them in one sentence and call end_conversation."
         case .drawDemo:
-            onboardingNote = "The user is trying screen drawing during onboarding."
+            onboardingNote = "The user is trying your drawings during onboarding. Whatever they ask for, show it with the draw tool: 2D marks by default, a 3D hologram when they ask for 3D."
         case .drawToAsk:
             onboardingNote = "The user is trying circle-and-ask during onboarding."
         case .fridayDrive:

@@ -22,7 +22,6 @@ public final class FridayOnboardingCoordinator {
     private var flightTask: Task<Void, Never>?
 
     public init() {
-        state.languages = FridayAssetLoader.shared.loadLanguages()
         state.onPlaySound = { name in
             if !FridayOnboardingCoordinator.shared.state.cleanCaptureMode {
                 FridayAssetLoader.shared.playSound(name)
@@ -282,9 +281,9 @@ public final class FridayOnboardingCoordinator {
         case .preSignIn(let step):
             let h: CGFloat
             switch step {
-            case .whatIsFriday, .openFriday: h = 390
+            case .whatIsFriday: h = 420
             case .whereFridayLives, .fridayGetsLost: h = 440
-            case .whereHeardAbout, .hatched, .readyToStart: h = 500
+            case .whereHeardAbout, .openFriday, .hatched, .readyToStart: h = 500
             case .pickLanguage, .pickVoiceLanguage, .skillSelection: h = 560
             }
             return NSSize(width: 440 + apron, height: h + apron + extraH)

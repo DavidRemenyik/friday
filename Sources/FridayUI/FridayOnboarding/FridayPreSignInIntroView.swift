@@ -43,7 +43,6 @@ public struct FridayPreSignInIntroView: View {
         .frame(width: 440)
         .frame(maxHeight: .infinity)
         .onAppear {
-            state.languages = FridayAssetLoader.shared.loadLanguages()
             previousStepIndex = currentStep.index
         }
         .onChange(of: currentStep) { _, newStep in
@@ -71,6 +70,7 @@ public struct FridayPreSignInIntroView: View {
         case .fridayGetsLost:
             FridayGetsLostStepView(state: state, onChooseDock: { addToDock in
                 state.addedToDock = addToDock
+                state.onDockChosen?(addToDock)
                 advanceWithSpring()
             })
         case .whereHeardAbout:
@@ -578,18 +578,10 @@ private struct FridayGetsLostStepView: View {
                     .frame(width: 1, height: 28)
 
                 VStack(spacing: 3) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.black.opacity(0.92))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(state.pickedCursorColor.color.opacity(0.85), lineWidth: 1.4)
-                            )
-                            .shadow(color: state.pickedCursorColor.color.opacity(0.38), radius: 8, y: 2)
-
-                        FridayBrandMark(color: .white, size: 20, blinking: false, glowing: true)
-                    }
-                    .frame(width: 38, height: 38)
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 38, height: 38)
+                        .shadow(color: state.pickedCursorColor.color.opacity(0.38), radius: 8, y: 2)
 
                     Circle()
                         .fill(Color.white)
@@ -740,7 +732,7 @@ private struct PickLanguageStepView: View {
 
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    ForEach(state.languages) { lang in
+                    ForEach(FridayOnboardingCatalog.languages) { lang in
                         languageRow(lang)
                     }
                 }
@@ -763,9 +755,6 @@ private struct PickLanguageStepView: View {
             Button("Continue", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
                 .padding(.top, 14)
-        }
-        .onAppear {
-            state.languages = FridayAssetLoader.shared.loadLanguages()
         }
     }
 
@@ -835,8 +824,8 @@ private struct PickVoiceLanguageStepView: View {
 
     private var filteredLanguages: [FridayAppLanguage] {
         let query = state.voiceLanguageSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return state.languages }
-        return state.languages.filter {
+        guard !query.isEmpty else { return FridayOnboardingCatalog.languages }
+        return FridayOnboardingCatalog.languages.filter {
             $0.native.lowercased().contains(query)
                 || $0.english.lowercased().contains(query)
                 || $0.code.lowercased().contains(query)
@@ -1051,38 +1040,69 @@ private struct OpenFridayColorStepView: View {
     let onContinue: () -> Void
 
     @State private var bounceScale: CGFloat = 1.0
+    @AppStorage(FaceSettings.avatarKey) private var avatarRaw = EyeAvatar.classic.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
             IntroHeaderBlock(
-                title: "Pick a color",
-                subtitle: "Click one to bring me to life. Choose wisely."
+                title: "Pick my eyes and color",
+                subtitle: "Click to bring me to life. You can change both later."
             )
 
             Spacer(minLength: 14)
 
             FridayBrandMark(color: state.pickedCursorColor.color, size: 64, glowing: true)
+                .id(avatarRaw)
                 .scaleEffect(bounceScale)
 
             Spacer(minLength: 16)
+
+            avatarPickerRow
+
+            Spacer(minLength: 14)
 
             colorPickerRow
 
             Spacer(minLength: 18)
 
             Button("Bring me to life", action: onContinue)
-                .buttonStyle(FridayGelButtonStyle(fill: state.pickedCursorColor.color, foreground: .white))
+                .buttonStyle(FridayGelButtonStyle(fill: state.pickedCursorColor.color, foreground: .black))
+        }
+    }
+
+    private var avatarPickerRow: some View {
+        HStack(spacing: 8) {
+            ForEach(EyeAvatar.allCases) { avatar in
+                let isSelected = avatar.rawValue == avatarRaw
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                Button {
+                    avatarRaw = avatar.rawValue
+                    FaceSettings.recordLocalChange(avatar: avatar)
+                    state.onPlaySound?("gel-pop-1.wav")
+                } label: {
+                    VStack(spacing: 5) {
+                        FridayFacePreview(avatar: avatar, color: state.pickedCursorColor, mood: .happy)
+                            .frame(width: 64, height: 48)
+                            .background(shape.fill(Color.black.opacity(0.88)))
+                            .overlay(shape.strokeBorder(isSelected ? Color.white.opacity(0.9) : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 1))
+                        Text(avatar.label)
+                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
+                    }
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
     private var colorPickerRow: some View {
-        HStack(spacing: 22) {
-            ForEach(FridayCursorColorChoice.allCases) { choice in
+        HStack(spacing: 12) {
+            ForEach(EyeColor.allCases) { choice in
                 let isSelected = state.pickedCursorColor == choice
                 Button {
                     withAnimation(.spring(duration: 0.28, bounce: 0.42)) {
                         state.pickedCursorColor = choice
-                        UserDefaults.standard.set(choice.eyeColor.rawValue, forKey: FaceSettings.colorKey)
+                        FaceSettings.recordLocalChange(color: choice)
                         bounceScale = 1.12
                     }
                     state.onPlaySound?("gel-pop-1.wav")
@@ -1119,7 +1139,7 @@ private struct OpenFridayColorStepView: View {
                                 .scaleEffect(isSelected ? 1.06 : 1.0)
                         }
 
-                        Text(choice.title)
+                        Text(choice.label)
                             .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.55))
                     }
@@ -1649,7 +1669,7 @@ private struct ReadyToStartStepView: View {
     }
 
     private var selectedLanguageName: String {
-        state.languages.first(where: { $0.code == state.pickedAppLanguageCode })?.native ?? "English"
+        FridayOnboardingCatalog.languages.first(where: { $0.code == state.pickedAppLanguageCode })?.native ?? "English"
     }
 
     var body: some View {
@@ -1717,7 +1737,7 @@ private struct ReadyToStartStepView: View {
     private var summaryPillsGrid: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                summaryPill(label: "Color", value: state.pickedCursorColor.title) {
+                summaryPill(label: "Color", value: state.pickedCursorColor.label) {
                     Circle()
                         .fill(state.pickedCursorColor.color)
                         .frame(width: 10, height: 10)

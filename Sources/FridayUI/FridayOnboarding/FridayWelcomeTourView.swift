@@ -48,7 +48,7 @@ public struct FridayWelcomeTourView: View {
     }
 
     private var accentForeground: Color {
-        state.pickedCursorColor == .yellow ? Color.black : Color.white
+        Color.black
     }
 
     private var isStepCompleted: Bool {
@@ -1061,8 +1061,8 @@ public struct FridayWelcomeTourView: View {
     private var drawDemoPage: some View {
         VStack(spacing: 11) {
             stepHeader(
-                title: "Next: draw on your screen",
-                body: "I see what you see. Hold Right Option, ask, and watch your screen."
+                title: "Next: ask me to draw anything",
+                body: "Hold Right Option and ask for a drawing or a 3D hologram of whatever you like. I draw it right on your screen."
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -2563,8 +2563,6 @@ public struct FridayWelcomeTourView: View {
             if state.voiceHelloState == "listening" {
                 state.awaitVoiceHello()
             }
-        case .drawDemo:
-            runDrawDemo(prompt: state.activeDrawPrompt)
         default:
             break
         }

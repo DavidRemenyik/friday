@@ -118,17 +118,6 @@ public final class FridayAssetLoader {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    public func loadLanguages() -> [FridayAppLanguage] {
-        guard let url = resourceURL(named: "languages.json"),
-              let data = try? Data(contentsOf: url)
-        else { return FridayOnboardingCatalog.fallbackLanguages }
-        struct Wrapper: Decodable { let languages: [FridayAppLanguage] }
-        if let decoded = try? JSONDecoder().decode(Wrapper.self, from: data), !decoded.languages.isEmpty {
-            return decoded.languages
-        }
-        return FridayOnboardingCatalog.fallbackLanguages
-    }
-
     public func playSound(_ fileName: String, volume: Float = 0.65) {
         guard let url = resourceURL(named: fileName) else { return }
         do {
@@ -176,7 +165,7 @@ public struct FridayBrandMark: View {
     public var glowing: Bool
 
     public init(
-        color: Color = FridayCursorColorChoice.blue.color,
+        color: Color = EyeColor.sky.color,
         size: CGFloat = 44,
         blinking: Bool = true,
         asCursor: Bool = false,

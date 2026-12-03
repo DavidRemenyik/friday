@@ -217,6 +217,11 @@ enum Config {
         return Locale(identifier: "en").localizedString(forIdentifier: trimmed) ?? trimmed
     }
 
+    static var showInDock: Bool {
+        get { UserDefaults.standard.bool(forKey: "showInDock") }
+        set { UserDefaults.standard.set(newValue, forKey: "showInDock") }
+    }
+
     static let wakeChanged = Notification.Name("FridayWakeChanged")
     static let defaultWakePhrase = "Hey Friday"
 

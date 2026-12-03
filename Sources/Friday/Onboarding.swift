@@ -45,7 +45,10 @@ final class Onboarding {
     }
 
     func noteGesture(_ id: String) {
-        _ = id
+        let tour = FridayOnboardingCoordinator.shared.state
+        guard id == "draw", tour.stage == .tutorial(.drawDemo) else { return }
+        tour.drawDemoRan = true
+        tour.completedTutorialSteps.insert(.drawDemo)
     }
 
     func start(
@@ -73,6 +76,10 @@ final class Onboarding {
             speakPrompt("[App] The user typed this answer instead of speaking, carry on with the interview: \(answer)")
         }
         coordinator.state.canTalk = { Provider.shared.canTalk }
+        coordinator.state.onDockChosen = { inDock in
+            Config.showInDock = inDock
+            NSApp.setActivationPolicy(inDock ? .regular : .accessory)
+        }
         coordinator.state.onInterviewFinished = { pairs in
             Self.saveInterviewToMemory(pairs)
         }

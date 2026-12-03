@@ -210,6 +210,11 @@ final class Selftest {
             && chatInst.contains("Reply in French.")
             && LiveSession.speechLanguageCode(for: "es") == "es-US"
             && LiveSession.speechLanguageCode(for: "auto") == nil
+        let unspoken = FridayOnboardingCatalog.languages.filter { LiveSession.speechLanguageCode(for: $0.code) == nil }
+        guard unspoken.isEmpty else {
+            print("friday-onboarding: onboarding lists languages Live cannot speak: \(unspoken.map(\.code))")
+            return false
+        }
         guard langOK else {
             print("friday-onboarding: language instruction/setup check failed")
             return false

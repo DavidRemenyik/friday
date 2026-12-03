@@ -909,7 +909,7 @@ public struct FridayCompletedView: View {
 
     private var summaryPillsRow: some View {
         HStack(spacing: 6) {
-            summaryPill(label: "Color", value: state.pickedCursorColor.title) {
+            summaryPill(label: "Color", value: state.pickedCursorColor.label) {
                 Circle()
                     .fill(accent)
                     .frame(width: 8, height: 8)

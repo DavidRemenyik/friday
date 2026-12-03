@@ -3,7 +3,7 @@ import FridayUI
 
 MCPCommandLine.runIfRequested()
 let application = NSApplication.shared
-application.setActivationPolicy(.accessory)
+application.setActivationPolicy(Config.showInDock ? .regular : .accessory)
 
 if let flag = CommandLine.arguments.firstIndex(of: "--steps-fixture") {
     MainActor.assumeIsolated { StepsFixture.run(secret: CommandLine.arguments[flag + 1]) }
