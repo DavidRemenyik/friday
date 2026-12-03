@@ -1049,6 +1049,20 @@ final class Subagents {
             return false
         }
 
+        // Click each slot in turn via real mouse events and verify that exact agent is selected
+        for targetID in [j1.id, j2.id, "ext-term-1"] {
+            guard let slot = slots[targetID] else {
+                print("subagents-zoo: missing slot for \(targetID)")
+                return false
+            }
+            zoo.clickForTest(at: CGPoint(x: slot.midX, y: slot.midY))
+            try? await Task.sleep(for: .milliseconds(60))
+            guard zoo.selectedAgentID == targetID else {
+                print("subagents-zoo: clicking slot \(targetID) selected \(String(describing: zoo.selectedAgentID)) instead")
+                return false
+            }
+        }
+
         zoo.selectAgent(j1.id)
         try? await Task.sleep(for: .milliseconds(80))
         let cardFrame = zoo.cardFrame

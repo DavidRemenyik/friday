@@ -180,6 +180,7 @@ private final class AgentZooPanel: NSPanel {
     var onDragStart: ((CGPoint) -> Void)?
     var onDragMove: ((CGPoint) -> Void)?
     var onDragEnd: ((CGPoint) -> Void)?
+    var onClick: ((CGPoint) -> Void)?
     var onEscape: (() -> Void)?
     var acceptsKey = false
 
@@ -202,7 +203,7 @@ private final class AgentZooPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        guard onDragStart != nil else {
+        guard onDragStart != nil || onClick != nil else {
             super.sendEvent(event)
             return
         }
@@ -232,7 +233,12 @@ private final class AgentZooPanel: NSPanel {
                 onDragEnd?(now)
                 return
             }
+            let hadDown = downScreen != nil
             downScreen = nil
+            if hadDown, let onClick {
+                onClick(event.locationInWindow)
+                return
+            }
             super.sendEvent(event)
         default:
             super.sendEvent(event)
@@ -361,6 +367,7 @@ public final class AgentZooController {
         panel.onDragStart = { [weak self] pt in self?.beginDrag(at: pt) }
         panel.onDragMove = { [weak self] pt in self?.updateDrag(to: pt) }
         panel.onDragEnd = { [weak self] pt in self?.endDrag(at: pt) }
+        panel.onClick = { [weak self] pt in self?.handlePanelClick(atWindowPoint: pt) }
         panel.onEscape = { [weak self] in self?.selectAgent(nil) }
         FridayWindows.include(panel)
 
@@ -368,8 +375,7 @@ public final class AgentZooController {
             model: model,
             panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
             onHoverZoo: { [weak self] inside in self?.handleZooHover(inside) },
-            onHoverAgent: { [weak self] id in self?.handleAgentHover(id) },
-            onSelectAgent: { [weak self] id in self?.toggleAgent(id) }
+            onHoverAgent: { [weak self] id in self?.handleAgentHover(id) }
         )
         let hosting = NSHostingView(rootView: zooView)
         hosting.sizingOptions = []
@@ -624,6 +630,38 @@ public final class AgentZooController {
         }
     }
 
+    public func clickForTest(at screenPoint: CGPoint) {
+        guard let zooPanel else { return }
+        let local = CGPoint(x: screenPoint.x - zooPanel.frame.minX, y: screenPoint.y - zooPanel.frame.minY)
+        let now = ProcessInfo.processInfo.systemUptime
+        if let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: local,
+            modifierFlags: [],
+            timestamp: now,
+            windowNumber: zooPanel.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ) {
+            zooPanel.sendEvent(down)
+        }
+        if let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: local,
+            modifierFlags: [],
+            timestamp: now + 0.02,
+            windowNumber: zooPanel.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 0
+        ) {
+            zooPanel.sendEvent(up)
+        }
+    }
+
     public func slotFrames() -> [String: CGRect] {
         guard let model, let zooPanel, zooPanel.isVisible, !model.jobs.isEmpty else { return [:] }
         let size = zooPanel.frame.size
@@ -643,6 +681,35 @@ public final class AgentZooController {
             out[job.id] = CGRect(x: screenX - slot * 0.5, y: screenY - slot * 0.5, width: slot, height: slot)
         }
         return out
+    }
+
+    private func handlePanelClick(atWindowPoint point: CGPoint) {
+        guard let id = agentID(atWindowPoint: point) else { return }
+        toggleAgent(id)
+    }
+
+    private func agentID(atWindowPoint point: CGPoint) -> String? {
+        guard let model, let zooPanel, !model.jobs.isEmpty else { return nil }
+        let size = zooPanel.frame.size
+        let centers = AgentZooLayout.slotCenters(
+            count: model.jobs.count,
+            edge: model.placement.edge,
+            expanded: model.isExpanded,
+            dragging: model.isLifted,
+            in: size
+        )
+        let swiftUIY = size.height - point.y
+        let slot = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
+        let maxDist = slot * 0.65
+        var best: (id: String, dist: CGFloat)?
+        for (idx, job) in model.jobs.enumerated() where idx < centers.count {
+            let c = centers[idx]
+            let d = hypot(point.x - c.x, swiftUIY - c.y)
+            if d <= maxDist, best == nil || d < best!.dist {
+                best = (job.id, d)
+            }
+        }
+        return best?.id
     }
 
     private func toggleAgent(_ id: String) {
@@ -879,7 +946,6 @@ private struct AgentZooPillView: View {
     let panelFrameProvider: () -> CGRect
     let onHoverZoo: (Bool) -> Void
     let onHoverAgent: (String?) -> Void
-    let onSelectAgent: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -968,16 +1034,13 @@ private struct AgentZooPillView: View {
                             .frame(width: model.isExpanded ? 26 : 22, height: model.isExpanded ? 20 : 17)
                         }
                         .frame(width: slotSize, height: slotSize)
-                        .contentShape(Circle())
-                        .position(center)
-                        .zIndex(isSelected ? 20 : (isHovered ? 15 : Double(idx)))
                         .scaleEffect(isHovered ? 1.08 : 1.0)
+                        .contentShape(Circle())
                         .onHover { inside in
                             onHoverAgent(inside ? job.id : (model.hoveredAgentID == job.id ? nil : model.hoveredAgentID))
                         }
-                        .onTapGesture {
-                            onSelectAgent(job.id)
-                        }
+                        .position(center)
+                        .zIndex(isSelected ? 20 : (isHovered ? 15 : Double(idx)))
                     }
                 }
             }
