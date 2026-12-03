@@ -723,7 +723,7 @@ final class Subagents {
             if jobs[index].runID == progress.run { jobs[index].runID = nil }
             if jobs[index].runID == nil {
                 if !progress.output.isEmpty { updateLiveOutput(id: id, text: progress.output) }
-                if let turn = progress.turn {
+                if let turn = progress.turn, turn.requestID.isEmpty || turn.requestID != jobs[index].requestID {
                     await finish(id, turn)
                     return
                 }
@@ -1232,10 +1232,11 @@ final class Subagents {
           providers) print '[{"providerInstanceId":"omo","defaultModel":null,"ready":true},{"providerInstanceId":"pi","defaultModel":"auto","ready":false},{"providerInstanceId":"casual","defaultModel":"default","ready":true}]' ;;
           start) [[ -e $dir/added ]] || { print -u2 "No T3 Code project matches '$3'. Pass a project id or a path inside a project."; exit 1; }
             print asked > $dir/state; print '{"threadId":"t1","runId":"r1"}' ;;
-          answer) print answered > $dir/state; print '{"threadId":"t1","requestId":"req-1","runId":"r2"}' ;;
+          answer) print answering > $dir/state; print '{"threadId":"t1","requestId":"req-1","runId":null}' ;;
           send) print failed > $dir/state; print '{"runId":"r3","delivery":"sent"}' ;;
-          show) case $(<$dir/state) in
-              asked) print '{"thread":{"threadId":"t1","status":"waiting","latestRunId":"r1","pendingRequestCount":1},"messages":[],"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}' ;;
+          show) state=$(<$dir/state); [[ $state == answering ]] && print answered > $dir/state
+            case $state in
+              asked|answering) print '{"thread":{"threadId":"t1","status":"waiting","latestRunId":"r1","pendingRequestCount":1},"messages":[],"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}' ;;
               answered) print '{"thread":{"threadId":"t1","status":"completed","latestRunId":"r2","pendingRequestCount":0},"messages":[{"role":"user","runId":"r2","text":"Cache"},{"role":"assistant","runId":"r2","text":"Fixed the scroll. Tests pass."}],"error":null,"pendingRequests":[]}' ;;
               failed) print '{"thread":{"threadId":"t1","status":"failed","latestRunId":"r3","pendingRequestCount":0},"messages":[],"error":"Provider is signed out.","pendingRequests":[]}' ;;
             esac ;;
