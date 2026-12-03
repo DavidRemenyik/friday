@@ -200,13 +200,14 @@ private struct Clipboard {
             - Never use "clarify" for straightforward grammar fixes, obvious continuations, or clear replies/edits.
             - When clarifications are already provided, apply the user's answers and write the final text without asking again.
             Use "none", with a reason of at most eight words as text, only when there is nothing to write or can_clarify is
-            false and a required fact is still missing. Never put placeholders such as [date], explanations,
+            false and a required fact is still missing. Never use "none" for scope edit when the field is empty: if the
+            instruction does not ask for text, the text is the user's own words, cleaned up. Never put placeholders such as [date], explanations,
             introductions or wrapper quotes in replace/insert text. Keep the user's language, voice and intent. Every name,
             number, date and commitment must be supported by the field, window, clarifications, style or memory; never invent
             one. Never add a second signature or include the caret marker.
             When field_unreadable is true, the field could not be read and is empty only for that reason. Find the
             focused text input in the window text or the attached screen image (in a terminal, the input line at the
-            cursor) and treat what is typed there as the field: an empty input is scope reply, typed text follows the ask or draft rules.
+            cursor) and treat what is typed there as the field: an empty input with scope reply follows the reply rule, typed text follows the ask or draft rules.
             Also return "typed": the exact text already typed in that input, or "" when it is empty; a replace text
             replaces all of it. In a terminal running an agent, a reply is the user's next message to that agent.
             """, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], timeout: 8)
