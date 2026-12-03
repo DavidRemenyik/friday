@@ -56,7 +56,6 @@ final class Onboarding {
         startVoice: @escaping (String?) -> Void = { _ in },
         speakPrompt: @escaping (String) -> Void = { _ in }
     ) {
-        _ = signIn
         if !progress.memorySeeded { seedIdentity() }
         bindPermissions()
         let coordinator = FridayOnboardingCoordinator.shared
@@ -70,9 +69,10 @@ final class Onboarding {
         coordinator.state.onStopLiveVoice = {
             endConversation()
         }
-        coordinator.state.onInterviewSpeak = { nextQuestion in
-            speakPrompt("[App] Briefly acknowledge their answer in a few words and ask this next onboarding question out loud: \"\(nextQuestion)\"")
+        coordinator.state.onInterviewSpeak = { answer in
+            speakPrompt("[App] The user typed this answer instead of speaking, carry on with the interview: \(answer)")
         }
+        coordinator.state.canTalk = { Provider.shared.canTalk }
         coordinator.state.onInterviewFinished = { pairs in
             Self.saveInterviewToMemory(pairs)
         }
@@ -96,6 +96,12 @@ final class Onboarding {
             self?.stopVoicePreview()
             self?.markCompleted()
         }
+        coordinator.state.onSkipOnboarding = { [weak self] in
+            coordinator.onComplete?()
+            coordinator.close()
+            guard !isSignedIn(), !Provider.shared.canTalk else { return }
+            self?.offerModel(signIn: signIn)
+        }
         let args = CommandLine.arguments
         let forced = args.contains("--friday-onboarding")
         if forced && !isNeeded { reset() }
@@ -110,6 +116,23 @@ final class Onboarding {
     }
 
     private var discovery: (channel: String, detail: String?)?
+
+    private func offerModel(signIn: @escaping () -> Void) {
+        Task {
+            let answer = await AgentBridge.shared.askQuestion(questions: [PromptQuestion(
+                id: "model", header: "Friday is asleep",
+                question: "I can't speak, think or do anything until I have a model. Sign in, or run local models on this Mac?",
+                options: [
+                    PromptOption(label: "Sign in", description: "Friday Cloud, in your browser."),
+                    PromptOption(label: "Local models", description: "Private, on this Mac, after a download."),
+                    PromptOption(label: "Later", description: "Both are in the dashboard, with permissions under Privacy & Permissions."),
+                ]
+            )])
+            let picked = ((answer["answers"] as? JSON)?["model"] as? JSON)?["selected"] as? [String]
+            if picked == ["Sign in"] { signIn() }
+            if picked == ["Local models"] { DashboardWindow.shared.show(page: .local) }
+        }
+    }
 
     private func sendDiscovery() {
         guard let discovery, Account.shared.isSignedIn else { return }
@@ -127,15 +150,13 @@ final class Onboarding {
 
     static func saveInterviewToMemory(_ pairs: [(question: String, answer: String)], memory: Memory = .shared) {
         guard !pairs.isEmpty else { return }
-        let labels = ["Current work", "Biggest time sink", "Daily Mac apps", "First handoff"]
         for (idx, pair) in pairs.enumerated() {
             let answer = pair.answer.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !answer.isEmpty else { continue }
-            let label = idx < labels.count ? labels[idx] : "Interview \(idx + 1)"
             memory.add(
                 kind: "fact",
                 text: "Onboarding question: \(pair.question)\nAnswer: \(answer)",
-                title: "Onboarding: \(label)"
+                title: "Onboarding interview \(idx + 1)"
             )
         }
     }

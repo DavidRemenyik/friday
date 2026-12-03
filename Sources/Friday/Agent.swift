@@ -337,7 +337,7 @@ final class Agent {
         case .voiceHello:
             onboardingNote = "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
         case .fridayInterview:
-            onboardingNote = "You are conducting Friday's short four-question onboarding interview. Ask each given question warmly out loud, listen to the user's answer, and wait for the next [App] prompt before moving to the next question."
+            onboardingNote = "You are getting to know the user in a short spoken interview. Cover these four topics one at a time, in your own words: what they are working on these days, which part of their week eats the most time or annoys them most, which apps they live in on this Mac, and the first thing they would hand off to a helper. Greet them and ask about the first topic. React to what they actually say, ask one short follow-up when an answer is thin, and move on when they want to. When all four are covered, thank them in one sentence and call end_conversation."
         case .drawDemo:
             onboardingNote = "The user is trying screen drawing during onboarding."
         case .drawToAsk:
@@ -416,6 +416,9 @@ final class Agent {
         guard let session else { return }
         onboardingGreetingPrompt = nil
         recordExchange(ending: true)
+        if FridayOnboardingCoordinator.shared.state.stage == .tutorial(.fridayInterview) {
+            FridayOnboardingCoordinator.shared.state.finishInterview()
+        }
         Log.write("agent: conversation ended: \(reason)")
         frames?.cancel()
         frames = nil
@@ -656,13 +659,11 @@ final class Agent {
         let actionsText = taken.isEmpty ? "" : " | actions=\(joinedActions)"
         Log.write("exchange\(ending ? " (last before the conversation ended)" : ""): user=\(user)\(actionsText) | friday=\(assistant)")
         background.append(Task { await Memory.shared.learn(user: user, assistant: assistant, actions: taken) })
-        if !ending,
-           FridayOnboardingCoordinator.shared.state.stage == .tutorial(.fridayInterview),
-           !FridayOnboardingCoordinator.shared.state.interviewDone {
-            let trimmedUser = user.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedUser.isEmpty, !trimmedUser.hasPrefix("[App]") {
-                FridayOnboardingCoordinator.shared.state.submitInterviewAnswer(trimmedUser)
-            }
+        let tour = FridayOnboardingCoordinator.shared.state
+        switch tour.stage {
+        case .tutorial(.voiceHello): tour.noteVoiceHello(heard: user, reply: assistant)
+        case .tutorial(.fridayInterview): tour.noteInterviewExchange(user: user, friday: assistant)
+        default: break
         }
         observer(.exchange(user: user, assistant: assistant))
     }

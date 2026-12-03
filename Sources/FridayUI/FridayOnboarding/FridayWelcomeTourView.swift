@@ -26,7 +26,6 @@ public struct FridayWelcomeTourView: View {
     @State private var drawAnimTask: Task<Void, Never>?
     @State private var textModeReplying = false
     @State private var heartPhase: Double = 0
-    @State private var interviewSpeaking = false
     @State private var spatialClockStart = Date()
     @State private var userLassoActive = false
     @State private var isDraggingLasso = false
@@ -109,12 +108,12 @@ public struct FridayWelcomeTourView: View {
             removeEventMonitor()
             cancelAllStepTasks()
             micMonitor.stop()
-            if currentStep == .fridayInterview {
+            if currentStep == .fridayInterview || currentStep == .voiceHello {
                 state.onStopLiveVoice?()
             }
         }
         .onChange(of: currentStep) { oldStep, _ in
-            if oldStep == .fridayInterview {
+            if oldStep == .fridayInterview || oldStep == .voiceHello {
                 state.onStopLiveVoice?()
             }
             cancelAllStepTasks()
@@ -448,14 +447,17 @@ public struct FridayWelcomeTourView: View {
 
     private var speakerCheckPage: some View {
         VStack(spacing: 14) {
-            stepHeader(
-                title: "Your volume is at zero",
-                body: "You'd see me talking and hear nothing. One click fixes it before we start."
-            )
-
-            Text("Turn your sound on and tap the button below.")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.48))
+            if state.speakerVolumePercent == 0 {
+                stepHeader(
+                    title: "Your volume is at zero",
+                    body: "You'd see me talking and hear nothing. One click fixes it before we start."
+                )
+            } else {
+                stepHeader(
+                    title: "Can you hear me?",
+                    body: "Your volume is at \(state.speakerVolumePercent)%. Play the test sound to check."
+                )
+            }
 
             VStack(spacing: 16) {
                 ZStack {
@@ -573,20 +575,6 @@ public struct FridayWelcomeTourView: View {
                         .shadow(color: (state.voiceHelloState == "listening" ? FridayPaperPalette.successGreen : accent).opacity(0.35), radius: 8, y: 2)
                         .scaleEffect(state.voiceHelloState == "listening" ? 0.96 : 1.0)
                         .animation(.spring(duration: 0.16, bounce: 0.25), value: state.voiceHelloState)
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { _ in
-                                    if state.voiceHelloState != "listening" && state.voiceHelloState != "thinking" && state.voiceHelloState != "speaking" {
-                                        state.voiceHelloState = "listening"
-                                        playSound("gel-pop-1.wav")
-                                    }
-                                }
-                                .onEnded { _ in
-                                    if state.voiceHelloState == "listening" {
-                                        state.submitVoiceHello("My name is \(state.signedInFirstName)")
-                                    }
-                                }
-                        )
 
                     Button {
                         withAnimation(.easeOut(duration: 0.18)) {
@@ -691,7 +679,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 10) {
             stepHeader(
                 title: "I'm curious about you.",
-                body: "Four quick questions about you, so I can make this whole thing actually useful for you."
+                body: "A few quick questions about you, so I can make this whole thing actually useful for you."
             )
 
             HStack(spacing: 8) {
@@ -699,7 +687,7 @@ public struct FridayWelcomeTourView: View {
                     Image(systemName: interviewStageIcon)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(accent)
-                    Text("Question \(min(state.interviewQuestionIndex + 1, 4)) of 4")
+                    Text(state.interviewTranscript.isEmpty ? "Friday is saying hello…" : "Getting to know you")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.85))
                 }
@@ -867,7 +855,6 @@ public struct FridayWelcomeTourView: View {
     }
 
     private var interviewStageIcon: String {
-        if interviewSpeaking { return "speaker.wave.2.fill" }
         if state.isOptionPressed { return "mic.fill" }
         return "waveform"
     }
@@ -2224,15 +2211,7 @@ public struct FridayWelcomeTourView: View {
             refreshAvailableMicrophones()
             if !state.cleanCaptureMode && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
                 micMonitor.start { level in
-                    var history = state.micLevelsHistory
-                    if history.count >= 18 { history.removeFirst() }
-                    history.append(level)
-                    state.micLevel = level
-                    state.micLevelsHistory = history
-                    if level > 0.24 && !state.micConfirmed {
-                        state.micConfirmed = true
-                        state.completedTutorialSteps.insert(.micCheck)
-                    }
+                    state.noteMicLevel(level)
                 }
             }
         case .speakerCheck:
@@ -2269,12 +2248,11 @@ public struct FridayWelcomeTourView: View {
             mediaType: .audio,
             position: .unspecified
         )
-        let names = discovery.devices.map(\.localizedName).filter { !$0.isEmpty }
+        let names = FridayOnboardingState.micNames(from: discovery.devices.map(\.localizedName))
         if !names.isEmpty {
             state.availableMicNames = names
-            if !names.contains(state.selectedMicName), let first = names.first {
-                state.selectedMicName = first
-            }
+            let systemDefault = AVCaptureDevice.default(for: .audio)?.localizedName
+            state.selectedMicName = systemDefault.flatMap { names.contains($0) ? $0 : nil } ?? names[0]
         }
     }
 
@@ -2326,25 +2304,19 @@ public struct FridayWelcomeTourView: View {
 
     private func sendTypedVoiceHello() {
         let text = voiceHelloDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        state.submitVoiceHello(text.isEmpty ? "My name is \(state.signedInFirstName)" : text)
+        state.awaitVoiceHello(typed: text.isEmpty ? "My name is \(state.signedInFirstName)" : text)
         voiceHelloDraft = ""
     }
 
     private func submitInterviewText() {
         let trimmed = state.interviewInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        interviewSpeaking = true
         state.submitInterviewAnswer(trimmed)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            interviewSpeaking = false
-        }
     }
 
     private func startInterviewVoice() {
         guard !state.cleanCaptureMode, !state.interviewDone else { return }
-        let idx = min(state.interviewQuestionIndex, FridayOnboardingCatalog.interviewQuestions.count - 1)
-        let question = FridayOnboardingCatalog.interviewQuestions[idx]
-        state.onStartLiveVoice?("[App] Ask the user this onboarding interview question warmly out loud: \"\(question)\"")
+        state.onStartLiveVoice?("[App] Greet the user and start the interview if you have not yet, otherwise repeat your last question briefly.")
     }
 
     private func runDrawDemo(prompt: String) {
@@ -2589,7 +2561,7 @@ public struct FridayWelcomeTourView: View {
         switch currentStep {
         case .voiceHello:
             if state.voiceHelloState == "listening" {
-                state.submitVoiceHello("My name is \(state.signedInFirstName)")
+                state.awaitVoiceHello()
             }
         case .drawDemo:
             runDrawDemo(prompt: state.activeDrawPrompt)

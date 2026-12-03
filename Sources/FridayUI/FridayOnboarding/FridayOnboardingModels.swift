@@ -518,13 +518,6 @@ public enum FridayOnboardingCatalog {
         "Help me make sense of the latest headlines",
     ]
 
-    public static let interviewQuestions: [String] = [
-        "So, I'm Friday! I'm here to help you make things, learn things, start a business, whatever you're going for. I'm totally just curious, I have four quick questions. What are you working on these days? What's your story?",
-        "That's awesome. What's the one part of your week that eats the most time or feels the most annoying right now?",
-        "Got it. What apps or tools are you living in most of the day on this Mac?",
-        "Last one: if you had a tiny crew of helpers running on your Mac while you work, what's the first thing you'd hand off?",
-    ]
-
     public static let defaultStarterAgents: [FridayStarterAgent] = [
         FridayStarterAgent(
             id: "research-buddy",
@@ -834,6 +827,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var micLevel: Float = 0
     @Published public var micLevelsHistory: [Float] = Array(repeating: 0.08, count: 18)
     @Published public var micConfirmed = false
+    private var micSpeechRun = 0
     @Published public var selectedMicName = "MacBook Pro Microphone"
     @Published public var availableMicNames = ["MacBook Pro Microphone", "System Default"]
 
@@ -845,10 +839,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var voiceHelloUseTyping = false
     @Published public var voiceHelloReply = ""
 
-    @Published public var interviewQuestionIndex = 0
-    @Published public var interviewTranscript: [FridayInterviewLine] = [
-        FridayInterviewLine(fromFriday: true, text: FridayOnboardingCatalog.interviewQuestions[0])
-    ]
+    @Published public var interviewTranscript: [FridayInterviewLine] = []
     @Published public var interviewInput = ""
     @Published public var interviewUseTyping = true
     @Published public var interviewDone = false
@@ -903,6 +894,8 @@ public final class FridayOnboardingState: ObservableObject {
     public var onPlanChosen: ((String) -> Void)?
     public var onDiscoveryPicked: ((String, String?) -> Void)?
     public var onSkillsChosen: (([String]) -> Void)?
+    public var onSkipOnboarding: (() -> Void)?
+    public var canTalk: (() -> Bool)?
 
     public var activeVoiceTutorialStep: FridayTutorialStep? {
         guard case .tutorial(let step) = stage else { return nil }
@@ -1017,6 +1010,12 @@ public final class FridayOnboardingState: ObservableObject {
         }
     }
 
+    public func skipOnboarding() {
+        onStopLiveVoice?()
+        onToggleTourMusic?(false)
+        onSkipOnboarding?()
+    }
+
     public func backPreSignIn() {
         guard case .preSignIn(let current) = stage else { return }
         let all = FridayPreSignInStep.allCases
@@ -1129,22 +1128,46 @@ public final class FridayOnboardingState: ObservableObject {
         onPlaySound?("nope-1.wav")
     }
 
-    public func submitVoiceHello(_ message: String) {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let spoken = trimmed.isEmpty ? "Hi, my name is \(signedInFirstName)" : trimmed
-        voiceHelloTyped = spoken
-        voiceHelloState = "thinking"
-        onPlaySound?("friday-text-send.wav")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self else { return }
-            self.voiceHelloState = "speaking"
-            self.voiceHelloReply = "Hey \(self.signedInFirstName)! Awesome hearing you — I'm right here whenever you hold the keys."
-            self.onPlaySound?("friday-text-receive.wav")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                self?.voiceHelloState = "done"
-                self?.completedTutorialSteps.insert(.voiceHello)
-            }
+    public static func micNames(from devices: [String]) -> [String] {
+        devices.filter { !$0.isEmpty && !$0.hasPrefix("CADefaultDeviceAggregate") }
+    }
+
+    public func noteMicLevel(_ level: Float) {
+        var history = micLevelsHistory
+        if history.count >= 18 { history.removeFirst() }
+        history.append(level)
+        micLevel = level
+        micLevelsHistory = history
+        micSpeechRun = level > 0.24 ? micSpeechRun + 1 : max(0, micSpeechRun - 1)
+        if micSpeechRun >= 15 && !micConfirmed {
+            micConfirmed = true
+            completedTutorialSteps.insert(.micCheck)
         }
+    }
+
+    public func awaitVoiceHello(typed: String? = nil) {
+        guard canTalk?() != false else {
+            voiceHelloReply = "I can't answer yet. Sign in or turn on local models first."
+            voiceHelloState = "done"
+            completedTutorialSteps.insert(.voiceHello)
+            return
+        }
+        voiceHelloState = "thinking"
+        if let typed {
+            voiceHelloTyped = typed
+            onPlaySound?("friday-text-send.wav")
+            onStartLiveVoice?("[App] The user typed this instead of speaking, answer it out loud: \(typed)")
+        }
+    }
+
+    public func noteVoiceHello(heard: String, reply: String) {
+        let reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reply.isEmpty else { return }
+        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !heard.isEmpty { voiceHelloTyped = heard }
+        voiceHelloReply = reply
+        voiceHelloState = "done"
+        completedTutorialSteps.insert(.voiceHello)
     }
 
     public func answeredInterviewPairs() -> [(question: String, answer: String)] {
@@ -1153,8 +1176,8 @@ public final class FridayOnboardingState: ObservableObject {
         for line in interviewTranscript {
             if line.fromFriday {
                 lastQuestion = line.text
-            } else if let q = lastQuestion {
-                pairs.append((question: q, answer: line.text))
+            } else {
+                pairs.append((question: lastQuestion ?? "", answer: line.text))
             }
         }
         return pairs
@@ -1174,32 +1197,35 @@ public final class FridayOnboardingState: ObservableObject {
         interviewTranscript.append(FridayInterviewLine(fromFriday: false, text: trimmed))
         interviewInput = ""
         onPlaySound?("friday-text-send.wav")
-        interviewQuestionIndex += 1
-        if interviewQuestionIndex < FridayOnboardingCatalog.interviewQuestions.count {
-            let nextQ = FridayOnboardingCatalog.interviewQuestions[interviewQuestionIndex]
-            interviewTranscript.append(FridayInterviewLine(fromFriday: true, text: nextQ))
-            onPlaySound?("friday-text-receive.wav")
-            onInterviewSpeak?(nextQ)
-        } else {
-            let firstUserTopic = interviewTranscript.first(where: { !$0.fromFriday })?.text ?? "what you're building"
-            let shortTopic = String(firstUserTopic.prefix(48))
-            interviewTranscript.append(FridayInterviewLine(
-                fromFriday: true,
-                text: "Nice, love that. Thanks for telling me about yourself, \(signedInFirstName), I really appreciate it. \(shortTopic) gives me a great starting point."
-            ))
-            interviewDone = true
-            completedTutorialSteps.insert(.fridayInterview)
-            buildStarterCastFromInterview()
-            notifyInterviewSavedIfNeeded()
-            onStopLiveVoice?()
-            onPlaySound?("tada-1.wav")
+        onInterviewSpeak?(trimmed)
+    }
+
+    public func noteInterviewExchange(user: String, friday: String) {
+        guard !interviewDone else { return }
+        let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        let friday = friday.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !user.isEmpty, !user.hasPrefix("[App]") {
+            interviewTranscript.append(FridayInterviewLine(fromFriday: false, text: user))
         }
+        if !friday.isEmpty {
+            interviewTranscript.append(FridayInterviewLine(fromFriday: true, text: friday))
+            onPlaySound?("friday-text-receive.wav")
+        }
+    }
+
+    public func finishInterview() {
+        guard !interviewDone, interviewTranscript.contains(where: { !$0.fromFriday }) else { return }
+        interviewDone = true
+        completedTutorialSteps.insert(.fridayInterview)
+        buildStarterCastFromInterview()
+        notifyInterviewSavedIfNeeded()
+        onPlaySound?("tada-1.wav")
     }
 
     public func skipInterview() {
         notifyInterviewSavedIfNeeded()
-        onStopLiveVoice?()
         interviewDone = true
+        onStopLiveVoice?()
         completedTutorialSteps.insert(.fridayInterview)
         buildStarterCastFromInterview()
         enterTutorial(.fridayReveal)
@@ -1294,8 +1320,8 @@ public final class FridayOnboardingState: ObservableObject {
         speakerConfirmed = false
         voiceHelloState = "waiting"
         voiceHelloReply = ""
-        interviewQuestionIndex = 0
-        interviewTranscript = [FridayInterviewLine(fromFriday: true, text: FridayOnboardingCatalog.interviewQuestions[0])]
+        interviewTranscript = []
+        micSpeechRun = 0
         interviewDone = false
         interviewSaved = false
         drawDemoRan = false
@@ -1342,6 +1368,20 @@ public final class FridayOnboardingState: ObservableObject {
         state.startWelcomeTour()
         guard case .tutorial(.micCheck) = state.stage else { return false }
 
+        state.noteMicLevel(0.9)
+        for _ in 0..<40 { state.noteMicLevel(0.08) }
+        guard !state.micConfirmed else { return false }
+        for _ in 0..<15 { state.noteMicLevel(0.5) }
+        guard state.micConfirmed,
+              micNames(from: ["CADefaultDeviceAggregate-1234-0", "MacBook Pro Microphone", ""]) == ["MacBook Pro Microphone"] else { return false }
+
+        state.jump(to: .voiceHello)
+        state.noteVoiceHello(heard: "hi", reply: "")
+        guard state.voiceHelloState != "done" else { return false }
+        state.noteVoiceHello(heard: "hi", reply: "Hello there")
+        guard state.voiceHelloState == "done", state.voiceHelloReply == "Hello there" else { return false }
+
+        state.jump(to: .micCheck)
         state.triggerOutOfTurnShortcutGuard()
         guard state.outOfTurnNotice?.contains("finish the tour first") == true else { return false }
 
@@ -1350,6 +1390,7 @@ public final class FridayOnboardingState: ObservableObject {
         state.submitInterviewAnswer("Writing docs and PR reviews")
         state.submitInterviewAnswer("Xcode, Terminal, and Chrome")
         state.submitInterviewAnswer("Reviewing PRs automatically")
+        state.finishInterview()
         guard state.interviewDone, state.starterAgents.count == 4,
               state.starterAgents.contains(where: { $0.name == "Research Buddy" }),
               state.starterAgents.contains(where: { $0.name == "Shippy" }) else { return false }

@@ -178,11 +178,14 @@ final class Selftest {
             Onboarding.saveInterviewToMemory(pairs)
         }
         interviewState.jump(to: .fridayInterview)
-        interviewState.submitInterviewAnswer("Building a Swift macOS voice assistant")
+        interviewState.noteInterviewExchange(user: "", friday: "What are you working on these days?")
+        interviewState.noteInterviewExchange(user: "Building a Swift macOS voice assistant", friday: "Nice. What eats your week?")
         interviewState.submitInterviewAnswer("Triaging email and PR reviews")
         interviewState.skipInterview()
         let recentNotes = Memory.shared.recent(limit: 10)
         let savedToMemory = savedPairs.count == 2
+            && savedPairs[0].question == "What are you working on these days?"
+            && savedPairs[1].question == "Nice. What eats your week?"
             && recentNotes.contains(where: { $0.text.contains("Building a Swift macOS voice assistant") })
             && recentNotes.contains(where: { $0.text.contains("Triaging email and PR reviews") })
         guard savedToMemory else {

@@ -198,6 +198,17 @@ private struct WhatIsFridayStepView: View {
 
             Button("Continue", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
+
+            Button {
+                state.skipOnboarding()
+            } label: {
+                Text("Skip onboarding")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.52))
+                    .padding(.vertical, 2)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
         }
         .onAppear {
             if state.cleanCaptureMode {
