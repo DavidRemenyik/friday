@@ -347,7 +347,14 @@ final class Subagents {
     func mirror(_ cards: [IslandPromptItem]) {
         let sessions = Dictionary(grouping: cards, by: \.sessionID)
         for id in heads.keys.filter({ $0.hasPrefix("session:") && sessions[String($0.dropFirst(8))] == nil }) {
-            heads.removeValue(forKey: id)?.island?.remove()
+            let sessionID = String(id.dropFirst(8))
+            if let removed = heads.removeValue(forKey: id) {
+                if let frame = removed.island?.currentFrame, !frame.isEmpty,
+                   workingSessions.contains(where: { $0.sessionID == sessionID }) {
+                    zooController.arrive(ids: [sessionID], from: CGPoint(x: frame.midX, y: frame.midY))
+                }
+                removed.island?.remove()
+            }
         }
         for (session, items) in sessions {
             let id = "session:" + session
@@ -357,6 +364,7 @@ final class Subagents {
             if head.state.prompts != items { head.state.prompts = items }
             place(id)
         }
+        syncZoo()
     }
 
     func reply(_ id: String, answers: [String: PromptAnswer], text: String) {
@@ -485,7 +493,7 @@ final class Subagents {
                 startedAt: existingStart[job.id] ?? Date()
             ))
         }
-        for session in workingSessions {
+        for session in workingSessions where heads["session:" + session.sessionID]?.state.prompts.isEmpty != false {
             nextIDs.insert(session.sessionID)
             let name = session.title.isEmpty ? session.agent : session.title
             let prog = liveProgress[session.sessionID]
@@ -943,7 +951,7 @@ final class Subagents {
 
         zoo.selectAgent(nil)
         zoo.setForcedHover(false)
-        zoo.setPlacement(DropPlacement(edge: .bottom, fraction: 0.45), animated: false, persist: true)
+        zoo.setPlacement(DropPlacement(edge: .bottom, fraction: 0.45, screenID: zoo.placement.screenID), animated: false, persist: true)
         let bottomFrame = zoo.currentFrame
         guard zoo.placement.edge == .bottom, bottomFrame.width > bottomFrame.height,
               UserDefaults.standard.data(forKey: "friday.agentZoo.placement.v1") != nil else {
@@ -978,6 +986,31 @@ final class Subagents {
               detachedIsland != nil,
               detachedPrompt?.kind == .agentFinished else {
             print("subagents-zoo: detach on finish failed: remaining=\(zooState.activeRunningAgents.map(\.id)) island=\(detachedIsland != nil) prompt=\(String(describing: detachedPrompt?.kind))")
+            return false
+        }
+
+        let outsideQuestion = IslandPromptItem(
+            id: "req-ext-q", kind: .agentQuestion, agent: "omo",
+            sessionID: "ext-term-1", sessionTitle: "Terminal QA", cwd: "/", surface: "tui",
+            preview: "Pick one?", summary: "", questions: [
+                PromptQuestion(id: "q1", header: "Choice", question: "Pick one?", options: [PromptOption(label: "A")])
+            ]
+        )
+        subagents.mirror([outsideQuestion])
+        guard !zooState.activeRunningAgents.contains(where: { $0.id == "ext-term-1" }) else {
+            print("subagents-zoo: session with open question stayed in the zoo: \(zooState.activeRunningAgents.map(\.id))")
+            return false
+        }
+        let qIsland = subagents.heads["session:ext-term-1"]?.island
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            guard qIsland?.isTraveling == true, await settled(within: 3, { qIsland?.isTraveling == false }) else {
+                print("subagents-zoo: question head did not glide from the zoo")
+                return false
+            }
+        }
+        subagents.mirror([])
+        guard zooState.activeRunningAgents.contains(where: { $0.id == "ext-term-1" }) else {
+            print("subagents-zoo: session did not return to the zoo after question resolved")
             return false
         }
 
