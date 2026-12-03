@@ -157,7 +157,7 @@ private struct Clipboard {
         try Task.checkCancellation()
         let local = practice ? "Message from Alex: \(practiceMessage)" : reading.map { "\($0.app) · \($0.title)\n\($0.content.suffix(3000))" } ?? ""
         var image: Data?
-        if t.paste, !fixture, reading?.content.isEmpty ?? true {
+        if t.paste, !fixture {
             do { image = try await Screen.capture() } catch { Log.write("writer: screen capture failed: \(error.localizedDescription)") }
             try Task.checkCancellation()
         }
