@@ -89,7 +89,13 @@ if [ -z "$AGENT_CHAT_APP" ] && [ "${FRIDAY_SKIP_AGENT_CHAT:-0}" != "1" ]; then
         echo "Building Friday Agent Chat from $AGENT_CHAT_SOURCE"
         (
             cd "$AGENT_CHAT_SOURCE"
-            CSC_NAME="$IDENTITY" PATH="$PWD/node_modules/.bin:$PATH" \
+            if ! command -v pnpm >/dev/null; then
+                mkdir -p "$AGENT_CHAT_STAGE/bin"
+                printf '#!/bin/sh\nexec corepack pnpm "$@"\n' > "$AGENT_CHAT_STAGE/bin/pnpm"
+                chmod +x "$AGENT_CHAT_STAGE/bin/pnpm"
+                PATH="$AGENT_CHAT_STAGE/bin:$PATH"
+            fi
+            CSC_NAME="${IDENTITY#*: }" PATH="$PWD/node_modules/.bin:$PATH" \
                 node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENT_CHAT_STAGE"
         )
         AGENT_CHAT_APP="$(find "$AGENT_CHAT_STAGE" -maxdepth 3 -name 'Friday Agent Chat.app' -type d | head -1 || true)"
