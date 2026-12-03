@@ -336,6 +336,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IslandController.shared.install(state: agent.state)
+        AgentZooController.shared.install(state: agent.state)
+        agent.state.steerRunningAgent = { id, text in Subagents.shared.steer(id, text: text) }
         DispatchQueue.main.async { InkOverlay.shared.prewarm() }
         syncLocalState()
         LocalServer.shared.$textUp
@@ -398,11 +400,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let prev = seenSessions[session.sessionID]
                     if prev != "working" && session.state == "working" {
                         let name = session.title.isEmpty ? session.agent : session.title
-                        AgentEyesController.shared.sendOff(id: session.sessionID, name: name)
+                        AgentEyesController.shared.sendOff(id: session.sessionID, name: name, trackRunning: false)
                     }
                     next[session.sessionID] = session.state
                 }
                 seenSessions = next
+                Subagents.shared.syncWorkingSessions(sessions)
             }
             .store(in: &chatWatch)
         Subagents.shared.start()

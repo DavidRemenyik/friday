@@ -95,6 +95,10 @@ struct IslandRootView: View {
         state.fridayPrompts.first
     }
 
+    private var activeNotificationPrompt: IslandPromptItem? {
+        activeFridayPrompt ?? state.prompts.first(where: \.isAgentPrompt)
+    }
+
     private var activeComposePrompt: IslandPromptItem? {
         guard model.composeShowsPrompt else { return nil }
         return model.activePrompt(in: state)
@@ -164,7 +168,7 @@ struct IslandRootView: View {
         if state.phase != .idle {
             return palette.accent(for: state.phase, micClosed: state.micClosed)
         }
-        if let prompt = activeFridayPrompt {
+        if let prompt = activeNotificationPrompt {
             return PromptVisualTokens.dotColor(for: prompt, palette: palette)
         }
         if hasNudge {
@@ -932,7 +936,7 @@ struct IslandRootView: View {
                             }
                         }
                         .overlay(alignment: .topTrailing) {
-                            if state.phase == .idle, let prompt = activeFridayPrompt {
+                            if state.phase == .idle, let prompt = activeNotificationPrompt {
                                 NudgeDotView(
                                     reduceMotion: reduceMotion,
                                     size: 6.5,
@@ -967,7 +971,7 @@ struct IslandRootView: View {
     private var trailingWing: some View {
         switch state.phase {
         case .idle:
-            if let prompt = activeFridayPrompt {
+            if let prompt = activeNotificationPrompt {
                 NudgeDotView(
                     reduceMotion: reduceMotion,
                     palette: palette,

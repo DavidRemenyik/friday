@@ -193,6 +193,7 @@ final class AgentBridge: ObservableObject {
         let paneID: String
         var transcriptPath: String
         var state: String
+        var latestOutput: String = ""
         let capabilities: [String]
         var id: String { sessionID }
     }
@@ -513,6 +514,23 @@ final class AgentBridge: ObservableObject {
             }
         }
         if let path = payload["transcript_path"] as? String, !path.isEmpty { sessions[idx].transcriptPath = path }
+        if let output = (payload["latest_output"] as? String) ?? (payload["output"] as? String) {
+            let cleaned = Self.stripScaffolding(output)
+            if !cleaned.isEmpty { sessions[idx].latestOutput = String(cleaned.suffix(2000)) }
+        }
+    }
+
+    @discardableResult
+    func steer(sessionID: String, text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let session = sessions.first(where: { $0.sessionID == sessionID }) else { return false }
+        socket?.send(fd: session.connID, payload: [
+            "type": "send_prompt",
+            "request_id": UUID().uuidString.lowercased(),
+            "text": trimmed,
+            "mode": "steer",
+        ])
+        return true
     }
 
     private func handleTurnFinished(fd: Int32, payload: JSON) {
@@ -1010,7 +1028,7 @@ final class AgentBridge: ObservableObject {
         return nil
     }
 
-    static func stripScaffolding(_ text: String) -> String {
+    nonisolated static func stripScaffolding(_ text: String) -> String {
         var s = text
         let patterns = [
             #"(?is)<ultrawork-mode>.*?</ultrawork-mode>"#,
@@ -1141,6 +1159,46 @@ final class AgentBridge: ObservableObject {
             extracted.append(["role": role, "text": String(trimmed.prefix(1500))])
         }
         return Array(extracted.suffix(limit))
+    }
+
+    nonisolated static func readLatestOutput(path: String) -> String {
+        guard !path.isEmpty, let fh = FileHandle(forReadingAtPath: path) else { return "" }
+        defer { try? fh.close() }
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
+        let tailBytes: UInt64 = 64 * 1024
+        if fileSize > tailBytes {
+            try? fh.seek(toOffset: fileSize - tailBytes)
+        }
+        let data = fh.readDataToEndOfFile()
+        guard let text = String(data: data, encoding: .utf8) else { return "" }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        if fileSize > tailBytes, !lines.isEmpty { lines.removeFirst() }
+        for raw in lines.reversed() {
+            guard let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else { continue }
+            let msg = (obj["message"] as? [String: Any]) ?? obj
+            guard (msg["role"] as? String) == "assistant" else { continue }
+            var body = ""
+            if let str = msg["content"] as? String {
+                body = str
+            } else if let parts = msg["content"] as? [[String: Any]] {
+                let texts = parts.compactMap { part -> String? in
+                    let type = part["type"] as? String ?? ""
+                    if type == "text" { return part["text"] as? String }
+                    if type == "tool_use" || type == "toolCall", let name = part["name"] as? String {
+                        return "[\(name)]"
+                    }
+                    return nil
+                }
+                body = texts.joined(separator: "\n")
+            } else if let str = msg["text"] as? String {
+                body = str
+            }
+            let cleaned = stripScaffolding(body)
+            if !cleaned.isEmpty {
+                return cleaned.count > 2000 ? String(cleaned.suffix(2000)) : cleaned
+            }
+        }
+        return ""
     }
 
     static func selftest() async -> Bool {

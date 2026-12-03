@@ -39,6 +39,10 @@ private struct DemoOptions {
     var agentLaunch = false
     var agentLaunchNotify = false
     var agentOpen: Int?
+    var zoo = false
+    var zooHover = false
+    var zooSelect: Int?
+    var zooShot: String?
     var localLoading = false
     var micClosed = false
     var cursor = false
@@ -68,7 +72,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || zoo || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -163,6 +167,25 @@ private struct DemoOptions {
                     i += 1
                 } else {
                     opts.agentOpen = 1
+                }
+            case "--zoo":
+                opts.zoo = true
+            case "--zoo-hover":
+                opts.zoo = true
+                opts.zooHover = true
+            case "--zoo-select":
+                opts.zoo = true
+                if let raw = next, let idx = Int(raw) {
+                    opts.zooSelect = max(0, idx)
+                    i += 1
+                } else {
+                    opts.zooSelect = 0
+                }
+            case "--zoo-shot":
+                opts.zoo = true
+                if let p = next {
+                    opts.zooShot = p
+                    i += 1
                 }
             case "--local-loading":
                 opts.localLoading = true
@@ -704,7 +727,89 @@ MainActor.assumeIsolated {
         )
     ]
 
-    if options.agentHome {
+    if options.zoo {
+        let zooAgents: [RunningAgentJob] = [
+            RunningAgentJob(
+                id: "zoo-omo-scroll",
+                name: "Fix chat scroll",
+                agent: "omo",
+                step: "Working…",
+                latestOutput: "$ swift test --filter ScrollPerfTests\nRunning 6 tests...\n✓ testBottomAnchorStability (14 ms)\n✓ testHighVelocityWheel (28 ms)\nEditing Sources/FridayUI/DropComposerView.swift (lines 412-438)...",
+                canSteer: true,
+                startedAt: Date().addingTimeInterval(-35)
+            ),
+            RunningAgentJob(
+                id: "zoo-pi-auth",
+                name: "Audit token refresh",
+                agent: "pi",
+                step: "Working…",
+                latestOutput: "Inspecting server/index.ts refresh middleware...\nFound missing 401 retry guard on /v1/turns.",
+                canSteer: false,
+                startedAt: Date().addingTimeInterval(-20)
+            ),
+            RunningAgentJob(
+                id: "zoo-claude-docs",
+                name: "Update release notes",
+                agent: "claude",
+                step: "Working…",
+                latestOutput: "Drafting changelog entries from git log main..HEAD...",
+                canSteer: true,
+                startedAt: Date().addingTimeInterval(-8)
+            ),
+        ]
+        state.runningAgents = zooAgents
+        AgentZooController.shared.install(state: state)
+        AgentZooController.shared.setPlacement(DropPlacement(edge: options.edge ?? .right, fraction: options.fraction), animated: false, persist: false)
+        if options.zooHover {
+            AgentZooController.shared.setForcedHover(true)
+        }
+        if let idx = options.zooSelect, idx < zooAgents.count {
+            AgentZooController.shared.setForcedHover(true)
+            AgentZooController.shared.selectAgent(zooAgents[idx].id)
+        }
+        if let zooShot = options.zooShot {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                MainActor.assumeIsolated {
+                    let zooFrame = AgentZooController.shared.currentFrame
+                    let cardFrame = AgentZooController.shared.cardFrame
+                    let windows = NSApp.windows.filter { w in
+                        w.isVisible && (w.frame == zooFrame || (!cardFrame.isEmpty && w.frame == cardFrame))
+                    }
+                    let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+                    if !union.isNull, union.width > 1, union.height > 1 {
+                        let pad: CGFloat = 18
+                        let canvasSize = CGSize(width: ceil(union.width + pad * 2), height: ceil(union.height + pad * 2))
+                        let image = NSImage(size: canvasSize)
+                        image.lockFocus()
+                        NSColor(calibratedWhite: 0.14, alpha: 1.0).setFill()
+                        NSBezierPath(rect: CGRect(origin: .zero, size: canvasSize)).fill()
+                        for w in windows {
+                            guard let view = w.contentView else { continue }
+                            view.layoutSubtreeIfNeeded()
+                            let b = view.bounds
+                            if let rep = view.bitmapImageRepForCachingDisplay(in: b) {
+                                view.cacheDisplay(in: b, to: rep)
+                                let dest = CGRect(
+                                    x: w.frame.minX - union.minX + pad,
+                                    y: w.frame.minY - union.minY + pad,
+                                    width: w.frame.width,
+                                    height: w.frame.height
+                                )
+                                rep.draw(in: dest)
+                            }
+                        }
+                        image.unlockFocus()
+                        if let tiff = image.tiffRepresentation,
+                           let bmp = NSBitmapImageRep(data: tiff),
+                           let png = bmp.representation(using: .png, properties: [:]) {
+                            try? png.write(to: URL(fileURLWithPath: zooShot))
+                        }
+                    }
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    } else if options.agentHome {
         AgentEyesController.shared.setStaticMode(true)
         state.runningAgents = runningDemoAgents
         state.prompts = dockedDemoAgents

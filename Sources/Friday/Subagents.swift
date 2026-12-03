@@ -195,16 +195,20 @@ final class Subagents {
 
     private(set) var jobs: [Job] = []
     private var heads: [String: (state: AppState, island: IslandController?, slot: Int)] = [:]
+    private var liveOutput: [String: String] = [:]
+    private var workingSessions: [AgentBridge.ConnectedSession] = []
+    private var managedZooIDs: Set<String> = []
+    private var livePollTimer: Timer?
+    private var livePollInFlight = false
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
     var cloudDesk: CloudDesk?
     var showsHeads = true
+    var zooState: AppState? = .shared
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
-    var quick: @Sendable (String, String, String) async -> ProcessResult = { command, folder, brief in
-        await Updater.runProcess("/bin/zsh", ["-lc", "exec \(command) \"$0\"", brief], cwd: folder, timeout: 900)
-    }
+    var quick: (@Sendable (String, String, String) async -> ProcessResult)?
 
     nonisolated static let oneShot = ["pi": "pi -p", "omo": "omo -p", "claude": "claude -p", "codex": "codex exec"]
 
@@ -318,16 +322,113 @@ final class Subagents {
 
         Do it now and reply in plain text with the result in a few sentences. If a decision belongs to the user, stop and say what you need to know.
         """
-        let quick = quick
+        let quickOverride = quick
+        let folder = job.folder
+        let agent = job.agent
         work.append(Task { [weak self] in
-            let result = await quick(command, job.folder, brief)
+            let result: ProcessResult
+            if let quickOverride {
+                result = await quickOverride(command, folder, brief)
+            } else {
+                result = await Self.runQuickStreaming(command: command, folder: folder, brief: brief) { [weak self] latest in
+                    Task { @MainActor [weak self] in
+                        self?.updateLiveOutput(id: id, text: latest)
+                    }
+                }
+            }
             let reply = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             let detail = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
             let turn = result.succeeded && !reply.isEmpty
                 ? Desk.Turn(status: "completed", reply: String(reply.suffix(4000)))
-                : Desk.Turn(status: "failed", error: "\(job.agent) did not finish: \(detail.prefix(400))")
+                : Desk.Turn(status: "failed", error: "\(agent) did not finish: \(detail.prefix(400))")
             await self?.finish(id, turn)
         })
+    }
+
+    private nonisolated static func runQuickStreaming(
+        command: String,
+        folder: String,
+        brief: String,
+        onOutput: @escaping @Sendable (String) -> Void
+    ) async -> ProcessResult {
+        await withCheckedContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-lc", "exec \(command) \"$0\"", brief]
+            process.currentDirectoryURL = URL(fileURLWithPath: folder)
+            process.standardInput = FileHandle.nullDevice
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            process.standardOutput = outPipe
+            process.standardError = errPipe
+
+            let lock = NSLock()
+            var stdoutData = Data()
+            var stderrData = Data()
+            var finished = false
+
+            let appendChunk: @Sendable (Data, Bool) -> Void = { chunk, isErr in
+                guard !chunk.isEmpty else { return }
+                let latest: String
+                lock.lock()
+                if isErr { stderrData.append(chunk) } else { stdoutData.append(chunk) }
+                let raw = String(data: stdoutData.isEmpty ? stderrData : stdoutData, encoding: .utf8) ?? ""
+                latest = raw.count > 2000 ? String(raw.suffix(2000)) : raw
+                lock.unlock()
+                let cleaned = latest.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty { onOutput(cleaned) }
+            }
+
+            outPipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                } else {
+                    appendChunk(data, false)
+                }
+            }
+            errPipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                } else {
+                    appendChunk(data, true)
+                }
+            }
+
+            let timer = DispatchSource.makeTimerSource(queue: .global())
+            timer.schedule(deadline: .now() + 900)
+            timer.setEventHandler {
+                if process.isRunning { process.terminate() }
+            }
+            timer.resume()
+
+            process.terminationHandler = { proc in
+                timer.cancel()
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                errPipe.fileHandleForReading.readabilityHandler = nil
+                let remOut = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let remErr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                lock.lock()
+                guard !finished else { lock.unlock(); return }
+                finished = true
+                stdoutData.append(remOut)
+                stderrData.append(remErr)
+                let out = String(data: stdoutData, encoding: .utf8) ?? ""
+                let err = String(data: stderrData, encoding: .utf8) ?? ""
+                lock.unlock()
+                continuation.resume(returning: ProcessResult(status: proc.terminationStatus, stdout: out, stderr: err))
+            }
+
+            do {
+                try process.run()
+            } catch {
+                timer.cancel()
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                errPipe.fileHandleForReading.readabilityHandler = nil
+                continuation.resume(returning: ProcessResult(status: -1, stdout: "", stderr: error.localizedDescription))
+            }
+        }
     }
 
     private static func title(_ goal: String) -> String {
@@ -391,9 +492,165 @@ final class Subagents {
         }
     }
 
+    func syncWorkingSessions(_ sessions: [AgentBridge.ConnectedSession]) {
+        workingSessions = sessions.filter { $0.state == "working" }
+        let activeIDs = Set(workingSessions.map(\.sessionID))
+        for session in workingSessions {
+            if !session.latestOutput.isEmpty {
+                liveOutput[session.sessionID] = session.latestOutput
+            }
+        }
+        for key in liveOutput.keys where !jobs.contains(where: { $0.id == key }) && !activeIDs.contains(key) {
+            liveOutput.removeValue(forKey: key)
+        }
+        syncZoo()
+        updateLivePollTimer()
+    }
+
+    func updateLiveOutput(id: String, text: String) {
+        let cleaned = AgentBridge.stripScaffolding(text)
+        guard !cleaned.isEmpty else { return }
+        let clipped = cleaned.count > 2000 ? String(cleaned.suffix(2000)) : cleaned
+        guard liveOutput[id] != clipped else { return }
+        liveOutput[id] = clipped
+        syncZoo()
+    }
+
+    func steer(_ id: String, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if workingSessions.contains(where: { $0.sessionID == id }) {
+            AgentBridge.shared.steer(sessionID: id, text: trimmed)
+            return
+        }
+        if let job = jobs.first(where: { $0.id == id && $0.stage == .working }), !job.threadID.isEmpty, job.casual != true {
+            let desk = desk ?? .configured
+            Task { _ = await desk.thread(["send", job.threadID, trimmed]) }
+        }
+    }
+
+    private func syncZoo() {
+        guard let zooState else { return }
+        let existingStart = Dictionary(uniqueKeysWithValues: zooState.runningAgents.map { ($0.id, $0.startedAt) })
+        var active: [RunningAgentJob] = []
+        var nextIDs: Set<String> = []
+
+        for job in jobs where job.stage == .working {
+            nextIDs.insert(job.id)
+            active.append(RunningAgentJob(
+                id: job.id,
+                name: job.title,
+                agent: job.agent,
+                step: "Working…",
+                latestOutput: liveOutput[job.id] ?? "",
+                canSteer: job.casual != true && !job.threadID.isEmpty,
+                startedAt: existingStart[job.id] ?? Date()
+            ))
+        }
+        for session in workingSessions {
+            nextIDs.insert(session.sessionID)
+            let name = session.title.isEmpty ? session.agent : session.title
+            active.append(RunningAgentJob(
+                id: session.sessionID,
+                name: name,
+                agent: session.agent,
+                step: "Working…",
+                latestOutput: liveOutput[session.sessionID] ?? session.latestOutput,
+                canSteer: true,
+                startedAt: existingStart[session.sessionID] ?? Date()
+            ))
+        }
+
+        let removed = managedZooIDs.subtracting(nextIDs)
+        for id in removed {
+            zooState.removeRunningAgent(id: id)
+        }
+        for entry in active {
+            zooState.upsertRunningAgent(entry)
+        }
+        managedZooIDs = nextIDs
+    }
+
+    private func updateLivePollTimer() {
+        let hasWorking = jobs.contains(where: { $0.stage == .working }) || !workingSessions.isEmpty
+        if hasWorking {
+            guard livePollTimer == nil else { return }
+            livePollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.pollLiveOutputs()
+                }
+            }
+            Task { [weak self] in await self?.pollLiveOutputs() }
+        } else {
+            livePollTimer?.invalidate()
+            livePollTimer = nil
+        }
+    }
+
+    private func pollLiveOutputs() async {
+        guard !livePollInFlight else { return }
+        livePollInFlight = true
+        defer { livePollInFlight = false }
+
+        let sessionSnapshots = workingSessions.map { ($0.sessionID, $0.transcriptPath) }
+        for (sid, path) in sessionSnapshots where !path.isEmpty {
+            let output = await Task.detached(priority: .utility) {
+                AgentBridge.readLatestOutput(path: path)
+            }.value
+            if !output.isEmpty {
+                updateLiveOutput(id: sid, text: output)
+            }
+        }
+
+        let deskJobs = jobs.filter { $0.stage == .working && $0.casual != true && !$0.cloud }
+        guard !deskJobs.isEmpty, desk == nil else { return }
+        let activeDesk = Desk.configured
+        for job in deskJobs {
+            var threadID = job.threadID
+            if threadID.isEmpty {
+                let listResult = await activeDesk.thread(["list", "--json"], timeout: 8)
+                if let rows = (try? JSONSerialization.jsonObject(with: Data(listResult.stdout.utf8))) as? [JSON],
+                   let match = rows.first(where: { ($0["title"] as? String) == job.title }),
+                   let foundID = match["id"] as? String, !foundID.isEmpty,
+                   let idx = jobs.firstIndex(where: { $0.id == job.id }) {
+                    jobs[idx].threadID = foundID
+                    threadID = foundID
+                    syncZoo()
+                }
+            }
+            guard !threadID.isEmpty else { continue }
+            let showResult = await activeDesk.thread(["show", threadID, "--messages", "3", "--json"], timeout: 8)
+            if let text = Self.extractLatestDeskOutput(from: showResult.stdout), !text.isEmpty {
+                updateLiveOutput(id: job.id, text: text)
+            }
+        }
+    }
+
+    private static func extractLatestDeskOutput(from raw: String) -> String? {
+        guard let data = raw.data(using: .utf8),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { return nil }
+        if let messages = json["messages"] as? [JSON] {
+            for msg in messages.reversed() {
+                let role = (msg["role"] as? String ?? "").lowercased()
+                guard role == "assistant" || role == "agent" else { continue }
+                let text = (msg["text"] as? String) ?? (msg["content"] as? String) ?? ""
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return String(trimmed.suffix(2000)) }
+            }
+        }
+        if let latest = (json["latestOutput"] as? String) ?? (json["reply"] as? String) {
+            let trimmed = latest.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return String(trimmed.suffix(2000)) }
+        }
+        return nil
+    }
+
     func dismiss(_ id: String) {
         jobs.removeAll { $0.id == id }
+        liveOutput.removeValue(forKey: id)
         heads.removeValue(forKey: id)?.island?.remove()
+        syncZoo()
+        updateLivePollTimer()
         save()
     }
 
@@ -506,11 +763,16 @@ final class Subagents {
         let head = heads[job.id] ?? makeHead(job.id)
         heads[job.id] = head
         head.state.phase = job.stage == .working ? .thinking : .idle
-        defer { place(job.id) }
+        defer {
+            place(job.id)
+            syncZoo()
+            updateLivePollTimer()
+        }
         guard job.stage != .working else {
             head.state.prompts = []
             return
         }
+        liveOutput.removeValue(forKey: job.id)
         let line = job.stage == .question ? (job.questions.first?.question ?? job.summary) : job.summary
         head.state.prompts = [IslandPromptItem(
             id: job.id, kind: job.stage == .question ? .agentQuestion : .agentFinished, agent: job.agent,
@@ -604,6 +866,126 @@ final class Subagents {
         let apart = frames.indices.allSatisfy { a in frames.indices.allSatisfy { b in a == b || !frames[a].intersects(frames[b]) } }
         print("subagents-heads: friday \(friday.placement.edge) \(friday.currentFrame) heads \(islands.map { "\($0.placement.edge) \($0.currentFrame)" })")
         return islands.count == 2 && apart && frames.allSatisfy { !$0.isEmpty } && islands.allSatisfy { $0.placement.edge != friday.placement.edge }
+    }
+
+    static func zooSelftest() async -> Bool {
+        let savedPlacement = UserDefaults.standard.data(forKey: "friday.agentZoo.placement.v1")
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("friday-zoo-\(getpid())")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let transcript = scratch.appendingPathComponent("session.jsonl")
+        let jsonl = """
+        {"role":"user","content":"Check tests"}
+        {"role":"assistant","content":[{"type":"text","text":"Running swift test on AgentZoo...\\n12/12 checks green so far"}]}
+        """
+        try? jsonl.write(to: transcript, atomically: true, encoding: .utf8)
+
+        let zooState = AppState()
+        let zoo = AgentZooController()
+        let subagents = Subagents(file: scratch.appendingPathComponent("subagents.json"))
+        subagents.zooState = zooState
+        var steered: [(String, String)] = []
+        zooState.steerRunningAgent = { id, text in steered.append((id, text)) }
+
+        defer {
+            subagents.jobs.map(\.id).forEach(subagents.dismiss)
+            subagents.syncWorkingSessions([])
+            zoo.remove()
+            if let savedPlacement {
+                UserDefaults.standard.set(savedPlacement, forKey: "friday.agentZoo.placement.v1")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "friday.agentZoo.placement.v1")
+            }
+            try? FileManager.default.removeItem(at: scratch)
+        }
+
+        zoo.install(state: zooState)
+        zoo.setPlacement(DropPlacement(edge: .right, fraction: 0.5), animated: false, persist: true)
+
+        let j1 = Job(title: "Fix scroll perf", agent: "omo", stage: .working, threadID: "t-101", goal: "Fix scroll", folder: "/", lastAsk: "Fix scroll")
+        let j2 = Job(title: "Audit auth flow", agent: "pi", stage: .working, goal: "Audit auth", folder: "/", lastAsk: "Audit auth")
+        subagents.jobs.append(contentsOf: [j1, j2])
+        subagents.show(j1)
+        subagents.show(j2)
+        subagents.updateLiveOutput(id: j1.id, text: "Profiling ScrollView layout pass...\nFrame time dropped from 18ms to 4ms")
+
+        let outside = AgentBridge.ConnectedSession(
+            connID: 99,
+            agent: "omo",
+            sessionID: "ext-term-1",
+            title: "Terminal QA",
+            cwd: "/",
+            surface: "tui",
+            pid: 42,
+            tty: "",
+            paneID: "",
+            transcriptPath: transcript.path,
+            state: "working",
+            latestOutput: "",
+            capabilities: ["prompt", "question"]
+        )
+        subagents.syncWorkingSessions([outside])
+        await subagents.pollLiveOutputs()
+        try? await Task.sleep(for: .milliseconds(120))
+
+        let restFrame = zoo.currentFrame
+        let rawRead = AgentBridge.readLatestOutput(path: transcript.path)
+        guard zooState.activeRunningAgents.count == 3, !restFrame.isEmpty,
+              rawRead.contains("12/12 checks green so far"),
+              zooState.activeRunningAgents.first(where: { $0.id == j1.id })?.latestOutput.contains("Frame time dropped") == true,
+              zooState.activeRunningAgents.first(where: { $0.id == "ext-term-1" })?.latestOutput.contains("12/12 checks green") == true else {
+            print("subagents-zoo: grouping or live raw output failed: count=\(zooState.activeRunningAgents.count) frame=\(restFrame) outputs=\(zooState.activeRunningAgents.map(\.latestOutput))")
+            return false
+        }
+
+        zoo.setForcedHover(true)
+        let hoverFrame = zoo.currentFrame
+        let slots = zoo.slotFrames()
+        let slotList = Array(slots.values)
+        let splitApart = slotList.count == 3 && slotList.indices.allSatisfy { a in
+            slotList.indices.allSatisfy { b in a == b || !slotList[a].intersects(slotList[b]) }
+        }
+        guard zoo.isExpanded, hoverFrame.height > restFrame.height, splitApart else {
+            print("subagents-zoo: hover split failed: rest=\(restFrame) hover=\(hoverFrame) slots=\(slots)")
+            return false
+        }
+
+        zoo.selectAgent(j1.id)
+        try? await Task.sleep(for: .milliseconds(80))
+        let cardFrame = zoo.cardFrame
+        zooState.steerRunningAgent(j1.id, "Also check mobile width")
+        guard zoo.selectedAgentID == j1.id, !cardFrame.isEmpty, steered.first?.0 == j1.id, steered.first?.1 == "Also check mobile width" else {
+            print("subagents-zoo: select or steer failed: sel=\(String(describing: zoo.selectedAgentID)) card=\(cardFrame) steered=\(steered)")
+            return false
+        }
+
+        zoo.selectAgent(nil)
+        zoo.setForcedHover(false)
+        zoo.setPlacement(DropPlacement(edge: .bottom, fraction: 0.45), animated: false, persist: true)
+        let bottomFrame = zoo.currentFrame
+        guard zoo.placement.edge == .bottom, bottomFrame.width > bottomFrame.height,
+              UserDefaults.standard.data(forKey: "friday.agentZoo.placement.v1") != nil else {
+            print("subagents-zoo: re-docking to bottom failed: placement=\(zoo.placement) frame=\(bottomFrame)")
+            return false
+        }
+
+        if let idx = subagents.jobs.firstIndex(where: { $0.id == j1.id }) {
+            subagents.jobs[idx].stage = .result
+            subagents.jobs[idx].summary = "Scroll fixed."
+            subagents.show(subagents.jobs[idx])
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        let detachedIsland = subagents.heads[j1.id]?.island
+        let detachedPrompt = subagents.state(for: j1.id)?.prompts.first
+        guard zooState.activeRunningAgents.count == 2,
+              !zooState.activeRunningAgents.contains(where: { $0.id == j1.id }),
+              detachedIsland != nil,
+              detachedPrompt?.kind == .agentFinished else {
+            print("subagents-zoo: detach on finish failed: remaining=\(zooState.activeRunningAgents.map(\.id)) island=\(detachedIsland != nil) prompt=\(String(describing: detachedPrompt?.kind))")
+            return false
+        }
+
+        print("subagents-zoo: rest=\(restFrame.size) hover=\(hoverFrame.size) card=\(cardFrame.size) bottom=\(bottomFrame.size)")
+        return true
     }
 
     static func liveSelftest(folder: String?) async -> Bool {

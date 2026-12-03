@@ -177,7 +177,10 @@ public struct PromptSubmission: Equatable, Sendable {
 public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public var name: String
+    public var agent: String
     public var step: String
+    public var latestOutput: String
+    public var canSteer: Bool
     public var stepIndex: Int
     public var totalSteps: Int
     public var progress: Double?
@@ -186,7 +189,10 @@ public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
     public init(
         id: String,
         name: String,
+        agent: String = "",
         step: String = "Working…",
+        latestOutput: String = "",
+        canSteer: Bool = false,
         stepIndex: Int = 0,
         totalSteps: Int = 0,
         progress: Double? = nil,
@@ -194,7 +200,10 @@ public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
     ) {
         self.id = id
         self.name = name
+        self.agent = agent
         self.step = step
+        self.latestOutput = latestOutput
+        self.canSteer = canSteer
         self.stepIndex = stepIndex
         self.totalSteps = totalSteps
         self.progress = progress
@@ -293,6 +302,7 @@ public final class AppState: ObservableObject {
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }
+    public var steerRunningAgent: (String, String) -> Void = { _, _ in }
 
     public func upsertLocalAgentPrompt(_ item: IslandPromptItem) {
         removeRunningAgent(id: item.agentKey)
