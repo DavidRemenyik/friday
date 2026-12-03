@@ -200,5 +200,5 @@ if [ -n "$PREV_AUTHORITY" ] && [ -n "$NEW_AUTHORITY" ] && [ "$PREV_AUTHORITY" !=
 fi
 
 if [ "$RELAUNCH" = "1" ]; then
-    open "$INSTALL"
+    TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)" open "$INSTALL"
 fi

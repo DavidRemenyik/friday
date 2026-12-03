@@ -13,6 +13,14 @@ struct Desk: Sendable {
     }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
+
+    // An inherited TMPDIR can be an agent's scratch folder that is deleted later; omo then cannot start.
+    static var environment: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        if confstr(_CS_DARWIN_USER_TEMP_DIR, &path, path.count) > 0 { env["TMPDIR"] = String(cString: path) }
+        return env
+    }
     static var omoInstalled: Bool {
         if let override = ProcessInfo.processInfo.environment["FRIDAY_OMO_BIN"], !override.isEmpty {
             return FileManager.default.isExecutableFile(atPath: override)
@@ -52,6 +60,7 @@ struct Desk: Sendable {
         if installed && !developerCopy {
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
+            config.environment = environment
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: config)
             return
         }
@@ -63,6 +72,7 @@ struct Desk: Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launch[0])
         process.arguments = Array(launch.dropFirst())
+        process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -113,7 +123,7 @@ struct Desk: Sendable {
     }
 
     func cli(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
-        await Updater.runProcess(command[0], Array(command.dropFirst()) + arguments, timeout: timeout)
+        await Updater.runProcess(command[0], Array(command.dropFirst()) + arguments, env: Desk.environment, timeout: timeout)
     }
 
     func thread(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
@@ -151,6 +161,7 @@ struct Desk: Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launch[0])
         process.arguments = Array(launch.dropFirst())
+        process.environment = Desk.environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
