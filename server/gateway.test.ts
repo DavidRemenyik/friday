@@ -303,7 +303,7 @@ test("Live is relayed with the model pinned, charged from real usage and cut off
   };
   socket.onopen = () => socket.send(JSON.stringify({ setup: { model: "models/other", generationConfig: { responseModalities: ["AUDIO"] } } }));
   expect((await closed).code).toBe(1008);
-  expect(liveSetups).toEqual([{ model: "models/gemini-3.8-live", generationConfig: { responseModalities: ["AUDIO"] } }]);
+  expect(liveSetups).toEqual([{ model: "models/gemini-4-live", generationConfig: { responseModalities: ["AUDIO"] } }]);
   expect(received).toEqual([{ setupComplete: {} }, { serverContent: { turnComplete: true }, usageMetadata: liveUsage }]);
   expect(await quota.spent("bob")).toBe(1590);
   expect((await liveRequest(keyed.url, bob)).status).toBe(429);
@@ -312,7 +312,7 @@ test("Live is relayed with the model pinned, charged from real usage and cut off
 test("generation allowlists models, forwards the body, charges real usage and stops at the daily budget", async () => {
   const token = await sign("generate-user");
   const body = { contents: ["test prompt"] };
-  expect((await post(keyed.url, generate, token, { model: "gemini-3.8-live", body })).status).toBe(400);
+  expect((await post(keyed.url, generate, token, { model: "gemini-4-live", body })).status).toBe(400);
   const allowed = { model: "gemini-3.8-flash", body };
   const response = await post(keyed.url, generate, token, allowed);
   expect(response.status).toBe(200);
@@ -385,7 +385,7 @@ test("Gemini 4 Neon is allowed and charged at its own rate", async () => {
 test("a turn keeps streaming after its reader drops; the owner reattaches from the last event id and is charged once", async () => {
   const token = await sign("turn-user");
   const get = (path: string, as = token) => fetch(new URL(path, keyed.url), { headers: { Authorization: `Bearer ${as}` } });
-  expect((await post(keyed.url, "/v1/turns", token, { model: "gemini-3.8-live", body: {} })).status).toBe(400);
+  expect((await post(keyed.url, "/v1/turns", token, { model: "gemini-4-live", body: {} })).status).toBe(400);
   const started = await post(keyed.url, "/v1/turns", token, { model: "gemini-4-hydrogen", body: { contents: ["slow prompt"] } });
   expect(started.status).toBe(200);
   expect(started.headers.get("content-type")).toBe("text/event-stream");

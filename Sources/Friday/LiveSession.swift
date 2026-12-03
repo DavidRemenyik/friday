@@ -91,12 +91,17 @@ final class LiveSession {
 
     func sendToolResponses(_ responses: [JSON], screenshot: Data? = nil) {
         guard isReady else { return }
-        guard let screenshot, !responses.isEmpty else {
-            send(["toolResponse": ["functionResponses": responses]])
+        let clean = responses.map { response -> JSON in
+            var copy = response
+            copy.removeValue(forKey: "scheduling")
+            return copy
+        }
+        guard let screenshot, !clean.isEmpty else {
+            send(["toolResponse": ["functionResponses": clean]])
             return
         }
         let image: JSON = ["inlineData": ["mimeType": "image/jpeg", "data": screenshot.base64EncodedString()]]
-        send(["toolResponse": ["functionResponses": responses.map { $0.merging(["scheduling": "SILENT"]) { $1 } }]])
+        send(["toolResponse": ["functionResponses": clean]])
         send(["clientContent": ["turns": [["role": "user", "parts": [image, ["text": LiveSession.screenshotCaption]]]], "turnComplete": true]])
     }
 
@@ -138,6 +143,7 @@ final class LiveSession {
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": speechConfig,
+                "thinkingConfig": ["thinkingLevel": "HIGH"],
             ],
             "systemInstruction": ["parts": [["text": instruction]]],
             "tools": tools,
@@ -260,7 +266,10 @@ final class LiveSession {
                 onEvent(.audio(audio))
             }
         }
-        if (content["turnComplete"] as? Bool) == true { onEvent(.turnComplete) }
+        let status = content["interactionStatus"] as? String
+        if ((content["turnComplete"] as? Bool) == true && status != "IN_PROGRESS") || status == "IDLE" {
+            onEvent(.turnComplete)
+        }
     }
 
     private func send(_ message: JSON) {

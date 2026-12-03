@@ -17,7 +17,7 @@ import { E2BBox } from "./provider";
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
 const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-const liveModel = "gemini-3.8-live";
+const liveModel = "gemini-4-live";
 const imageModel = "gemini-3.1-flash-image";
 const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
 

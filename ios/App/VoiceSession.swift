@@ -256,12 +256,16 @@ final class VoiceSession: ObservableObject {
         socket.resume()
         let selectedVoice = UserDefaults.standard.string(forKey: "voice") ?? "Aoede"
         var tools: [[String: Any]] = [["googleSearch": [String: Any]()]]
-        if !declarations.isEmpty { tools.append(["functionDeclarations": declarations]) }
+        if !declarations.isEmpty {
+            let nonBlocking = declarations.map { $0.merging(["behavior": "NON_BLOCKING"]) { $1 } }
+            tools.append(["functionDeclarations": nonBlocking])
+        }
         let setup: [String: Any] = [
-            "model": "models/gemini-3.8-live",
+            "model": "models/gemini-4-live",
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": selectedVoice]]],
+                "thinkingConfig": ["thinkingLevel": "HIGH"],
             ],
             "systemInstruction": ["parts": [["text": Self.instruction()]]],
             "tools": tools,
@@ -319,7 +323,8 @@ final class VoiceSession: ObservableObject {
                     audio.play(pcm)
                 }
             }
-            if content["turnComplete"] as? Bool == true { commit() }
+            let status = content["interactionStatus"] as? String
+            if (content["turnComplete"] as? Bool == true && status != "IN_PROGRESS") || status == "IDLE" { commit() }
         }
         update()
     }
