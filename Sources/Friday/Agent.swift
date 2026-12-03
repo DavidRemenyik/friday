@@ -58,6 +58,7 @@ final class Agent {
     private var lastInputAt: Date?
     private var timedInputAt: Date?
     private var replying = false
+    private var pendingNotes: [String] = []
     private var playbackWaiters: [CheckedContinuation<Void, Never>] = []
     private var toolTime: TimeInterval = 0
     private let wake = WakeWord()
@@ -388,6 +389,19 @@ final class Agent {
         session?.sendText(text)
     }
 
+    func notify(_ note: String) {
+        guard session != nil else { return }
+        pendingNotes.append(note)
+        if !replying, toolWork == nil { flushNotes() }
+    }
+
+    private func flushNotes() {
+        guard !pendingNotes.isEmpty else { return }
+        let notes = pendingNotes.joined(separator: "\n")
+        pendingNotes = []
+        session?.sendText("[App] \(notes)\nTell the user in one short sentence.")
+    }
+
     func sendAudio(_ pcm: Data) {
         _ = hear(pcm, level: AudioIO.level(of: pcm))
     }
@@ -448,6 +462,7 @@ final class Agent {
         lastInputAt = nil
         timedInputAt = nil
         replying = false
+        pendingNotes = []
         pushToTalk = false
         visualNarration = VisualNarration()
         pendingAudio = Data()
@@ -637,6 +652,7 @@ final class Agent {
         let awaitingReplyAfterTool = said.isEmpty && actions.contains { $0 != "Searched the web" }
         guard toolWork == nil, !awaitingReplyAfterTool else { return }
         recordExchange(ending: false)
+        flushNotes()
         if headless || !audio.isPlaying { playbackFinished() }
     }
 
@@ -961,7 +977,7 @@ enum Persona {
             - Booking an event: call calendar_event directly, never open_url to Google Calendar. Get each guest's full email (from the email thread on screen, or recall) and the account (the thread's, else the only connected calendar, else ask); ask if the date is unclear. Say its ask word for word and call again only after a clear yes.
             - Changing or deleting a calendar event: calendar_find (last true for "change it"; account only when the user names a calendar), then calendar_change or calendar_delete with the event's id and account. When one returns ask, say that question and wait; call again only after the user says yes. If Google Calendar isn't connected, use calendar_day.
             - Connected coding agents (such as omo native in open terminals or OmO desktop): use agent_list_sessions and agent_read_context to inspect live sessions, agent_answer_question to answer open questions, and agent_send_prompt to send follow-up prompts when the user asks you to. Your own sub-agents from hand_off_task are listed and read the same way. If a read fails or comes back empty, say you couldn't read it; never answer as if you had.
-            - Coding work in a project goes to hand_off_task. Take the folder from list_projects or the project picked in the chat; if it is not clear which project, ask and name the likely ones. Say in one short sentence what you will hand off, to which agent and project, and call it only after their yes (for a new project, ask for a name and say you will create ~/projects/<name>). Its answer comes back on the second Friday, so do not repeat it.
+            - Coding work in a project goes to hand_off_task. Take the folder from list_projects (call it before you speak about it, and name only projects it lists) or the project picked in the chat; if it is not clear which project, ask and name the likely ones. Say once, in one short sentence, what you will hand off, to which agent and project, and call it only after their yes (for a new project, ask for a name and say you will create ~/projects/<name>). Its answer comes back on the second Friday, so do not repeat it.
             - When the user complains about a bug, crash, or problem with Friday herself, call report_issue with a clear title and description; a card asks them to confirm before opening a GitHub issue.
             - When a decision genuinely needs the user to choose among clear options, call ask_question with concise alternatives instead of dumping a long text list.
 

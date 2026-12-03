@@ -401,6 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { Subagents.shared.syncWorkingSessions($0) }
             .store(in: &chatWatch)
+        Subagents.shared.onProblem = { [agent] in agent.notify($0) }
         Subagents.shared.start()
         Capture.shared.start()
         CloudContext.shared.start()

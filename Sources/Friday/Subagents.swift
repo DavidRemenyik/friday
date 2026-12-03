@@ -320,6 +320,7 @@ final class Subagents {
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
     var summarizer: (@MainActor (String) async -> String?)?
+    var onProblem: (@MainActor (String) -> Void)?
     var projectsRoot = NSHomeDirectory() + "/projects"
 
     init(file: URL) {
@@ -779,6 +780,7 @@ final class Subagents {
         jobs[index].summary = plain
         save()
         show(jobs[index])
+        if stage == .problem { onProblem?("The hand-off \"\(job.title)\" failed: \(plain)") }
         guard stage != .question, let summary = await summarize(job, stage: stage, text: text),
               let shown = jobs.firstIndex(where: { $0.id == id }), jobs[shown].stage == stage, jobs[shown].summary == plain else { return }
         jobs[shown].summary = summary
@@ -932,7 +934,7 @@ final class Subagents {
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request, so give the whole job in the user's words. A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
+        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
         "parameters": handOffParameters,
     ] }
 
