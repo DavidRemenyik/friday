@@ -61,7 +61,7 @@ final class Provider: ObservableObject {
             switch self {
             case .cloud: return ""
             case .gemini: return "Google AI Studio key — supports voice, chat, screen control, and writing."
-            case .openai: return "OpenAI API key — powers voice, chat, writing, and memory. Add a Gemini key below for screen control."
+            case .openai: return "OpenAI API key — powers voice, chat, writing, memory, web search, and screen control."
             case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Add a Gemini key below for voice."
             case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Add a Gemini key below for voice."
             case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Add a Gemini key below for voice."
@@ -209,7 +209,11 @@ final class Provider: ObservableObject {
         !usesLocal && settings.backend == .openai && !effectiveTextKey.isEmpty && effectiveGeminiKey.isEmpty
     }
 
-    var canUseComputerUse: Bool { usesLocal || usesOpenAIVoice ? false : canTalk }
+    var canUseComputerUse: Bool { usesLocal ? false : canTalk }
+
+    var usesOpenAIDrive: Bool { usesOpenAIVoice }
+
+    nonisolated static let openAIDriveModel = "gpt-5.4-mini"
 
     nonisolated static let openAISearchModel = "gpt-5-nano"
 
@@ -370,6 +374,7 @@ final class Provider: ObservableObject {
             if logical == "gemini-3.1-flash-image" { return logical }
             return snapshot.chatModel.isEmpty ? logical : snapshot.chatModel
         case .openai, .openrouter, .anthropic:
+            if snapshot.backend == .openai, logical == openAIDriveModel { return logical }
             if isFastModel(logical) {
                 return snapshot.fastModel.isEmpty ? snapshot.backend.defaultFastModel : snapshot.fastModel
             }
@@ -556,12 +561,21 @@ final class Provider: ObservableObject {
             } else {
                 let responses = parts.compactMap { $0["functionResponse"] as? JSON }
                 if !responses.isEmpty {
+                    var pictures: [JSON] = []
                     for resp in responses {
                         let name = (resp["name"] as? String) ?? ""
                         let id = (resp["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "call_\(name)"
                         let payload = resp["response"] ?? JSON()
                         let text = String(decoding: encodeJSON(payload), as: UTF8.self)
                         messages.append(["role": "tool", "tool_call_id": id, "content": text])
+                        for part in (resp["parts"] as? [JSON]) ?? [] {
+                            guard let inline = part["inlineData"] as? JSON, let mime = inline["mimeType"] as? String,
+                                  mime.hasPrefix("image/"), let data = inline["data"] as? String else { continue }
+                            pictures.append(["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(data)"]])
+                        }
+                    }
+                    if !pictures.isEmpty {
+                        messages.append(["role": "user", "content": [["type": "text", "text": "Screenshot after that action:"]] + pictures])
                     }
                     continue
                 }
@@ -605,9 +619,16 @@ final class Provider: ObservableObject {
             if gen["responseMimeType"] as? String == "application/json" {
                 req["response_format"] = ["type": "json_object"]
             }
-            if let max = gen["maxOutputTokens"] as? Int { req["max_tokens"] = max }
+            if let max = gen["maxOutputTokens"] as? Int { req[reasoningEffort(model) == nil ? "max_tokens" : "max_completion_tokens"] = max }
         }
+        if let effort = reasoningEffort(model) { req["reasoning_effort"] = effort }
         return req
+    }
+
+    nonisolated static func reasoningEffort(_ model: String) -> String? {
+        guard model.hasPrefix("gpt-5") else { return nil }
+        let point = model.dropFirst(5)
+        return point.hasPrefix(".") && !point.hasPrefix(".0") ? "none" : "minimal"
     }
 
     nonisolated static func openAIResponseToGemini(_ reply: JSON) throws -> JSON {
@@ -993,7 +1014,9 @@ final class Provider: ObservableObject {
         let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
         let reloaded = Provider(file: file, env: [:])
         guard mode == 0o600, reloaded.backend == .openai, reloaded.usesOwnKeyReady, reloaded.canTalk,
-              reloaded.usesOpenAIVoice, !reloaded.canUseComputerUse,
+              reloaded.usesOpenAIVoice, reloaded.usesOpenAIDrive, reloaded.canUseComputerUse,
+              resolveModel(openAIDriveModel, snapshot: reloaded.snapshot()) == openAIDriveModel,
+              reasoningEffort("gpt-5.4-mini") == "none", reasoningEffort("gpt-5-nano") == "minimal", reasoningEffort("gpt-4.1") == nil,
               let realtime = try? reloaded.realtimeRequest(model: RealtimeSession.modelName("")),
               realtime.url?.absoluteString == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
               realtime.value(forHTTPHeaderField: "Authorization") == "Bearer sk-test",
@@ -1004,7 +1027,7 @@ final class Provider: ObservableObject {
             return false
         }
         reloaded.settings.geminiKey = "AIza-test"
-        guard reloaded.canTalk, !reloaded.usesOpenAIVoice, reloaded.canUseComputerUse,
+        guard reloaded.canTalk, !reloaded.usesOpenAIVoice, !reloaded.usesOpenAIDrive, reloaded.canUseComputerUse,
               (try? await reloaded.liveRequest().url?.absoluteString.contains("key=AIza-test")) == true else {
             print("provider selftest: gemini voice key check failed")
             return false
