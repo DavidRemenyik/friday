@@ -1,6 +1,9 @@
 import AppKit
 
 MCPCommandLine.runIfRequested()
+if let flag = CommandLine.arguments.firstIndex(of: "--set-google-client") {
+    exit(MainActor.assumeIsolated { GoogleCalendar.setClient(Array(CommandLine.arguments[(flag + 1)...])) })
+}
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 

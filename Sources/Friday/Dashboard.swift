@@ -270,7 +270,7 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .memory: return "Git-backed Markdown memory: standing notes in core.md, notes, and people."
         case .timeline: return "Daily summaries and recent window activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
-        case .connections: return "Connect external MCP servers to Friday and expose Friday to other apps."
+        case .connections: return "Connect Google Calendar and external MCP servers to Friday, and expose Friday to other apps."
         case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Sign in to Friday Cloud, connect a custom gateway, or bring your own API key."
