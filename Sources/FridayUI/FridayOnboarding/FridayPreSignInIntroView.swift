@@ -231,218 +231,38 @@ private struct WhereFridayLivesStepView: View {
     @ObservedObject var state: FridayOnboardingState
     let onContinue: () -> Void
 
+    @State private var flown = false
+    @State private var arrived = false
+
     var body: some View {
         VStack(spacing: 0) {
+            FridayBrandMark(color: state.pickedCursorColor.color, size: 62, blinking: !state.cleanCaptureMode, glowing: true)
+                .opacity(flown ? 0 : 1)
+                .padding(.top, 8)
+                .padding(.bottom, 22)
+
             IntroHeaderBlock(
                 title: "I live in your notch now.",
-                subtitle: "Try it out! Hover your Mac's notch up top and you'll see me in my new home."
+                subtitle: arrived
+                    ? "There I am. Hover your Mac's notch up top to find me."
+                    : "Watch me fly up to my new home."
             )
-
-            Spacer(minLength: 14)
-
-            IntroNotchHoverDemo(state: state)
 
             Spacer(minLength: 16)
 
             Button("Give me a home", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
         }
-    }
-}
-
-private struct IntroNotchHoverDemo: View {
-    @ObservedObject var state: FridayOnboardingState
-
-    @State private var isHoveringNotch = false
-    @State private var isPinnedOpen = false
-    @State private var autoExpanded = false
-    @State private var cursorAtNotch = false
-
-    private var isExpanded: Bool {
-        state.cleanCaptureMode || isHoveringNotch || isPinnedOpen || autoExpanded
-    }
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.11, green: 0.12, blue: 0.16),
-                            Color(red: 0.055, green: 0.060, blue: 0.082)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    VStack(spacing: 0) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "apple.logo")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text("Finder")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text("File")
-                                .font(.system(size: 9.5, weight: .regular))
-                            Spacer()
-                            Image(systemName: "wifi")
-                                .font(.system(size: 9, weight: .semibold))
-                            Text("9:41")
-                                .font(.system(size: 9.5, weight: .medium))
-                        }
-                        .foregroundStyle(Color.white.opacity(0.5))
-                        .padding(.horizontal, 12)
-                        .frame(height: 22)
-                        .background(Color.black.opacity(0.32))
-
-                        Spacer()
-
-                        HStack(spacing: 10) {
-                            mockWindowCard(width: 118, lines: 3)
-                            mockWindowCard(width: 152, lines: 4)
-                        }
-                        .padding(.bottom, 16)
-                        .opacity(isExpanded ? 0.45 : 0.72)
-                    }
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
-                )
-
-            notchPill
-                .padding(.top, 6)
-                .onHover { hovering in
-                    withAnimation(.spring(duration: 0.34, bounce: 0.22)) {
-                        isHoveringNotch = hovering
-                    }
-                    if hovering && !state.hoveredNotchDemo {
-                        state.hoveredNotchDemo = true
-                        state.onPlaySound?("gel-pop-1.wav")
-                    }
-                }
-                .onTapGesture {
-                    withAnimation(.spring(duration: 0.34, bounce: 0.22)) {
-                        isPinnedOpen.toggle()
-                    }
-                    if !state.hoveredNotchDemo {
-                        state.hoveredNotchDemo = true
-                    }
-                    state.onPlaySound?("gel-pop-1.wav")
-                }
-
-            Image(systemName: "cursorarrow")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .shadow(color: Color.black.opacity(0.75), radius: 5, y: 2)
-                .offset(
-                    x: (state.cleanCaptureMode || cursorAtNotch) ? 58 : 114,
-                    y: (state.cleanCaptureMode || cursorAtNotch) ? 46 : 124
-                )
-                .allowsHitTesting(false)
-        }
-        .frame(height: 186)
         .task {
             guard !state.cleanCaptureMode else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(700))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.9)) {
-                    cursorAtNotch = true
-                }
-                try? await Task.sleep(for: .milliseconds(780))
-                if Task.isCancelled { break }
-                withAnimation(.spring(duration: 0.34, bounce: 0.22)) {
-                    autoExpanded = true
-                }
-                try? await Task.sleep(for: .milliseconds(1600))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.7)) {
-                    autoExpanded = false
-                    cursorAtNotch = false
-                }
-                try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { flown = true }
+            FridayOnboardingCoordinator.shared.flyMarkToIsland(duration: 2.2, keepWindow: true) {
+                withAnimation(.easeOut(duration: 0.25)) { arrived = true }
+                state.onPlaySound?("gel-pop-1.wav")
             }
         }
-    }
-
-    private var notchPill: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: isExpanded ? 22 : 12, style: .continuous)
-                .fill(Color.black.opacity(0.92))
-                .overlay(
-                    RoundedRectangle(cornerRadius: isExpanded ? 22 : 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.115), lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(0.6), radius: isExpanded ? 14 : 6, y: isExpanded ? 6 : 2)
-
-            if isExpanded {
-                HStack(spacing: 8) {
-                    FridayBrandMark(color: state.pickedCursorColor.color, size: 17, blinking: true, glowing: true)
-                    Text("Friday")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.black.opacity(0.88))
-                    Spacer(minLength: 0)
-                    Circle()
-                        .fill(FridayPaperPalette.successGreen)
-                        .frame(width: 6, height: 6)
-                }
-                .padding(.horizontal, 12)
-                .frame(width: 160, height: 30)
-                .background(
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white, Color.white.opacity(0.92)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 999, style: .circular)
-                                .strokeBorder(state.pickedCursorColor.color.opacity(0.32), lineWidth: 1)
-                        )
-                )
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
-            } else {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.white.opacity(0.16))
-                        .frame(width: 5, height: 5)
-                    FridayBrandMark(color: .white.opacity(0.75), size: 12, blinking: false, glowing: false)
-                }
-                .transition(.opacity)
-            }
-        }
-        .frame(width: isExpanded ? 176 : 108, height: isExpanded ? 58 : 24)
-        .contentShape(Rectangle())
-    }
-
-    private func mockWindowCard(width: CGFloat, lines: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Circle().fill(Color.white.opacity(0.22)).frame(width: 5, height: 5)
-                Circle().fill(Color.white.opacity(0.16)).frame(width: 5, height: 5)
-                Circle().fill(Color.white.opacity(0.12)).frame(width: 5, height: 5)
-                Spacer()
-            }
-            ForEach(0..<lines, id: \.self) { idx in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(Color.white.opacity(idx == 0 ? 0.14 : 0.08))
-                    .frame(width: width * (idx == lines - 1 ? 0.5 : 0.78), height: 5)
-            }
-        }
-        .padding(8)
-        .frame(width: width, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.6)
-                )
-        )
     }
 }
 

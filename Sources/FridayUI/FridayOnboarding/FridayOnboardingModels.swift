@@ -586,7 +586,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var stage: FridayOnboardingStage = .preSignIn(.whatIsFriday)
 
     @Published public var addedToDock = false
-    @Published public var hoveredNotchDemo = false
     @Published public var pickedDiscoveryChannel: FridayDiscoveryChannel?
     @Published public var otherDiscoveryDetail = ""
     @Published public var pickedAppLanguageCode = UserDefaults.standard.string(forKey: "appLanguage") ?? "en"
@@ -1068,7 +1067,6 @@ public final class FridayOnboardingState: ObservableObject {
     public func replayFromBeginning() {
         stage = .preSignIn(.whatIsFriday)
         addedToDock = false
-        hoveredNotchDemo = false
         hatchCompleted = false
         isHatchFlying = false
         isSignedIn = false

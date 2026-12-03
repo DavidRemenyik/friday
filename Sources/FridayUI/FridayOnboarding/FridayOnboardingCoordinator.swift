@@ -141,7 +141,7 @@ public final class FridayOnboardingCoordinator {
         return CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
     }
 
-    public func flyMarkToIsland(pausedAt: Double? = nil, completion: (() -> Void)? = nil) {
+    public func flyMarkToIsland(pausedAt: Double? = nil, duration: Double = 0.78, keepWindow: Bool = false, completion: (() -> Void)? = nil) {
         guard flightPanel == nil else { return }
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let rawIsland = IslandController.shared.currentFrame
@@ -181,7 +181,7 @@ public final class FridayOnboardingCoordinator {
                 bounds: bounds,
                 accent: accent
             ))
-            self.window?.alphaValue = pausedAt != nil ? 0.42 : CGFloat(max(0, 1.0 - t * 1.8))
+            if !keepWindow { self.window?.alphaValue = pausedAt != nil ? 0.42 : CGFloat(max(0, 1.0 - t * 1.8)) }
         }
 
         paint(pausedAt ?? 0)
@@ -199,9 +199,9 @@ public final class FridayOnboardingCoordinator {
             let clock = ContinuousClock()
             let began = clock.now
             if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                while began.duration(to: clock.now) < .milliseconds(780) {
+                while began.duration(to: clock.now) < .seconds(duration) {
                     let comp = began.duration(to: clock.now).components
-                    let raw = (Double(comp.seconds) + Double(comp.attoseconds) / 1e18) / 0.78
+                    let raw = (Double(comp.seconds) + Double(comp.attoseconds) / 1e18) / duration
                     let smooth = raw * raw * (3 - 2 * raw)
                     paint(smooth)
                     do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
@@ -210,6 +210,7 @@ public final class FridayOnboardingCoordinator {
             paint(1)
             self?.flightPanel?.close()
             self?.flightPanel = nil
+            if keepWindow { completion?(); return }
             self?.onComplete?()
             completion?()
             self?.close()
