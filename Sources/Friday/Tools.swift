@@ -4,18 +4,26 @@ enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
         let handoff = Desk.omoInstalled ? [Subagents.declaration] : []
-        let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + agentTools + Connections.shared.declarations()
+        let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations()
         guard live else { return list + chatOnly }
         return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate", "use_computer"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
-    static let showsScreen: Set<String> = ["look_at_screen", "show_screen"]
+    private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations
+
+    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day"]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
         switch name {
         case "open_app": return "Opening \(text("name"))"
         case "open_url": return "Opening \(text("url"))"
+        case "calendar_event": return "Booking an event"
+        case "calendar_day": return "Opening a calendar day"
+        case "calendar_find": return "Checking your calendar"
+        case "calendar_change": return "Changing an event"
+        case "calendar_delete": return "Deleting an event"
+        case "calendar_connect": return "Connecting Google Calendar"
         case "type_text": return "Typing"
         case "press_keys": return "Pressing \(text("keys"))"
         case "list_open": return "Checking what is open"
@@ -74,6 +82,7 @@ enum Tools {
         let number = { (key: String) in (arguments[key] as? NSNumber)?.doubleValue ?? 0 }
         let computer = Computer.shared
         if let result = await Proactive.runTool(name, arguments) { return result }
+        if let result = await GoogleCalendar.runTool(name, arguments) { return result }
         if let result = await AgentBridge.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         switch name {
@@ -82,6 +91,8 @@ enum Tools {
             catch { return ["error": (error as? FridayError)?.message ?? error.localizedDescription] }
         case "open_app": return await input { computer.openApp(text("name")) }
         case "open_url": return await input { computer.openURL(text("url")) }
+        case "calendar_event": return await GoogleCalendar.shared.book(arguments)
+        case "calendar_day": return await CalendarEvent.openDay(arguments)
         case "type_text": return await input { computer.typeText(text("text")) }
         case "press_keys": return await input { computer.pressKeys(text("keys")) }
         case "list_open": return await offMain { computer.listOpen() }

@@ -30,6 +30,43 @@ final class Computer: @unchecked Sendable {
         return result.status == 0 ? ["ok": true] : ["error": result.output]
     }
 
+    /// Opens a link in a new tab of the Chrome window that has a tab mentioning `account`
+    /// (Gmail titles carry the address), so the right Google profile gets it; else the front window.
+    func openInChrome(_ link: String, windowMentioning account: String) -> JSON {
+        let script = """
+            on run argv
+                set wanted to item 1 of argv
+                set link to item 2 of argv
+                set found to "no"
+                tell application "Google Chrome"
+                    if (count of windows) = 0 then make new window
+                    set chosen to window 1
+                    repeat with w in windows
+                        if found is "no" then
+                            repeat with t in tabs of w
+                                if (title of t) contains wanted then
+                                    set chosen to w
+                                    set found to "yes"
+                                    exit repeat
+                                end if
+                            end repeat
+                        end if
+                    end repeat
+                    tell chosen to make new tab with properties {URL:link}
+                    set index of chosen to 1
+                    activate
+                end tell
+                return found
+            end run
+            """
+        let result = run(executable: "/usr/bin/osascript", arguments: ["-e", script, account, link], timeout: 15)
+        guard result.status == 0 else { return ["error": "Could not open Chrome: \(Computer.oneLine(result.output))"] }
+        return result.output.contains("yes")
+            ? ["ok": true, "opened": "new tab in the Chrome window that has \(account) open"]
+            : ["ok": true, "opened": "new tab in the front Chrome window",
+               "note": "No Chrome tab mentions \(account), so check the account at the top right of the form. If Google shows an account chooser or the wrong account, stop and tell the user."]
+    }
+
     func openURL(_ address: String) -> JSON {
         guard let url = URL(string: address), NSWorkspace.shared.open(url) else {
             return ["error": "Could not open \(address)"]

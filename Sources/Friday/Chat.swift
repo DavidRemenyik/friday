@@ -93,6 +93,7 @@ final class Chat {
     }
 
     func send(_ text: String, fromIsland: Bool = false) {
+        UserTurns.heard()
         if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
             consolidateCurrent()
             engine.newChat()

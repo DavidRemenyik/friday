@@ -113,7 +113,12 @@ enum Guide {
             Desktop on omo or another agent set up there (she opens Friday Complex when it is closed; its folder is set \
             in Dashboard > Connections). Each job gets a second Friday on another screen edge that watches the thread \
             and shows every question and every result in simple words in the same mini chat: hover it to answer or \
-            to say what to do next. Closing a card closes that task; the thread stays in Friday Complex.
+            to say what to do next. Closing a card closes that task; the thread stays in Friday Complex. \
+            Google Calendar: Friday books, finds, changes and deletes events on your Google Workspace calendars through \
+            the Calendar API, reading each one back and waiting for your yes before saving, moving, changing guests or \
+            deleting. Each Workspace needs an Internal OAuth app with a Desktop client (scope calendar.events); save it \
+            with `Friday --set-google-client <client file> <domain>`, then click Connect under Friday in other apps. \
+            Without a connected calendar she opens the filled-in Google Calendar form in Chrome and you click Save.
             """,
         "account": """
             Sign in for free with Google or an email link from the checklist, the menu or the Account page. Free use \

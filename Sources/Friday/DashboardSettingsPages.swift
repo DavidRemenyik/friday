@@ -629,6 +629,8 @@ struct ConnectionsPage: View {
             }
 
             DashboardSection("Friday in other apps") {
+                GoogleCalendarRows()
+                DashboardDivider()
                 if registeredApps.isEmpty {
                     Text("Friday is not registered in any MCP clients yet.")
                         .font(.callout)
@@ -836,6 +838,69 @@ struct ConnectionsPage: View {
         }
         registeredApps = apps.sorted { $0.name < $1.name }
         skillCount = skills
+    }
+}
+
+/// Google Calendar in "Friday in other apps", styled like the MCP client rows: one row per connected account, and
+/// one per Workspace with a sign-in client but no account yet.
+private struct GoogleCalendarRows: View {
+    @State private var rows: [GoogleCalendar.Row]?
+    @State private var busy: String?
+    @State private var message: String?
+
+    var body: some View {
+        let list = rows ?? []
+        VStack(alignment: .leading, spacing: FridayStyle.Space.md) {
+            if list.isEmpty {
+                row(dot: FridayStyle.statusMuted, title: "Google Calendar",
+                    line: rows == nil ? "Checking…" : "Not set up: run Friday --set-google-client <client file> <domain>", button: nil)
+            }
+            ForEach(Array(list.enumerated()), id: \.offset) { index, item in
+                if index > 0 { DashboardDivider() }
+                let key = item.email ?? item.domain ?? ""
+                if busy == key {
+                    row(dot: FridayStyle.statusWarn, title: "Google Calendar", line: "Waiting for Google sign-in in your browser…", button: nil)
+                } else if let email = item.email {
+                    row(dot: FridayStyle.statusOK, title: "Google Calendar", line: "Connected · \(email)",
+                        button: ("Disconnect", { await GoogleCalendar.shared.disconnect(email) }))
+                } else {
+                    row(dot: FridayStyle.statusMuted, title: "Google Calendar", line: item.domain.map { "Not connected · \($0)" } ?? "Not connected",
+                        button: ("Connect", { await connect(item.domain, key) }))
+                }
+            }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+            }
+        }
+        .task { rows = await GoogleCalendar.shared.rows() }
+    }
+
+    private func row(dot: Color, title: String, line: String, button: (String, () async -> Void)?) -> some View {
+        HStack(spacing: FridayStyle.Space.md) {
+            StatusDot(color: dot)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.medium))
+                Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            if let button {
+                Button(button.0) {
+                    Task {
+                        message = nil
+                        await button.1()
+                        rows = await GoogleCalendar.shared.rows()
+                    }
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+            }
+        }
+    }
+
+    private func connect(_ domain: String?, _ key: String) async {
+        busy = key
+        let result = await GoogleCalendar.shared.connect(domain: domain)
+        busy = nil
+        message = result["error"] as? String
     }
 }
 
