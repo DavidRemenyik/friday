@@ -43,6 +43,9 @@ final class Agent {
     private var background: [Task<Void, Never>] = []
     private var heard = ""
     private var said = ""
+    private var spokenAloud = ""
+    private var talkOver = TalkOverListener()
+    private var checkingTalkOver = false
     private var actions: [String] = []
     private var transcript: [String] = []
     private var recalledIDs = Set<String>()
@@ -344,6 +347,13 @@ final class Agent {
         wakeTask = nil
         wake.stop()
         listener.stop()
+        if Config.speechEngine == .parakeet {
+            Task {
+                do { _ = try await Parakeet.shared.prepare() } catch {
+                    Log.write("agent: Parakeet for talk-over did not load: \(error.localizedDescription)")
+                }
+            }
+        }
         recentAudio = Data()
         noiseTurns = 0
         noiseEnd = false
@@ -452,6 +462,10 @@ final class Agent {
         if level > AudioIO.speechLevel {
             if lastInputAt.map({ Date().timeIntervalSince($0) > 3 }) ?? true { sendScreen() }
             lastInputAt = Date()
+        }
+        if speakingAloud, !keyHeld, Config.speechEngine == .parakeet {
+            holdWhileSpeaking(pcm)
+            return
         }
         guard session.isReady else {
             pendingAudio.append(pcm)
@@ -584,16 +598,9 @@ final class Agent {
             if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
             said += text
+            spokenAloud += text
             if visualNarration.speaking { visualNarration.spoke = true }
             state.caption = String(said.suffix(120))
-        case .userStartedSpeaking:
-            if audio.isPlaying {
-                Log.write("agent: you talked over Friday; she stops")
-                logWhileSpeaking("you talked over her")
-                let streaming = replying
-                handle(.interrupted)
-                cutOff = streaming
-            }
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
             let cue = heard.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -612,6 +619,7 @@ final class Agent {
         case .turnComplete:
             replying = false
             cutOff = false
+            if !audio.isPlaying { forgetSpokenAloud() }
             turnComplete()
             if visualNarration.speaking, visualNarration.spoke {
                 visualNarration.speaking = false
@@ -743,6 +751,69 @@ final class Agent {
         observer(.exchange(user: user, assistant: assistant))
     }
 
+    private var speakingAloud: Bool { audio.isPlaying || (replying && !cutOff) }
+
+    private func forgetSpokenAloud() {
+        spokenAloud = ""
+        talkOver = TalkOverListener()
+    }
+
+    // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
+    // is loud enough to be speech, Parakeet reads the last 3 s; only words that are not hers count, and
+    // only when two checks in a row agree (leftover echo is misheard in single bursts).
+    struct TalkOverListener {
+        private(set) var held = Data()
+        private var hop = Data()
+        private var lastTalkedOver = false
+
+        mutating func add(_ pcm: Data) -> [Float]? {
+            held.append(pcm)
+            if held.count > 16000 * 2 * 4 { held.removeFirst(held.count - 16000 * 2 * 4) }
+            hop.append(pcm)
+            guard hop.count >= 16000 else { return nil }
+            defer { hop = Data() }
+            guard AudioIO.level(of: hop) > AudioIO.speechLevel else {
+                lastTalkedOver = false
+                return nil
+            }
+            return Parakeet.samples(held.suffix(16000 * 2 * 3))
+        }
+
+        mutating func confirm(_ heard: String, spoken: String) -> Bool {
+            let now = Agent.talksOver(heard, spoken: spoken)
+            defer { lastTalkedOver = now }
+            return now && lastTalkedOver
+        }
+    }
+
+    private func holdWhileSpeaking(_ pcm: Data) {
+        guard let window = talkOver.add(pcm), !checkingTalkOver else { return }
+        checkingTalkOver = true
+        let spoken = spokenAloud
+        Task { [weak self] in
+            var heard = ""
+            do { heard = try await Parakeet.shared.transcribe(window) } catch {
+                Log.write("agent: talk-over check failed: \(error.localizedDescription)")
+            }
+            guard let self else { return }
+            self.checkingTalkOver = false
+            if self.speakingAloud, self.talkOver.confirm(heard, spoken: spoken) { self.talkedOver(heard: heard) }
+        }
+    }
+
+    private func talkedOver(heard: String) {
+        Log.write("agent: you talked over Friday; she stops (heard \"\(heard)\")")
+        logWhileSpeaking("you talked over her")
+        let streaming = replying
+        let held = talkOver.held
+        handle(.interrupted)
+        cutOff = streaming
+        forgetSpokenAloud()
+        for start in stride(from: 0, to: held.count, by: 3200) {
+            stream(held.subdata(in: start..<min(start + 3200, held.count)), level: 0)
+        }
+    }
+
     private func logWhileSpeaking(_ ending: String) {
         Log.write("audio: while Friday spoke (\(ending)): microphone loudest \(String(format: "%.2f", whileSpeaking.raw)) raw, \(String(format: "%.2f", whileSpeaking.cleaned)) after echo cancelling, \(whileSpeaking.speech) chunks loud enough for speech")
         whileSpeaking = WhileSpeaking()
@@ -750,6 +821,7 @@ final class Agent {
 
     private func playbackFinished() {
         logWhileSpeaking("she finished")
+        forgetSpokenAloud()
         resumePlaybackWaiters()
         if endRequested {
             end(because: "Friday ended it (end_conversation)")
@@ -932,6 +1004,30 @@ final class Agent {
     static func refusal(_ name: String, drawing: Bool) -> String? {
         guard drawing, ["look_at_screen", "list_open", "show_screen"].contains(name) || Plugins.shared.narrated.contains(name) else { return nil }
         return "Narration is in progress. Do not call tools; just finish speaking."
+    }
+
+    nonisolated static func talksOver(_ heard: String, spoken: String) -> Bool {
+        let words = { (text: String) in text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let hers = Set(words(spoken))
+        guard words(heard).filter({ !hers.contains($0) }).count >= 2 else { return false }
+        return soundsLike(heard, spoken: String(spoken.suffix(1000))) < 0.55
+    }
+
+    // Share of the heard letters that match the closest stretch of what she said: echo she said
+    // but Parakeet misheard ("microphone" as "money up button") still lines up letter by letter.
+    nonisolated static func soundsLike(_ heard: String, spoken: String) -> Double {
+        let letters = { (text: String) in Array(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let a = letters(heard), b = letters(spoken)
+        guard !a.isEmpty else { return 1 }
+        var previous = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            var current = [Int](repeating: i, count: b.count + 1)
+            for j in stride(from: 1, through: b.count, by: 1) {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            previous = current
+        }
+        return 1 - Double(previous.min() ?? a.count) / Double(a.count)
     }
 
     static func refusalSelftest() -> Bool {

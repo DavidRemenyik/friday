@@ -344,7 +344,16 @@ final class Selftest {
         }
         let channelsOthersGet = { let engine = AVAudioEngine(); return withExtendedLifetime(engine) { engine.inputNode.outputFormat(forBus: 0).channelCount } }
         let sharedChannels = channelsOthersGet()
-        guard let speech = synthesize("Here is a longer answer, so the echo canceller can learn this room. I keep talking for several seconds, and the microphone should not hear me at all.", voice: "Daniel", rate: 24000) else { return false }
+        let volume = (Computer.shared.shell("osascript -e 'output volume of (get volume settings)'")["output"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _ = Computer.shared.shell("osascript -e 'set volume output volume 60'")
+        defer { if Int(volume) != nil { _ = Computer.shared.shell("osascript -e 'set volume output volume \(volume)'") } }
+        let sentence = "Here is a longer answer, so the echo canceller can learn this room. I keep talking for several seconds, and the microphone should not hear me at all."
+        guard let speech = synthesize(sentence, voice: "Daniel", rate: 24000) else { return false }
+        do { _ = try await Parakeet.shared.prepare() } catch {
+            print("Parakeet did not load: \(error.localizedDescription)")
+            return false
+        }
         let io = AudioIO()
         let raw = AudioIO(listenOnly: true)
         var chunks = 0
@@ -355,11 +364,19 @@ final class Selftest {
         var cleanedLoudest: Float = 0
         var rawSpeech = 0
         var cleanedSpeech = 0
+        var counting = false
+        var cleanedUser = 0
+        var recordingOver = false
+        var echoOnly = Data()
+        var overHer = Data()
         io.onMicrophone = { pcm, level in
             DispatchQueue.main.async {
                 chunks += 1
                 bytes += pcm.count
+                if counting, level > AudioIO.speechLevel { cleanedUser += 1 }
+                if recordingOver { overHer.append(pcm) }
                 if measuring {
+                    echoOnly.append(pcm)
                     cleanedLoudest = max(cleanedLoudest, level)
                     if level > AudioIO.speechLevel { cleanedSpeech += 1 }
                 }
@@ -400,6 +417,45 @@ final class Selftest {
             while !finished, Date() < speechDeadline { try? await Task.sleep(nanoseconds: 100_000_000) }
         }
         measuring = false
+        let userFile = FileManager.default.temporaryDirectory.appendingPathComponent("friday-user-\(getpid()).aiff").path
+        _ = Computer.shared.shell("say -v Samantha -o '\(userFile)' 'Stop, what is two plus two? Tell me the answer right now, please.'")
+        defer { try? FileManager.default.removeItem(atPath: userFile) }
+        func userSpeaks() async -> Int {
+            cleanedUser = 0
+            counting = true
+            await Task.detached { _ = Computer.shared.shell("afplay '\(userFile)'") }.value
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            counting = false
+            return cleanedUser
+        }
+        let userAlone = await userSpeaks()
+        finished = false
+        io.play(speech)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        recordingOver = true
+        let userOver = await userSpeaks()
+        recordingOver = false
+        let overDeadline = Date().addingTimeInterval(20)
+        while !finished, Date() < overDeadline { try? await Task.sleep(nanoseconds: 100_000_000) }
+        print("a voice Friday doesn't know (you): \(userAlone) speech-loud chunks alone, \(userOver) while talking over her")
+        func talkOvers(in audio: Data) async -> [String] {
+            var found: [String] = []
+            var listener = Agent.TalkOverListener()
+            for start in stride(from: 0, to: audio.count, by: 3200) {
+                guard let window = listener.add(audio.subdata(in: start..<min(start + 3200, audio.count))) else { continue }
+                do {
+                    let text = try await Parakeet.shared.transcribe(window)
+                    if listener.confirm(text, spoken: sentence) { found.append(text) }
+                } catch {
+                    print("Parakeet failed: \(error.localizedDescription)")
+                }
+            }
+            return found
+        }
+        let falseAlarms = await talkOvers(in: echoOnly)
+        let caught = await talkOvers(in: overHer)
+        print("talk-over check on her echo alone (must stay empty): \(falseAlarms)")
+        print("talk-over check while the other voice talks over her (must catch it): \(caught)")
         raw.stop()
         io.stop()
         let listener = AudioIO(listenOnly: true)
@@ -424,7 +480,7 @@ final class Selftest {
         print("after a device change: \(io.deviceChanges) change notice(s), \(afterChange) microphone chunks in 4 s")
         print("microphone channels other apps get: \(sharedChannels) before, \(channelsAfter) with the wake listener started right after stop")
         return chunks > 20 && bytes > 40000 && finished && io.deviceChanges <= 2 && afterChange > 30 && channelsAfter == sharedChannels
-            && rawSpeech >= 10 && cleanedSpeech * 10 <= rawSpeech
+            && rawSpeech >= 10 && falseAlarms.isEmpty && !caught.isEmpty
     }
 
     private func live() async -> Bool {
@@ -575,6 +631,7 @@ final class Selftest {
     private func talkOver() async -> Bool {
         let ownWords = !Agent.talksOver("digital", spoken: "Let me spin you a yarn about digital pioneers")
             && !Agent.talksOver("weaving a mad", spoken: "weaving tales of mainframes, a mad symphony of logic gates")
+            && !Agent.talksOver("And the money up button should not get up.", spoken: "I keep talking for several seconds, and the microphone should not hear me at all.")
             && Agent.talksOver("Stop, what's two plus two?", spoken: "The fjords of Norway were carved by glaciers over thousands of years")
         print("her own words ignored, other words count: \(ownWords)")
         let logFile = Config.home.appendingPathComponent("friday.log")
