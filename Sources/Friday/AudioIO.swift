@@ -44,19 +44,16 @@ final class AudioIO {
         await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    func prepare() throws {
-        guard !configured else { return }
-        try configure()
-        configured = true
-        configurationWatch = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-        ) { [weak self] _ in self?.deviceChanged() }
-    }
-
     func start() throws {
         guard !running else { return }
         do {
-            try prepare()
+            if !configured {
+                try configure()
+                configured = true
+                configurationWatch = NotificationCenter.default.addObserver(
+                    forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+                ) { [weak self] _ in self?.deviceChanged() }
+            }
             try engine.start()
         } catch {
             rebuild()
@@ -128,10 +125,10 @@ final class AudioIO {
         if !listenOnly {
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: playbackFormat)
-        }
-        if !listenOnly, outputFormat.sampleRate > 0, outputFormat.channelCount > 0 {
-            let plainOutput = AVAudioFormat(standardFormatWithSampleRate: outputFormat.sampleRate, channels: outputFormat.channelCount)
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: plainOutput)
+            if outputFormat.sampleRate > 0, outputFormat.channelCount > 0 {
+                let plainOutput = AVAudioFormat(standardFormatWithSampleRate: outputFormat.sampleRate, channels: outputFormat.channelCount)
+                engine.connect(engine.mainMixerNode, to: engine.outputNode, format: plainOutput)
+            }
         }
 
         // format nil: tap whatever the microphone delivers. A fixed format that disagrees with the

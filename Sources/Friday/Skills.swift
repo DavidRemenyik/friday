@@ -17,11 +17,6 @@ final class Skills: ObservableObject {
         case unavailable
     }
 
-    struct Entry {
-        let id: String
-        let kind: Kind
-    }
-
     @Published private(set) var enabledIDs: [String] = Skills.readSaved()
 
     private final class Snapshot: @unchecked Sendable {
@@ -35,160 +30,103 @@ final class Skills: ObservableObject {
     private nonisolated let snapshot = Snapshot()
     private nonisolated static var file: URL { Config.home.appendingPathComponent("skills.json") }
 
-    nonisolated static let catalog: [String: Entry] = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+    private nonisolated static let labels: [String: String] = Dictionary(
+        uniqueKeysWithValues: FridayOnboardingCatalog.skills.map { ($0.id, $0.displayName) }
+    )
 
-    private nonisolated static let entries: [Entry] = [
-        Entry(id: "google-workspace", kind: .unavailable),
-        Entry(
-            id: "apple-notes",
-            kind: .builtIn(
-                snippet: "Use run_shell with osascript targeting \"Notes\" to list, search, read, create, or update Apple Notes.",
-                chatOnly: true,
-                check: { .ready },
-                setupNote: nil
-            )
+    private nonisolated static func ghSkill(_ snippet: String) -> Kind {
+        .builtIn(
+            snippet: snippet,
+            chatOnly: true,
+            check: { findExecutable("gh") != nil ? .ready : .needsSetup },
+            setupNote: "Install GitHub CLI (gh) and run gh auth login."
+        )
+    }
+
+    nonisolated static let catalog: [String: Kind] = [
+        "google-workspace": .unavailable,
+        "apple-notes": .builtIn(
+            snippet: "Use run_shell with osascript targeting \"Notes\" to list, search, read, create, or update Apple Notes.",
+            chatOnly: true,
+            check: { .ready },
+            setupNote: nil
         ),
-        Entry(
-            id: "apple-reminders",
-            kind: .builtIn(
-                snippet: "Use run_shell with osascript targeting \"Reminders\" to list reminder lists and reminders, add items, or mark them completed.",
-                chatOnly: true,
-                check: { .ready },
-                setupNote: nil
-            )
+        "apple-reminders": .builtIn(
+            snippet: "Use run_shell with osascript targeting \"Reminders\" to list reminder lists and reminders, add items, or mark them completed.",
+            chatOnly: true,
+            check: { .ready },
+            setupNote: nil
         ),
-        Entry(id: "notion", kind: .unavailable),
-        Entry(
-            id: "obsidian",
-            kind: .builtIn(
-                snippet: "Use run_shell to locate Obsidian vaults from ~/Library/Application Support/obsidian/obsidian.json and read, search, or edit Markdown files directly, or open_url with obsidian:// links.",
-                chatOnly: true,
-                check: {
-                    let config = FileManager.default.homeDirectoryForCurrentUser
-                        .appendingPathComponent("Library/Application Support/obsidian/obsidian.json").path
-                    return appInstalled("Obsidian.app") || FileManager.default.fileExists(atPath: config) ? .ready : .needsSetup
-                },
-                setupNote: "Install Obsidian and open a vault."
-            )
+        "notion": .unavailable,
+        "obsidian": .builtIn(
+            snippet: "Use run_shell to locate Obsidian vaults from ~/Library/Application Support/obsidian/obsidian.json and read, search, or edit Markdown files directly, or open_url with obsidian:// links.",
+            chatOnly: true,
+            check: {
+                let config = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support/obsidian/obsidian.json").path
+                return appInstalled("Obsidian.app") || FileManager.default.fileExists(atPath: config) ? .ready : .needsSetup
+            },
+            setupNote: "Install Obsidian and open a vault."
         ),
-        Entry(id: "airtable", kind: .unavailable),
-        Entry(id: "ocr-and-documents", kind: .unavailable),
-        Entry(id: "powerpoint", kind: .unavailable),
-        Entry(
-            id: "claude-code",
-            kind: .builtIn(
-                snippet: "Use run_shell with the claude CLI (e.g. claude -p) for coding tasks, or agent_* tools when a live session is connected.",
-                chatOnly: true,
-                check: { findExecutable("claude") != nil ? .ready : .needsSetup },
-                setupNote: "Install the claude CLI and sign in."
-            )
+        "airtable": .unavailable,
+        "ocr-and-documents": .unavailable,
+        "powerpoint": .unavailable,
+        "claude-code": .builtIn(
+            snippet: "Use run_shell with the claude CLI (e.g. claude -p) for coding tasks, or agent_* tools when a live session is connected.",
+            chatOnly: true,
+            check: { findExecutable("claude") != nil ? .ready : .needsSetup },
+            setupNote: "Install the claude CLI and sign in."
         ),
-        Entry(
-            id: "codex",
-            kind: .builtIn(
-                snippet: "Use run_shell with the codex CLI (e.g. codex exec) to delegate coding tasks.",
-                chatOnly: true,
-                check: { findExecutable("codex") != nil ? .ready : .needsSetup },
-                setupNote: "Install the codex CLI and sign in."
-            )
+        "codex": .builtIn(
+            snippet: "Use run_shell with the codex CLI (e.g. codex exec) to delegate coding tasks.",
+            chatOnly: true,
+            check: { findExecutable("codex") != nil ? .ready : .needsSetup },
+            setupNote: "Install the codex CLI and sign in."
         ),
-        Entry(id: "linear", kind: .unavailable),
-        Entry(
-            id: "github-pr-workflow",
-            kind: .builtIn(
-                snippet: "Use run_shell with git and gh pr (create, status, checks, merge, view) for branches, commits, pull requests, and CI.",
-                chatOnly: true,
-                check: { findExecutable("gh") != nil ? .ready : .needsSetup },
-                setupNote: "Install GitHub CLI (gh) and run gh auth login."
-            )
+        "linear": .unavailable,
+        "github-pr-workflow": ghSkill("Use run_shell with git and gh pr (create, status, checks, merge, view) for branches, commits, pull requests, and CI."),
+        "github-code-review": ghSkill("Use run_shell with gh pr diff, gh pr view, gh pr review, and git diff to inspect diffs and post PR reviews (confirm before submitting public comments)."),
+        "github-issues": ghSkill("Use run_shell with gh issue (list, view, create, edit, comment) to triage and manage GitHub issues."),
+        "github-repo-management": ghSkill("Use run_shell with gh repo, gh release, and git to clone, fork, inspect remotes, and manage repositories."),
+        "github-auth": ghSkill("Use run_shell with gh auth status, gh auth switch, and ssh -T git@github.com to check or troubleshoot GitHub authentication."),
+        "claude-design": .unavailable,
+        "excalidraw": .unavailable,
+        "blender": .builtIn(
+            snippet: "Use run_shell with blender --background --python to generate or edit 3D scenes, meshes, and renders.",
+            chatOnly: true,
+            check: {
+                findExecutable("blender", extraPaths: [
+                    "/Applications/Blender.app/Contents/MacOS",
+                    NSHomeDirectory() + "/Applications/Blender.app/Contents/MacOS",
+                ]) != nil ? .ready : .needsSetup
+            },
+            setupNote: "Install Blender and ensure the blender binary is available."
         ),
-        Entry(
-            id: "github-code-review",
-            kind: .builtIn(
-                snippet: "Use run_shell with gh pr diff, gh pr view, gh pr review, and git diff to inspect diffs and post PR reviews (confirm before submitting public comments).",
-                chatOnly: true,
-                check: { findExecutable("gh") != nil ? .ready : .needsSetup },
-                setupNote: "Install GitHub CLI (gh) and run gh auth login."
-            )
+        "imessage": .builtIn(
+            snippet: "Use run_shell with osascript targeting \"Messages\" to inspect recent chats or prepare a message; never send without explicit user confirmation.",
+            chatOnly: true,
+            check: { .ready },
+            setupNote: nil
         ),
-        Entry(
-            id: "github-issues",
-            kind: .builtIn(
-                snippet: "Use run_shell with gh issue (list, view, create, edit, comment) to triage and manage GitHub issues.",
-                chatOnly: true,
-                check: { findExecutable("gh") != nil ? .ready : .needsSetup },
-                setupNote: "Install GitHub CLI (gh) and run gh auth login."
-            )
+        "findmy": .unavailable,
+        "maps": .builtIn(
+            snippet: "Use open_url with maps://?q=... or maps://?saddr=...&daddr=... to look up places and directions in Apple Maps.",
+            chatOnly: true,
+            check: { .ready },
+            setupNote: nil
         ),
-        Entry(
-            id: "github-repo-management",
-            kind: .builtIn(
-                snippet: "Use run_shell with gh repo, gh release, and git to clone, fork, inspect remotes, and manage repositories.",
-                chatOnly: true,
-                check: { findExecutable("gh") != nil ? .ready : .needsSetup },
-                setupNote: "Install GitHub CLI (gh) and run gh auth login."
-            )
+        "spotify": .builtIn(
+            snippet: "Use run_shell with osascript targeting \"Spotify\" to inspect the current track, play/pause, skip tracks, or play a Spotify URI.",
+            chatOnly: true,
+            check: { appInstalled("Spotify.app") ? .ready : .needsSetup },
+            setupNote: "Install Spotify on this Mac."
         ),
-        Entry(
-            id: "github-auth",
-            kind: .builtIn(
-                snippet: "Use run_shell with gh auth status, gh auth switch, and ssh -T git@github.com to check or troubleshoot GitHub authentication.",
-                chatOnly: true,
-                check: { findExecutable("gh") != nil ? .ready : .needsSetup },
-                setupNote: "Install GitHub CLI (gh) and run gh auth login."
-            )
-        ),
-        Entry(id: "claude-design", kind: .unavailable),
-        Entry(id: "excalidraw", kind: .unavailable),
-        Entry(
-            id: "blender",
-            kind: .builtIn(
-                snippet: "Use run_shell with blender --background --python to generate or edit 3D scenes, meshes, and renders.",
-                chatOnly: true,
-                check: {
-                    findExecutable("blender", extraPaths: [
-                        "/Applications/Blender.app/Contents/MacOS",
-                        NSHomeDirectory() + "/Applications/Blender.app/Contents/MacOS",
-                    ]) != nil ? .ready : .needsSetup
-                },
-                setupNote: "Install Blender and ensure the blender binary is available."
-            )
-        ),
-        Entry(
-            id: "imessage",
-            kind: .builtIn(
-                snippet: "Use run_shell with osascript targeting \"Messages\" to inspect recent chats or prepare a message; never send without explicit user confirmation.",
-                chatOnly: true,
-                check: { .ready },
-                setupNote: nil
-            )
-        ),
-        Entry(id: "findmy", kind: .unavailable),
-        Entry(
-            id: "maps",
-            kind: .builtIn(
-                snippet: "Use open_url with maps://?q=... or maps://?saddr=...&daddr=... to look up places and directions in Apple Maps.",
-                chatOnly: true,
-                check: { .ready },
-                setupNote: nil
-            )
-        ),
-        Entry(
-            id: "spotify",
-            kind: .builtIn(
-                snippet: "Use run_shell with osascript targeting \"Spotify\" to inspect the current track, play/pause, skip tracks, or play a Spotify URI.",
-                chatOnly: true,
-                check: { appInstalled("Spotify.app") ? .ready : .needsSetup },
-                setupNote: "Install Spotify on this Mac."
-            )
-        ),
-        Entry(id: "youtube-content", kind: .unavailable),
-        Entry(id: "polymarket", kind: .unavailable),
+        "youtube-content": .unavailable,
+        "polymarket": .unavailable,
     ]
 
     private nonisolated init() {
-        let saved = Self.readSaved()
-        snapshot.set(chat: Self.renderInstruction(saved, chat: true), voice: Self.renderInstruction(saved, chat: false))
+        updateSnapshot(Self.readSaved())
     }
 
     func reload() {
@@ -198,25 +136,20 @@ final class Skills: ObservableObject {
     }
 
     var unavailableIDs: Set<String> {
-        Set(FridayOnboardingCatalog.skills.map(\.id).filter { availability($0) == .unavailable })
+        Set(FridayOnboardingCatalog.skills.map(\.id).filter {
+            if case .builtIn? = Self.catalog[$0] { return false }
+            return true
+        })
     }
 
     func availability(_ id: String) -> Availability {
-        guard let entry = Self.catalog[id] else { return .unavailable }
-        switch entry.kind {
-        case .builtIn(_, _, let check, _):
-            return check()
-        case .unavailable:
-            return .unavailable
-        }
+        guard case .builtIn(_, _, let check, _)? = Self.catalog[id] else { return .unavailable }
+        return check()
     }
 
     func setupNote(_ id: String) -> String? {
-        guard let entry = Self.catalog[id] else { return nil }
-        switch entry.kind {
-        case .builtIn(_, _, _, let note): return note
-        case .unavailable: return nil
-        }
+        guard case .builtIn(_, _, _, let note)? = Self.catalog[id] else { return nil }
+        return note
     }
 
     func isEnabled(_ id: String) -> Bool {
@@ -240,7 +173,7 @@ final class Skills: ObservableObject {
         snapshot.get(chat: chat)
     }
 
-    private func updateSnapshot(_ ids: [String]) {
+    private nonisolated func updateSnapshot(_ ids: [String]) {
         snapshot.set(chat: Self.renderInstruction(ids, chat: true), voice: Self.renderInstruction(ids, chat: false))
     }
 
@@ -251,13 +184,10 @@ final class Skills: ObservableObject {
     }
 
     private nonisolated static func renderInstruction(_ ids: [String], chat: Bool) -> String {
-        let labels = Dictionary(uniqueKeysWithValues: FridayOnboardingCatalog.skills.map { ($0.id, $0.displayName) })
-        var lines: [String] = []
-        for id in ids {
-            guard let entry = catalog[id],
-                  case .builtIn(let snippet, let chatOnly, _, _) = entry.kind else { continue }
-            if chatOnly && !chat { continue }
-            lines.append("- \(labels[id] ?? id): \(snippet)")
+        let lines = ids.compactMap { id -> String? in
+            guard case .builtIn(let snippet, let chatOnly, _, _)? = catalog[id],
+                  !chatOnly || chat else { return nil }
+            return "- \(labels[id] ?? id): \(snippet)"
         }
         guard !lines.isEmpty else { return "" }
         return "Enabled skills:\n" + lines.joined(separator: "\n")
@@ -265,13 +195,10 @@ final class Skills: ObservableObject {
 
     private nonisolated static func normalize(_ ids: [String]) -> [String] {
         var seen = Set<String>()
-        var result: [String] = []
-        for id in ids {
-            guard let entry = catalog[id] else { continue }
-            if case .unavailable = entry.kind { continue }
-            if seen.insert(id).inserted { result.append(id) }
+        return ids.filter { id in
+            guard case .builtIn? = catalog[id] else { return false }
+            return seen.insert(id).inserted
         }
-        return result
     }
 
     private func save(_ ids: [String]) {
@@ -284,7 +211,6 @@ final class Skills: ObservableObject {
             Log.write("skills: could not persist skills.json: \(error.localizedDescription)")
         }
     }
-
 
     nonisolated static func findExecutable(_ name: String, extraPaths: [String] = []) -> String? {
         let envPaths = (ProcessInfo.processInfo.environment["PATH"] ?? "")

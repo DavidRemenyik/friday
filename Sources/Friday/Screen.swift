@@ -100,7 +100,15 @@ enum Screen {
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6, displayID: CGDirectDisplayID? = nil) async throws -> Data {
         if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"], let picture = try? Data(contentsOf: URL(fileURLWithPath: file)) { return picture }
         guard hasPermission else { throw FridayError("Screen Recording is not granted") }
-        return try await queue.next { try await withDeadline(seconds: 6) { try await grab(maxWidth: maxWidth, quality: quality, displayID: displayID) } }
+        return try await queue.next {
+            try await withDeadline(seconds: 6) {
+                let image = try await shotWithDisplay(maxWidth: maxWidth, cursor: true, displayID: displayID).image
+                guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+                    throw FridayError("Could not encode the screen capture")
+                }
+                return jpeg
+            }
+        }
     }
 
     static func captureImage(maxWidth: Double = 1440, displayID: CGDirectDisplayID? = nil) async throws -> (image: CGImage, displayID: CGDirectDisplayID, frame: CGRect) {
@@ -137,7 +145,7 @@ enum Screen {
     }
 
     private static func thumbnail() async throws -> [UInt8] {
-        let image = try await shot(maxWidth: 240, cursor: false)
+        let image = try await shotWithDisplay(maxWidth: 240, cursor: false).image
         var pixels = [UInt8](repeating: 0, count: image.width * image.height)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -239,18 +247,6 @@ enum Screen {
         return pointer
     }
 
-    private static func grab(maxWidth: Double, quality: Double, displayID: CGDirectDisplayID? = nil) async throws -> Data {
-        let image = try await shot(maxWidth: maxWidth, cursor: true, displayID: displayID)
-        guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
-            throw FridayError("Could not encode the screen capture")
-        }
-        return jpeg
-    }
-
-    private static func shot(maxWidth: Double, cursor: Bool, displayID: CGDirectDisplayID? = nil) async throws -> CGImage {
-        try await shotWithDisplay(maxWidth: maxWidth, cursor: cursor, displayID: displayID).image
-    }
-
     private static func shotWithDisplay(maxWidth: Double, cursor: Bool, displayID: CGDirectDisplayID? = nil) async throws -> (image: CGImage, displayID: CGDirectDisplayID, frame: CGRect) {
         let shown = displayID ?? shownDisplay()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -276,8 +272,7 @@ enum Screen {
     @MainActor
     static func selftest() async -> Bool {
         guard hasPermission else { print("screen: no Screen Recording permission"); return false }
-        let display = displays().first(where: { $0.frame.contains(CGEvent(source: nil)?.location ?? .zero) }) ?? displays().first
-        guard let display else { print("screen: no display"); return false }
+        guard let display = display(at: CGEvent(source: nil)?.location ?? .zero) else { print("screen: no display"); return false }
         let top = NSScreen.screens.first?.frame.height ?? display.frame.height
         let frameY = top - display.frame.minY - 260
         let contentWindow = NSWindow(contentRect: CGRect(x: display.frame.minX + 80, y: frameY, width: 160, height: 160),

@@ -85,9 +85,8 @@ import SwiftUI
         dismissEditor()
         let width: CGFloat = 340
         let all = messages + [ChatMessage(fromUser: false, text: question)]
-        let avatar = EyeAvatar(rawValue: UserDefaults.standard.string(forKey: FaceSettings.avatarKey) ?? "") ?? .classic
-        let color = EyeColor(rawValue: UserDefaults.standard.string(forKey: FaceSettings.colorKey) ?? "") ?? .white
-        let chatView = ClarifyThreadView(messages: all, avatar: avatar, color: color)
+        let face = FaceSettings.current()
+        let chatView = ClarifyThreadView(messages: all, avatar: face.avatar, color: face.color)
         let host = NSHostingView(rootView: chatView)
         host.frame = CGRect(x: 0, y: 0, width: width, height: 400)
         let fitting = host.fittingSize
@@ -170,9 +169,8 @@ import SwiftUI
         let body = NSVisualEffectView(frame: bounds)
         body.material = .popover; body.state = .active; body.wantsLayer = true
         body.layer?.cornerRadius = 15; body.layer?.masksToBounds = true
-        let avatar = EyeAvatar(rawValue: UserDefaults.standard.string(forKey: FaceSettings.avatarKey) ?? "") ?? .classic
-        let color = EyeColor(rawValue: UserDefaults.standard.string(forKey: FaceSettings.colorKey) ?? "") ?? .white
-        let face = NSHostingView(rootView: FridayFacePreview(avatar: avatar, color: color))
+        let prefs = FaceSettings.current()
+        let face = NSHostingView(rootView: FridayFacePreview(avatar: prefs.avatar, color: prefs.color))
         face.frame = CGRect(x: 2, y: 2, width: 30, height: 28); body.addSubview(face)
         if !text.isEmpty { label.setFrameOrigin(CGPoint(x: 34, y: 8)); body.addSubview(label) }
         if cancel != nil {
@@ -208,25 +206,6 @@ import SwiftUI
         if editor == nil && stop == nil { monitors.forEach(NSEvent.removeMonitor); monitors = [] }
     }
 
-    static func makeRecorder() throws -> AVAudioRecorder {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-\(UUID()).wav")
-        do {
-            let mic = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: 16000,
-                AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsBigEndianKey: false,
-                AVLinearPCMIsFloatKey: false,
-            ])
-            guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
-            return mic
-        } catch {
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
-    }
-
     func dictateDown() {
         guard editor?.isKeyWindow == true, recorder == nil, speech == nil else {
             Log.write("writer: dictate ignored (key=\(editor?.isKeyWindow == true) recording=\(recorder != nil) transcribing=\(speech != nil))")
@@ -242,11 +221,22 @@ import SwiftUI
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             hint.stringValue = "Allow Microphone access or type an instruction."; return
         }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-\(UUID()).wav")
         do {
-            recorder = try Self.makeRecorder()
+            let mic = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 16000,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsFloatKey: false,
+            ])
+            guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
+            recorder = mic
             hint.stringValue = "Listening · Tap Right Option (⌥) to send, say nothing to let me guess"
             Log.write("writer: dictate recording")
         } catch {
+            try? FileManager.default.removeItem(at: url)
             Log.write("writer: dictate record failed: \(error.localizedDescription)")
             hint.stringValue = "Couldn’t record. Type an instruction."
         }

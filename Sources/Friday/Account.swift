@@ -18,9 +18,6 @@ final class Account: ObservableObject {
         var id: String { email }
     }
 
-    enum PlanResult: Equatable, Sendable {
-        case set, comingSoon, failed
-    }
     var isSignedIn: Bool { refreshToken != nil || Self.testIdentity != nil }
     var usageText: String {
         guard Config.gatewayURL != nil else { return "Friday gateway is not configured." }
@@ -99,30 +96,6 @@ final class Account: ObservableObject {
 
     func sendInvite(_ address: String) async throws {
         applyInvites(try await request("invites/send", body: encodeJSON(["email": address]), timeout: 30))
-    }
-
-    func choosePlan(_ key: String) async -> PlanResult {
-        guard isSignedIn else { return .failed }
-        do {
-            _ = try await request("plan", body: encodeJSON(["plan": key]), timeout: 20)
-            return .set
-        } catch let error as FridayError where error.status == 409 {
-            return .comingSoon
-        } catch {
-            Log.write("account: plan update failed: \(error.localizedDescription)")
-            return .failed
-        }
-    }
-
-    func currentPlan() async -> String? {
-        guard isSignedIn else { return nil }
-        do {
-            let data = try await request("plan", method: "GET", timeout: 20)
-            return decodeJSON(data)?["plan"] as? String
-        } catch {
-            Log.write("account: plan check failed: \(error.localizedDescription)")
-            return nil
-        }
     }
 
     func reportDiscovery(channel: String, detail: String?) async {
@@ -263,14 +236,14 @@ final class Account: ObservableObject {
         return try makeRequest(gateway, path, token, method, body, timeout)
     }
 
-    private func makeRequest(_ base: URL, _ path: String, _ token: String?, _ method: String, _ body: Data?,
+    private func makeRequest(_ base: URL, _ path: String, _ token: String, _ method: String, _ body: Data?,
                              _ timeout: Double) throws -> URLRequest {
         let root = base.absoluteString.hasSuffix("/") ? base.absoluteString : base.absoluteString + "/"
         guard let url = URL(string: root + "v1/" + path) else { throw FridayError("Invalid service address") }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = timeout
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
