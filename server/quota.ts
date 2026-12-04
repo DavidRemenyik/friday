@@ -57,10 +57,7 @@ const expiry = (day: string) => new Date(Date.parse(day) + 2 * 86_400_000).toISO
 
 type AccountRecord = {
   plan: PlanKey;
-  planUpdatedAt?: string;
-  planUpdatedBy?: string;
   planInterest?: PaidPlanKey;
-  planInterestAt?: string;
   discovery?: Discovery;
 };
 
@@ -105,18 +102,15 @@ export class MemoryQuota implements Quota {
     };
   }
 
-  async setPlan(uid: string, plan: PlanKey, by?: string) {
+  async setPlan(uid: string, plan: PlanKey, _by?: string) {
     const entry = this.accounts.get(uid) ?? { plan: "free" };
     entry.plan = plan;
-    entry.planUpdatedAt = new Date().toISOString();
-    if (by) entry.planUpdatedBy = by;
     this.accounts.set(uid, entry);
   }
 
   async recordPlanInterest(uid: string, plan: PaidPlanKey) {
     const entry = this.accounts.get(uid) ?? { plan: "free" };
     entry.planInterest = plan;
-    entry.planInterestAt = new Date().toISOString();
     this.accounts.set(uid, entry);
   }
 
@@ -202,10 +196,26 @@ export class MemoryInvites implements Invites {
   }
 }
 
-type Fields = Record<string, { stringValue?: string; booleanValue?: boolean; timestampValue?: string;
+type Fields = Record<string, { stringValue?: string; integerValue?: string; booleanValue?: boolean; timestampValue?: string;
   arrayValue?: { values?: { stringValue?: string }[] } }>;
 type Doc = { fields?: Fields; updateTime?: string };
 const contention = ["ABORTED", "ALREADY_EXISTS", "FAILED_PRECONDITION", "NOT_FOUND"];
+
+async function readDoc(name: string, errorMessage: string): Promise<Doc | null> {
+  const read = await fetch(`${firestore}/${name}`, { headers: await googleHeaders(), signal: AbortSignal.timeout(5000) });
+  if (read.status === 404) return null;
+  if (!read.ok) throw new QuotaUnavailable(errorMessage);
+  return await read.json() as Doc;
+}
+
+async function commitWrites(database: string, writes: unknown[]) {
+  return fetch(`${firestore}/${database}/documents:commit`, {
+    method: "POST",
+    headers: await googleHeaders(),
+    signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ writes }),
+  });
+}
 
 export class FirestoreInvites implements Invites {
   private readonly database: string;
@@ -218,30 +228,14 @@ export class FirestoreInvites implements Invites {
     return `${this.database}/documents/${collection}/${sha256(email)}`;
   }
 
-  private async read(name: string): Promise<Doc | null> {
-    const read = await fetch(`${firestore}/${name}`, { headers: await googleHeaders(), signal: AbortSignal.timeout(5000) });
-    if (read.status === 404) return null;
-    if (!read.ok) throw new QuotaUnavailable("Invite read failed");
-    return await read.json() as Doc;
-  }
-
-  private async commit(writes: unknown[]) {
-    return fetch(`${firestore}/${this.database}/documents:commit`, {
-      method: "POST",
-      headers: await googleHeaders(),
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({ writes }),
-    });
-  }
-
   async lookup(email: string) {
-    const doc = await this.read(this.name("fridayInvites", email));
+    const doc = await readDoc(this.name("fridayInvites", email), "Invite read failed");
     if (doc?.fields?.email?.stringValue !== email) return null;
     return { approved: doc.fields.approved?.booleanValue === true, joined: !!doc.fields.joinedAt };
   }
 
   async joined(email: string) {
-    const write = await this.commit([{
+    const write = await commitWrites(this.database, [{
       update: { name: this.name("fridayInvites", email), fields: { joinedAt: { timestampValue: new Date().toISOString() } } },
       updateMask: { fieldPaths: ["joinedAt"] },
       currentDocument: { exists: true },
@@ -250,18 +244,18 @@ export class FirestoreInvites implements Invites {
   }
 
   async sent(inviter: string) {
-    const doc = await this.read(this.name("fridayInviters", inviter));
+    const doc = await readDoc(this.name("fridayInviters", inviter), "Invite read failed");
     return (doc?.fields?.sent?.arrayValue?.values ?? []).flatMap((value) => value.stringValue ?? []);
   }
 
   async grant(inviter: string, invitee: string, limit: number | null) {
     const name = this.name("fridayInviters", inviter);
     for (let attempt = 0; attempt < 6; attempt++) {
-      const doc = await this.read(name);
+      const doc = await readDoc(name, "Invite read failed");
       const sent = (doc?.fields?.sent?.arrayValue?.values ?? []).flatMap((value) => value.stringValue ?? []);
       if (sent.includes(invitee)) return true;
       if (limit !== null && sent.length >= limit) return false;
-      const write = await this.commit([
+      const write = await commitWrites(this.database, [
         {
           update: { name, fields: {
             email: { stringValue: inviter },
@@ -287,7 +281,7 @@ export class FirestoreInvites implements Invites {
   }
 
   async add(invite: Invite) {
-    const write = await this.commit([{
+    const write = await commitWrites(this.database, [{
       update: { name: this.name("fridayInvites", invite.email), fields: {
         email: { stringValue: invite.email },
         github: { stringValue: invite.github ?? "" },
@@ -310,34 +304,22 @@ export class FirestoreQuota implements Quota {
     if (limit === 0) return false;
     const day = utcDay();
     const name = `${this.database}/documents/fridayQuota/${sha256(uid)}-${day}-${meter}`;
-    const base = firestore;
-    const headers = await googleHeaders();
     for (let attempt = 0; attempt < 6; attempt++) {
-      const read = await fetch(`${base}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
-      if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Counter read failed");
-      const doc = read.ok ? await read.json() : null;
+      const doc = await readDoc(name, "Counter read failed");
       const used = doc ? Number(doc.fields?.count?.integerValue) : 0;
       if (!Number.isSafeInteger(used) || used < 0 || (doc && typeof doc.updateTime !== "string")) {
         throw new QuotaUnavailable("Invalid counter document");
       }
       if (used >= limit) return false;
-      const write = await fetch(`${base}/${this.database}/documents:commit`, {
-        method: "POST",
-        headers,
-        signal: AbortSignal.timeout(5000),
-        body: JSON.stringify({
-          writes: [{
-            update: { name, fields: {
-              count: { integerValue: String(used + 1) },
-              deleteAfter: { timestampValue: expiry(day) },
-            } },
-            currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
-          }],
-        }),
-      });
+      const write = await commitWrites(this.database, [{
+        update: { name, fields: {
+          count: { integerValue: String(used + 1) },
+          deleteAfter: { timestampValue: expiry(day) },
+        } },
+        currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
+      }]);
       if (write.ok) return true;
-      const status = (await write.json()).error?.status;
-      if (!["ABORTED", "ALREADY_EXISTS", "FAILED_PRECONDITION", "NOT_FOUND"].includes(status)) {
+      if (!contention.includes((await write.json()).error?.status)) {
         throw new QuotaUnavailable("Counter write failed");
       }
       await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
@@ -350,30 +332,20 @@ export class FirestoreQuota implements Quota {
   }
 
   async spent(uid: string) {
-    const read = await fetch(`${firestore}/${this.usage(uid, utcDay())}`, {
-      headers: await googleHeaders(), signal: AbortSignal.timeout(5000),
-    });
-    if (read.status === 404) return 0;
-    if (!read.ok) throw new QuotaUnavailable("Usage read failed");
-    const spent = Number((await read.json()).fields?.spent?.integerValue ?? 0);
+    const doc = await readDoc(this.usage(uid, utcDay()), "Usage read failed");
+    if (!doc) return 0;
+    const spent = Number(doc.fields?.spent?.integerValue ?? 0);
     if (!Number.isSafeInteger(spent) || spent < 0) throw new QuotaUnavailable("Invalid usage document");
     return spent;
   }
 
   async charge(uid: string, microdollars: number) {
     const day = utcDay();
-    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
-      method: "POST",
-      headers: await googleHeaders(),
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({
-        writes: [{
-          update: { name: this.usage(uid, day), fields: { deleteAfter: { timestampValue: expiry(day) } } },
-          updateMask: { fieldPaths: ["deleteAfter"] },
-          updateTransforms: [{ fieldPath: "spent", increment: { integerValue: String(microdollars) } }],
-        }],
-      }),
-    });
+    const write = await commitWrites(this.database, [{
+      update: { name: this.usage(uid, day), fields: { deleteAfter: { timestampValue: expiry(day) } } },
+      updateMask: { fieldPaths: ["deleteAfter"] },
+      updateTransforms: [{ fieldPath: "spent", increment: { integerValue: String(microdollars) } }],
+    }]);
     if (!write.ok) throw new QuotaUnavailable("Usage write failed");
   }
 
@@ -382,13 +354,8 @@ export class FirestoreQuota implements Quota {
   }
 
   async account(uid: string): Promise<AccountState> {
-    const read = await fetch(`${firestore}/${this.accountDoc(uid)}`, {
-      headers: await googleHeaders(),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (read.status === 404) return { plan: "free" };
-    if (!read.ok) throw new QuotaUnavailable("Account read failed");
-    const doc = await read.json() as Doc;
+    const doc = await readDoc(this.accountDoc(uid), "Account read failed");
+    if (!doc) return { plan: "free" };
     const rawPlan = doc.fields?.plan?.stringValue;
     const plan: PlanKey = isPlanKey(rawPlan) ? rawPlan : "free";
     const rawInterest = doc.fields?.planInterest?.stringValue;
@@ -410,17 +377,10 @@ export class FirestoreQuota implements Quota {
       planUpdatedAt: { timestampValue: new Date().toISOString() },
       ...(by ? { planUpdatedBy: { stringValue: by } } : {}),
     };
-    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
-      method: "POST",
-      headers: await googleHeaders(),
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({
-        writes: [{
-          update: { name: this.accountDoc(uid), fields },
-          updateMask: { fieldPaths: Object.keys(fields) },
-        }],
-      }),
-    });
+    const write = await commitWrites(this.database, [{
+      update: { name: this.accountDoc(uid), fields },
+      updateMask: { fieldPaths: Object.keys(fields) },
+    }]);
     if (!write.ok) throw new QuotaUnavailable("Plan write failed");
   }
 
@@ -429,48 +389,30 @@ export class FirestoreQuota implements Quota {
       planInterest: { stringValue: plan },
       planInterestAt: { timestampValue: new Date().toISOString() },
     };
-    const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
-      method: "POST",
-      headers: await googleHeaders(),
-      signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({
-        writes: [{
-          update: { name: this.accountDoc(uid), fields },
-          updateMask: { fieldPaths: Object.keys(fields) },
-        }],
-      }),
-    });
+    const write = await commitWrites(this.database, [{
+      update: { name: this.accountDoc(uid), fields },
+      updateMask: { fieldPaths: Object.keys(fields) },
+    }]);
     if (!write.ok) throw new QuotaUnavailable("Plan interest write failed");
   }
 
   async recordDiscovery(uid: string, discovery: { readonly channel: string; readonly detail?: string }) {
     const name = this.accountDoc(uid);
-    const headers = await googleHeaders();
     for (let attempt = 0; attempt < 6; attempt++) {
-      const read = await fetch(`${firestore}/${name}`, { headers, signal: AbortSignal.timeout(5000) });
-      if (!read.ok && read.status !== 404) throw new QuotaUnavailable("Account read failed");
-      const doc = read.ok ? await read.json() as Doc : null;
+      const doc = await readDoc(name, "Account read failed");
       if (doc?.fields?.discoveryChannel?.stringValue) return false;
       const fields: Fields = {
         discoveryChannel: { stringValue: discovery.channel },
         discoveryAt: { timestampValue: new Date().toISOString() },
         ...(discovery.detail ? { discoveryDetail: { stringValue: discovery.detail } } : {}),
       };
-      const write = await fetch(`${firestore}/${this.database}/documents:commit`, {
-        method: "POST",
-        headers,
-        signal: AbortSignal.timeout(5000),
-        body: JSON.stringify({
-          writes: [{
-            update: { name, fields },
-            updateMask: { fieldPaths: Object.keys(fields) },
-            currentDocument: doc?.updateTime ? { updateTime: doc.updateTime } : { exists: false },
-          }],
-        }),
-      });
+      const write = await commitWrites(this.database, [{
+        update: { name, fields },
+        updateMask: { fieldPaths: Object.keys(fields) },
+        currentDocument: doc?.updateTime ? { updateTime: doc.updateTime } : { exists: false },
+      }]);
       if (write.ok) return true;
-      const status = (await write.json()).error?.status;
-      if (!contention.includes(status)) throw new QuotaUnavailable("Discovery write failed");
+      if (!contention.includes((await write.json()).error?.status)) throw new QuotaUnavailable("Discovery write failed");
       await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
     }
     throw new QuotaUnavailable("Discovery contention");

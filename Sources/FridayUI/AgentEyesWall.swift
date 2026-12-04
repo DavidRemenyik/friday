@@ -15,6 +15,38 @@ private final class AgentPodModel: ObservableObject {
 }
 
 @MainActor
+private func makeAgentOverlayPanel<Content: View>(
+    frame: CGRect,
+    levelOffset: Int,
+    ignoresMouseEvents: Bool,
+    rootView: (NSPanel) -> Content
+) -> NSPanel {
+    let panel = NSPanel(
+        contentRect: frame,
+        styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered,
+        defer: false
+    )
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + levelOffset)
+    panel.ignoresMouseEvents = ignoresMouseEvents
+    panel.hidesOnDeactivate = false
+    panel.isMovable = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    FridayWindows.include(panel)
+
+    let hosting = NSHostingView(rootView: rootView(panel))
+    hosting.sizingOptions = []
+    hosting.autoresizingMask = [.width, .height]
+    hosting.wantsLayer = true
+    hosting.layer?.backgroundColor = NSColor.clear.cgColor
+    panel.contentView = hosting
+    return panel
+}
+
+@MainActor
 final class AgentPodWindow {
     private let panel: NSPanel
     private let model: AgentPodModel
@@ -29,36 +61,18 @@ final class AgentPodWindow {
     ) {
         let model = AgentPodModel(slot: slot, isSelected: isSelected)
         self.model = model
-
-        let panel = NSPanel(
-            contentRect: slot.frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 3)
-        panel.ignoresMouseEvents = false
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        FridayWindows.include(panel)
-        self.panel = panel
-
-        let rootView = AgentDockedPodView(
-            model: model,
-            panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
-            onClick: onClick,
-            onHoverChanged: onHoverChanged
-        )
-        let hostingView = NSHostingView(rootView: rootView)
-        hostingView.sizingOptions = []
-        hostingView.autoresizingMask = [.width, .height]
-        hostingView.wantsLayer = true
-        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = hostingView
+        self.panel = makeAgentOverlayPanel(
+            frame: slot.frame,
+            levelOffset: 3,
+            ignoresMouseEvents: false
+        ) { panel in
+            AgentDockedPodView(
+                model: model,
+                panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
+                onClick: onClick,
+                onHoverChanged: onHoverChanged
+            )
+        }
     }
 
     func show() {
@@ -109,16 +123,14 @@ private struct AgentDockedPodView: View {
         )
     }
 
-    private var contour: DockedDropContourShape {
-        DockedDropContourShape(
-            edge: .top,
-            earRadius: AgentWallLayout.podEarRadius,
-            outerCornerRadius: AgentWallLayout.podCornerRadius
-        )
+    private var glowOpacity: Double {
+        if model.isSelected { return 0.24 }
+        return model.isHovered ? 0.18 : 0.11
     }
 
-    private var badgeColor: Color {
-        item.isQuestion ? IslandTheme.Colors.accentNudge : IslandTheme.Colors.accentSuccess
+    private var strokeOpacity: Double {
+        if model.isSelected { return 0.85 }
+        return model.isHovered ? 0.62 : 0.34
     }
 
     var body: some View {
@@ -128,7 +140,7 @@ private struct AgentDockedPodView: View {
             shape.fill(
                 RadialGradient(
                     colors: [
-                        look.color.opacity(model.isSelected ? 0.24 : (model.isHovered ? 0.18 : 0.11)),
+                        look.color.opacity(glowOpacity),
                         Color.clear
                     ],
                     center: .center,
@@ -137,8 +149,13 @@ private struct AgentDockedPodView: View {
                 )
             )
 
-            contour.stroke(
-                look.color.opacity(model.isSelected ? 0.85 : (model.isHovered ? 0.62 : 0.34)),
+            DockedDropContourShape(
+                edge: .top,
+                earRadius: AgentWallLayout.podEarRadius,
+                outerCornerRadius: AgentWallLayout.podCornerRadius
+            )
+            .stroke(
+                look.color.opacity(strokeOpacity),
                 lineWidth: model.isSelected ? 1.15 : 0.85
             )
 
@@ -180,7 +197,7 @@ private struct AgentDockedPodView: View {
     private var statusBadge: some View {
         ZStack {
             Circle()
-                .fill(badgeColor)
+                .fill(item.isQuestion ? IslandTheme.Colors.accentNudge : IslandTheme.Colors.accentSuccess)
                 .frame(width: 10.5, height: 10.5)
                 .overlay(
                     Circle()
@@ -209,32 +226,18 @@ private final class AgentTooltipModel: ObservableObject {
 @MainActor
 final class AgentTooltipWindow {
     private let panel: NSPanel
-    private let model = AgentTooltipModel()
+    private let model: AgentTooltipModel
 
     init() {
-        let panel = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 220, height: 26),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 4)
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        FridayWindows.include(panel)
-        self.panel = panel
-
-        let hosting = NSHostingView(rootView: AgentTooltipView(model: model))
-        hosting.sizingOptions = []
-        hosting.autoresizingMask = [.width, .height]
-        hosting.wantsLayer = true
-        hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = hosting
+        let model = AgentTooltipModel()
+        self.model = model
+        self.panel = makeAgentOverlayPanel(
+            frame: CGRect(x: 0, y: 0, width: 220, height: 26),
+            levelOffset: 4,
+            ignoresMouseEvents: true
+        ) { _ in
+            AgentTooltipView(model: model)
+        }
     }
 
     func show(text: String, below podFrame: CGRect, in screenFrame: CGRect) {
@@ -302,35 +305,22 @@ private final class AgentFlightModel: ObservableObject {
 
 @MainActor
 final class AgentFlightWindow {
+    private static let panelSide: CGFloat = 60
+
     private let panel: NSPanel
-    private let model = AgentFlightModel()
+    private let model: AgentFlightModel
     private var timer: Timer?
-    private let panelSide: CGFloat = 60
 
     init(look: AgentEyeLook) {
-        let panel = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: panelSide, height: panelSide),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 4)
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        FridayWindows.include(panel)
-        self.panel = panel
-
-        let hosting = NSHostingView(rootView: AgentFlightOrbView(look: look, model: model))
-        hosting.sizingOptions = []
-        hosting.autoresizingMask = [.width, .height]
-        hosting.wantsLayer = true
-        hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = hosting
+        let model = AgentFlightModel()
+        self.model = model
+        self.panel = makeAgentOverlayPanel(
+            frame: CGRect(x: 0, y: 0, width: Self.panelSide, height: Self.panelSide),
+            levelOffset: 4,
+            ignoresMouseEvents: true
+        ) { _ in
+            AgentFlightOrbView(look: look, model: model)
+        }
     }
 
     func fly(
@@ -377,10 +367,7 @@ final class AgentFlightWindow {
                 self.position(at: pt)
 
                 if raw >= 1.0 {
-                    t.invalidate()
-                    self.timer = nil
-                    self.panel.orderOut(nil)
-                    self.panel.close()
+                    self.cancel()
                     completion()
                 }
             }
@@ -407,17 +394,15 @@ final class AgentFlightWindow {
             self?.model.travel = heading
             self?.position(at: point)
         }, done: { [weak self] in
-            self?.timer = nil
-            self?.panel.orderOut(nil)
-            self?.panel.close()
+            self?.cancel()
             completion()
         })
     }
 
     private func position(at center: CGPoint) {
         panel.setFrameOrigin(CGPoint(
-            x: round(center.x - panelSide * 0.5),
-            y: round(center.y - panelSide * 0.5)
+            x: round(center.x - Self.panelSide * 0.5),
+            y: round(center.y - Self.panelSide * 0.5)
         ))
     }
 

@@ -25,15 +25,16 @@ public struct ThreadView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    let lastMessageID = engine.chat.messages.last?.id
                     LazyVStack(alignment: .leading, spacing: 22) {
-                        ForEach(Array(engine.chat.messages.enumerated()), id: \.element.id) { index, message in
+                        ForEach(engine.chat.messages) { message in
                             if message.role == .user {
                                 UserMessageRow(message: message) {
                                     editingMessage = message
                                 }
                             } else {
                                 let isLive = message.id == engine.replyID
-                                let isPreviewLast = streamingPreview && index == engine.chat.messages.count - 1
+                                let isPreviewLast = streamingPreview && message.id == lastMessageID
                                 ReplyView(
                                     message: message,
                                     working: isLive ? engine.action : nil,
@@ -326,18 +327,14 @@ public struct ChatListView: View {
         self.onOpen = onOpen
     }
 
-    private var sections: [ChatHistorySection] {
-        ChatHistoryGrouping.sections(from: engine.summaries)
-    }
-
-    private var searchHits: [ChatSearchHit] {
-        engine.search(search)
-    }
-
     public var body: some View {
+        let isSearching = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hits = isSearching ? engine.search(search) : []
+        let sections = isSearching ? [] : ChatHistoryGrouping.sections(from: engine.summaries)
+
         List {
-            if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ForEach(searchHits) { hit in
+            if isSearching {
+                ForEach(hits) { hit in
                     Button {
                         Task { await engine.open(hit.chat) }
                         onOpen()
@@ -377,7 +374,7 @@ public struct ChatListView: View {
         .background(ChatTheme.canvasElevated)
         .searchable(text: $search, prompt: "Search chats")
         .overlay {
-            if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !isSearching {
                 if sections.isEmpty {
                     VStack(spacing: 12) {
                         Text("No chats yet").foregroundStyle(ChatTheme.inkSecondary)
@@ -389,7 +386,7 @@ public struct ChatListView: View {
                         .tint(ChatTheme.mint)
                     }
                 }
-            } else if searchHits.isEmpty {
+            } else if hits.isEmpty {
                 Text("No matches").foregroundStyle(ChatTheme.inkSecondary)
             }
         }
