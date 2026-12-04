@@ -7,7 +7,7 @@ import ServiceManagement
 @MainActor enum TalkKey {
     private static var monitors: [Any] = []
     enum Route: Equatable { case voice, conversation, field(AXUIElement), editor }
-    enum Action: Equatable { case press, release(Bool), cancel, write(AXUIElement), edit(AXUIElement), record, submit, discard }
+    enum Action: Equatable { case press, release(Bool), cancel, toggle, edit(AXUIElement), record, submit, send, discard }
 
     struct Gesture {
         var down: (route: Route, time: Double)?
@@ -23,15 +23,15 @@ import ServiceManagement
                 started = true
                 return [down.route == .editor ? .record : .press]
             }
-            if let first { self.first = nil; return [.write(first.field)] }
+            if first != nil { self.first = nil; return [.toggle] }
             return []
         }
         mutating func press(_ route: Route, _ time: Double) -> [Action] {
             let actions = tick(time)
             second = first.map { route == .field($0.field) } ?? false
             first = nil
-            down = (route, time); started = route == .voice; chord = false
-            return actions + (started ? [.press] : [])
+            down = (route, time); started = false; chord = false
+            return actions
         }
         mutating func shortcut() -> [Action] {
             first = nil
@@ -44,14 +44,11 @@ import ServiceManagement
             let actions = tick(time)
             self.down = nil
             guard !chord else { return [] }
-            if started {
-                if down.route == .voice, time - down.time < 0.4 { return actions + [.cancel] }
-                return actions + [down.route == .editor ? .submit : .release(true)]
-            }
+            if started { return actions + [down.route == .editor ? .submit : .release(true)] }
             switch down.route {
             case .conversation: return [.press, .release(false)]
-            case .voice: return []
-            case .editor: return [.submit]
+            case .voice: return [.toggle]
+            case .editor: return [.send]
             case .field(let field):
                 if second { return [.edit(field)] }
                 first = (field, time + 0.3)
@@ -102,7 +99,7 @@ import ServiceManagement
         }
     }
 
-    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, toggled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
         let writer = Writer.shared
         var gesture = Gesture()
         var controlDoubleTap = ControlDoubleTap()
@@ -117,10 +114,11 @@ import ServiceManagement
                     if !held { Onboarding.shared.noteGesture("stop") }
                     released(held)
                 case .cancel: cancelled()
-                case .write(let field): writer.tap(field)
+                case .toggle: toggled()
                 case .edit(let field): writer.edit(field)
                 case .record: writer.overlay.dictateDown()
                 case .submit: writer.overlay.dictateUp()
+                case .send: writer.overlay.send()
                 case .discard: writer.overlay.dictateCancel()
                 }
             }
@@ -376,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         pressed: { [weak self] in self?.agent.talkKeyDown() },
                         released: { [weak self] held in self?.agent.talkKeyUp(held: held) },
                         cancelled: { [weak self] in self?.agent.talkKeyCancelled() },
+                        toggled: { [weak self] in self?.agent.toggle() },
                         doubleTapControl: { [weak self] in
                             guard let self else { return }
                             if Onboarding.shared.isNeeded {

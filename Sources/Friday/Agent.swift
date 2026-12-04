@@ -65,7 +65,7 @@ final class Agent {
     private var wakeTask: Task<Void, Never>?
     private var recentAudio = Data()
     private static let wakePreroll = 16000 * 2 * 5 / 2
-    private static let keyPreroll = 16000 * 2 / 2
+    private static let keyPreroll = 16000 * 2 * 9 / 10
     private var idleTimer: Timer?
     private var lastActivityAt = Date()
     private var noiseTurns = 0

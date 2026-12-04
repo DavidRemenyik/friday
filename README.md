@@ -23,7 +23,7 @@ and plugs into every other agent you use through MCP and the encrypted Context A
 
 <br>
 
-<kbd>right ⌥</kbd> hold to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free &nbsp;·&nbsp; **circle &amp; ask** on screen
+<kbd>right ⌥</kbd> tap to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> three taps in a text field to write &nbsp;·&nbsp; *"Hey Friday"* hands-free &nbsp;·&nbsp; **circle &amp; ask** on screen
 
 </div>
 
@@ -42,7 +42,7 @@ Circle anything on your screen and ask. Friday draws directly over your apps wit
 Live voice and full-screen chat that sees your screen and takes over mouse and keyboard with your consent — clicking, typing, scrolling, and driving any Mac app step by step. Move the mouse or press <kbd>Esc</kbd> to take back control, or hand off tasks from your iPhone.
 
 ### <a id="write-anywhere"></a>✍️ Write anywhere
-Tap <kbd>right ⌥</kbd> in any text field. An empty field gets a reply drafted from the thread around it and your shared context; a draft is fixed or continued; a selection is rewritten. Tap twice for the edit bar.
+Double tap <kbd>right ⌥</kbd> in any text field for the edit bar, then tap once more. An empty field gets a reply drafted from the thread around it and your shared context; a draft is fixed or continued; a selection is rewritten. Or say what to change before the last tap.
 
 </td>
 <td width="50%" valign="top">
@@ -63,9 +63,10 @@ Friday registers herself locally with Claude Code, Codex, VS Code, Claude Deskto
 
 | Gesture | What happens |
 | :-- | :-- |
-| <kbd>right ⌥</kbd> **hold** | Talk: she hears you only while the key is down and keeps the half second before the press. Tap to end the conversation. |
-| <kbd>right ⌥</kbd> **tap** in a text field | Write there: reply, fix, continue, or rewrite the selection. A line starting with `/f` is a question to her. |
+| <kbd>right ⌥</kbd> **tap** | Talk openly, anywhere; tap again to end the conversation. |
+| <kbd>right ⌥</kbd> **hold** | Talk: she hears you only while the key is down and keeps the half second before the press. |
 | <kbd>right ⌥</kbd> **double tap** in a text field | Open the edit bar: type or say what to change, as many rounds as you like. |
+| <kbd>right ⌥</kbd> **double tap, then tap** in a text field | Write from context: reply, fix, continue, or rewrite the selection. A line starting with `/f` is a question to her. |
 | <kbd>right ⌥</kbd> + <kbd>esc</kbd> | Stop everything, background tasks included. |
 | *"Hey Friday"* | Hands-free wake word, transcribed on the Neural Engine. No audio leaves the Mac until she wakes. |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Dashboard: Timeline, Wiki, About you, Reminders, Memory, Privacy, Voice & Keys. |

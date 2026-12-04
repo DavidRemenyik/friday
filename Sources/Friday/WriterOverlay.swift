@@ -133,9 +133,13 @@ import SwiftUI
         apply(dictated: dictated)
     }
 
-    private func apply(dictated: Bool) {
+    func send() {
+        if recorder != nil { dictateUp(guessIfSilent: true) } else { apply(dictated: false, guessIfEmpty: true) }
+    }
+
+    private func apply(dictated: Bool, guessIfEmpty: Bool = false) {
         let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, recorder == nil, speech == nil, let editor, editor.isVisible else { return }
+        guard !text.isEmpty || (guessIfEmpty && clarifyQuestion == nil), recorder == nil, speech == nil, let editor, editor.isVisible else { return }
         let submit = self.submit
         editor.orderOut(nil)
         DispatchQueue.main.async { submit?(text, dictated) }
@@ -240,7 +244,7 @@ import SwiftUI
         }
         do {
             recorder = try Self.makeRecorder()
-            hint.stringValue = "Listening · Tap Right Option (⌥) to send, or type"
+            hint.stringValue = "Listening · Tap Right Option (⌥) to send, say nothing to let me guess"
             Log.write("writer: dictate recording")
         } catch {
             Log.write("writer: dictate record failed: \(error.localizedDescription)")
@@ -252,9 +256,14 @@ import SwiftUI
         recorder = nil; speech?.cancel(); speech = nil
         hint.stringValue = activeHint
     }
-    func dictateUp() {
+    func dictateUp(guessIfSilent: Bool = false) {
         guard let mic = recorder else { return }
+        let seconds = mic.currentTime
         mic.stop(); recorder = nil
+        if guessIfSilent, seconds < 1 {
+            mic.deleteRecording(); hint.stringValue = activeHint
+            apply(dictated: false, guessIfEmpty: true); return
+        }
         let url = mic.url
         hint.stringValue = "Transcribing on this Mac…"
         speech = Task {
@@ -262,10 +271,10 @@ import SwiftUI
             do {
                 let result = try await Self.transcribe(url).trimmingCharacters(in: .whitespacesAndNewlines)
                 try Task.checkCancellation()
-                guard !result.isEmpty else { throw FridayError("No words heard. Try again.") }
+                guard !result.isEmpty || guessIfSilent else { throw FridayError("No words heard. Try again.") }
                 Log.write("writer: dictate transcribed \(result.count) chars")
                 input.stringValue = [input.stringValue, result].filter { !$0.isEmpty }.joined(separator: " ")
-                speech = nil; hint.stringValue = activeHint; apply(dictated: true)
+                speech = nil; hint.stringValue = activeHint; apply(dictated: !result.isEmpty, guessIfEmpty: guessIfSilent)
             } catch {
                 guard !Task.isCancelled else { return }
                 let message = (error as? FridayError)?.message ?? "Couldn’t transcribe. Type an instruction."

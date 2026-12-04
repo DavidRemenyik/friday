@@ -272,11 +272,11 @@ public struct FridayWelcomeTourView: View {
         switch currentStep {
         case .textMode: return "tap Ctrl twice, quickly"
         case .fridayDrive: return "Esc stops driving"
-        case .emailDraft: return "tap in a field to write"
+        case .emailDraft: return "double-tap, then tap again"
         case .dictation: return "double-tap, talk, tap to send"
         case .editText: return "double-tap, type, Return"
         case .drawToAsk: return "hold + drag circle"
-        default: return "hold to talk"
+        default: return "tap or hold to talk"
         }
     }
 
@@ -518,7 +518,7 @@ public struct FridayWelcomeTourView: View {
         VStack(spacing: 12) {
             stepHeader(
                 title: "This is how you talk to me",
-                body: "Hold Right Option down, say hi or tell me your name, then let go. I'm listening the whole time you hold it."
+                body: "Tap Right Option once and say hi or tell me your name. Tap again to stop. Or hold it while you talk and let go to send."
             )
 
             FridaySpokenBubble(text: "My name is \(state.signedInFirstName)", accent: accent)
@@ -545,7 +545,7 @@ public struct FridayWelcomeTourView: View {
                 )
 
                 HStack(spacing: 12) {
-                    Text(state.voiceHelloState == "listening" ? "Listening — release to send" : "Hold to Talk (Right ⌥)")
+                    Text(state.voiceHelloState == "listening" ? "Listening" : "Tap or Hold Right ⌥")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(state.voiceHelloState == "listening" ? Color.white : accentForeground)
                         .padding(.horizontal, 18)
@@ -952,8 +952,8 @@ public struct FridayWelcomeTourView: View {
     private var emailDraftPage: some View {
         VStack(spacing: 14) {
             stepHeader(
-                title: "Tap once and I write the reply",
-                body: "Click in the reply box, then tap Right Option once. I read the message and write the reply at your cursor."
+                title: "Three taps and I write the reply",
+                body: "Click in the reply box and double-tap Right Option. Say nothing, just tap it once more: I read the message and write the reply at your cursor."
             )
             practiceBox {
                 Text("Mom: Why is there a goat in the backyard? It's eating the patio chairs and looks proud of itself.")

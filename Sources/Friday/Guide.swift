@@ -13,9 +13,9 @@ enum Guide {
 
     private static let sections: [String: String] = [
         "talk": """
-            Hold the right ⌥ Option key to talk: Friday hears you only while the key is down and answers when you let go. \
-            Hold again for the next question; tap to end the conversation. She keeps the half second before the press, so start speaking as you press. \
-            A hold always talks, also in a text field. A tap never opens a conversation: in a text field it writes (see the write section). \
+            Tap the right ⌥ Option key once to talk openly: Friday listens and answers until you tap it again. This works everywhere, text fields included. \
+            Or hold the key to talk: she hears you only while it is down and answers when you let go; hold again for the next question. \
+            She keeps the half second before the press, so start speaking as you press. \
             Option shortcuts like ⌥2 for @ still type normally and never wake her. Without Accessibility the key is off, \
             and the drop shows a message with a link to the setting. \
             Hold right ⌥ and press Esc to stop the conversation and whatever she is doing. \
@@ -24,14 +24,14 @@ enum Guide {
             or after a few turns of only background noise. You can also use Talk on the drop.
             """,
         "write": """
-            Put the cursor in any text field and tap the right ⌥ Option key: Friday writes there. In an empty field she \
+            Put the cursor in any text field, double tap the right ⌥ Option key and tap it once more without saying anything: Friday writes there. In an empty field she \
             drafts a reply to the conversation or page around it, in your tone. With a draft she fixes it; if the draft \
             stops mid-sentence she continues it. With text selected she rewrites only the selection. If the field holds \
             an instruction ("invite the team to lunch on Friday, casual") she replaces it with the result, and a line \
             starting with /f is a question to her whose answer replaces that line. Small eyes sit by the cursor while she \
             works; click them or press Esc to cancel. Nothing in the field changes until the result is ready. \
-            Tap twice quickly to open the edit bar over the field. It starts listening right away: say what to change \
-            and tap right ⌥ to send, transcribed on this Mac. Start typing instead and the listening stops; press Return \
+            The double tap opens the edit bar over the field. It starts listening right away: say what to change \
+            and tap right ⌥ to send, transcribed on this Mac; tap without saying anything and she writes from context as above. Start typing instead and the listening stops; press Return \
             to send. The bar stays open for more rounds; Esc or a click outside closes it. \
             Friday never reads or writes password fields. If the field moved or changed while she worked, the result is \
             left on the clipboard instead. Writing uses the text of the front window and your recent activity as context. \
@@ -43,8 +43,8 @@ enum Guide {
         "setup": """
             Follow the island checklist. Allow Microphone, Screen Recording, and Accessibility, then sign in for free \
             or use an existing Google Cloud project. You can say Yes or Skip when asked to seed memory from your \
-            Mac account, git config, and local GitHub CLI account. Then a lesson window walks through the right ⌥ key one step at a time: tap to reply, double tap and talk, \
-            double tap and type, hold to talk, “Hey Friday” to talk freely, tap to stop, and Appearance in the dashboard. \
+            Mac account, git config, and local GitHub CLI account. Then a lesson window walks through the right ⌥ key one step at a time: tap or hold to talk, \
+            double tap then tap again to reply, double tap and talk, double tap and type. \
             Only the current step's gesture works until it is done. \
             If a permission was denied, reopen it from the checklist or System Settings → Privacy & Security.
             """,

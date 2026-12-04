@@ -252,12 +252,6 @@ private struct Clipboard {
         return snapshot(el)
     }
 
-    func tap(_ el: AXUIElement) {
-        guard work == nil, let target = snapshot(el) else { return }
-        let (ownWindow, ownResponder) = ownFocus(for: target.pid)
-        start(target, instruction: nil, gesture: "tap", ownWindow: ownWindow, ownResponder: ownResponder)
-    }
-
     func edit(_ el: AXUIElement) {
         openEdit(el, generator: nil)
     }
@@ -272,7 +266,8 @@ private struct Clipboard {
                     Log.write("writer: edit cancelled: original field no longer focused")
                     self.cancel(); self.status("The original field is no longer focused.", t.rect); return
                 }
-                self.start(current, instruction: instruction, gesture: dictated ? "dictate" : "twice",
+                self.start(current, instruction: instruction.isEmpty ? nil : instruction,
+                           gesture: instruction.isEmpty ? "tap" : dictated ? "dictate" : "twice",
                            ownWindow: ownWindow, ownResponder: ownResponder, generator: generator)
             }
         }, close: { [weak self] in self?.cancel() })
@@ -460,17 +455,18 @@ extension Writer {
             return got == expected
         }
         let gestures = [
-            gesture("tap in field", [[], [], [], [.write(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.tick(0.34), $0.tick(0.36)] },
+            gesture("tap in field", [[], [], [], [.toggle]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.tick(0.34), $0.tick(0.36)] },
             gesture("double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.15), $0.release(0.2)] },
             gesture("hold in field", [[], [.press], [.release(true)]]) { [$0.press(.field(probe), 0), $0.tick(0.41), $0.release(1)] },
-            gesture("chord", [[.press], [.cancel], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
+            gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },
-            gesture("tap without field", [[.press], [.cancel]]) { [$0.press(.voice, 0), $0.release(0.05)] },
+            gesture("tap without field", [[], [.toggle]]) { [$0.press(.voice, 0), $0.release(0.05)] },
             gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
-            gesture("voice hold", [[.press], [], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
+            gesture("voice hold", [[], [.press], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
             gesture("editor dictate", [[], [.record], [.submit]]) { [$0.press(.editor, 0), $0.tick(0.41), $0.release(1)] },
-            gesture("editor tap sends", [[], [.submit]]) { [$0.press(.editor, 0), $0.release(0.1)] },
-            gesture("slow chord", [[.press], [], [.cancel], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
+            gesture("editor tap sends", [[], [.send]]) { [$0.press(.editor, 0), $0.release(0.1)] },
+            gesture("slow chord", [[], [], [], []]) { [$0.press(.voice, 0), $0.tick(0.3), $0.shortcut(), $0.release(0.35)] },
+            gesture("chord after hold", [[], [.press], [.cancel], []]) { [$0.press(.voice, 0), $0.tick(0.41), $0.shortcut(), $0.release(1)] },
         ].allSatisfy { $0 }
 
         func until(_ condition: () -> Bool) async -> Bool {
@@ -559,6 +555,22 @@ extension Writer {
             if !editPanel { print("writer editPanel: instruction=\(String(describing: seenInstruction)) text=\(view.string.debugDescription) notice=\(writer.notice)") }
         }
 
+        var guessPanel = false
+        if await target("", NSRange(location: 0, length: 0)) != nil, let el = writer.focused() {
+            var seen: Request?
+            writer.openEdit(el) { request in
+                seen = request
+                return .replace(Replacement(text: "On my way!"))
+            }
+            if await until({ writer.overlay.editing }) {
+                writer.overlay.dictateCancel()
+                writer.overlay.send()
+                _ = await until({ view.string == "On my way!" })
+                guessPanel = seen != nil && seen?.instruction == nil && seen?.scope == .reply && !writer.overlay.editing
+            }
+            if !guessPanel { print("writer guessPanel: request=\(String(describing: seen?.instruction)) text=\(view.string.debugDescription) notice=\(writer.notice)") }
+        }
+
         var clarifyTap = false
         if let t = await target("", NSRange(location: 0, length: 0)) {
             let (ownWindow, ownResponder) = writer.ownFocus(for: t.pid)
@@ -617,8 +629,8 @@ extension Writer {
         window.makeFirstResponder(secure)
         var refused = false
         if await until({ writer.focused()?.secure == true }), let el = writer.focused() {
-            writer.tap(el)
-            refused = writer.work == nil && secure.stringValue == "hunter2" && writer.notice.contains("password")
+            writer.edit(el)
+            refused = writer.work == nil && !writer.overlay.editing && secure.stringValue == "hunter2" && writer.notice.contains("password")
         }
         if !refused { print("writer secure: notice \(writer.notice)") }
 
@@ -660,7 +672,7 @@ extension Writer {
                 print("writer live failed: \(error.localizedDescription)")
             }
         }
-        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) editPanel \(editPanel) clarifyTap \(clarifyTap) clarifyEdit \(clarifyEdit) clarifyCancel \(clarifyCancel) secure \(refused) moved \(moved) tools \(tools) live \(live)")
-        return gestures && reply && fix && selection && extend && ask && edit && editPanel && clarifyTap && clarifyEdit && clarifyCancel && refused && moved && tools && live
+        print("writer: gestures \(gestures) reply \(reply) fix \(fix) selection \(selection) continue \(extend) ask \(ask) edit \(edit) editPanel \(editPanel) guessPanel \(guessPanel) clarifyTap \(clarifyTap) clarifyEdit \(clarifyEdit) clarifyCancel \(clarifyCancel) secure \(refused) moved \(moved) tools \(tools) live \(live)")
+        return gestures && reply && fix && selection && extend && ask && edit && editPanel && guessPanel && clarifyTap && clarifyEdit && clarifyCancel && refused && moved && tools && live
     }
 }

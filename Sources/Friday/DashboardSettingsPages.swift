@@ -1237,8 +1237,8 @@ struct PrivacyPage: View {
 struct HelpPage: View {
     private var basics: [(symbol: String, title: String, detail: String)] {
         [
-            ("waveform", "Talk", "Hold right ⌥ to talk, tap to end. Or say “\(Config.wakePhrase)”."),
-            ("pencil", "Write", "In any text field, tap right ⌥ to draft, fix or rewrite. Tap twice to edit."),
+            ("waveform", "Talk", "Tap right ⌥ to talk, tap again to end, or hold it. Or say “\(Config.wakePhrase)”."),
+            ("pencil", "Write", "In any text field, double tap right ⌥ to edit; tap once more to draft, fix or rewrite from context."),
             ("drop", "The drop", "Drag it to any edge. Hover for Chat and Dashboard."),
             ("macwindow", "Your Mac", "Ask her to open apps, switch tabs, type or click. She asks before anything risky."),
             ("stop.circle", "Stop", "Hold right ⌥ and press Esc to stop everything."),

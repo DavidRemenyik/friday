@@ -243,15 +243,15 @@ struct VoicePage: View {
 
             DashboardSection("Talk Shortcuts") {
                 shortcutRow(
-                    keys: "Hold right ⌥",
+                    keys: "Tap right ⌥",
                     title: "Talk",
-                    detail: "Speak while holding the key, then release to hear Friday’s reply. Tap to end the conversation."
+                    detail: "Tap to talk openly, tap again to end. Or hold the key while you speak and release to hear Friday’s reply."
                 )
                 DashboardDivider()
                 shortcutRow(
-                    keys: "Tap right ⌥",
+                    keys: "Double tap right ⌥",
                     title: "Write",
-                    detail: "In a text field, Friday drafts, fixes or rewrites. Tap twice to open the edit bar."
+                    detail: "In a text field, opens the edit bar. Say what to change, or tap once more and Friday drafts, fixes or rewrites from context."
                 )
                 DashboardDivider()
                 shortcutRow(
@@ -263,7 +263,7 @@ struct VoicePage: View {
 
             DashboardSection("Writer Prompts") {
                 VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-                    rulesEditor("Tap right ⌥", detail: "How Friday replies, fixes, finishes your sentence and answers /f lines.", text: $tapRules)
+                    rulesEditor("From context", detail: "How Friday replies, fixes, finishes your sentence and answers /f lines.", text: $tapRules)
                     rulesEditor("Edit bar", detail: "How Friday applies what you type or say in the edit bar, and highlighted text.", text: $editRules)
                     HStack(spacing: FridayStyle.Space.sm) {
                         Text("The reply format and safety rules stay built in.")
