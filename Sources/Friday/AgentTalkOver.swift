@@ -14,7 +14,7 @@ extension Agent {
 
     // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
     // is not silence, Parakeet reads the last 3 s; only words that are not hers count, and only when two
-    // checks in a row agree (leftover echo is misheard in single bursts). A voice talking over her comes
+    // checks in a row agree (leftover echo is misheard in single bursts); pauses between words do not count as a check. A voice talking over her comes
     // through the canceller at about 0.2, so the check must not wait for speech-loud audio.
 
     struct TalkOverListener {
@@ -28,10 +28,7 @@ extension Agent {
             hop.append(pcm)
             guard hop.count >= 16000 else { return nil }
             defer { hop = Data() }
-            guard AudioIO.level(of: hop) > 0.06 else {
-                lastTalkedOver = false
-                return nil
-            }
+            guard AudioIO.level(of: hop) > 0.06 else { return nil }
             return Parakeet.samples(held.suffix(16000 * 2 * 3))
         }
 
