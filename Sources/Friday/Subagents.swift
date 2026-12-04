@@ -9,7 +9,9 @@ struct Desk: Sendable {
     static let checkInterval = Duration.milliseconds(1500)
     private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agent Chat.app").path
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agent Chat.app").path
+        let candidates = [helper, "/Applications/Friday Agent Chat.app", "/Applications/Friday Complex.app"]
+        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? helper
     }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
@@ -45,7 +47,7 @@ struct Desk: Sendable {
         let home = (Config.deskHome as NSString).expandingTildeInPath
         guard developerCopy else {
             return Desk(
-                command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$0/Contents/MacOS/Friday Agent Chat\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:2}\"", app, home],
+                command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$2\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:3}\"", app, home, Bundle(path: app)?.executablePath ?? app],
                 launch: ["/usr/bin/open", "-a", app]
             )
         }

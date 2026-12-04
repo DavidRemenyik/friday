@@ -115,6 +115,13 @@ struct StorePage: View {
             Spacer()
             if plugins.busy.contains(listing.id) {
                 ProgressView().controlSize(.small)
+            } else if listing.app != nil {
+                let have = Plugins.installedVersion(listing)
+                Button(have == nil ? "Install" : have == listing.version ? "Open" : "Update") {
+                    if have == listing.version { plugins.open(listing) } else { Task { await plugins.install(listing) } }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             } else {
                 Button(current == nil ? "Install" : current == listing ? "Installed" : "Update") { confirming = listing }
                     .buttonStyle(.bordered)

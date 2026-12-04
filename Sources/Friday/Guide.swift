@@ -112,7 +112,7 @@ enum Guide {
             automatically. \
             Extensions add new tools, a line of instructions and background notes to Friday. The Extensions page in the \
             Dashboard lists reviewed community extensions from github.com/kristianvast/friday-extensions; Install shows what \
-            one adds and asks first, and each can be switched off or removed there. Anyone can share their own by pull request. \
+            one adds and asks first, and each can be switched off or removed there. Friday Desktop, the app that runs handed-off coding jobs, installs from the same page in one click. Anyone can share their own by pull request. \
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \

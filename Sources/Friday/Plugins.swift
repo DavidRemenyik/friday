@@ -1,5 +1,5 @@
+import AppKit
 import CryptoKit
-import Foundation
 
 @MainActor
 final class Plugins: ObservableObject {
@@ -19,6 +19,7 @@ final class Plugins: ObservableObject {
         let instructions: String?
         let tick: Bool?
         let source: String?
+        let app: String?
     }
 
     struct Installed: Codable, Equatable {
@@ -62,6 +63,19 @@ final class Plugins: ObservableObject {
         URL(string: UserDefaults.standard.string(forKey: "pluginIndexURL") ?? "")
             ?? URL(string: "https://raw.githubusercontent.com/kristianvast/friday-extensions/main/index.json")!
     }
+    nonisolated static var appsFolder: URL {
+        URL(fileURLWithPath: UserDefaults.standard.string(forKey: "pluginAppsFolder") ?? "/Applications")
+    }
+
+    nonisolated static func installedVersion(_ listing: Listing) -> String? {
+        guard let app = listing.app else { return nil }
+        return Bundle(url: appsFolder.appendingPathComponent(app))?.infoDictionary?["CFBundleShortVersionString"] as? String
+    }
+
+    func open(_ listing: Listing) {
+        guard let app = listing.app else { return }
+        NSWorkspace.shared.open(Self.appsFolder.appendingPathComponent(app))
+    }
 
     func start(deliver: @escaping (String) -> Void) {
         self.deliver = deliver
@@ -92,7 +106,7 @@ final class Plugins: ObservableObject {
         }
     }
 
-    func install(_ listing: Listing) async {
+    func install(_ listing: Listing, open: Bool = true) async {
         busy.insert(listing.id)
         defer { busy.remove(listing.id) }
         do {
@@ -101,6 +115,11 @@ final class Plugins: ObservableObject {
             if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw FridayError("The download answered \(http.statusCode).") }
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             guard digest == listing.sha256.lowercased() else { throw FridayError("The download does not match the store's checksum, so nothing was installed.") }
+            if let app = listing.app {
+                try await installApp(listing, app, data, open: open)
+                problems[listing.id] = nil
+                return
+            }
             try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
             try data.write(to: Self.library(listing), options: .atomic)
             let old = installed.first { $0.listing.id == listing.id }
@@ -146,6 +165,23 @@ final class Plugins: ObservableObject {
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
+    }
+
+    private func installApp(_ listing: Listing, _ name: String, _ data: Data, open: Bool) async throws {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: work) }
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let zip = work.appendingPathComponent("download.zip")
+        try data.write(to: zip)
+        guard await Updater.runProcess("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], timeout: 300).succeeded else {
+            throw FridayError("Could not unpack \(listing.name).")
+        }
+        let staged = work.appendingPathComponent(name)
+        if case .failure(let error) = await Updater.verifyAppSignature(at: staged, expectedTeamID: Config.expectedTeamID) { throw error }
+        let target = Self.appsFolder.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+        try FileManager.default.moveItem(at: staged, to: target)
+        if open { NSWorkspace.shared.open(target) }
     }
 
     private func tick(_ plugin: Loaded) async {
@@ -222,14 +258,28 @@ final class Plugins: ObservableObject {
         let plugins = Plugins()
         plugins.start(deliver: { _ in })
         await plugins.refreshStore()
-        guard let first = plugins.store.first else { print("plugins-store: \(plugins.storeProblem ?? "empty store")"); return false }
-        await plugins.install(first)
-        let names = plugins.declarations().compactMap { $0["name"] as? String }
-        print("plugins-store: \(first.id) \(first.version) tools=\(names) problem=\(plugins.problems[first.id] ?? "none")")
-        let result = names.isEmpty ? nil : await plugins.run(names[0], [:])
-        print("plugins-store: \(names.first ?? "-") -> \(result.map { String(decoding: encodeJSON($0), as: UTF8.self) } ?? "nil")")
-        plugins.uninstall(first.id)
-        return Set(names) == Set(first.tools) && result?["error"] == nil
+        guard !plugins.store.isEmpty else { print("plugins-store: \(plugins.storeProblem ?? "empty store")"); return false }
+        let apps = Config.home.appendingPathComponent("apps")
+        try? FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        UserDefaults.standard.set(apps.path, forKey: "pluginAppsFolder")
+        defer { UserDefaults.standard.removeObject(forKey: "pluginAppsFolder") }
+        var passed = true
+        for listing in plugins.store {
+            await plugins.install(listing, open: false)
+            let problem = plugins.problems[listing.id]
+            if listing.app != nil {
+                let version = installedVersion(listing)
+                print("plugins-store: \(listing.id) app version=\(version ?? "missing") problem=\(problem ?? "none")")
+                if version != listing.version { passed = false }
+                continue
+            }
+            let names = plugins.declarations().compactMap { $0["name"] as? String }.filter { listing.tools.contains($0) }
+            let result = names.isEmpty ? nil : await plugins.run(names[0], [:])
+            print("plugins-store: \(listing.id) tools=\(names) problem=\(problem ?? "none") \(names.first ?? "-") -> \(result.map { String(decoding: encodeJSON($0), as: UTF8.self) } ?? "nil")")
+            if Set(names) != Set(listing.tools) || result?["error"] != nil { passed = false }
+            plugins.uninstall(listing.id)
+        }
+        return passed
     }
 
     static func selftest() async -> Bool {
