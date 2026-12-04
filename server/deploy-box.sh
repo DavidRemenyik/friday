@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BOX="${1:-}"
+PROJECT="${PROJECT:-friday-voice-tvomt}"
+REGION="${REGION:-europe-west1}"
+ZONE="${ZONE:-europe-west1-b}"
+OWNER_EMAILS="${OWNER_EMAILS:-kristian@agrointel.no;kristianvastveit@gmail.com}"
+DIGESTS="../FridayChat/Sources/FridayChat/Released/$BOX.txt"
+ENV=(FIREBASE_PROJECT_ID="$PROJECT" FIRESTORE_PROJECT_ID="$PROJECT" FIREBASE_AUTH_DOMAIN=friday.vastveit.dev OWNER_EMAILS="$OWNER_EMAILS")
+
+case "$BOX" in
+  gateway)
+    VM=friday-gateway
+    DOCKERFILE=Dockerfile
+    ENV+=(GATEWAY_HOST=gateway.friday.vastveit.dev DAILY_BUDGET_USD="${DAILY_BUDGET_USD:-3}"
+      APNS_KEY_ID="${APNS_KEY_ID:-9X7FH892H8}" APNS_TEAM_ID="${APNS_TEAM_ID:-CVJWS3US42}" APNS_BUNDLE_ID="${APNS_BUNDLE_ID:-com.kristianvastveit.friday}")
+    ;;
+  context)
+    VM=friday-context
+    DOCKERFILE=Dockerfile.context
+    ENV+=(CONTEXT_HOST=context.friday.vastveit.dev
+      FIREBASE_API_KEY="$(gcloud secrets versions access latest --secret=friday-firebase-web-api-key --project="$PROJECT")")
+    ;;
+  *) echo "Usage: $0 gateway|context" >&2; exit 64 ;;
+esac
+[[ -n "${ACME_EMAIL:-}" ]] && ENV+=(ACME_EMAIL="$ACME_EMAIL")
+
+IMAGE="$REGION-docker.pkg.dev/$PROJECT/friday/$BOX"
+TAG="$IMAGE:$(git rev-parse --short HEAD)"
+CONFIG="$(mktemp)"
+trap 'rm -f "$CONFIG"' EXIT
+printf 'steps:\n- name: gcr.io/cloud-builders/docker\n  args: [build, -f, %s, -t, "%s", .]\nimages: ["%s"]\n' "$DOCKERFILE" "$TAG" "$TAG" > "$CONFIG"
+gcloud builds submit --project="$PROJECT" --region="$REGION" --config="$CONFIG" .
+DIGEST="$(gcloud artifacts docker images describe "$TAG" --project="$PROJECT" --format='value(image_summary.digest)')"
+[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image digest for $TAG" >&2; exit 1; }
+echo "Image digest: $DIGEST"
+grep -qx "$DIGEST" "$DIGESTS" 2>/dev/null || echo "$DIGEST" >> "$DIGESTS"
+
+METADATA="^~^tee-image-reference=$IMAGE@$DIGEST~tee-restart-policy=Always~tee-container-log-redirect=true"
+for PAIR in "${ENV[@]}"; do METADATA+="~tee-env-$PAIR"; done
+
+if gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" >/dev/null 2>&1; then
+  KEEP="$(printf '%s\n' "${ENV[@]%%=*}" | sed 's/^/tee-env-/')"
+  STALE="$(gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" --format='value(metadata.items[].key)' |
+    tr ';' '\n' | grep '^tee-env-' | grep -vxF "$KEEP" | paste -sd, - || true)"
+  [[ -n "$STALE" ]] && gcloud compute instances remove-metadata "$VM" --project="$PROJECT" --zone="$ZONE" --keys="$STALE"
+  gcloud compute instances add-metadata "$VM" --project="$PROJECT" --zone="$ZONE" --metadata="$METADATA"
+  gcloud compute instances reset "$VM" --project="$PROJECT" --zone="$ZONE"
+else
+  gcloud compute instances create "$VM" --project="$PROJECT" --zone="$ZONE" \
+    --machine-type=n2d-standard-2 --confidential-compute-type=SEV --maintenance-policy=TERMINATE --shielded-secure-boot \
+    --image-project=confidential-space-images --image-family=confidential-space \
+    --service-account="$VM@$PROJECT.iam.gserviceaccount.com" --scopes=cloud-platform \
+    --address="$VM" --tags="$VM" --metadata="$METADATA"
+fi
+echo "Deployed $IMAGE@$DIGEST to $VM. Commit $DIGESTS and ship the apps so they trust this build."

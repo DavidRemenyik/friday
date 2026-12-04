@@ -1,15 +1,14 @@
 import { Database } from "bun:sqlite";
 import type { Server } from "bun";
-import { X509Certificate } from "node:crypto";
-import { calculateJwkThumbprint, decodeJwt, exportJWK, FlattenedSign, generateKeyPair, SignJWT } from "jose";
 import { firebaseVerifier, googleJWKS } from "./index";
 import type { Caller } from "./index";
 import { FirestoreInvites, googleHeaders, MemoryInvites } from "./quota";
 import type { Invites } from "./quota";
 import { eyes, font } from "./signin";
 import type { FirebaseConfig } from "./signin";
+import { attestation, b64url, boxKey, digest, launcherToken, localAttestor, serveSealed } from "./tee";
+import type { Attest, BoxKey } from "./tee";
 
-export const attestationIssuer = "https://confidentialcomputing.googleapis.com";
 const wire = {
   current: "2026-07-28",
   legacy: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"],
@@ -27,8 +26,7 @@ export type Sealed = { readonly id: string; readonly data: string };
 export type AuditEvent = { readonly at: number; readonly client: string; readonly tool: string };
 
 export interface Vault {
-  key(user: string): Promise<string | null>;
-  setKey(user: string, wrapped: string): Promise<void>;
+  forgetStoredKey(user: string): Promise<void>;
   records(user: string): Promise<Stored[]>;
   ids(user: string): Promise<{ id: string; deleteAfter?: number }[]>;
   apply(user: string, upserts: readonly Stored[], deletes: readonly string[]): Promise<void>;
@@ -72,11 +70,6 @@ export interface Clients {
   get(id: string): Promise<Client | null>;
 }
 
-export type KMS = {
-  publicKey(): Promise<string>;
-  decrypt(ciphertext: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
-};
-
 export type ContextConfig = {
   readonly base: string;
   readonly firebase: FirebaseConfig;
@@ -86,8 +79,8 @@ export type ContextConfig = {
   readonly vault: Vault;
   readonly grants: Grants;
   readonly clients: Clients;
-  readonly kms: KMS;
-  readonly attest: (audience: string, nonces: readonly string[]) => Promise<string>;
+  readonly key: BoxKey;
+  readonly attest: Attest;
   readonly tls: () => string;
   readonly now?: () => number;
 };
@@ -95,13 +88,8 @@ export type ContextConfig = {
 class ContextError extends Error {}
 
 const encoder = new TextEncoder();
-const b64url = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).toString("base64url");
-const digest = (data: string | Uint8Array) => new Uint8Array(new Bun.CryptoHasher("sha256").update(data).digest());
 const hex = (data: string) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
 const random = (size = 32) => b64url(crypto.getRandomValues(new Uint8Array(size)));
-const pemBytes = (pem: string) => new Uint8Array(Buffer.from(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64"));
-const toPEM = (label: string, der: ArrayBuffer | Uint8Array) =>
-  `-----BEGIN ${label}-----\n${Buffer.from(der instanceof ArrayBuffer ? new Uint8Array(der) : der).toString("base64").replace(/(.{64})/g, "$1\n").trimEnd()}\n-----END ${label}-----\n`;
 const encodeId = (id: string) => Buffer.from(id).toString("base64url");
 const decodeId = (name: string) => Buffer.from(name.split("/").at(-1) ?? "", "base64url").toString();
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -339,6 +327,7 @@ export function contextService(config: ContextConfig) {
   const base = config.base.replace(/\/$/, "");
   const metadataURL = `${base}/.well-known/oauth-protected-resource`;
   const sessions = new Map<string, { ready: Promise<Session>; used: number }>();
+  const keys = new Map<string, CryptoKey>();
   const approvedUntil = new Map<string, number>();
 
   const allowed = async (email: string | null) => {
@@ -351,10 +340,8 @@ export function contextService(config: ContextConfig) {
 
   const load = async (uid: string): Promise<Session> => {
     const user = hex(uid);
-    const wrapped = await config.vault.key(user);
-    if (!wrapped) throw new ContextError("Friday on the Mac has not uploaded its vault key yet.");
-    const raw = await config.kms.decrypt(Buffer.from(wrapped, "base64"));
-    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    const key = keys.get(uid);
+    if (!key) throw new ContextError("Open Friday on your Mac so it can hand your memory key to the sealed server again.");
     const db = createIndex();
     const expired: string[] = [];
     let broken = 0;
@@ -581,16 +568,7 @@ export function contextService(config: ContextConfig) {
     return mcp(request, grant);
   };
 
-  const attest = async (url: URL) => {
-    const nonce = url.searchParams.get("nonce") ?? "";
-    if (!/^[A-Za-z0-9_-]{43}$/.test(nonce) || Buffer.from(nonce, "base64url").length !== 32) {
-      return fail("Expected nonce: base64url of 32 random bytes", 400);
-    }
-    const publicKey = await config.kms.publicKey();
-    const token = await config.attest(base, [nonce, b64url(digest(pemBytes(publicKey))), config.tls()]);
-    const claims = decodeJwt(token) as { submods?: { container?: { image_digest?: string } } };
-    return json({ token, publicKey, imageDigest: claims.submods?.container?.image_digest ?? "" });
-  };
+  const attest = attestation(base, config.attest, config.tls, config.key);
 
   const sync = async (request: Request, caller: Caller, user: string) => {
     const text = await readText(request, syncLimit);
@@ -839,28 +817,30 @@ export function contextService(config: ContextConfig) {
     if (["/v1/context/tool", "/v1/context/task", "/v1/context/preferences"].includes(path) ||
         path.startsWith("/v1/context/chats") || path.startsWith("/v1/context/events")) return device(request, path, caller);
     if (["POST /v1/context/sync", "GET /v1/context/ids", "GET /v1/context/inbox", "POST /v1/context/inbox/ack"].includes(route) &&
-        !await config.vault.key(user)) {
-      return fail("Upload the vault key first", 409);
+        !keys.has(caller.uid)) {
+      return fail("Hand over the memory key first", 409);
     }
     switch (route) {
       case "PUT /v1/context/key": {
         const input = parse(await readText(request, 8192));
         const wrapped = isObject(input) && typeof input.wrapped === "string" ? Buffer.from(input.wrapped, "base64") : null;
         if (!wrapped || wrapped.length !== 384) return fail("Expected {wrapped: base64 RSA-OAEP-3072 ciphertext}", 400);
-        let raw: Uint8Array;
+        let raw: Uint8Array<ArrayBuffer>;
         try {
-          raw = await config.kms.decrypt(wrapped);
+          raw = await config.key.decrypt(new Uint8Array(wrapped));
         } catch {
-          return fail("The vault key did not unwrap with the service key", 400);
+          return fail("The vault key did not unwrap with this server's key", 400);
         }
         if (raw.length !== 32) return fail("The vault key must be 32 bytes", 400);
-        await config.vault.setKey(user, wrapped.toString("base64"));
+        keys.set(caller.uid, await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]));
+        await config.vault.forgetStoredKey(user);
         drop(caller.uid);
         return json({ ok: true });
       }
       case "DELETE /v1/context": {
         await config.vault.wipe(user);
         await config.grants.remove((await config.grants.list(caller.uid)).map((grant) => grant.hash));
+        keys.delete(caller.uid);
         drop(caller.uid);
         return json({ ok: true });
       }
@@ -1045,7 +1025,7 @@ export function contextService(config: ContextConfig) {
     if (method === "POST" && path === "/oauth/authorize") return approve(request);
     if (method === "POST" && path === "/oauth/token") return cors(await token(request));
     if (path === "/mcp") return cors(method === "POST" ? await agent(request) : json({ error: "Use POST" }, 405, { allow: "POST" }));
-    if (method === "GET" && path === "/v1/context/attest") return attest(url);
+    if (method === "GET" && path === "/v1/attest") return attest(url);
     if (path === "/v1/context" || path.startsWith("/v1/context/")) return signedIn(request, path);
     return fail("Not found", 404);
   };
@@ -1181,19 +1161,19 @@ begin().catch(() => { status.textContent = "Couldn’t load Friday sign-in. Relo
 }
 
 export class MemoryVault implements Vault {
-  private readonly spaces = new Map<string, { key: string | null; records: Map<string, Stored>; inbox: Map<string, string>; audit: AuditEvent[] }>();
+  private readonly spaces = new Map<string, { records: Map<string, Stored>; inbox: Map<string, string>; audit: AuditEvent[] }>();
 
   private space(user: string) {
     let space = this.spaces.get(user);
     if (!space) {
-      space = { key: null, records: new Map(), inbox: new Map(), audit: [] };
+      space = { records: new Map(), inbox: new Map(), audit: [] };
       this.spaces.set(user, space);
     }
     return space;
   }
 
   dump() {
-    return JSON.stringify([...this.spaces].map(([user, space]) => ({ user, key: space.key, records: [...space.records.values()],
+    return JSON.stringify([...this.spaces].map(([user, space]) => ({ user, records: [...space.records.values()],
       inbox: [...space.inbox], audit: space.audit })));
   }
 
@@ -1201,8 +1181,7 @@ export class MemoryVault implements Vault {
     return JSON.stringify([...(this.spaces.get(user)?.records.values() ?? [])]);
   }
 
-  async key(user: string) { return this.spaces.get(user)?.key ?? null; }
-  async setKey(user: string, wrapped: string) { this.space(user).key = wrapped; }
+  async forgetStoredKey() {}
   async records(user: string) { return [...this.space(user).records.values()]; }
   async ids(user: string) {
     return [...this.space(user).records.values()].map(({ id, deleteAfter }) => deleteAfter === undefined ? { id } : { id, deleteAfter });
@@ -1324,12 +1303,9 @@ export class FirestoreVault implements Vault {
     return this.store.name(`fridayVault/${user}${collection ? `/${collection}/${encodeId(id!)}` : ""}`);
   }
 
-  async key(user: string) {
-    return (await this.store.get(`fridayVault/${user}`))?.fields?.wrapped?.stringValue ?? null;
-  }
-
-  async setKey(user: string, wrapped: string) {
-    await this.store.write([{ update: { name: this.doc(user), fields: { wrapped: text(wrapped), updated: time(Date.now() / 1000) } } }]);
+  async forgetStoredKey(user: string) {
+    await this.store.write([{ update: { name: this.doc(user), fields: { updated: time(Date.now() / 1000) } },
+      updateMask: { fieldPaths: ["wrapped", "updated"] } }]);
   }
 
   async records(user: string) {
@@ -1479,178 +1455,6 @@ export class FirestoreClients implements Clients {
   }
 }
 
-export async function localKMS(): Promise<KMS> {
-  const pair = await crypto.subtle.generateKey({ name: "RSA-OAEP", modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
-    true, ["encrypt", "decrypt"]);
-  const pem = toPEM("PUBLIC KEY", await crypto.subtle.exportKey("spki", pair.publicKey));
-  return {
-    publicKey: async () => pem,
-    decrypt: async (ciphertext) => new Uint8Array(await crypto.subtle.decrypt({ name: "RSA-OAEP" }, pair.privateKey, ciphertext)),
-  };
-}
-
-export async function localAttestor(imageDigest: string) {
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const jwks = { keys: [{ ...await exportJWK(publicKey), kid: "local", alg: "RS256", use: "sig" }] };
-  const attest = (audience: string, nonces: readonly string[]) => new SignJWT({
-    eat_nonce: [...nonces], swname: "CONFIDENTIAL_SPACE", dbgstat: "disabled-since-boot",
-    submods: { container: { image_digest: imageDigest } },
-  }).setProtectedHeader({ alg: "RS256", kid: "local", typ: "JWT" }).setIssuer(attestationIssuer).setAudience(audience)
-    .setSubject("local").setIssuedAt().setExpirationTime("1h").sign(privateKey);
-  return { attest, jwks };
-}
-
-const launcher = "/run/container_launcher";
-
-async function launcherToken(audience: string, nonces: readonly string[]) {
-  const response = await fetch("http://localhost/v1/token", {
-    unix: `${launcher}/teeserver.sock`,
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ audience, token_type: "OIDC", nonces }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`Attestation token failed (${response.status})`);
-  return (await response.text()).trim();
-}
-
-function cloudKMS(version: string, provider: string): KMS {
-  let federated: { value: string; expiresAt: number } | undefined;
-  let pem: string | undefined;
-  const headers = async () => {
-    if (!federated || federated.expiresAt < Date.now() + 60_000) {
-      const response = await fetch("https://sts.googleapis.com/v1/token", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          grantType: "urn:ietf:params:oauth:grant-type:token-exchange",
-          audience: `//iam.googleapis.com/${provider}`,
-          scope: "https://www.googleapis.com/auth/cloud-platform",
-          requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
-          subjectTokenType: "urn:ietf:params:oauth:token-type:jwt",
-          subjectToken: (await Bun.file(`${launcher}/attestation_verifier_claims_token`).text()).trim(),
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      const body = await response.json() as { access_token?: string; expires_in?: number };
-      if (!response.ok || typeof body.access_token !== "string") throw new Error(`STS exchange failed (${response.status})`);
-      federated = { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
-    }
-    return { authorization: `Bearer ${federated.value}`, "content-type": "application/json" };
-  };
-  return {
-    async publicKey() {
-      if (!pem) {
-        const response = await fetch(`https://cloudkms.googleapis.com/v1/${version}/publicKey`, { headers: await headers(), signal: AbortSignal.timeout(10_000) });
-        const body = await response.json() as { pem?: string; algorithm?: string };
-        if (!response.ok || !body.pem || body.algorithm !== "RSA_DECRYPT_OAEP_3072_SHA256") throw new Error(`KMS public key failed (${response.status})`);
-        pem = body.pem;
-      }
-      return pem;
-    },
-    async decrypt(ciphertext) {
-      const response = await fetch(`https://cloudkms.googleapis.com/v1/${version}:asymmetricDecrypt`, {
-        method: "POST", headers: await headers(), body: JSON.stringify({ ciphertext: Buffer.from(ciphertext).toString("base64") }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      const body = await response.json() as { plaintext?: string };
-      if (!response.ok || typeof body.plaintext !== "string") throw new Error(`KMS decrypt failed (${response.status})`);
-      return new Uint8Array(Buffer.from(body.plaintext, "base64"));
-    },
-  };
-}
-
-const concat = (parts: readonly Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
-const der = (tag: number, ...parts: Uint8Array[]) => {
-  const body = concat(parts);
-  const size = body.length < 128 ? [body.length] : body.length < 256 ? [0x81, body.length] : [0x82, body.length >> 8, body.length & 255];
-  return concat([Uint8Array.of(tag, ...size), body]);
-};
-const derInteger = (bytes: Uint8Array) => {
-  let start = 0;
-  while (start < bytes.length - 1 && bytes[start] === 0) start++;
-  const trimmed = bytes.subarray(start);
-  return der(0x02, trimmed[0]! & 0x80 ? concat([Uint8Array.of(0), trimmed]) : trimmed);
-};
-
-async function certificateRequest(host: string, key: CryptoKey, spki: Uint8Array) {
-  const oid = (...bytes: number[]) => der(0x06, Uint8Array.from(bytes));
-  const name = encoder.encode(host);
-  const info = der(0x30,
-    Uint8Array.of(0x02, 0x01, 0x00),
-    der(0x30, der(0x31, der(0x30, oid(0x55, 0x04, 0x03), der(0x0c, name)))),
-    spki,
-    der(0xa0, der(0x30, oid(0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x0e),
-      der(0x31, der(0x30, der(0x30, oid(0x55, 0x1d, 0x11), der(0x04, der(0x30, der(0x82, name)))))))),
-  );
-  const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, info));
-  const signature = der(0x30, derInteger(raw.subarray(0, 32)), derInteger(raw.subarray(32)));
-  return der(0x30, info, der(0x30, oid(0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02)), der(0x03, concat([Uint8Array.of(0), signature])));
-}
-
-async function acmeCertificate(host: string, challenges: Map<string, string>, directoryURL: string, email?: string) {
-  const directory = await (await fetch(directoryURL, { signal: AbortSignal.timeout(15_000) })).json() as
-    { newNonce: string; newAccount: string; newOrder: string };
-  const account = await generateKeyPair("ES256");
-  const jwk = await exportJWK(account.publicKey);
-  const thumbprint = await calculateJwkThumbprint(jwk, "sha256");
-  let nonce = "";
-  let kid = "";
-  const post = async (url: string, payload?: unknown, accept?: string): Promise<Response> => {
-    for (let attempt = 0; ; attempt++) {
-      if (!nonce) nonce = (await fetch(directory.newNonce, { method: "HEAD" })).headers.get("replay-nonce") ?? "";
-      const jws = await new FlattenedSign(encoder.encode(payload === undefined ? "" : JSON.stringify(payload)))
-        .setProtectedHeader({ alg: "ES256", nonce, url, ...(kid ? { kid } : { jwk }) })
-        .sign(account.privateKey);
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/jose+json", ...(accept ? { accept } : {}) },
-        body: JSON.stringify(jws),
-        signal: AbortSignal.timeout(30_000),
-      });
-      nonce = response.headers.get("replay-nonce") ?? "";
-      if (response.ok) return response;
-      const problem = await response.json().catch(() => ({})) as { type?: string; detail?: string };
-      if (problem.type === "urn:ietf:params:acme:error:badNonce" && attempt < 3) continue;
-      throw new Error(`ACME ${response.status}: ${problem.detail ?? problem.type ?? "request failed"}`);
-    }
-  };
-  const poll = async (url: string) => {
-    for (let attempt = 0; attempt < 90; attempt++) {
-      const body = await (await post(url)).json() as { status: string; certificate?: string };
-      if (body.status === "valid") return body;
-      if (body.status === "invalid") throw new Error(`ACME ${url} is invalid`);
-      await Bun.sleep(2000);
-    }
-    throw new Error(`ACME ${url} did not finish`);
-  };
-  kid = (await post(directory.newAccount, { termsOfServiceAgreed: true, ...(email ? { contact: [`mailto:${email}`] } : {}) }))
-    .headers.get("location") ?? "";
-  const ordered = await post(directory.newOrder, { identifiers: [{ type: "dns", value: host }] });
-  const orderURL = ordered.headers.get("location") ?? "";
-  const order = await ordered.json() as { authorizations: string[]; finalize: string };
-  try {
-    for (const authorization of order.authorizations) {
-      const authz = await (await post(authorization)).json() as { status: string; challenges: { type: string; url: string; token: string }[] };
-      if (authz.status === "valid") continue;
-      const challenge = authz.challenges.find((candidate) => candidate.type === "http-01");
-      if (!challenge) throw new Error("ACME offered no http-01 challenge");
-      challenges.set(challenge.token, `${challenge.token}.${thumbprint}`);
-      await post(challenge.url, {});
-      await poll(authorization);
-    }
-  } finally {
-    challenges.clear();
-  }
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
-  await post(order.finalize, { csr: b64url(await certificateRequest(host, pair.privateKey, spki)) });
-  const valid = await poll(orderURL);
-  if (!valid.certificate) throw new Error("ACME order has no certificate");
-  const cert = await (await post(valid.certificate, undefined, "application/pem-certificate-chain")).text();
-  return { cert, key: toPEM("PRIVATE KEY", await crypto.subtle.exportKey("pkcs8", pair.privateKey)), spki };
-}
-
 if (import.meta.main) {
   const env = process.env;
   const owners = new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean));
@@ -1665,7 +1469,7 @@ if (import.meta.main) {
       base: env.CONTEXT_BASE ?? `http://${hostname}:${port}`,
       firebase, verify: testVerifier, invites: approved, owners,
       vault: new MemoryVault(), grants: new MemoryGrants(), clients: new MemoryClients(),
-      kms: await localKMS(), attest: attestor.attest, tls: () => b64url(digest(new Uint8Array())),
+      key: await boxKey(), attest: attestor.attest, tls: () => b64url(digest(new Uint8Array())),
     });
     const server = Bun.serve({ hostname, port, ...limits,
       fetch: (request) => new URL(request.url).pathname === "/test/jwks" ? Response.json(attestor.jwks) : service.fetch(request) });
@@ -1674,52 +1478,15 @@ if (import.meta.main) {
   } else if (env.CONTEXT_HOST) {
     const host = env.CONTEXT_HOST;
     const project = env.FIRESTORE_PROJECT_ID ?? firebase.projectId;
-    if (!firebase.projectId || !project || !env.KMS_KEY_VERSION || !env.WIP_PROVIDER) {
-      throw new Error("Set FIREBASE_PROJECT_ID, KMS_KEY_VERSION and WIP_PROVIDER");
-    }
-    let tlsHash = "";
+    if (!firebase.projectId || !project) throw new Error("Set FIREBASE_PROJECT_ID");
+    const tls = { hash: "" };
     const service = contextService({
       base: `https://${host}`,
       firebase, verify: firebaseVerifier(firebase.projectId, new URL(googleJWKS)), invites: new FirestoreInvites(project), owners,
       vault: new FirestoreVault(project), grants: new FirestoreGrants(project), clients: new FirestoreClients(project),
-      kms: cloudKMS(env.KMS_KEY_VERSION, env.WIP_PROVIDER), attest: launcherToken, tls: () => tlsHash,
+      key: await boxKey(), attest: launcherToken, tls: () => tls.hash,
     });
-    const challenges = new Map<string, string>();
-    Bun.serve({
-      hostname: "0.0.0.0", port: 80,
-      fetch(request) {
-        const url = new URL(request.url);
-        const token = /^\/\.well-known\/acme-challenge\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1];
-        if (token) {
-          const answer = challenges.get(token);
-          return answer ? new Response(answer, { headers: { "content-type": "application/octet-stream" } }) : new Response("Not found", { status: 404 });
-        }
-        return Response.redirect(`https://${host}${url.pathname}${url.search}`, 301);
-      },
-    });
-    let secure: Server<undefined> | undefined;
-    const renew = async () => {
-      const issued = await acmeCertificate(host, challenges, env.ACME_DIRECTORY ?? "https://acme-v02.api.letsencrypt.org/directory", env.ACME_EMAIL);
-      const certificate = new X509Certificate(issued.cert);
-      const from = Date.parse(certificate.validFrom);
-      const to = Date.parse(certificate.validTo);
-      const next = Bun.serve({ hostname: "0.0.0.0", port: 443, reusePort: true, ...limits, tls: { cert: issued.cert, key: issued.key }, fetch: service.fetch });
-      tlsHash = b64url(digest(issued.spki));
-      secure?.stop();
-      secure = next;
-      console.log(`Friday context certificate valid until ${certificate.validTo}`);
-      return from + (to - from) * 2 / 3;
-    };
-    const schedule = (due: number) => setTimeout(() => Date.now() >= due ? cycle() : schedule(due), Math.max(60_000, Math.min(due - Date.now(), day * 1000)));
-    const cycle = async () => {
-      try {
-        schedule(await renew());
-      } catch (error) {
-        console.error(`context: certificate: ${error instanceof Error ? error.message : String(error)}`);
-        schedule(Date.now() + 3600_000);
-      }
-    };
-    await cycle();
+    await serveSealed(host, { fetch: service.fetch }, tls, limits, { directory: env.ACME_DIRECTORY, email: env.ACME_EMAIL });
     setInterval(service.sweep, 60_000);
     console.log(`Friday context listening on ${host}`);
   } else {

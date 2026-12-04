@@ -1,22 +1,25 @@
 import { expect, test } from "bun:test";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
-import { attestationIssuer, contextService, localAttestor, localKMS, MemoryClients, MemoryGrants, MemoryVault, testVerifier, tools } from "./context";
+import { contextService, MemoryClients, MemoryGrants, MemoryVault, testVerifier, tools } from "./context";
 import { MemoryInvites } from "./quota";
+import { attestationIssuer, boxKey, localAttestor } from "./tee";
 
 const base = "https://context.test";
 const clock = { now: Date.parse("2026-11-29T12:00:00Z") };
 const seconds = () => Math.floor(clock.now / 1000);
-const kms = await localKMS();
+const key = await boxKey();
 const attestor = await localAttestor(`sha256:${"a".repeat(64)}`);
 const tlsHash = Buffer.from(new Uint8Array(32).fill(7)).toString("base64url");
 const vault = new MemoryVault();
 const invites = new MemoryInvites();
 for (const name of ["alice", "bob"]) invites.approvals.add(`${name}@example.com`);
-const service = contextService({
+const grants = new MemoryGrants();
+const start = (boxed = key) => contextService({
   base, firebase: { projectId: "friday-local", apiKey: "public-test-value", authDomain: "test.firebaseapp.com" },
-  verify: testVerifier, invites, owners: new Set(), vault, grants: new MemoryGrants(), clients: new MemoryClients(),
-  kms, attest: attestor.attest, tls: () => tlsHash, now: () => clock.now,
+  verify: testVerifier, invites, owners: new Set(), vault, grants, clients: new MemoryClients(),
+  key: boxed, attest: attestor.attest, tls: () => tlsHash, now: () => clock.now,
 });
+const service = start();
 const users = { alice: { uid: "alice-uid", id: "test:alice-uid:alice@example.com" }, bob: { uid: "bob-uid", id: "test:bob-uid:bob@example.com" } };
 
 const call = (method: string, path: string, token?: string, body?: unknown, type = "application/json") =>
@@ -26,6 +29,13 @@ const call = (method: string, path: string, token?: string, body?: unknown, type
     body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   }));
 const random = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+async function release(send: typeof call, firebase: string, vaultKey: CryptoKey) {
+  const { publicKey } = await (await send("GET", `/v1/attest?nonce=${random()}`)).json();
+  const der = Buffer.from(publicKey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
+  const rsa = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+  const wrapped = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsa, await crypto.subtle.exportKey("raw", vaultKey));
+  return send("PUT", "/v1/context/key", firebase, { wrapped: Buffer.from(wrapped).toString("base64") });
+}
 const sha = (data: string | Uint8Array) => Buffer.from(new Bun.CryptoHasher("sha256").update(data).digest()).toString("base64url");
 
 async function mac(uid: string, firebase: string) {
@@ -41,11 +51,7 @@ async function mac(uid: string, firebase: string) {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: aad(id) }, key, bytes.subarray(12));
     return JSON.parse(new TextDecoder().decode(plain));
   };
-  const { publicKey } = await (await call("GET", `/v1/context/attest?nonce=${random()}`)).json();
-  const der = Buffer.from(publicKey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
-  const rsa = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
-  const wrapped = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsa, await crypto.subtle.exportKey("raw", key));
-  expect((await call("PUT", "/v1/context/key", firebase, { wrapped: Buffer.from(wrapped).toString("base64") })).status).toBe(200);
+  expect((await release(call, firebase, key)).status).toBe(200);
   const sync = async (records: Record<string, unknown>, deleteAfter: Record<string, number> = {}, deletes: string[] = []) => call("POST", "/v1/context/sync", firebase, {
     upserts: await Promise.all(Object.entries(records).map(async ([id, value]) =>
       ({ id, data: await seal(id, value), ...(deleteAfter[id] ? { deleteAfter: deleteAfter[id] } : {}) }))),
@@ -53,7 +59,7 @@ async function mac(uid: string, firebase: string) {
   });
   const token = async (tools: string[] = [], write = false, days = 30) =>
     (await (await call("POST", "/v1/context/tokens", firebase, { name: "agent", tools, write, days })).json()) as { id: string; token: string };
-  return { sync, token, unseal };
+  return { sync, token, unseal, key };
 }
 
 const tool = async (token: string, name: string, args: Record<string, string> = {}) => {
@@ -81,14 +87,30 @@ expect((await bob.sync({ "note:1": { id: "1", kind: "fact", title: "Plan", text:
 
 test("attest returns the token with nonces in contract order", async () => {
   const nonce = random();
-  const reply = await call("GET", `/v1/context/attest?nonce=${nonce}`);
+  const reply = await call("GET", `/v1/attest?nonce=${nonce}`);
   expect(reply.status).toBe(200);
   const { token, publicKey, imageDigest } = await reply.json();
   const { payload } = await jwtVerify(token, createLocalJWKSet(attestor.jwks), { issuer: attestationIssuer, audience: base });
   const der = Buffer.from(publicKey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64");
-  expect(payload.eat_nonce).toEqual([nonce, sha(der), tlsHash]);
+  expect(payload.eat_nonce).toEqual([nonce, tlsHash, sha(der)]);
   expect(imageDigest).toBe(`sha256:${"a".repeat(64)}`);
-  expect((await call("GET", "/v1/context/attest?nonce=short")).status).toBe(400);
+  expect((await call("GET", "/v1/attest?nonce=short")).status).toBe(400);
+});
+
+test("the memory key lives only in the running server: nothing stored, a restart needs the device again", async () => {
+  expect(vault.dump()).not.toContain("wrapped");
+  const restarted = start(await boxKey());
+  const send: typeof call = (method, path, token, body, type = "application/json") => restarted.fetch(new Request(base + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": type } : {}) },
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  }));
+  expect((await send("GET", "/v1/context/ids", users.alice.id)).status).toBe(409);
+  expect((await send("POST", "/v1/context/tool", users.alice.id, { name: "friday_core_memory", arguments: {} })).status).toBe(409);
+  expect((await release(send, users.alice.id, alice.key)).status).toBe(200);
+  expect((await send("GET", "/v1/context/ids", users.alice.id)).status).toBe(200);
+  const core = await (await send("POST", "/v1/context/tool", users.alice.id, { name: "friday_core_memory", arguments: {} })).json();
+  expect(JSON.stringify(core)).toContain("Kristian builds Friday.");
 });
 
 test("context routes need an approved Firebase user and a stored key", async () => {
@@ -380,7 +402,7 @@ test("DELETE /v1/context wipes the caller only", async () => {
   expect((await tool(token, "friday_core_memory")).status).toBe(401);
   expect((await call("GET", "/v1/context/ids", users.bob.id)).status).toBe(409);
   expect((await call("GET", "/v1/context/ids", users.alice.id)).status).toBe(200);
-  expect(decodeJwt((await (await call("GET", `/v1/context/attest?nonce=${random()}`)).json()).token).aud).toBe(base);
+  expect(decodeJwt((await (await call("GET", `/v1/attest?nonce=${random()}`)).json()).token).aud).toBe(base);
 });
 
 test("device preferences sync validates, seals, and resolves last-write-wins", async () => {

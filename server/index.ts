@@ -13,6 +13,8 @@ import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
 import { CloudSessions, handleCloud } from "./cloud";
 import type { BoxFactory } from "./cloud";
 import { E2BBox } from "./provider";
+import { attestation, launcherToken, secret, serveSealed } from "./tee";
+import type { Attest } from "./tee";
 
 export const googleJWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken%40system.gserviceaccount.com";
 const gemini = "https://generativelanguage.googleapis.com";
@@ -157,6 +159,7 @@ type Gateway = {
   readonly upstream?: typeof fetch;
   readonly web?: Fetcher;
   readonly liveURL?: string;
+  readonly sealed?: { readonly base: string; readonly attest: Attest; readonly tls: () => string };
   readonly devices?: DeviceStore;
   readonly apns?: ApnsConfig;
   readonly apnsSender?: ApnsSender;
@@ -174,6 +177,7 @@ export function gateway(config: Gateway) {
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
   const pushSender = config.apnsSender ?? (config.apns ? createApnsSender(config.apns) : undefined);
+  const attest = config.sealed && attestation(config.sealed.base, config.sealed.attest, config.sealed.tls);
   const handlePlan = async (request: Request, uid: string) => {
     if (request.method === "GET") {
       try {
@@ -495,6 +499,7 @@ export function gateway(config: Gateway) {
     if (request.method === "GET" && path === "/health") return json({ ok: true });
     if (request.method === "GET" && path === "/source") return Response.redirect("https://github.com/kristianvast/friday", 302);
     if (request.method === "GET" && path === "/signin") return signInPage(config.firebase, origin(request));
+    if (request.method === "GET" && path === "/v1/attest") return attest ? attest(url) : fail("Not found", 404);
     if (request.method === "POST" && path === "/v1/email-link") return emailLink(request);
     if (path === "/v1/invite") {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
@@ -685,11 +690,17 @@ function limit(name: string, fallback: number) {
 
 if (import.meta.main) {
   const env = process.env;
-  const cloud = !!env.K_SERVICE;
+  const host = env.GATEWAY_HOST;
+  const cloud = !!host;
   const projectId = env.FIREBASE_PROJECT_ID ?? "";
   const firestoreProject = env.FIRESTORE_PROJECT_ID ?? projectId;
   if (cloud && (!projectId || !firestoreProject || env.JWKS_URL)) {
-    throw new Error("Cloud Run requires project IDs and the Google JWKS");
+    throw new Error("The sealed gateway requires project IDs and the Google JWKS");
+  }
+  if (host) {
+    const secrets = { GEMINI_API_KEY: "friday-gemini-api-key", FIREBASE_API_KEY: "friday-firebase-web-api-key",
+      RESEND_API_KEY: "friday-resend-api-key", APNS_KEY_P8: "friday-apns-key" };
+    for (const [name, id] of Object.entries(secrets)) env[name] ??= await secret(projectId, id);
   }
   const dailyUSD = Number(env.DAILY_BUDGET_USD ?? 3);
   if (!Number.isFinite(dailyUSD) || dailyUSD < 0) throw new Error("Invalid DAILY_BUDGET_USD");
@@ -706,37 +717,40 @@ if (import.meta.main) {
     pro: Math.round(budgetUSD("PLAN_BUDGET_PRO_USD", freeUSD * planBudgetRatios.pro) * 1_000_000),
     max: Math.round(budgetUSD("PLAN_BUDGET_MAX_USD", freeUSD * planBudgetRatios.max) * 1_000_000),
   };
-  const server = Bun.serve({
-    hostname: cloud ? "0.0.0.0" : (env.HOST ?? "127.0.0.1"),
-    port: Number(env.PORT ?? 8080),
-    idleTimeout: 120,
-    maxRequestBodySize: 8 * 1024 * 1024,
-    ...gateway({
-      firebase: { projectId, apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "" },
-      jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
-      quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
-      invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
-      devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
-      apns: readApnsConfig(env),
-      boxFactory: env.E2B_API_KEY
-        ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
-        : undefined,
-      allowance: limit("INVITES_PER_USER", 3),
-      owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
-      budget: budgets.free,
-      budgets,
-      limits: {
-        invite: limit("INVITES_PER_DAY", 5),
-        email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
-        emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
-        preview: limit("PREVIEWS_PER_DAY", 300),
-      },
-      apiKey: env.GEMINI_API_KEY?.trim(),
-      mail: env.RESEND_API_KEY ? {
-        link: (email, continueUrl) => signInLink(projectId, email, continueUrl),
-        send: (to, message, replyTo) => sendMail(env.RESEND_API_KEY!.trim(), to, message, replyTo),
-      } : undefined,
-    }),
+  const tls = { hash: "" };
+  const handlers = gateway({
+    firebase: { projectId, apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "" },
+    jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
+    quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
+    invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
+    devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
+    apns: readApnsConfig(env),
+    boxFactory: env.E2B_API_KEY
+      ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
+      : undefined,
+    allowance: limit("INVITES_PER_USER", 3),
+    owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
+    budget: budgets.free,
+    budgets,
+    limits: {
+      invite: limit("INVITES_PER_DAY", 5),
+      email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
+      emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
+      preview: limit("PREVIEWS_PER_DAY", 300),
+    },
+    apiKey: env.GEMINI_API_KEY?.trim(),
+    mail: env.RESEND_API_KEY ? {
+      link: (email, continueUrl) => signInLink(projectId, email, continueUrl),
+      send: (to, message, replyTo) => sendMail(env.RESEND_API_KEY!.trim(), to, message, replyTo),
+    } : undefined,
+    sealed: host ? { base: `https://${host}`, attest: launcherToken, tls: () => tls.hash } : undefined,
   });
-  console.log(`Friday gateway listening on ${server.port}`);
+  const limits = { idleTimeout: 120, maxRequestBodySize: 8 * 1024 * 1024 };
+  if (host) {
+    await serveSealed(host, handlers, tls, limits, { directory: env.ACME_DIRECTORY, email: env.ACME_EMAIL });
+    console.log(`Friday gateway listening on ${host}`);
+  } else {
+    const server = Bun.serve({ hostname: env.HOST ?? "127.0.0.1", port: Number(env.PORT ?? 8080), ...limits, ...handlers });
+    console.log(`Friday gateway listening on ${server.port}`);
+  }
 }

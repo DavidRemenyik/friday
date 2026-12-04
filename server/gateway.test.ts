@@ -5,6 +5,8 @@ import { gateway } from "./index";
 import { MemoryDevices } from "./push";
 import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
 import { MemoryInvites, MemoryQuota, planBudgets } from "./quota";
+import { attestationIssuer, localAttestor } from "./tee";
+import { createLocalJWKSet, jwtVerify } from "jose";
 
 const projectId = "friday-local";
 const issuer = `https://securetoken.google.com/${projectId}`;
@@ -175,6 +177,23 @@ test("health, source and sign-in are served without credentials", async () => {
   expect(signin.status).toBe(200);
   expect(signin.headers.get("content-type")).toContain("text/html");
   expect(await signin.text()).toContain("public-test-value");
+});
+
+test("a sealed gateway attests with the nonce and its TLS key, an unsealed one has no attestation", async () => {
+  const attestor = await localAttestor(`sha256:${"b".repeat(64)}`);
+  const tls = Buffer.from(new Uint8Array(32).fill(9)).toString("base64url");
+  const sealed = gateway({ ...config, quota: new MemoryQuota(), invites, owners: new Set(), allowance: 0,
+    sealed: { base: "https://gateway.test", attest: attestor.attest, tls: () => tls } });
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const reply = await sealed.fetch(new Request(`https://gateway.test/v1/attest?nonce=${nonce}`), undefined as never);
+  expect(reply!.status).toBe(200);
+  const body = await reply!.json();
+  const { payload } = await jwtVerify(body.token, createLocalJWKSet(attestor.jwks), { issuer: attestationIssuer, audience: "https://gateway.test" });
+  expect(payload.eat_nonce).toEqual([nonce, tls]);
+  expect(body.publicKey).toBeUndefined();
+  expect(body.imageDigest).toBe(`sha256:${"b".repeat(64)}`);
+  expect((await sealed.fetch(new Request("https://gateway.test/v1/attest?nonce=short"), undefined as never))!.status).toBe(400);
+  expect((await fetch(new URL(`/v1/attest?nonce=${nonce}`, unkeyed.url))).status).toBe(404);
 });
 
 test("invite requests need no sign-in, answer the browser preflight, validate input and are capped per caller", async () => {
