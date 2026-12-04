@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
 
 public extension Notification.Name {
     static let fridayAgentLaunch = Notification.Name("FridayAgentLaunch")
@@ -74,23 +73,17 @@ public enum AgentWallLayout {
         }
 
         for (i, item) in items.enumerated() {
-            let preferred: AgentWallSide = (i % 2 == 0) ? .right : .left
             let look = AgentEyeLook.derive(from: item.agentKey, avoiding: fridayColor)
-
-            let chosen: (AgentWallSide, Int, CGFloat)? = {
-                let primaryIdx = preferred == .right ? rightCount : leftCount
-                let primaryX = xFor(side: preferred, index: primaryIdx)
-                if fits(primaryX) {
-                    return (preferred, primaryIdx, primaryX)
+            let sides: [AgentWallSide] = (i % 2 == 0) ? [.right, .left] : [.left, .right]
+            var chosen: (AgentWallSide, Int, CGFloat)?
+            for side in sides {
+                let idx = side == .right ? rightCount : leftCount
+                let x = xFor(side: side, index: idx)
+                if fits(x) {
+                    chosen = (side, idx, x)
+                    break
                 }
-                let alt: AgentWallSide = preferred == .right ? .left : .right
-                let altIdx = alt == .right ? rightCount : leftCount
-                let altX = xFor(side: alt, index: altIdx)
-                if fits(altX) {
-                    return (alt, altIdx, altX)
-                }
-                return nil
-            }()
+            }
 
             guard let (side, idx, x) = chosen else { continue }
             if side == .right { rightCount += 1 } else { leftCount += 1 }
@@ -118,9 +111,6 @@ public final class AgentEyesController {
     private weak var state: AppState?
     private var installed = false
     private var cancellables: Set<AnyCancellable> = []
-    private var launchObserver: NSObjectProtocol?
-    private var screenObserver: NSObjectProtocol?
-    private var defaultsObserver: NSObjectProtocol?
 
     private var islandRect: CGRect = .zero
     private var islandEdge: DropEdge = .notch
@@ -157,7 +147,7 @@ public final class AgentEyesController {
             }
             .store(in: &cancellables)
 
-        launchObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: .fridayAgentLaunch,
             object: nil,
             queue: .main
@@ -167,7 +157,7 @@ public final class AgentEyesController {
             }
         }
 
-        screenObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
@@ -177,7 +167,7 @@ public final class AgentEyesController {
             }
         }
 
-        defaultsObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: nil,
             queue: .main
@@ -233,8 +223,8 @@ public final class AgentEyesController {
         duration: TimeInterval = 0.95,
         completion: (() -> Void)? = nil
     ) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trackRunning {
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
             let displayName = trimmedName.isEmpty ? "Agent" : trimmedName
             let displayStep = step.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Working…" : step
             state?.upsertRunningAgent(RunningAgentJob(id: id, name: displayName, step: displayStep))
@@ -271,7 +261,8 @@ public final class AgentEyesController {
     ) {
         let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
         let agentID = trimmedID.isEmpty ? "agent-\(UUID().uuidString.lowercased())" : trimmedID
-        let agentName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Agent" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let agentName = trimmedName.isEmpty ? "Agent" : trimmedName
         let stepList = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let clampedStep = max(0.35, min(15.0, stepDuration))
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -381,6 +372,7 @@ public final class AgentEyesController {
         let slots = AgentWallLayout.slots(for: items, avoidSpan: avoid, screen: screen)
         let newByID = Dictionary(uniqueKeysWithValues: slots.map { ($0.item.id, $0) })
 
+        let canAnimate = animated && !staticMode && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let removedIDs = Set(lastSlots.keys).subtracting(newByID.keys)
         for id in removedIDs {
             let oldSlot = lastSlots.removeValue(forKey: id)
@@ -393,7 +385,7 @@ public final class AgentEyesController {
             if let pod = dockedPods.removeValue(forKey: id) {
                 pod.close()
             }
-            if animated, !staticMode, let oldSlot, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if canAnimate, let oldSlot {
                 playDepartureFlight(from: oldSlot, kind: depart, on: screen)
             }
         }
@@ -409,7 +401,7 @@ public final class AgentEyesController {
                 if hoveredPodID == id {
                     showTooltip(for: slot)
                 }
-            } else if isNew && animated && !staticMode && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            } else if isNew && canAnimate {
                 guard !pendingReturns.contains(id) else { continue }
                 pendingReturns.insert(id)
                 playReturnFlight(to: slot, on: screen) { [weak self] in

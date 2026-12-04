@@ -364,8 +364,17 @@ final class Plugins: ObservableObject {
         }
         let work = Config.home.appendingPathComponent("plugin-fixture")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        let source = work.appendingPathComponent("Echo.swift")
-        let dylib = work.appendingPathComponent("echo.dylib")
+        func buildFixture(_ module: String, _ id: String, _ code: String) -> (url: URL, sha256: String)? {
+            let source = work.appendingPathComponent("\(module).swift")
+            let dylib = work.appendingPathComponent("\(id).dylib")
+            do { try code.write(to: source, atomically: true, encoding: .utf8) } catch { print("plugins: \(error)"); return nil }
+            let build = Process()
+            build.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            build.arguments = ["swiftc", "-emit-library", "-O", "-module-name", module, "-Xlinker", "-install_name", "-Xlinker", "@rpath/\(id)-1.0.dylib", source.path, "-o", dylib.path]
+            do { try build.run(); build.waitUntilExit() } catch { print("plugins: swiftc \(id): \(error)"); return nil }
+            guard build.terminationStatus == 0, let data = try? Data(contentsOf: dylib) else { print("plugins: \(id) build failed"); return nil }
+            return (dylib, SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        }
         let code = """
             import Foundation
             @_cdecl("friday_plugin")
@@ -384,13 +393,9 @@ final class Plugins: ObservableObject {
                 return strdup(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self))
             }
             """
-        do { try code.write(to: source, atomically: true, encoding: .utf8) } catch { print("plugins: \(error)"); return false }
-        let build = Process()
-        build.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        build.arguments = ["swiftc", "-emit-library", "-O", "-module-name", "Echo", "-Xlinker", "-install_name", "-Xlinker", "@rpath/echo-1.0.dylib", source.path, "-o", dylib.path]
-        do { try build.run(); build.waitUntilExit() } catch { print("plugins: swiftc: \(error)"); return false }
-        guard build.terminationStatus == 0, let data = try? Data(contentsOf: dylib) else { print("plugins: fixture build failed"); return false }
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard let echo = buildFixture("Echo", "echo", code) else { return false }
+        let dylib = echo.url
+        let digest = echo.sha256
         func listing(_ sha: String, instructions: String = "Use echo_say to repeat text.") -> JSON {
             ["id": "echo", "name": "Echo", "author": "Friday", "summary": "Repeats text.", "version": "1.0",
              "url": dylib.absoluteString, "sha256": sha, "tools": ["echo_say"], "instructions": instructions, "tick": true]
@@ -436,8 +441,6 @@ final class Plugins: ObservableObject {
         plugins.uninstall("echo")
         check(Plugins.readSaved().isEmpty && !FileManager.default.fileExists(atPath: library(good).path), "uninstall removes files")
 
-        let provSrc = work.appendingPathComponent("LocalProv.swift")
-        let provLib = work.appendingPathComponent("local-prov.dylib")
         let provCode = """
             import Foundation
             public typealias Host = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
@@ -466,15 +469,9 @@ final class Plugins: ObservableObject {
                 return strdup(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self))
             }
             """
-        do { try provCode.write(to: provSrc, atomically: true, encoding: .utf8) } catch { print("plugins: \(error)"); return false }
-        let provBuild = Process()
-        provBuild.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        provBuild.arguments = ["swiftc", "-emit-library", "-O", "-module-name", "LocalProv", "-Xlinker", "-install_name", "-Xlinker", "@rpath/local-prov-1.0.dylib", provSrc.path, "-o", provLib.path]
-        do { try provBuild.run(); provBuild.waitUntilExit() } catch { print("plugins: swiftc prov: \(error)"); return false }
-        guard provBuild.terminationStatus == 0, let provData = try? Data(contentsOf: provLib) else { print("plugins: prov build failed"); return false }
-        let provDigest = SHA256.hash(data: provData).map { String(format: "%02x", $0) }.joined()
+        guard let prov = buildFixture("LocalProv", "local-prov", provCode) else { return false }
         let provEntry: JSON = ["id": "local-prov", "name": "LocalProv", "author": "Friday", "summary": "Provider fixture.", "version": "1.0",
-                               "url": provLib.absoluteString, "sha256": provDigest, "tools": [], "uses": ["provider"]]
+                               "url": prov.url.absoluteString, "sha256": prov.sha256, "tools": [], "uses": ["provider"]]
         guard publish(provEntry) else { return false }
         await plugins.refreshStore()
         guard let provListing = plugins.store.first else { return false }

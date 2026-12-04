@@ -34,34 +34,34 @@ public enum ChatTheme {
         )
     }
 
-    private static func dynamic(dark: (CGFloat, CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
+    private static func dynamic(_ provider: @escaping @Sendable (Bool) -> (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
         #if canImport(UIKit)
         Color(UIColor { traits in
-            let c = traits.userInterfaceStyle == .dark ? dark : light
+            let c = provider(traits.userInterfaceStyle == .dark)
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
         })
         #else
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let c = isDark ? dark : light
+            let c = provider(isDark)
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
         })
         #endif
     }
 
+    private static func dynamic(dark: (CGFloat, CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
+        dynamic { isDark in isDark ? dark : light }
+    }
+
     private static func dynamic(_ provider: @escaping @Sendable (Bool, EyeColor) -> (CGFloat, CGFloat, CGFloat, CGFloat)) -> Color {
-        #if canImport(UIKit)
-        Color(UIColor { traits in
-            let c = provider(traits.userInterfaceStyle == .dark, EyeColor.current)
-            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: c.3)
-        })
-        #else
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let c = provider(isDark, EyeColor.current)
-            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
-        })
-        #endif
+        dynamic { isDark in provider(isDark, EyeColor.current) }
+    }
+
+    private static func dynamicAccent(darkAlpha: CGFloat = 1, lightAlpha: CGFloat = 1) -> Color {
+        dynamic { isDark, eye in
+            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
+            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? darkAlpha : lightAlpha)
+        }
     }
 
     public static var background: Color {
@@ -105,38 +105,15 @@ public enum ChatTheme {
     }
 
     public static var accent: Color { mint }
-
-    public static var mint: Color {
-        dynamic { isDark, eye in
-            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
-            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), 1)
-        }
-    }
-
-    public static var mintSoft: Color {
-        dynamic { isDark, eye in
-            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
-            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.14 : 0.11)
-        }
-    }
+    public static var mint: Color { dynamicAccent() }
+    public static var mintSoft: Color { dynamicAccent(darkAlpha: 0.14, lightAlpha: 0.11) }
 
     public static var onMint: Color {
         dynamic(dark: (0.05, 0.06, 0.08, 1), light: (1, 1, 1, 1))
     }
 
-    public static var hairline: Color {
-        dynamic { isDark, eye in
-            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
-            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.18 : 0.20)
-        }
-    }
-
-    public static var hairlineStrong: Color {
-        dynamic { isDark, eye in
-            let rgb = isDark ? eye.darkAccentRGB : eye.lightAccentRGB
-            return (CGFloat(rgb.red), CGFloat(rgb.green), CGFloat(rgb.blue), isDark ? 0.36 : 0.38)
-        }
-    }
+    public static var hairline: Color { dynamicAccent(darkAlpha: 0.18, lightAlpha: 0.20) }
+    public static var hairlineStrong: Color { dynamicAccent(darkAlpha: 0.36, lightAlpha: 0.38) }
 
     public static var inkPrimary: Color {
         dynamic(dark: (0.955, 0.962, 0.968, 1), light: (0.060, 0.070, 0.080, 1))
@@ -256,18 +233,15 @@ public struct FridayGlassBackground<S: InsettableShape>: View {
 
         ZStack {
             if #available(iOS 26, macOS 26, *), !reduceTransparency {
-                let glass: Glass = {
-                    var g: Glass = .regular.tint(baseTint.opacity(isDark ? (prominent ? 0.56 : 0.42) : (prominent ? 0.62 : 0.48)))
-                    if interactive { g = g.interactive() }
-                    return g
-                }()
+                let baseGlass: Glass = .regular.tint(baseTint.opacity(isDark ? (prominent ? 0.56 : 0.42) : (prominent ? 0.62 : 0.48)))
+                let glass = interactive ? baseGlass.interactive() : baseGlass
                 Color.clear.glassEffect(glass, in: shape)
                 shape.fill(baseTint.opacity(isDark ? (prominent ? 0.34 : 0.24) : (prominent ? 0.28 : 0.18)))
             } else if !reduceTransparency {
                 shape.fill(.ultraThinMaterial)
                 shape.fill(baseTint.opacity(isDark ? (prominent ? 0.72 : 0.58) : (prominent ? 0.74 : 0.60)))
             } else {
-                shape.fill(ChatTheme.glassTint(colorScheme, color: eyeColor))
+                shape.fill(baseTint)
             }
 
             if borderWidth > 0 {
@@ -415,49 +389,34 @@ public struct FridayLivingBackdrop: View {
             let h = size.height
             let minDim = min(w, h)
 
-            let orb1 = CGPoint(
-                x: w * (0.50 + 0.16 * sin(t * 0.27)),
-                y: h * (0.28 + 0.08 * cos(t * 0.21))
-            )
-            let orb2 = CGPoint(
-                x: w * (0.24 + 0.18 * cos(t * 0.19)),
-                y: h * (0.68 + 0.09 * sin(t * 0.23))
-            )
-            let orb3 = CGPoint(
-                x: w * (0.78 + 0.12 * sin(t * 0.17 + 1.4)),
-                y: h * (0.52 + 0.10 * cos(t * 0.25))
-            )
-
-            let r1 = minDim * 0.85
-            let g1 = Gradient(colors: [
-                accent.opacity((isDark ? 0.15 : 0.11) * intensity),
-                accent.opacity((isDark ? 0.04 : 0.03) * intensity),
-                .clear,
-            ])
-            context.fill(
-                Path(ellipseIn: CGRect(x: orb1.x - r1, y: orb1.y - r1, width: r1 * 2, height: r1 * 2)),
-                with: .radialGradient(g1, center: orb1, startRadius: 0, endRadius: r1)
-            )
-
-            let r2 = minDim * 0.72
-            let g2 = Gradient(colors: [
-                deepAccent.opacity((isDark ? 0.12 : 0.10) * intensity),
-                .clear,
-            ])
-            context.fill(
-                Path(ellipseIn: CGRect(x: orb2.x - r2, y: orb2.y - r2, width: r2 * 2, height: r2 * 2)),
-                with: .radialGradient(g2, center: orb2, startRadius: 0, endRadius: r2)
-            )
-
-            let r3 = minDim * 0.58
-            let g3 = Gradient(colors: [
-                accent.opacity((isDark ? 0.08 : 0.07) * intensity),
-                .clear,
-            ])
-            context.fill(
-                Path(ellipseIn: CGRect(x: orb3.x - r3, y: orb3.y - r3, width: r3 * 2, height: r3 * 2)),
-                with: .radialGradient(g3, center: orb3, startRadius: 0, endRadius: r3)
-            )
+            let orbs: [(CGPoint, CGFloat, [Color])] = [
+                (
+                    CGPoint(x: w * (0.50 + 0.16 * sin(t * 0.27)), y: h * (0.28 + 0.08 * cos(t * 0.21))),
+                    minDim * 0.85,
+                    [
+                        accent.opacity((isDark ? 0.15 : 0.11) * intensity),
+                        accent.opacity((isDark ? 0.04 : 0.03) * intensity),
+                        .clear,
+                    ]
+                ),
+                (
+                    CGPoint(x: w * (0.24 + 0.18 * cos(t * 0.19)), y: h * (0.68 + 0.09 * sin(t * 0.23))),
+                    minDim * 0.72,
+                    [deepAccent.opacity((isDark ? 0.12 : 0.10) * intensity), .clear]
+                ),
+                (
+                    CGPoint(x: w * (0.78 + 0.12 * sin(t * 0.17 + 1.4)), y: h * (0.52 + 0.10 * cos(t * 0.25))),
+                    minDim * 0.58,
+                    [accent.opacity((isDark ? 0.08 : 0.07) * intensity), .clear]
+                ),
+            ]
+            for (center, radius, colors) in orbs {
+                let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                context.fill(
+                    Path(ellipseIn: rect),
+                    with: .radialGradient(Gradient(colors: colors), center: center, startRadius: 0, endRadius: radius)
+                )
+            }
 
             let step: CGFloat = 18
             let cols = Int(ceil(w / step))
@@ -466,16 +425,26 @@ public struct FridayLivingBackdrop: View {
             let maxDist = hypot(w, h)
             let pulseRadius = pulseProgress >= 0 ? CGFloat(pulseProgress) * maxDist * 0.9 : -1
             let pulseFade = pulseProgress >= 0 ? (1 - pulseProgress) : 0
+            let halfW = w * 0.5
+            let denomX = max(halfW, 1)
+            let centerY = h * 0.36
+            let denomY = max(h * 0.55, 1)
+            let baseAlpha = (isDark ? 0.035 : 0.045) * intensity
+            let waveAlpha = (isDark ? 0.07 : 0.065) * intensity
+            let pulseBoostScale = isDark ? 0.42 : 0.32
+            let timePhase = t * 0.9
 
             for row in 0...rows {
                 let y = CGFloat(row) * step + 6
+                let dy = (y - centerY) / denomY
+                let dyTerm = dy * dy * 0.65
+                let rowPhase = Double(row) * 0.26 - timePhase
                 for col in 0...cols {
                     let x = CGFloat(col) * step + 6
-                    let wave = 0.5 + 0.5 * sin(Double(col) * 0.38 + Double(row) * 0.26 - t * 0.9)
-                    let dx = (x - w * 0.5) / max(w * 0.5, 1)
-                    let dy = (y - h * 0.36) / max(h * 0.55, 1)
-                    let vignette = max(0, 1 - (dx * dx * 0.55 + dy * dy * 0.65))
-                    var alpha = (isDark ? 0.035 : 0.045) * intensity + wave * (isDark ? 0.07 : 0.065) * vignette * intensity
+                    let wave = 0.5 + 0.5 * sin(Double(col) * 0.38 + rowPhase)
+                    let dx = (x - halfW) / denomX
+                    let vignette = max(0, 1 - (dx * dx * 0.55 + dyTerm))
+                    var alpha = baseAlpha + wave * waveAlpha * Double(vignette)
                     var dotSize: CGFloat = 1.6
 
                     if pulseRadius > 0 {
@@ -483,7 +452,7 @@ public struct FridayLivingBackdrop: View {
                         let band = abs(dist - pulseRadius)
                         if band < 72 {
                             let boost = (1 - Double(band / 72)) * pulseFade
-                            alpha += boost * (isDark ? 0.42 : 0.32)
+                            alpha += boost * pulseBoostScale
                             dotSize += CGFloat(boost * 1.4)
                         }
                     }
@@ -570,7 +539,5 @@ func decodeUIImage(_ base64: String) -> UIImage? {
 #endif
 
 func formatFileSize(_ bytes: Int) -> String {
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .file
-    return formatter.string(fromByteCount: Int64(bytes))
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
 }

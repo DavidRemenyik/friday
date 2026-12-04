@@ -131,7 +131,7 @@ final class Capture: @unchecked Sendable {
         "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper"
     ]
     private static let browserNames = ["chrome", "chromium", "safari", "firefox", "brave", "edge", "opera",
-                                       "vivaldi", "browser", "company.thebrowser", "torbrowser", "waterfox", "duckduckgo"]
+                                       "vivaldi", "browser", "waterfox", "duckduckgo"]
     private static let sensitive = try! NSRegularExpression(pattern: #"(?i)\b(?:incognito|inkognito|inprivate|private (?:browsing|window)|sign[\s_-]*in|log[\s_-]*in|log[\s_-]*on|auth(?:enticate|entication)?|oauth2?|sso|passwords?|passcode|checkout|payments?|wallet|online[\s_-]*banking)\b"#)
     private static let finance = try! NSRegularExpression(pattern: #"(?i)(?:bank|creditunion|paypal|stripe|venmo|klarna|affirm|mastercard|visa\.|amex|americanexpress|chase\.|fidelity|schwab|citi\.|capitalone|wellsfargo|discover\.|dnb\.|nordea|sparebank|wise\.|revolut|adyen|cash\.app|applecash|squareup|zellepay|vipps|coinbase|robinhood|bnymellon|barclays|sofi\.|santander|hsbc|monzo|lloyds|natwest|starling)"#)
 
@@ -152,7 +152,7 @@ final class Capture: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(application, 0.25)
         guard let window = element(application, kAXFocusedWindowAttribute) else { return nil }
         let rawTitle = attribute(window, kAXTitleAttribute) as? String ?? ""
-        guard testFixture.map({ rawTitle.hasPrefix($0) }) != false else { return nil }
+        if let testFixture, !rawTitle.hasPrefix(testFixture) { return nil }
         let focus = element(application, kAXFocusedUIElementAttribute)
         let role = focus.flatMap { attribute($0, kAXRoleAttribute) as? String } ?? ""
         let subrole = focus.flatMap { attribute($0, kAXSubroleAttribute) as? String } ?? ""
@@ -163,7 +163,7 @@ final class Capture: @unchecked Sendable {
         guard !role.localizedCaseInsensitiveContains("secure"), !subrole.localizedCaseInsensitiveContains("secure"),
               !matches(sensitive, "\(rawTitle) \(label)") else { return nil }
         var url = ""; var domain = ""; var content = ""
-        if browserNames.contains(where: appKey.contains) || ["company.thebrowser.browser", "org.mozilla.firefox"].contains(id) {
+        if browserNames.contains(where: appKey.contains) {
             guard id == "com.google.chrome" else { return nil }
             let chrome = chromeWindow(window)
             guard !chrome.isPrivate, let address = chromeAddress(title: rawTitle) ?? chrome.address,
@@ -285,12 +285,13 @@ final class Capture: @unchecked Sendable {
     }
 
     private static func safeAddress(_ raw: String, ignoring ignored: [String]) -> (String, String)? {
+        let dots = CharacterSet(charactersIn: ".")
         guard var parts = URLComponents(string: raw), ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
-              let host = parts.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              let host = parts.host?.lowercased().trimmingCharacters(in: dots),
               !host.isEmpty, parts.user == nil, parts.password == nil,
               !matches(sensitive, parts.string?.removingPercentEncoding ?? raw), !matches(finance, host),
               !ignored.contains(where: {
-                  let key = $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                  let key = $0.lowercased().trimmingCharacters(in: dots)
                   return host == key || host.hasSuffix("." + key)
               }) else { return nil }
         parts.query = nil

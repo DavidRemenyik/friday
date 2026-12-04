@@ -17,7 +17,6 @@ public final class FridayOnboardingCoordinator {
     private var stageWatch: AnyCancellable?
     private var winBackWatch: AnyCancellable?
     private var closeObserver: NSObjectProtocol?
-    private var hostingView: NSHostingView<FridayOnboardingRootView>?
     private var flightPanel: NSPanel?
     private var flightTask: Task<Void, Never>?
 
@@ -28,11 +27,9 @@ public final class FridayOnboardingCoordinator {
             }
         }
         state.onToggleTourMusic = { playing in
-            if FridayOnboardingCoordinator.shared.state.cleanCaptureMode {
-                FridayAssetLoader.shared.setTourMusicPlaying(false)
-            } else {
-                FridayAssetLoader.shared.setTourMusicPlaying(playing)
-            }
+            FridayAssetLoader.shared.setTourMusicPlaying(
+                playing && !FridayOnboardingCoordinator.shared.state.cleanCaptureMode
+            )
         }
     }
 
@@ -71,7 +68,6 @@ public final class FridayOnboardingCoordinator {
             host.wantsLayer = true
             host.layer?.backgroundColor = NSColor.clear.cgColor
             created.contentView = host
-            hostingView = host
             window = created
             closeObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.willCloseNotification,
@@ -96,11 +92,11 @@ public final class FridayOnboardingCoordinator {
             guard let self, let win = self.window else { return }
             self.positionWindow(win, for: self.state.stage, showJumper: self.state.showStepJumper, animate: false)
         }
-        if !clean {
+        if clean {
+            window?.orderFrontRegardless()
+        } else {
             NSApp.activate(ignoringOtherApps: true)
             window?.makeKeyAndOrderFront(nil)
-        } else {
-            window?.orderFrontRegardless()
         }
     }
 
@@ -126,7 +122,6 @@ public final class FridayOnboardingCoordinator {
         }
         window?.contentView = nil
         window = nil
-        hostingView = nil
     }
 
     public nonisolated static func flightFrame(from start: CGPoint, to island: CGRect, progress t: Double) -> CGRect {
@@ -303,15 +298,13 @@ public final class FridayOnboardingCoordinator {
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let area = screen.visibleFrame
         let size = preferredSize(for: stage, showJumper: showJumper)
-        let frame: NSRect
-        switch stage {
+        let originY: CGFloat = switch stage {
         case .notchPermissions, .tourInvite:
-            let originY = max(area.minY + 24, area.maxY - size.height + 16)
-            frame = NSRect(x: area.midX - size.width / 2, y: originY, width: size.width, height: size.height)
+            max(area.minY + 24, area.maxY - size.height + 16)
         default:
-            let originY = area.midY - size.height / 2
-            frame = NSRect(x: area.midX - size.width / 2, y: originY, width: size.width, height: size.height)
+            area.midY - size.height / 2
         }
+        let frame = NSRect(x: area.midX - size.width / 2, y: originY, width: size.width, height: size.height)
         if animate {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.34
