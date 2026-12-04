@@ -43,10 +43,9 @@ grep -qx "$DIGEST" "$DIGESTS" 2>/dev/null || echo "$DIGEST" >> "$DIGESTS"
 METADATA="^~^tee-image-reference=$IMAGE@$DIGEST~tee-restart-policy=Always~tee-container-log-redirect=true"
 for PAIR in "${ENV[@]}"; do METADATA+="~tee-env-$PAIR"; done
 
-if gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" >/dev/null 2>&1; then
-  KEEP="$(printf '%s\n' "${ENV[@]%%=*}" | sed 's/^/tee-env-/')"
-  STALE="$(gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" --format='value(metadata.items[].key)' |
-    tr ';' '\n' | grep '^tee-env-' | grep -vxF "$KEEP" | paste -sd, - || true)"
+if KEYS="$(gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" --format='value(metadata.items[].key)' 2>/dev/null)"; then
+  KEEP="$(printf 'tee-env-%s\n' "${ENV[@]%%=*}")"
+  STALE="$(printf '%s\n' "$KEYS" | tr ';' '\n' | grep '^tee-env-' | grep -vxF "$KEEP" | paste -sd, - || true)"
   [[ -n "$STALE" ]] && gcloud compute instances remove-metadata "$VM" --project="$PROJECT" --zone="$ZONE" --keys="$STALE"
   gcloud compute instances add-metadata "$VM" --project="$PROJECT" --zone="$ZONE" --metadata="$METADATA"
   gcloud compute instances reset "$VM" --project="$PROJECT" --zone="$ZONE"

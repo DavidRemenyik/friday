@@ -1,7 +1,4 @@
-import AppKit
-import AVFoundation
-import Combine
-import FridayUI
+import Foundation
 
 @MainActor
 extension Agent {
@@ -20,7 +17,7 @@ extension Agent {
     struct TalkOverListener {
         private(set) var held = Data()
         private var hop = Data()
-        private var lastTalkedOver = false
+        private(set) var lastTalkedOver = false
 
         mutating func add(_ pcm: Data) -> [Float]? {
             held.append(pcm)
@@ -52,7 +49,7 @@ extension Agent {
             self.checkingTalkOver = false
             guard self.speakingAloud else { return }
             let confirmed = self.talkOver.confirm(heard, spoken: spoken)
-            Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(Agent.talksOver(heard, spoken: spoken)), stops her: \(confirmed))")
+            Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(self.talkOver.lastTalkedOver), stops her: \(confirmed))")
             if confirmed { self.talkedOver(heard: heard) }
         }
     }

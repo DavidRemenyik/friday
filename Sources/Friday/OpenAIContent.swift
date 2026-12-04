@@ -20,7 +20,7 @@ struct OpenAIContent {
                 markup += pending
                 pending = ""
                 return out
-            default:
+            case .plain:
                 let hit = Self.markers.compactMap { marker in pending.range(of: marker).map { (marker, $0) } }
                     .min { $0.1.lowerBound < $1.1.lowerBound }
                 if let (marker, range) = hit {
@@ -45,7 +45,7 @@ struct OpenAIContent {
 
     private func held(_ text: String, marker: String) -> Int {
         for length in stride(from: min(marker.count - 1, text.count), to: 0, by: -1)
-        where text.hasSuffix(String(marker.prefix(length))) { return length }
+        where text.hasSuffix(marker.prefix(length)) { return length }
         return 0
     }
 

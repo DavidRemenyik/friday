@@ -1,23 +1,13 @@
-import AppKit
-import AVFoundation
-import Combine
-import FridayUI
+import Foundation
 
 enum Persona {
     static func languageInstruction(chat: Bool) -> String {
-        let voiceName = Config.languageName(for: Config.spokenLanguage)
         let appName = Config.appLanguage.lowercased() == "en" ? nil : Config.languageName(for: Config.appLanguage)
-        if !chat {
-            if let voiceName {
-                if let appName, appName.lowercased() != voiceName.lowercased() {
-                    return "Speak \(voiceName). Reply in \(appName)."
-                }
-                return "Speak \(voiceName)."
+        if !chat, let voiceName = Config.languageName(for: Config.spokenLanguage) {
+            if let appName, appName.lowercased() != voiceName.lowercased() {
+                return "Speak \(voiceName). Reply in \(appName)."
             }
-            if let appName {
-                return "Reply in \(appName)."
-            }
-            return "Speak the language the user speaks to you."
+            return "Speak \(voiceName)."
         }
         if let appName {
             return "Reply in \(appName)."

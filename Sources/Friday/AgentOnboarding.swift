@@ -1,8 +1,3 @@
-import AppKit
-import AVFoundation
-import Combine
-import FridayUI
-
 struct OnboardingVoice {
     var replyLogged = false
     var live = false
@@ -13,9 +8,9 @@ struct OnboardingVoice {
 extension Agent {
     func startOnboardingVoice(prompt: String? = nil) {
         guard Provider.shared.canTalk else { return }
-        if session != nil {
-            if let prompt, session?.isReady == true {
-                session?.sendText(prompt)
+        if let session {
+            if let prompt, session.isReady {
+                session.sendText(prompt)
             }
             return
         }

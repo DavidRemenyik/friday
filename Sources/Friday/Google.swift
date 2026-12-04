@@ -10,24 +10,23 @@ enum Vertex {
         let snapshot: Provider.Snapshot
         if let pinned { snapshot = pinned } else { snapshot = await Provider.shared.snapshot() }
         var parts: [JSON] = []
+        func consume(_ chunk: JSON) async throws {
+            try check(chunk, model)
+            let new = content(of: chunk)?["parts"] as? [JSON] ?? []
+            parts += new
+            let piece = text(of: ["parts": new])
+            if !piece.isEmpty { await onText(piece) }
+        }
         if snapshot.backend == .cloud {
             let bytes = try await Account.shared.stream("generate", body: encodeJSON(["model": model, "body": body, "stream": true]), timeout: timeout)
             for try await line in bytes.lines {
                 guard line.hasPrefix("data:"), let chunk = decodeJSON(Data(line.dropFirst(5).utf8)) else { continue }
-                try check(chunk, model)
-                let new = content(of: chunk)?["parts"] as? [JSON] ?? []
-                parts += new
-                let piece = text(of: ["parts": new])
-                if !piece.isEmpty { await onText(piece) }
+                try await consume(chunk)
             }
         } else {
             for try await data in Provider.streamEvents(snapshot: snapshot, model: model, body: body, timeout: timeout) {
                 guard let chunk = decodeJSON(data) else { continue }
-                try check(chunk, model)
-                let new = content(of: chunk)?["parts"] as? [JSON] ?? []
-                parts += new
-                let piece = text(of: ["parts": new])
-                if !piece.isEmpty { await onText(piece) }
+                try await consume(chunk)
             }
         }
         return ["role": "model", "parts": parts]

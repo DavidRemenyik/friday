@@ -68,7 +68,7 @@ for (const email of emails) {
   await Bun.write(html, message.html);
   await Bun.write(text, message.text);
   const sent = await $`resend emails send --json --from ${sender} --to ${email} --reply-to ${replyTo} --subject ${message.subject} --html-file ${html} --text-file ${text}`.nothrow().quiet();
-  await $`rm -f ${html} ${text}`;
+  await Promise.all([Bun.file(html).delete(), Bun.file(text).delete()]);
   if (sent.exitCode === 0) console.log(`Invited ${email} (${JSON.parse(sent.stdout.toString()).id})`);
   else {
     failed = true;

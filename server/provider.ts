@@ -50,8 +50,7 @@ export class E2BBox implements Box {
   async download() {
     const box = this.require();
     await box.commands.run(`tar czf /tmp/friday-down.tgz -C ${quote(this.project)} .`);
-    const data = await box.files.read("/tmp/friday-down.tgz", { format: "bytes" });
-    return data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBufferLike);
+    return box.files.read("/tmp/friday-down.tgz", { format: "bytes" });
   }
 
   async dispose() {

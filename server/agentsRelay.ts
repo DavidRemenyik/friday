@@ -20,40 +20,38 @@ export type AgentsRelayLimits = {
   readonly sessionLifetimeMs?: number;
 };
 
-const defaultMaxFrame = 4 * 1024 * 1024;
-const defaultMaxBuffered = 8 * 1024 * 1024;
-const defaultMaxTotal = 1024;
-const defaultMaxPerUser = 16;
-const defaultPhoneWaitMs = 15_000;
-const defaultSessionLifetimeMs = 45 * 60_000;
-
-export function agentsRelay(limits: AgentsRelayLimits = {}) {
-  const maxFrame = limits.maxFrame ?? defaultMaxFrame;
-  const maxBuffered = limits.maxBuffered ?? defaultMaxBuffered;
-  const maxTotal = limits.maxTotal ?? defaultMaxTotal;
-  const maxPerUser = limits.maxPerUser ?? defaultMaxPerUser;
-  const phoneWaitMs = limits.phoneWaitMs ?? defaultPhoneWaitMs;
-  const sessionLifetimeMs = limits.sessionLifetimeMs ?? defaultSessionLifetimeMs;
+export function agentsRelay({
+  maxFrame = 4 * 1024 * 1024,
+  maxBuffered = 8 * 1024 * 1024,
+  maxTotal = 1024,
+  maxPerUser = 16,
+  phoneWaitMs = 15_000,
+  sessionLifetimeMs = 45 * 60_000,
+}: AgentsRelayLimits = {}) {
   const sockets = new Map<Wire, AgentsRelay>();
 
   return {
     open(socket: Wire, data: AgentsRelay) {
-      const owned = Array.from(sockets).filter(([, other]) => other.uid === data.uid);
-      if (data.role === "mac") {
-        const waitingMacs = owned.filter(([, other]) => other.room === data.room && other.role === "mac" && !other.peer);
-        while (waitingMacs.length >= 2) {
-          const oldest = waitingMacs.shift();
-          if (!oldest) break;
-          sockets.delete(oldest[0]);
-          clearTimeout(oldest[1].timer);
-          oldest[0].close(1001, "Replaced");
+      let userCount = 0;
+      let match: [Wire, AgentsRelay] | undefined;
+      const waitingMacs: [Wire, AgentsRelay][] = [];
+      for (const entry of sockets) {
+        const [, other] = entry;
+        if (other.uid !== data.uid) continue;
+        userCount++;
+        if (other.room === data.room && !other.peer) {
+          if (data.role === "mac" && other.role === "mac") waitingMacs.push(entry);
+          else if (!match && other.role !== data.role) match = entry;
         }
       }
-      const userCount = Array.from(sockets.values()).filter((other) => other.uid === data.uid).length;
+      for (const [oldSocket, oldData] of waitingMacs.slice(0, -1)) {
+        sockets.delete(oldSocket);
+        clearTimeout(oldData.timer);
+        oldSocket.close(1001, "Replaced");
+        userCount--;
+      }
       if (sockets.size >= maxTotal || userCount >= maxPerUser) return socket.close(1008, "Relay busy");
       sockets.set(socket, data);
-      const match = Array.from(sockets).find(([, other]) =>
-        other !== data && other.uid === data.uid && other.room === data.room && other.role !== data.role && !other.peer);
       if (!match) {
         data.timer = setTimeout(
           () => socket.close(1001, data.role === "mac" ? "Reconnect" : "Mac offline"),
