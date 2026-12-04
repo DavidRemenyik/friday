@@ -26,8 +26,33 @@ final class Computer: @unchecked Sendable {
     }
 
     func openApp(_ name: String) -> JSON {
-        let result = run(executable: "/usr/bin/open", arguments: ["-a", name], timeout: 15)
-        return result.status == 0 ? ["ok": true] : ["error": result.output]
+        let wanted = Computer.squashed(name)
+        guard !wanted.isEmpty else { return ["error": "Name the app to open."] }
+        let matches = Computer.installedApps().filter { Computer.squashed($0.deletingPathExtension().lastPathComponent).contains(wanted) }
+        let exact = matches.filter { Computer.squashed($0.deletingPathExtension().lastPathComponent) == wanted }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
+        let picked = exact.count == 1 ? exact : matches.count == 1 ? matches : matches.filter { running.contains($0.standardizedFileURL.path) }
+        guard picked.count == 1 || matches.isEmpty else {
+            return ["note": "Several installed apps match \"\(name)\"; nothing was opened. Call open_app again with the full name of the one meant.",
+                    "matches": matches.map { $0.deletingPathExtension().lastPathComponent }]
+        }
+        let target = picked.first?.path ?? name
+        let result = run(executable: "/usr/bin/open", arguments: ["-a", target], timeout: 15)
+        guard result.status == 0 else { return ["error": "No installed app matches \"\(name)\"."] }
+        return ["ok": true, "opened": (target as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")]
+    }
+
+    private static func squashed(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func installedApps() -> [URL] {
+        let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        return folders.flatMap { folder in
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+                .filter { $0.hasSuffix(".app") }
+                .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
+        }
     }
 
     /// Opens a link in a new tab of the Chrome window that has a tab mentioning `account`
@@ -280,8 +305,45 @@ final class Computer: @unchecked Sendable {
         }
     }
 
-    func chromeTabs() -> [String] {
-        guard runningApp(named: "Google Chrome") != nil else { return ["(Google Chrome is not running)"] }
+    func listTabs() -> JSON {
+        var result: JSON = [:]
+        if runningApp(named: "Google Chrome") != nil { result["chrome_tabs"] = chromeTabs() }
+        if runningApp(named: "Safari") != nil { result["safari_tabs"] = safariTabs() }
+        return result.isEmpty ? ["note": "Neither Safari nor Google Chrome is running."] : result
+    }
+
+    private static func tabLine(_ line: Substring, id: (String) -> String) -> String {
+        let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard fields.count == 4 else { return String(line.prefix(200)) }
+        return "tab \(id(fields[0]))\(fields[1] == "true" ? " (active in its window)" : ""): \(fields[2].prefix(80)) | \(fields[3].prefix(100))"
+    }
+
+    private func safariTabs() -> [String] {
+        let script = """
+            set sep to character id 9
+            set out to ""
+            tell application "Safari"
+                repeat with w in windows
+                    try
+                        set wid to id of w
+                        set a to index of current tab of w
+                        set titles to name of every tab of w
+                        set urls to URL of every tab of w
+                        repeat with i from 1 to count of titles
+                            set out to out & wid & "." & i & sep & (i = a) & sep & (item i of titles as text) & sep & (item i of urls as text) & linefeed
+                        end repeat
+                    end try
+                end repeat
+            end tell
+            return out
+            """
+        let result = run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 10)
+        guard result.status == 0 else { return ["Could not read Safari tabs: \(Computer.oneLine(result.output))"] }
+        let lines = result.output.split(whereSeparator: \.isNewline).prefix(250).map { Computer.tabLine($0) { "s" + $0 } }
+        return lines.isEmpty ? ["(no tabs)"] : lines
+    }
+
+    private func chromeTabs() -> [String] {
         let script = """
             set sep to character id 9
             set out to ""
@@ -299,11 +361,7 @@ final class Computer: @unchecked Sendable {
             return out
             """
         let result = run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 10)
-        let lines = result.output.split(whereSeparator: \.isNewline).prefix(250).map { line in
-            let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 4 else { return String(line.prefix(200)) }
-            return "tab \(fields[0])\(fields[1] == "true" ? " (active in its window)" : ""): \(fields[2].prefix(80)) | \(fields[3].prefix(100))"
-        }
+        let lines = result.output.split(whereSeparator: \.isNewline).prefix(250).map { Computer.tabLine($0) { $0 } }
         if result.status == 0 && !lines.isEmpty { return lines }
         let fallback = accessibilityTabs()
         if !fallback.isEmpty { return fallback }
@@ -341,12 +399,13 @@ final class Computer: @unchecked Sendable {
 
     func switchTab(_ id: String) -> JSON {
         if id.hasPrefix("t") {
-            guard let tab = element(id) else { return ["error": "Unknown tab id; call list_open again"] }
+            guard let tab = element(id) else { return ["error": "Unknown tab id; call list_tabs again"] }
             guard AXUIElementPerformAction(tab, kAXPressAction as CFString) == .success else { return ["error": "Could not press that tab"] }
             if let window = attribute(tab, kAXWindowAttribute) { AXUIElementPerformAction(window as! AXUIElement, kAXRaiseAction as CFString) }
             runningApp(named: "Google Chrome")?.activate()
             return ["ok": true]
         }
+        if id.hasPrefix("s") { return switchSafariTab(String(id.dropFirst())) }
         let script = """
             on run argv
                 set wanted to item 1 of argv
@@ -369,7 +428,26 @@ final class Computer: @unchecked Sendable {
         let result = run(executable: "/usr/bin/osascript", arguments: ["-e", script, id], timeout: 10)
         let output = Computer.oneLine(result.output)
         if result.status == 0 && output == "ok" { return ["ok": true] }
-        return ["error": output == "missing" ? "No Chrome tab \(id); call list_open again" : output]
+        return ["error": output == "missing" ? "No Chrome tab \(id); call list_tabs again" : output]
+    }
+
+    private func switchSafariTab(_ id: String) -> JSON {
+        let parts = id.split(separator: ".")
+        guard parts.count == 2, let window = Int(parts[0]), let tab = Int(parts[1]) else { return ["error": "Unknown tab id; call list_tabs again"] }
+        let script = """
+            on run argv
+                tell application "Safari"
+                    set w to window id ((item 1 of argv) as integer)
+                    set current tab of w to tab ((item 2 of argv) as integer) of w
+                    set index of w to 1
+                    activate
+                end tell
+                return "ok"
+            end run
+            """
+        let result = run(executable: "/usr/bin/osascript", arguments: ["-e", script, "\(window)", "\(tab)"], timeout: 10)
+        let output = Computer.oneLine(result.output)
+        return result.status == 0 && output == "ok" ? ["ok": true] : ["error": "No Safari tab s\(id); call list_tabs again (\(output))"]
     }
 
     func typeText(_ text: String) -> JSON {

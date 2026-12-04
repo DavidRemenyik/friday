@@ -3,7 +3,7 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = !Addon.agents.added ? [] : live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration] : []
+        let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration, Subagents.listThreadsDeclaration, Subagents.openThreadDeclaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
@@ -12,7 +12,7 @@ enum Tools {
 
     private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations
 
-    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day"]
+    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "switch_tab", "open_agent_thread"]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
@@ -58,6 +58,8 @@ enum Tools {
         case "agent_answer_question": return "Answering your agent"
         case "hand_off_task": return "Handing it off"
         case "list_projects": return "Checking your projects"
+        case "list_agent_threads": return "Checking your agent threads"
+        case "open_agent_thread": return "Opening the thread"
         case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
         }
@@ -105,7 +107,7 @@ enum Tools {
         case "type_text": return await input { computer.typeText(text("text")) }
         case "press_keys": return await input { computer.pressKeys(text("keys")) }
         case "list_open": return await offMain { computer.listOpen() }
-        case "list_tabs": return await offMain { ["chrome_tabs": computer.chromeTabs()] }
+        case "list_tabs": return await offMain { computer.listTabs() }
         case "switch_tab": return await input { computer.switchTab(text("id")) }
         case "show_screen": return Screen.show(Int(number("screen")))
         case "run_shell": return await offMain { computer.shell(text("command")) }
@@ -120,6 +122,8 @@ enum Tools {
             case .success(let projects):
                 return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
             }
+        case "list_agent_threads": return await Subagents.shared.agentThreads(kind: text("kind"))
+        case "open_agent_thread": return await Subagents.shared.openAgentThread(text("id"))
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")
@@ -171,6 +175,9 @@ enum Tools {
 
     private static let shared: [JSON] = [
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
+        declaration("open_app", "Open or bring forward a Mac app. It searches the installed apps by name (part of the name is enough); when several match, nothing opens and it returns their names to choose from.", ["name": string("App name or part of it, for example Safari or chrome")], required: ["name"]),
+        declaration("list_tabs", "List the open tabs in Safari and Google Chrome (those that are running) with each tab's id, title and address."),
+        declaration("switch_tab", "Bring a Safari or Google Chrome tab to the front by its id from list_tabs.", ["id": string("Tab id from list_tabs")], required: ["id"]),
         declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Call it on your own, without being asked, whenever a picture would explain better than words. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself and starts drawing at once. In voice mode, say a brief 2 to 4 word intro as it starts, then speak each explanation line smoothly as it arrives without calling other tools.",
                     ["request": string("What to show or explain, in the user's words")], required: ["request"]),
         declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
@@ -202,10 +209,7 @@ enum Tools {
                     ["text": string("Text to type")], required: ["text"]),
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
                     ["keys": string("Key combination")], required: ["keys"]),
-        declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
         declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
-        declaration("list_tabs", "List every Google Chrome tab with its id, title and address."),
-        declaration("switch_tab", "Bring a Google Chrome tab to the front by its id from list_tabs.", ["id": string("Tab id from list_tabs")], required: ["id"]),
         declaration("run_shell", "Run a zsh command on the Mac and return its output. Use for files, system info and scripting.",
                     ["command": string("Command line")], required: ["command"]),
     ]

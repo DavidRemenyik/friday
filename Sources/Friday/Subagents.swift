@@ -317,6 +317,7 @@ final class Subagents {
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
+    private var threadLinks: [String: String] = [:]
     var showsHeads = true
     var zooState: AppState? = .shared
     var zooController: AgentZooController = .shared
@@ -387,6 +388,46 @@ final class Subagents {
     func projects() async -> Result<[DropProject], FridayError> {
         guard desk != nil || Desk.available else { return .failure(FridayError("Friday Agent Chat is not installed.")) }
         return await (desk ?? .configured).projects()
+    }
+
+    func agentThreads(kind: String) async -> JSON {
+        let desk = desk ?? .configured
+        let projects: [DropProject]
+        switch await self.projects() {
+        case .failure(let error):
+            return ["error": "Friday Agent Chat's threads could not be read: \(error.message) If it is not running, open it with open_app."]
+        case .success(let list): projects = list
+        }
+        let rows = await withTaskGroup(of: [JSON].self) { group in
+            var all: [JSON] = []
+            for (index, project) in projects.enumerated() {
+                if index >= 4, let threads = await group.next() { all += threads }
+                group.addTask {
+                    let result = await desk.thread(["list", "--project", project.path, "--json"], timeout: 30)
+                    let threads = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] ?? []
+                    return threads.map { $0.merging(["project": project.title]) { $1 } }
+                }
+            }
+            for await threads in group { all += threads }
+            return all
+        }
+        let threads = rows.compactMap { row -> JSON? in
+            guard let id = row["threadId"] as? String else { return nil }
+            let provider = row["providerInstanceId"] as? String ?? ""
+            let agent = provider == "omo" ? "complex" : provider
+            guard kind.isEmpty || agent == kind else { return nil }
+            if let link = row["link"] as? String { threadLinks[id] = link }
+            return ["id": id, "agent": agent, "title": row["title"] ?? "", "project": row["project"] ?? "", "status": row["status"] ?? "", "updated": row["updatedAt"] ?? ""]
+        }
+        .sorted { ($0["updated"] as? String ?? "") > ($1["updated"] as? String ?? "") }
+        return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agent Chat yet."] : ["threads": Array(threads.prefix(25))]
+    }
+
+    func openAgentThread(_ id: String) async -> JSON {
+        guard let link = threadLinks[id] else { return ["error": "Unknown thread id; call list_agent_threads first."] }
+        guard Desk.installed else { return ["error": "Friday Agent Chat is not installed."] }
+        let result = await Updater.runProcess("/usr/bin/open", ["-a", Desk.app, link], env: Desk.environment, timeout: 15)
+        return result.succeeded ? ["ok": true] : ["error": "Could not open the thread: \(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"]
     }
 
     func createProject(named name: String) async -> Result<String, FridayError> {
@@ -1002,6 +1043,27 @@ final class Subagents {
         "name": "list_projects",
         "description": "The user's coding projects from Friday Agent Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
         "parameters": ["type": "OBJECT", "properties": [:] as JSON],
+    ] }
+
+    nonisolated static var listThreadsDeclaration: JSON { [
+        "name": "list_agent_threads",
+        "description": "The user's Friday Complex and Friday Casual threads (sessions) in Friday Agent Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
+        "parameters": [
+            "type": "OBJECT",
+            "properties": [
+                "kind": ["type": "STRING", "enum": ["complex", "casual"], "description": "Only this agent's threads; leave empty for all"],
+            ],
+        ] as JSON,
+    ] }
+
+    nonisolated static var openThreadDeclaration: JSON { [
+        "name": "open_agent_thread",
+        "description": "Open a thread in the Friday Agent Chat window by its id from list_agent_threads.",
+        "parameters": [
+            "type": "OBJECT",
+            "properties": ["id": ["type": "STRING", "description": "Thread id from list_agent_threads"]],
+            "required": ["id"],
+        ] as JSON,
     ] }
 
     static func headsSelftest() -> Bool {
