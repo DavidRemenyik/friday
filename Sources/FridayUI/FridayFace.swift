@@ -153,8 +153,7 @@ public struct AgentEyeLook: Equatable, Sendable {
     }
 
     public static func derive(from id: String, avoiding fridayColor: EyeColor = EyeColor.current) -> AgentEyeLook {
-        let seed = fnv1a64(id)
-        var state = seed
+        var state = fnv1a64(id)
         let hColor = splitMix64(&state)
         let hAvatar = splitMix64(&state)
         let hMood = splitMix64(&state)
@@ -290,8 +289,9 @@ private struct AgentEyeAccentOverlay: View {
 
     var body: some View {
         Canvas { context, size in
-            let w = min(size.width * 0.28, size.height * 0.33) * look.proportion.scaleX
-            let h = min(size.width * 0.28, size.height * 0.33) * 1.38 * look.proportion.scaleY
+            let base = min(size.width * 0.28, size.height * 0.33)
+            let w = base * look.proportion.scaleX
+            let h = base * 1.38 * look.proportion.scaleY
             let gap = w * 0.42
             let cx = size.width * 0.5
             let cy = size.height * 0.5

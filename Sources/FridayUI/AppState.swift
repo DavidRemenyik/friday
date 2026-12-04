@@ -169,17 +169,13 @@ public struct IslandPromptItem: Identifiable, Codable, Equatable, Sendable {
         kind == .agentQuestion || kind == .agentFinished
     }
 
-    public var isFridayQuestion: Bool {
-        kind == .fridayQuestion
-    }
-
     public var agentKey: String {
         let trimmed = sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? id : trimmed
     }
 
     public var allowsAskFridayToggle: Bool {
-        kind == .agentQuestion || kind == .agentFinished
+        isAgentPrompt
     }
 
     public var sourceLabel: String {
@@ -299,11 +295,13 @@ public final class AppState: ObservableObject {
     }
 
     public var hasAnyAgents: Bool {
-        !activeRunningAgents.isEmpty || !dockedAgentPrompts.isEmpty
+        !runningAgents.isEmpty
+            || prompts.contains(where: \.isAgentPrompt)
+            || localAgentPrompts.contains(where: \.isAgentPrompt)
     }
 
     public var fridayPrompts: [IslandPromptItem] {
-        allPrompts.filter(\.isFridayQuestion)
+        allPrompts.filter { $0.kind == .fridayQuestion }
     }
     /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
     @Published public var fullScreenVideo = false
@@ -372,10 +370,6 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func removeLocalAgentPrompt(id: String) {
-        localAgentPrompts.removeAll { $0.id == id }
-    }
-
     public func upsertRunningAgent(_ job: RunningAgentJob) {
         if let idx = runningAgents.firstIndex(where: { $0.id == job.id }) {
             runningAgents[idx] = job
@@ -411,10 +405,6 @@ public final class AppState: ObservableObject {
             return
         }
         dismissPrompt(id)
-    }
-
-    public func launchAgentEyes(id: String, name: String = "") {
-        AgentEyesController.shared.sendOff(id: id, name: name)
     }
 
     public init() {}

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Unit checks against a fake Google: nothing leaves the Mac.
 extension GoogleCalendar {
     @MainActor
     static func selftest() async -> Bool {
@@ -10,8 +9,7 @@ extension GoogleCalendar {
             ok = ok && condition
         }
         let calendar = GoogleCalendar()
-        let london = TimeZone(identifier: "Europe/London")!
-        calendar.zone = london
+        calendar.zone = TimeZone(identifier: "Europe/London")!
         var clock = ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z")!
         var turn = Date.distantPast
         calendar.now = { clock }
@@ -62,7 +60,6 @@ extension GoogleCalendar {
         }
         func say() { turn = clock.addingTimeInterval(1); clock = clock.addingTimeInterval(2) }
 
-        // 1. "No, call it Gym" after a booking: found as the last opened form, renamed at once.
         CalendarEvent.lastOpened = ("Prepare for a meeting", ISO8601DateFormatter().date(from: "2026-12-10T08:30:00Z")!, "ada@example.com")
         let last = await calendar.run("calendar_find", ["last": true])
         let lastID = ((last["events"] as? [JSON])?.first?["id"] as? String) ?? ""
@@ -72,7 +69,6 @@ extension GoogleCalendar {
         check(calls.last?.query.contains("sendUpdates=none") == true, "a rename sends no email")
         check(calls.last?.body?["start"] == nil, "a rename leaves the time alone")
 
-        // 2. Move: asks first, saves only after the user spoke, keeps the length.
         let move: JSON = ["id": "gym", "start": "2026-12-10T10:00"]
         let first = await calendar.run("calendar_change", move)
         check(first["ask"] != nil && first["done"] == nil, "a move asks first: \(first["ask"] ?? "")")
@@ -87,7 +83,6 @@ extension GoogleCalendar {
         let other = await calendar.run("calendar_change", ["id": "gym", "start": "2026-12-10T11:00"])
         check(other["ask"] != nil, "a different move asks again")
 
-        // 3. Find by person, then a move on an event with a guest needs the email answer.
         let byPerson = await calendar.run("calendar_find", ["guest": "sam", "day": "2026-12-07"])
         check(((byPerson["events"] as? [JSON]) ?? []).map { $0["id"] as? String } == ["sam"], "found by guest name")
         let details = (byPerson["events"] as? [JSON])?.first ?? [:]
@@ -107,23 +102,19 @@ extension GoogleCalendar {
         let rename = await calendar.run("calendar_change", ["id": "sam", "title": "Coffee"])
         check(rename["ask"] != nil, "even a rename asks when there are guests")
 
-        // 4. Delete asks, then deletes after a yes.
         let del = await calendar.run("calendar_delete", ["id": "gym"])
         check(del["ask"] != nil && events["gym"] != nil, "delete asks first")
         say()
         let deleted = await calendar.run("calendar_delete", ["id": "gym"])
         check(deleted["done"] != nil && events["gym"] == nil, "deleted after a yes")
 
-        // 5. Several matches are listed, not picked.
         let several = await calendar.run("calendar_find", ["day": "2026-12-07"])
         check(((several["events"] as? [JSON]) ?? []).count == 2 && several["note"] != nil, "two events that day: both listed with a note to ask")
 
-        // The Connections page's Disconnect forgets the sign-in.
         check(calendar.connected && calendar.hasClient, "connected before disconnect")
         await calendar.disconnect("ada@example.com")
         check(!calendar.connected && (keys[scoped(refreshKey, "ada@example.com")] ?? "").isEmpty && calendar.accounts.isEmpty && calendar.hasClient, "disconnect clears the sign-in, keeps the client")
 
-        // 6. Not connected: points at the screen route.
         let off = await calendar.run("calendar_find", ["last": true])
         check(((off["error"] as? String) ?? "").contains("calendar_day"), "not connected says to use calendar_day")
 
@@ -132,11 +123,7 @@ extension GoogleCalendar {
         check(CalendarEvent.dayLink(day: "10 Dec", account: "a@b.com") == nil, "bad day refused")
         return ok
     }
-}
 
-extension GoogleCalendar {
-    /// Live check against the first connected calendar, no guests, no model calls: makes "Friday test"
-    /// tomorrow at 09:00, finds it, renames it, moves it (with a pretend yes), deletes it, checking each step.
     @MainActor
     static func liveSelftest() async -> Bool {
         let calendar = GoogleCalendar.shared
@@ -149,7 +136,11 @@ extension GoogleCalendar {
         let day = DateFormatter()
         day.dateFormat = "yyyy-MM-dd"
         let tomorrow = day.string(from: Date().addingTimeInterval(86_400))
-        guard let start = calendar.parseLocal(tomorrow + "T09:00") else { return false }
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.timeZone = calendar.zone
+        local.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        guard let start = local.date(from: tomorrow + "T09:00") else { return false }
         let created: JSON
         do {
             created = try await calendar.insertForTest(title: "Friday test", start: start, minutes: 30, on: calendar.accounts[0])
@@ -178,17 +169,6 @@ extension GoogleCalendar {
         return ok
     }
 
-    func parseLocal(_ value: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = zone
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return formatter.date(from: value)
-    }
-}
-
-extension GoogleCalendar {
-    /// Unit checks against a fake Google: booking reads back first and saves only after the user spoke.
     @MainActor
     static func bookSelftest() async -> Bool {
         var ok = true
@@ -220,14 +200,11 @@ extension GoogleCalendar {
         func say() { turn = clock.addingTimeInterval(1); clock = clock.addingTimeInterval(2) }
         let gym: JSON = ["title": "Gym", "start": "2026-12-10T08:30", "account": "ada@example.com"]
 
-        // 1. Read back first, title first, nothing saved.
         let first = await calendar.book(gym)
         check((first["ask"] as? String) == "Gym, Thursday 10 December, 8:30 to 9:00. Save it?", "read-back: \(first["ask"] ?? first["error"] ?? "")")
         check(made.isEmpty, "nothing saved on the first call")
-        // 2. No yes yet: calling again straight away still saves nothing.
         let tooSoon = await calendar.book(gym)
         check(tooSoon["done"] == nil && made.isEmpty, "no save without the user speaking")
-        // After the user spoke: saved once, 30 minutes, no description, no email.
         say()
         let saved = await calendar.book(gym)
         let body = made.first?.body ?? [:]
@@ -237,7 +214,6 @@ extension GoogleCalendar {
         check(made.first?.query.contains("sendUpdates=none") == true, "no email")
         check(calendar.lastEvent?.id == "new1", "remembered for \"change it\"")
 
-        // 3. A correction is a new draft: read back again, the old one can't be saved by the yes.
         let lunch: JSON = ["title": "Lunch with Max", "start": "2026-12-03T13:00", "account": "ada@example.com"]
         _ = await calendar.book(lunch)
         var later = lunch
@@ -249,7 +225,6 @@ extension GoogleCalendar {
         _ = await calendar.book(later)
         check(made.count == 2 && (((made.last?.body["start"] as? JSON)?["dateTime"] as? String) ?? "").hasPrefix("2026-12-03T13:30"), "saved at 13:30 after a yes")
 
-        // 5. Guests: asks about the invitation, needs notify, a no saves without email.
         let coffee: JSON = ["title": "Coffee with Sam", "start": "2026-12-07T15:00", "account": "ada@example.com", "guests": "sam@example.net"]
         let ask = await calendar.book(coffee)
         check(((ask["ask"] as? String) ?? "").contains("with sam@example.net") && ((ask["ask"] as? String) ?? "").contains("send them an email"), "asks about the invitation: \(ask["ask"] ?? "")")
@@ -261,24 +236,19 @@ extension GoogleCalendar {
         let quiet = await calendar.book(no)
         check(quiet["done"] != nil && made.last?.query.contains("sendUpdates=none") == true && (made.last?.body["attendees"] as? [JSON])?.count == 1, "a no saves with Sam on it and no email")
 
-        // 6. Location kept apart from the title.
         let dentist: JSON = ["title": "Dentist", "start": "2026-12-14T10:00", "account": "ada@example.com", "location": "Harley Street"]
         _ = await calendar.book(dentist)
         say()
         _ = await calendar.book(dentist)
         check((made.last?.body["summary"] as? String) == "Dentist" && (made.last?.body["location"] as? String) == "Harley Street", "title Dentist, location Harley Street")
 
-        // Another time zone is said; another account falls back to the form (not opened here: checked by route text only).
         let ny = CalendarEvent.build(["title": "Call", "start": "2026-12-07T10:00", "account": "a@b.com", "time_zone": "America/New_York"], now: clock, zone: london)
         check((ny["say"] as? String) == "Call, Monday 7 December, 10:00 to 10:30 America/New_York time.", "zone said when not the Mac's: \(ny["say"] ?? "")")
         let past = await calendar.book(["title": "Old", "start": "2026-12-01T10:00", "account": "ada@example.com"])
         check(past["error"] != nil, "past start still refused")
         return ok
     }
-}
 
-extension GoogleCalendar {
-    /// Unit checks against a fake Google with two Workspaces: each account uses its own client and token, search covers both, Disconnect touches only one.
     @MainActor
     static func accountsSelftest() async -> Bool {
         var ok = true
@@ -309,13 +279,13 @@ extension GoogleCalendar {
         var used: [(account: String, method: String)] = []
         calendar.http = { request in
             let url = request.url!
-            let form = Dictionary(uniqueKeysWithValues: (String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")
-                .split(separator: "&").compactMap { pair -> (String, String)? in
-                    let parts = pair.split(separator: "=", maxSplits: 1).map { String($0).removingPercentEncoding ?? String($0) }
-                    return parts.count == 2 ? (parts[0], parts[1]) : nil
-                })
-            if url.path == "/revoke" { revoked.append(form["token"] ?? ""); return (Data(), 200) }
-            if url.host == "oauth2.googleapis.com" {
+            if url.path == "/revoke" || url.host == "oauth2.googleapis.com" {
+                let form = Dictionary(uniqueKeysWithValues: (String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")
+                    .split(separator: "&").compactMap { pair -> (String, String)? in
+                        let parts = pair.split(separator: "=", maxSplits: 1).map { String($0).removingPercentEncoding ?? String($0) }
+                        return parts.count == 2 ? (parts[0], parts[1]) : nil
+                    })
+                if url.path == "/revoke" { revoked.append(form["token"] ?? ""); return (Data(), 200) }
                 let refresh = form["refresh_token"] ?? ""
                 clients[refresh] = form["client_id"]
                 return (encodeJSON(["access_token": "tok:" + refresh, "expires_in": 3600]), 200)
@@ -342,12 +312,10 @@ extension GoogleCalendar {
             return (encodeJSON(event), 200)
         }
 
-        // 1. Each account signs in with its own Workspace's client.
         let both = await calendar.run("calendar_find", ["day": "2026-12-10"])
         check(calendar.accounts == [mm, pp], "both accounts connected: \(calendar.accounts)")
         check(clients["r-pp"] == "client-pp" && clients["r-mm"] == "client-mm", "each account uses its Workspace's client: \(clients)")
 
-        // 2. Search covers both calendars, earliest first, each event with its account.
         let found = (both["events"] as? [JSON]) ?? []
         check(found.map { $0["id"] as? String } == ["mm1", "pp1"] && found.map { $0["account"] as? String } == [mm, pp], "found on both, labelled: \(found)")
         check(both["note"] != nil, "two matches: asks which")
@@ -356,7 +324,6 @@ extension GoogleCalendar {
         let unknown = await calendar.run("calendar_find", ["day": "2026-12-10", "account": "ada@elsewhere.net"])
         check(((unknown["error"] as? String) ?? "").contains("isn't connected"), "an account that isn't connected says so")
 
-        // 3. A change goes to the event's own calendar, found without the account; the read-back names it.
         let renamed = await calendar.run("calendar_change", ["id": "pp1", "title": "Gym class"])
         check((events[pp]?["pp1"]?["summary"] as? String) == "Gym class" && used.last?.account == pp, "pp1 renamed on example.com")
         check(((renamed["done"] as? String) ?? "").contains("example.com calendar"), "read-back names the calendar: \(renamed["done"] ?? renamed["error"] ?? "")")
@@ -368,7 +335,6 @@ extension GoogleCalendar {
         _ = await calendar.run("calendar_change", move)
         check((((events[mm]?["mm1"]?["start"] as? JSON)?["dateTime"] as? String) ?? "").hasPrefix("2026-12-10T09:00") && used.last?.account == mm, "mm1 moved on example.org after a yes")
 
-        // 4. Booking on a named connected account reads back the calendar and saves there.
         let booking: JSON = ["title": "Board prep", "start": "2026-12-11T10:00", "account": mm]
         let ask = await calendar.book(booking)
         check(((ask["ask"] as? String) ?? "").contains("on your example.org calendar"), "booking read-back names example.org: \(ask["ask"] ?? ask["error"] ?? "")")
@@ -376,7 +342,6 @@ extension GoogleCalendar {
         let saved = await calendar.book(booking)
         check(saved["done"] != nil && events[mm]?["new"] != nil && events[pp]?["new"] == nil, "saved on example.org only")
 
-        // 5. Disconnect one: the other keeps working; the Connections page shows both states.
         await calendar.disconnect(mm)
         check(calendar.accounts == [pp] && revoked == ["r-mm"], "example.org disconnected and revoked, example.com kept")
         let after = await calendar.run("calendar_find", ["day": "2026-12-10"])
@@ -384,7 +349,7 @@ extension GoogleCalendar {
         let rows = await calendar.rows()
         check(rows == [Row(email: pp, domain: "example.com", connected: true), Row(email: nil, domain: "example.org", connected: false)], "rows: \(rows)")
 
-        // 6. The command-line client setup writes the Workspace's client (selftest Keychain item only).
+        // Uses the selftest Keychain item only.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("friday-google-client.json")
         try? encodeJSON(["installed": ["client_id": "id-example", "client_secret": "secret-example"]]).write(to: file)
         let status = setClient([file.path, "Example.org"])
