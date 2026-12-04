@@ -106,7 +106,9 @@ export function detectSurface(
         readonly hasUI?: boolean;
         readonly isSubagent?: boolean;
         readonly sessionManager?: {
-          readonly getHeader?: () => { readonly parentSession?: string } | undefined;
+          readonly getHeader?: () =>
+            | { readonly parentSession?: string; readonly spawnedBy?: { readonly parentSessionId?: string } }
+            | undefined;
         };
       }
     | undefined,
@@ -115,7 +117,8 @@ export function detectSurface(
 ): AgentSurface | null {
   if (env.SENPI_SUBAGENT === "1" || env.OMO_SUBAGENT === "1" || ctx?.isSubagent === true) return null;
   try {
-    if (ctx?.sessionManager?.getHeader?.()?.parentSession) return null;
+    const header = ctx?.sessionManager?.getHeader?.();
+    if (header?.parentSession || header?.spawnedBy) return null;
   } catch {}
   const mode = ctx?.mode;
   const desktopHost = isDesktopHostEnv(env, execPath);

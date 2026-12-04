@@ -23,6 +23,16 @@ describe("detectSurface", () => {
     expect(detectSurface({ mode: "rpc", hasUI: false }, { OMO_NATIVE_SURFACE: "desktop" })).toBeNull();
     expect(
       detectSurface(
+        {
+          mode: "rpc",
+          hasUI: true,
+          sessionManager: { getHeader: () => ({ spawnedBy: { parentSessionId: "parent-1" } }) },
+        },
+        { OMO_NATIVE_SURFACE: "desktop" },
+      ),
+    ).toBeNull();
+    expect(
+      detectSurface(
         { mode: "rpc", hasUI: true, sessionManager: { getHeader: () => ({ parentSession: "parent-1" }) } },
         { OMO_NATIVE_SURFACE: "desktop" },
       ),
