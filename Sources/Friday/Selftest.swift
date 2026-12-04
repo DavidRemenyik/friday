@@ -81,6 +81,7 @@ final class Selftest {
         case "voice": passed = await test.voice()
         case "cloud-handoff": passed = await test.cloudHandoff(arguments.dropFirst().first)
         case "extension-call": passed = await test.extensionCall(Array(arguments.dropFirst()))
+        case "local-models": passed = await test.localModels(arguments.dropFirst().first)
         case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
@@ -958,6 +959,42 @@ final class Selftest {
         let passed = result["status"] as? String == "ok"
         if passed { try? await Task.sleep(for: .seconds(12)) }
         return passed
+    }
+
+    private func localModels(_ repo: String?) async -> Bool {
+        defer {
+            UserDefaults.standard.removeObject(forKey: "pluginIndexURL")
+            Plugins.shared.uninstall("local-models")
+        }
+        guard await installFromCheckout("local-models", repo) else { return false }
+        let ready = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { @MainActor in
+                for await endpoint in Provider.shared.$endpoint.values where endpoint != nil { return true }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(3600))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        guard ready else {
+            print("local-models: no local endpoint within an hour; see ~/.friday-local/server.log")
+            return false
+        }
+        let body: JSON = ["contents": [["role": "user", "parts": [["text": "Reply with one word: ready"]]]]]
+        do {
+            let reply = try await Vertex.generate(model: Config.memoryModel, body: body)
+            let parts = (((reply["candidates"] as? [JSON])?.first?["content"] as? JSON)?["parts"] as? [JSON]) ?? []
+            let text = parts.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            print("local endpoint \(Provider.shared.endpoint?.url.absoluteString ?? ""), reply: \(text)")
+            return !text.isEmpty
+        } catch {
+            print("local-models: \((error as? FridayError)?.message ?? error.localizedDescription)")
+            return false
+        }
     }
 
     private func cloudHandoff(_ repo: String?) async -> Bool {
