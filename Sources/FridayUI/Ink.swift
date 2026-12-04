@@ -339,8 +339,10 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s) }
         gl.linkProgram(program); gl.useProgram(program);
         gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+        const u = Object.fromEntries(['eye', 'time', 'mvp', 'model', 'ink', 'alpha'].map(n => [n, gl.getUniformLocation(program, n)]));
+        const a = { p: gl.getAttribLocation(program, 'p'), n: gl.getAttribLocation(program, 'n') };
         const camera = JSON.parse(el.getAttribute('data-camera') || '{}');
-        return { el, canvas, words, gl, program, box, k, camera, parts: new Map(), labels: new Map(), motions: [], meshes: new Map(), born: performance.now() / 1000, ink };
+        return { el, canvas, words, gl, u, a, box, k, camera, parts: new Map(), labels: new Map(), motions: [], meshes: new Map(), born: performance.now() / 1000, ink };
       }
 
       function mesh(stage, part) {
@@ -413,7 +415,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         return part.parent ? mul(matrix(stage, part.parent, t, true), m) : m;
       }
 
-      function frame(stage, t) {
+      function frame(stage) {
         if (stage.frame) return stage.frame;
         const points = [];
         for (const [id, entry] of stage.parts) {
@@ -428,7 +430,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
       }
 
       function draw(stage, t) {
-        const { gl, program, canvas, camera } = stage, goal = frame(stage, t), seen = stage.seen || (stage.seen = { centre: goal.centre.slice(), radius: goal.radius, rise: goal.rise });
+        const { gl, u, a, canvas, camera } = stage, goal = frame(stage), seen = stage.seen || (stage.seen = { centre: goal.centre.slice(), radius: goal.radius, rise: goal.rise });
         seen.centre = seen.centre.map((v, i) => v + (goal.centre[i] - v) * 0.08); seen.radius += (goal.radius - seen.radius) * 0.08; seen.rise += (goal.rise - seen.rise) * 0.08;
         const { centre, radius, rise } = seen;
         const fov = (camera.fov || 35) * Math.PI / 180, aspect = canvas.width / canvas.height, tilt = (camera.tilt == null ? 15 : camera.tilt) * Math.PI / 180;
@@ -437,17 +439,16 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         const eye = [centre[0] + distance * Math.cos(tilt) * Math.sin(angle), centre[1] + distance * Math.sin(tilt), centre[2] + distance * Math.cos(tilt) * Math.cos(angle)];
         const view = lookAt(eye, centre), both = mul(perspective(fov, aspect, distance * 0.05, distance * 4), view);
         gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        const u = name => gl.getUniformLocation(program, name);
-        gl.uniform3fv(u('eye'), eye); gl.uniform1f(u('time'), t - stage.born);
+        gl.uniform3fv(u.eye, eye); gl.uniform1f(u.time, t - stage.born);
         const ink = hex(stage.ink) || [1, 1, 1];
         for (const [id, entry] of stage.parts) {
           if (!entry.mesh || t < entry.born) continue;
           const m = matrix(stage, id, t, false), material = entry.part.material || {}, own = hex(material.color) || hex(material.tint);
           const grown = Math.min(1, (t - entry.born) / 0.6), flicker = grown < 1 ? 0.55 + 0.45 * Math.sin(t * 70) * (1 - grown) + 0.45 * grown : 1;
-          gl.uniformMatrix4fv(u('mvp'), false, mul(both, m)); gl.uniformMatrix4fv(u('model'), false, m);
-          gl.uniform3fv(u('ink'), own ? own.map((v, i) => v * 0.6 + ink[i] * 0.4) : ink);
-          gl.uniform1f(u('alpha'), flicker * (material.mat === 'glow' || material.emissive ? 1.5 : material.mat === 'glass' || material.mat === 'water' ? 0.6 : 1));
-          for (const [name, buffer] of [['p', entry.mesh.positions], ['n', entry.mesh.normals]]) { const a = gl.getAttribLocation(program, name); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0) }
+          gl.uniformMatrix4fv(u.mvp, false, mul(both, m)); gl.uniformMatrix4fv(u.model, false, m);
+          gl.uniform3fv(u.ink, own ? own.map((v, i) => v * 0.6 + ink[i] * 0.4) : ink);
+          gl.uniform1f(u.alpha, flicker * (material.mat === 'glow' || material.emissive ? 1.5 : material.mat === 'glass' || material.mat === 'water' ? 0.6 : 1));
+          for (const [loc, buffer] of [[a.p, entry.mesh.positions], [a.n, entry.mesh.normals]]) { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0) }
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, entry.mesh.indices); gl.drawElements(gl.TRIANGLES, entry.mesh.count, gl.UNSIGNED_INT, 0);
         }
         const placed = [];
@@ -472,7 +473,6 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
 
       window.fridayStage = {
         clear() { for (const s of stages.values()) { s.canvas.remove(); s.words.remove() } stages.clear() },
-        count() { return [...stages.values()].map(s => ({ parts: s.parts.size, built: [...s.parts.values()].filter(p => p.mesh).length, labels: s.labels.size, motions: s.motions.length })) },
       };
       new MutationObserver(sync).observe(document.getElementById('stage'), { childList: true, subtree: true });
       tick();
@@ -505,7 +505,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
           canvas = { w: o.w, h: o.h };
           inkSetColour(o.ink);
           window.fridayInkColour = o.ink;
-          const bright = light ? light.values.reduce((a, b) => a + b, 0) / light.values.length / 255 > 0.45 : false;
+          const bright = brightness(0, 0, canvas.w, canvas.h) > 0.45;
           inkDraw.setPen({ per: 1400, base: 0.25, min: 0.3, max: 1.4, ease: 'cubic-bezier(0.35,0.2,0.55,0.95)', wash: true, washMaxArea: 60000,
             halo: bright ? { [o.ink]: [['#080E1E', 0.16, 7], ['#080E1E', 0.45, 3]] } : null });
           window.__canvasUnitPoints = window.innerWidth / o.w;
@@ -520,7 +520,7 @@ public final class InkOverlay: NSObject, WKScriptMessageHandler {
         lineEnd(k) { if (live) live.lineEnd(k) },
         finish() { if (live) live.finishNow() },
         stop() { if (live) { live.stop(); live = null } },
-        clear() { if (live) { live.stop(); live = null } stage.innerHTML = ''; if (window.fridayStage) fridayStage.clear() },
+        clear() { this.stop(); stage.innerHTML = ''; if (window.fridayStage) fridayStage.clear() },
       };
       post({ type: 'ready' });
     })();

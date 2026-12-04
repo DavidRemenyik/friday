@@ -1,6 +1,5 @@
-import AppKit
-import AVFoundation
 import Combine
+import Foundation
 import FridayUI
 
 @MainActor
@@ -154,27 +153,25 @@ final class Agent {
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
         }
-        let tourStep = FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep
-        let onboardingNote: String
-        switch tourStep {
+        let onboardingNote: String = switch FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep {
         case .voiceHello:
-            onboardingNote = "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
+            "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
         case .fridayInterview:
-            onboardingNote = "You are getting to know the user in a short spoken interview. Cover these four topics one at a time, in your own words: what they are working on these days, which part of their week eats the most time or annoys them most, which apps they live in on this Mac, and the first thing they would hand off to a helper. Greet them and ask about the first topic. React to what they actually say, ask one short follow-up when an answer is thin, and move on when they want to. When all four are covered, thank them in one sentence and call end_conversation."
+            "You are getting to know the user in a short spoken interview. Cover these four topics one at a time, in your own words: what they are working on these days, which part of their week eats the most time or annoys them most, which apps they live in on this Mac, and the first thing they would hand off to a helper. Greet them and ask about the first topic. React to what they actually say, ask one short follow-up when an answer is thin, and move on when they want to. When all four are covered, thank them in one sentence and call end_conversation."
         case .drawDemo:
-            onboardingNote = "The user is trying your drawings during onboarding. Answer what they ask about their screen with the draw tool, as 2D marks on what is visible."
+            "The user is trying your drawings during onboarding. Answer what they ask about their screen with the draw tool, as 2D marks on what is visible."
         case .drawHologram:
-            onboardingNote = "The user is trying your 3D holograms during onboarding. Explain what they ask about with the draw tool as a 3D hologram."
+            "The user is trying your 3D holograms during onboarding. Explain what they ask about with the draw tool as a 3D hologram."
         case .drawToAsk:
-            onboardingNote = "The user is trying circle-and-ask during onboarding."
+            "The user is trying circle-and-ask during onboarding."
         case .fridayDrive:
-            onboardingNote = "The user is trying take-over during onboarding."
+            "The user is trying take-over during onboarding."
         case .dictation:
-            onboardingNote = "The user is trying dictation during onboarding."
+            "The user is trying dictation during onboarding."
         case nil:
-            onboardingNote = onboarding.greetingPrompt != nil ? "Greet the user briefly for Friday's onboarding tour." : ""
+            onboarding.greetingPrompt != nil ? "Greet the user briefly for Friday's onboarding tour." : ""
         default:
-            onboardingNote = ""
+            ""
         }
         onboarding.live = !onboardingNote.isEmpty
         onboarding.replyLogged = false
@@ -232,9 +229,7 @@ final class Agent {
         guard session != nil, micOpen else {
             recentAudio.append(pcm)
             if recentAudio.count > Agent.wakePreroll { recentAudio.removeFirst(recentAudio.count - Agent.wakePreroll) }
-            if session == nil {
-                if wake.isListening { wake.feed(pcm) }
-            }
+            if session == nil, wake.isListening { wake.feed(pcm) }
             return false
         }
         stream(pcm, level: level)
@@ -432,23 +427,22 @@ final class Agent {
     }
 
     private func startMicrophone() {
-        if !headless && !audioStarted {
-            audioStarted = true
-            let requested = Date()
-            Task { [weak self] in
-                guard await AudioIO.requestMicrophone() else {
-                    self?.fail("Microphone access is off. Allow Friday in System Settings > Privacy & Security > Microphone.")
-                    return
-                }
-                guard let self, self.session != nil else { return }
-                do {
-                    try self.audio.start()
-                    self.mic.runningSince = Date()
-                    Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
-                } catch {
-                    Log.write("agent: audio start failed: \(error)")
-                    self.fail((error as? FridayError)?.message ?? "Microphone or speaker could not start. Try another input in System Settings > Sound.")
-                }
+        guard !headless, !audioStarted else { return }
+        audioStarted = true
+        let requested = Date()
+        Task { [weak self] in
+            guard await AudioIO.requestMicrophone() else {
+                self?.fail("Microphone access is off. Allow Friday in System Settings > Privacy & Security > Microphone.")
+                return
+            }
+            guard let self, self.session != nil else { return }
+            do {
+                try self.audio.start()
+                self.mic.runningSince = Date()
+                Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
+            } catch {
+                Log.write("agent: audio start failed: \(error)")
+                self.fail((error as? FridayError)?.message ?? "Microphone or speaker could not start. Try another input in System Settings > Sound.")
             }
         }
     }

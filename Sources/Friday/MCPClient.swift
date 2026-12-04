@@ -10,6 +10,8 @@ private final class MCPPeer {
         let timer: Task<Void, Never>
     }
 
+    private static let inheritedEnv: Set<String> = ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "FRIDAY_HOME", "FRIDAY_REGISTER_HOME"]
+
     private let process = Process()
     private let output = Pipe()
     private let input: FileHandle
@@ -33,7 +35,7 @@ private final class MCPPeer {
               fcntl(fds[0], F_SETFD, FD_CLOEXEC) != -1,
               fcntl(fds[1], F_SETFD, FD_CLOEXEC) != -1,
               fcntl(fds[0], F_SETFL, O_NONBLOCK) != -1 else { throw FridayError("Cannot configure MCP input") }
-        var environment = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR", "LANG", "FRIDAY_HOME", "FRIDAY_REGISTER_HOME"].contains($0.key) || $0.key.hasPrefix("LC_") }
+        var environment = ProcessInfo.processInfo.environment.filter { Self.inheritedEnv.contains($0.key) || $0.key.hasPrefix("LC_") }
         environment["PATH"] = (environment["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
         environment.merge(server.env) { _, configured in configured }
         process.environment = environment
@@ -367,10 +369,11 @@ final class Connections: ObservableObject {
             routes = routes.filter { $0.value.server != name }
             var count = 0
             var seen = Set<String>()
+            let safeServer = Self.sanitize(name)
             for tool in tools {
                 guard let raw = tool["name"] as? String, !raw.isEmpty, seen.insert(raw).inserted else { continue }
                 let id = ToolID(server: name, tool: raw)
-                let base = "mcp__\(Self.sanitize(name))__\(Self.sanitize(raw))"
+                let base = "mcp__\(safeServer)__\(Self.sanitize(raw))"
                 var key = names[id] ?? base
                 if names[id] == nil {
                     var collision = 0
@@ -447,10 +450,12 @@ final class Connections: ObservableObject {
         })
     }
 
+    private nonisolated static let schemaTypes: Set<String> = ["OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "BOOLEAN"]
+
     nonisolated static func schema(_ input: JSON) -> JSON {
         let declared = (input["type"] as? String)?.uppercased()
         let type: String
-        if let declared, ["OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "BOOLEAN"].contains(declared) { type = declared }
+        if let declared, Self.schemaTypes.contains(declared) { type = declared }
         else if input["properties"] is JSON { type = "OBJECT" }
         else if input["items"] is JSON { type = "ARRAY" }
         else { type = "STRING" }

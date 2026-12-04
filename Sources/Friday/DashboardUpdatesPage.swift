@@ -311,18 +311,15 @@ struct UpdatesPage: View {
 
                         if status.hasLocalChanges {
                             let prLabel = status.openPRNumber.map { "View Open PR #\($0)" } ?? "Open PR to main"
+                            let prButton = Button(prLabel) {
+                                Task { await updater.openPullRequest() }
+                            }
+                            .disabled(updater.isBusy)
+
                             if !status.needsMerge {
-                                Button(prLabel) {
-                                    Task { await updater.openPullRequest() }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(updater.isBusy)
+                                prButton.buttonStyle(.borderedProminent)
                             } else {
-                                Button(prLabel) {
-                                    Task { await updater.openPullRequest() }
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(updater.isBusy)
+                                prButton.buttonStyle(.bordered)
                             }
                         }
 

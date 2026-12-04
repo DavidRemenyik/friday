@@ -5,7 +5,7 @@ import ImageIO
 final class SpeechSession: VoiceSession {
     var onEvent: (LiveSession.Event) -> Void = { _ in }
     var holdsTurns: @MainActor () -> Bool = { false }
-    private(set) var reconnects = 0
+    let reconnects = 0
     private(set) var isReady = false
     let wantsAutomaticFrames = false
     let supportsDeferredToolReply = false
@@ -71,7 +71,6 @@ final class SpeechSession: VoiceSession {
     private var spoken = ""
     private var firstAudioLogged = false
     private var turnPhases: [LatencyTracker.Phase] = []
-    private var turnRecorded = false
     private var firstSentenceAt: Date?
 
     init(instruction: String, declarations: [JSON]) {
@@ -246,7 +245,6 @@ final class SpeechSession: VoiceSession {
         spoken = ""
         firstAudioLogged = false
         turnPhases = []
-        turnRecorded = false
         firstSentenceAt = nil
         if case .text = input { speechEndedAt = Date() }
         if case .audio(let pcm) = input { currentAudio = pcm }
@@ -340,7 +338,6 @@ final class SpeechSession: VoiceSession {
                     lastFailedTool = failed
                     if consecutiveToolErrors >= 2 {
                         Log.write("speech: breaking repeated error loop on tool \(failed)")
-
                         break
                     }
                 } else {
@@ -348,7 +345,6 @@ final class SpeechSession: VoiceSession {
                     consecutiveToolErrors = 0
                 }
                 if let screenshot = result.screenshot {
-
                     let visStart = Date()
                     let visStartMs = SpeechSession.ms(since: speechEndedAt)
                     let width = Int(Config.visionMaxWidth(for: text))
@@ -363,7 +359,6 @@ final class SpeechSession: VoiceSession {
                     history.append(["role": "user", "parts": [["text": content]]])
                 }
             }
-
             finish(gen)
         } catch is CancellationError {
         } catch {
@@ -433,10 +428,7 @@ final class SpeechSession: VoiceSession {
                 let totalMs = SpeechSession.ms(since: speechEndedAt)
                 Log.write("speech: first audio \(totalMs) ms after you stopped speaking")
                 turnPhases.append(.init(kind: .tts, startMs: min(ttsStartMs, totalMs), durationMs: SpeechSession.ms(since: ttsStart)))
-                if !turnRecorded {
-                    turnRecorded = true
-                    LatencyTracker.shared.record(.init(mode: "speech", model: Provider.resolveModel(Config.workerModel, snapshot: route), totalMs: totalMs, phases: turnPhases))
-                }
+                LatencyTracker.shared.record(.init(mode: "speech", model: Provider.resolveModel(Config.workerModel, snapshot: route), totalMs: totalMs, phases: turnPhases))
             }
             outputStarted = true
             onEvent(.outputText(sentence + " "))
@@ -516,16 +508,18 @@ struct SpeechChunker {
 
     private func nextCut() -> String.Index? {
         var index = buffer.startIndex
+        var offset = 0
         while index < buffer.endIndex {
             let character = buffer[index]
             let next = buffer.index(after: index)
             if character == "\n" { return next }
             let followedBySpace = next < buffer.endIndex && buffer[next].isWhitespace
             if ".!?…".contains(character), followedBySpace { return next }
-            if emitted == 0, ",;:".contains(character), followedBySpace, buffer.distance(from: buffer.startIndex, to: index) >= 24 {
+            if emitted == 0, ",;:".contains(character), followedBySpace, offset >= 24 {
                 return next
             }
             index = next
+            offset += 1
         }
         return nil
     }
