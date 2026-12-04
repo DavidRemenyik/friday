@@ -65,6 +65,8 @@ struct ConnectionsPage: View {
             DashboardSection("Friday in other apps", collapseKey: "collapsed.connections.apps") {
                 GoogleCalendarRows()
                 DashboardDivider()
+                GitHubRow()
+                DashboardDivider()
                 if registeredApps.isEmpty {
                     Text("Friday is not registered in any MCP clients yet.")
                         .font(.callout)
@@ -328,6 +330,70 @@ private struct GoogleCalendarRows: View {
         let result = await GoogleCalendar.shared.connect(domain: domain)
         busy = nil
         message = result["error"] as? String
+    }
+}
+
+/// GitHub in "Friday in other apps": the signed-in account, or a field to paste a token. The gh CLI sign-in counts.
+private struct GitHubRow: View {
+    @State private var status: GitHub.Status?
+    @State private var token = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+            HStack(spacing: FridayStyle.Space.md) {
+                StatusDot(color: dot)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("GitHub").font(.body.weight(.medium))
+                    Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                if status?.source == .keychain {
+                    Button("Disconnect") { run { await GitHub.shared.disconnect(); return nil } }
+                        .buttonStyle(.bordered).controlSize(.small)
+                }
+            }
+            if status != nil, status?.login == nil || status?.source == .cli {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    SecureField("Personal access token", text: $token)
+                        .textFieldStyle(.roundedBorder).controlSize(.small)
+                    Button("Save") { let value = token; run { await GitHub.shared.save(value) } }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                    Button("Get a token") { NSWorkspace.shared.open(URL(string: "https://github.com/settings/personal-access-tokens/new")!) }
+                        .buttonStyle(.borderless).controlSize(.small)
+                }
+            }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task { status = await GitHub.shared.status() }
+    }
+
+    private var dot: Color {
+        guard let status else { return FridayStyle.statusMuted }
+        if status.login != nil { return FridayStyle.statusOK }
+        return status.error == nil ? FridayStyle.statusMuted : FridayStyle.statusError
+    }
+
+    private var line: String {
+        guard let status else { return "Checking…" }
+        if busy { return "Checking the token with GitHub…" }
+        if let login = status.login { return "Connected · \(login)" + (status.source == .cli ? " (GitHub CLI sign-in)" : "") }
+        if let error = status.error { return error }
+        return "Not connected: paste a token, or run gh auth login"
+    }
+
+    private func run(_ action: @escaping () async -> String?) {
+        Task {
+            busy = true
+            message = await action()
+            if message == nil { token = "" }
+            status = await GitHub.shared.status()
+            busy = false
+        }
     }
 }
 

@@ -12,7 +12,7 @@ enum Tools {
         return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
-    private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations
+    private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations + GitHub.toolDeclarations
 
     static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "open_agent_thread"]
 
@@ -27,6 +27,12 @@ enum Tools {
         case "calendar_change": return "Changing an event"
         case "calendar_delete": return "Deleting an event"
         case "calendar_connect": return "Connecting Google Calendar"
+        case "github_inbox": return "Checking GitHub notifications"
+        case "github_my_work": return "Checking your GitHub work"
+        case "github_search": return "Searching GitHub"
+        case "github_read": return "Reading \(text("ref"))"
+        case "github_comment": return "Commenting on GitHub"
+        case "github_connect": return "Connecting GitHub"
         case "type_text": return "Typing"
         case "press_keys": return "Pressing \(text("keys"))"
         case "list_open": return "Checking what is open"
@@ -90,6 +96,7 @@ enum Tools {
         let computer = Computer.shared
         if let result = await Proactive.runTool(name, arguments) { return result }
         if let result = await GoogleCalendar.runTool(name, arguments) { return result }
+        if let result = await GitHub.runTool(name, arguments) { return result }
         if let result = await AgentBridge.runTool(name, arguments) { return result }
         if let result = await Connections.shared.run(name, arguments) { return result }
         if let result = await Plugins.shared.run(name, arguments) { return result }
