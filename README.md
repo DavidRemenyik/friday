@@ -130,7 +130,7 @@ open /Applications/Friday.app
 > [!NOTE]
 > `scripts/bundle.sh` signs with your Developer ID or Apple Development certificate, or creates a local "Friday Local" one, so macOS keeps Friday's permissions across rebuilds. See [CONTRIBUTING.md](CONTRIBUTING.md#-setup).
 
-Friday Agents Chat (the Casual and Complex agent app that hand-offs run in) lives in its own repo, [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), cloned next to this one. `scripts/bundle.sh` builds it from `../friday-chat` (or `FRIDAY_AGENTS_SOURCE`) and stops if it can't; set `FRIDAY_SKIP_AGENTS=1` to build Friday without it.
+Friday Agents Chat (the Casual and Complex agent app that hand-offs run in) lives in its own repo, [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), cloned next to this one. `scripts/bundle.sh` builds it from `../friday-chat` (or `FRIDAY_AGENTS_SOURCE`) and installs it to `/Applications/Friday Agents Chat.app`, the same place the Extensions page installs it, and stops if it can't; set `FRIDAY_SKIP_AGENTS=1` to build Friday without it.
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 

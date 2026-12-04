@@ -8,11 +8,7 @@ struct FridayAgents: Sendable {
 
     static let checkInterval = Duration.milliseconds(1500)
     private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
-    static var app: String {
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agents Chat.app").path
-        let store = "/Applications/Friday Agents Chat.app"
-        return !FileManager.default.fileExists(atPath: helper) && FileManager.default.fileExists(atPath: store) ? store : helper
-    }
+    static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
 

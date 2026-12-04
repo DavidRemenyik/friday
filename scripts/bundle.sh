@@ -109,11 +109,8 @@ if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
 fi
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
-if [ -n "$AGENTS_APP" ] && [ -d "$AGENTS_APP" ]; then
-    ditto "$AGENTS_APP" "$APP/Contents/Helpers/Friday Agents Chat.app"
-fi
 for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
@@ -189,6 +186,12 @@ rm -rf "$INSTALL"
 ditto "$APP" "$INSTALL"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
 echo "INSTALLED $INSTALL"
+if [ -n "$AGENTS_APP" ] && [ -d "$AGENTS_APP" ]; then
+    AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
+    rm -rf "$AGENTS_INSTALL"
+    ditto "$AGENTS_APP" "$AGENTS_INSTALL"
+    echo "INSTALLED $AGENTS_INSTALL"
+fi
 
 if [ -n "$PREV_AUTHORITY" ] && [ -n "$NEW_AUTHORITY" ] && [ "$PREV_AUTHORITY" != "$NEW_AUTHORITY" ]; then
     echo ""
