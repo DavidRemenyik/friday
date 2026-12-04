@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import FridayUI
 
 @MainActor
@@ -72,6 +73,7 @@ final class Agent {
     private var toolTime: TimeInterval = 0
     private let wake = WakeWord()
     private var wakeTask: Task<Void, Never>?
+    private var lockWatch: AnyCancellable?
     private var recentAudio = Data()
     private static let wakePreroll = 16000 * 2 * 5 / 2
     private static let keyPreroll = 16000 * 2 * 9 / 10
@@ -109,6 +111,14 @@ final class Agent {
         }
         audio.onPlaybackFinished = { [weak self] in self?.playbackFinished() }
         if !headless {
+            IdleMonitor.shared.start()
+            lockWatch = IdleMonitor.shared.$isScreenLocked.removeDuplicates().dropFirst()
+                .receive(on: DispatchQueue.main).sink { [weak self] locked in
+                    MainActor.assumeIsolated {
+                        Log.write(locked ? "wake: screen locked, not listening" : "wake: screen unlocked")
+                        self?.wakeSettingsChanged()
+                    }
+                }
             DispatchQueue.main.async { [weak self] in self?.listenForWakeWord() }
         }
     }
@@ -118,7 +128,7 @@ final class Agent {
         wakeTask = nil
         wake.stop()
         recentAudio = Data()
-        if Config.wakeWord {
+        if Config.wakeWord, !IdleMonitor.shared.isScreenLocked {
             listenForWakeWord()
         } else {
             listener.stop()
@@ -128,7 +138,7 @@ final class Agent {
     private func listenForWakeWord() {
         wakeTask?.cancel()
         wakeTask = nil
-        guard !headless, session == nil, Config.wakeWord,
+        guard !headless, session == nil, Config.wakeWord, !IdleMonitor.shared.isScreenLocked,
               AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         wakeTask = Task { [weak self] in
             guard let self else { return }
