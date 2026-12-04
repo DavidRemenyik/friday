@@ -64,6 +64,10 @@ struct StorePage: View {
         if !listing.tools.isEmpty { lines.append("Tools: \(listing.tools.joined(separator: ", "))") }
         if let instructions = listing.instructions, !instructions.isEmpty { lines.append("Tells Friday: \(instructions)") }
         if listing.tick == true { lines.append("Runs in the background and can show notes.") }
+        if let uses = listing.uses, !uses.isEmpty {
+            let plain = ["screen": "see your screen", "input": "use your mouse and keyboard", "model": "call Friday's model", "voice": "speak through Friday"]
+            lines.append("It can " + uses.map { plain[$0] ?? $0 }.joined(separator: ", ") + ".")
+        }
         return lines.joined(separator: "\n\n")
     }
 

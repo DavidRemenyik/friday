@@ -42,11 +42,6 @@ extension LocalSession {
             return false
         }
 
-        let blockedTakeOver = TakeOver.shared.offer("Open Settings")
-        guard (blockedTakeOver["error"] as? String)?.localizedCaseInsensitiveContains("local mode") == true else {
-            print("local-routing: TakeOver was not cleanly blocked in local mode: \(blockedTakeOver)")
-            return false
-        }
 
         let session = LocalSession(instruction: "You are Friday.", declarations: [])
         session.sendContext("Remembered note about coffee.")

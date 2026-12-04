@@ -52,7 +52,6 @@ private struct DemoOptions {
     var inkShotAfter: TimeInterval?
     var inkHidden = false
     var shotPath: String?
-    var takeOverCard: String?
     var demoThrow = false
     var demoHoop = false
     var fridayOnboarding = false
@@ -73,7 +72,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || zoo || localLoading || micClosed || cursor || ink != nil || takeOverCard != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || zoo || localLoading || micClosed || cursor || ink != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -207,9 +206,6 @@ private struct DemoOptions {
             case "--ink-shot":
                 opts.inkShot = next
                 i += 1
-            case "--takeover-card":
-                opts.takeOverCard = next == "driving" ? "driving" : "ask"
-                if next == "driving" || next == "ask" { i += 1 }
             case "--throw":
                 opts.demoThrow = true
             case "--hoop":
@@ -912,10 +908,6 @@ MainActor.assumeIsolated {
     if options.holdsStaticState {
         let phase = options.fixedPhase ?? (options.cursor ? .acting : .idle)
         applyFixedPhase(phase)
-        if let card = options.takeOverCard {
-            let goal = "Trim the clip to five seconds and export it in 720p."
-            if card == "driving" { TakeOverCard.shared.driving(goal) } else { TakeOverCard.shared.ask(goal) { print("DEMO_TAKEOVER \($0)"); fflush(stdout) } }
-        }
         if let program = options.ink, let screen = NSScreen.main ?? NSScreen.screens.first {
             let overlay = InkOverlay.shared
             overlay.invisible = options.inkHidden

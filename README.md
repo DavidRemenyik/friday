@@ -39,7 +39,7 @@ and plugs into every other agent you use through MCP and the encrypted Context A
 Circle anything on your screen and ask. Friday draws directly over your apps with crisp 2D callouts, arrows, and live 3D holographic shapes while walking you through it — and saves lessons so you can replay them any time.
 
 ### <a id="run"></a>🖱️ Do any task you can
-Live voice and full-screen chat that sees your screen and takes over mouse and keyboard with your consent — clicking, typing, scrolling, and driving any Mac app step by step. Move the mouse or press <kbd>Esc</kbd> to take back control, or hand off tasks from your iPhone.
+Live voice and full-screen chat that sees your screen and, with the Computer Use extension, takes over mouse and keyboard with your consent — clicking, typing, scrolling, and driving any Mac app step by step. Move the mouse or press <kbd>Esc</kbd> to take back control, or hand off tasks from your iPhone.
 
 ### <a id="write-anywhere"></a>✍️ Write anywhere
 Double tap <kbd>right ⌥</kbd> in any text field for the edit bar, then tap once more. An empty field gets a reply drafted from the thread around it and your shared context; a draft is fixed or continued; a selection is rewritten. Or say what to change before the last tap.
@@ -177,9 +177,9 @@ Other AI apps on your Mac can call:
 
 ```
 Sources/
-├── Friday/       the Mac app: agent, Live session, tools, ink lessons, lasso, take-over, memory, capture, dashboard, selftests
-├── FridayUI/     notch island, drop composer, InkOverlay + InkEngine, TakeOverCard, shared Liquid Glass
-└── IslandDemo/   render any island, cursor, takeover, or ink state without the agent
+├── Friday/       the Mac app: agent, Live session, tools, ink lessons, lasso, extensions, memory, capture, dashboard, selftests
+├── FridayUI/     notch island, drop composer, InkOverlay + InkEngine, shared Liquid Glass
+└── IslandDemo/   render any island, cursor, or ink state without the agent
 FridayChat/       shared Swift package for full-screen chat, streaming, markdown, and Context API sync (macOS + iOS)
 desktop/          Friday Desktop (submodule: kristianvast/friday-desktop), the Casual and Complex agent app
 ios/              native iPhone companion app (SwiftUI: chat, voice, Context browser, Share, widget, App Intents)

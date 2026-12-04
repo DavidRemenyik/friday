@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 import FridayUI
 import ApplicationServices
@@ -82,9 +83,8 @@ final class Selftest {
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
         case "steps": passed = await test.steps()
-        case "takeover": passed = await test.takeOver() && Agent.refusalSelftest()
+        case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
-        case "aim": passed = await TakeOver.aimSelftest(images: Array(arguments.dropFirst()))
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
         case "scroll": passed = await test.scroll()
         case "open-apps": passed = await test.openApps()
@@ -884,75 +884,66 @@ final class Selftest {
         return right && !wrong
     }
 
-    private func takeOver() async -> Bool {
-        let hand = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: false), echo = InputHold.verdict(type: .mouseMoved, own: false, key: 0, still: true)
-        let hers = InputHold.verdict(type: .leftMouseDown, own: true, key: 0, still: false), escape = InputHold.verdict(type: .keyDown, own: false, key: 53, still: true)
-        let letter = InputHold.verdict(type: .keyDown, own: false, key: 0, still: true), click = InputHold.verdict(type: .leftMouseDown, own: false, key: 0, still: true)
-        guard hand == (false, false, true), echo == (false, false, false), hers == (true, false, false), escape == (false, true, false),
-              letter == (false, false, false), click == (false, false, false) else {
-            print("the input hold decides wrongly")
+    private func takeOver(_ repo: String?) async -> Bool {
+        let root = URL(fileURLWithPath: ((repo ?? "~/projects/friday-extensions") as NSString).expandingTildeInPath)
+        guard let manifest = (try? Data(contentsOf: root.appendingPathComponent("extensions/computer-use/extension.json"))).flatMap({ decodeJSON($0) }),
+              let version = manifest["version"] as? String,
+              let dylib = try? Data(contentsOf: root.appendingPathComponent("build/computer-use-\(version).dylib")) else {
+            print("takeover: pass the friday-extensions checkout and build it first with bun scripts/check.ts")
             return false
         }
+        var entry = manifest
+        entry["url"] = root.appendingPathComponent("build/computer-use-\(version).dylib").absoluteString
+        entry["sha256"] = SHA256.hash(data: dylib).map { String(format: "%02x", $0) }.joined()
+        let index = Config.home.appendingPathComponent("computer-use-index.json")
+        guard (try? encodeJSON(["extensions": [entry]]).write(to: index)) != nil else { return false }
+        UserDefaults.standard.set(index.absoluteString, forKey: "pluginIndexURL")
+        defer { UserDefaults.standard.removeObject(forKey: "pluginIndexURL") }
+        setenv("FRIDAY_PRACTICE_DESK", "1", 1)
 
-        let drive = TakeOver.shared
-        let practice = PracticeDesk()
-        var acts: [String] = []
-        drive.desk = TakeOver.Desk(capture: { width, _ in practice.capture(maxWidth: width) },
-                                   act: { name, arguments in
-                                       let result = practice.act(name, arguments)
-                                       await MainActor.run { acts.append(name) }
-                                       return result
-                                   },
-                                   settle: {}, real: false)
-        defer { drive.desk = TakeOver.Desk() }
+        let plugins = Plugins.shared
+        plugins.start(deliver: { _ in })
+        let before = Tools.declarations(live: true).compactMap { $0["name"] as? String }
+        let refused = await Tools.run("computer_use_drive", ["goal": "Selftest: do nothing"])
+        print("not installed: declared \(before.contains("computer_use_drive")), a call answers \(refused["status"] ?? "nothing")")
+        guard !before.contains("computer_use_drive"), refused["status"] as? String == "error" else { return false }
 
-        _ = drive.offer("Selftest: do nothing")
-        drive.answered(false)
-        let declined = await drive.start(spokenYes: false)
-        let unoffered = await drive.start(spokenYes: true)
-        print("declined: \(declined["error"] ?? "no error"); without an offer: \(unoffered["error"] ?? "no error"); actions \(acts.count)")
-        guard declined["error"] != nil, unoffered["error"] != nil, acts.isEmpty, !drive.driving else { return false }
-
-        drive.acted = { count in
-            if count == 1 { drive.tapMoved() }
-            if count == 2 { drive.userMoved() }
+        await plugins.refreshStore()
+        guard let listing = plugins.store.first else { print("takeover: \(plugins.storeProblem ?? "empty store")"); return false }
+        await plugins.install(listing)
+        defer {
+            plugins.uninstall("computer-use")
+            PluginHost.desk = PluginHost.Desk()
         }
+        let declared = Tools.declarations(live: true).first { $0["name"] as? String == "computer_use_drive" }
+        print("installed: problem \(plugins.problems["computer-use"] ?? "none"), behavior \(declared?["behavior"] ?? "missing"), narrated \(plugins.narrated.sorted())")
+        guard declared?["behavior"] as? String == "NON_BLOCKING", plugins.narrated == ["computer_use_drive"],
+              plugins.instructionBlock().contains("computer_use_drive") else { return false }
+
+        final class Count: @unchecked Sendable { var value = 0 }
+        let practice = PracticeDesk()
+        PluginHost.desk = PluginHost.Desk(capture: { width, _ in practice.capture(maxWidth: width) },
+                                          act: { name, arguments in practice.act(name, arguments) }, settle: {})
         let began = Date()
         var spoken: [String] = []
-        let driven = await drive.startUnattended("A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step. Put the secret phrase in your summary.") { spoken.append($0) }
+        let driven = Tools.finished(await plugins.run("computer_use_drive", ["goal": "A window called Practice desk is on the screen. Follow its instruction, one step at a time, until it shows a secret phrase, then press Done. Its buttons move after every step. Put the secret phrase in your summary."]) { spoken.append($0) } ?? [:])
         let summary = (driven["summary"] as? String) ?? ""
-        print("practice desk: \(practice.passed) of 6 steps, wrong presses \(practice.wrong), \(drive.actions) actions, \(drive.zooms) zooms, \(Int(Date().timeIntervalSince(began))) s, mouse pauses \(drive.pauses); secret \(practice.secret) in the summary: \(summary.uppercased().contains(practice.secret)); finished: \(practice.finished)")
+        print("practice desk: \(practice.passed) of 6 steps, wrong presses \(practice.wrong), \(driven["actions"] ?? 0) actions, \(Int(Date().timeIntervalSince(began))) s")
         print("summary: \(summary)")
         print("progress lines: \(spoken)")
-        guard practice.finished, practice.wrong <= 1, summary.uppercased().contains(practice.secret), drive.pauses == 1, !spoken.isEmpty else { return false }
+        guard practice.finished, practice.wrong <= 1, summary.uppercased().contains(practice.secret), !spoken.isEmpty else { return false }
 
-        let endless = "Click the Start button, wait two seconds, and repeat that twenty times."
         let second = PracticeDesk()
-        drive.desk.capture = { width, _ in second.capture(maxWidth: width) }
-        drive.desk.act = { name, arguments in second.act(name, arguments) }
-        var pressedAt = 0
-        drive.acted = { count in
-            if count == 1 {
-                pressedAt = count
-                drive.escapePressed()
-            }
+        let acts = Count()
+        PluginHost.desk.capture = { width, _ in second.capture(maxWidth: width) }
+        PluginHost.desk.act = { name, arguments in
+            acts.value += 1
+            if acts.value == 1 { await plugins.stop("you started talking") }
+            return second.act(name, arguments)
         }
-        _ = drive.offer(endless)
-        drive.answered(true)
-        let escaped = await drive.start(spokenYes: false)
-        print("escape: pressed after action \(pressedAt), stopped after action \(drive.actions): \(escaped["note"] ?? "")")
-        guard ((escaped["note"] as? String) ?? "").contains("you pressed Escape"), drive.actions <= pressedAt + 1, !drive.driving else { return false }
-
-        let third = PracticeDesk()
-        drive.desk.capture = { width, _ in third.capture(maxWidth: width) }
-        drive.desk.act = { name, arguments in third.act(name, arguments) }
-        drive.acted = { count in if count == 1 { drive.stop("you started talking") } }
-        _ = drive.offer(endless)
-        drive.answered(true)
-        let talked = await drive.start(spokenYes: false)
-        drive.acted = { _ in }
-        print("talking: stopped after action \(drive.actions): \(talked["note"] ?? "")")
-        return ((talked["note"] as? String) ?? "").contains("you started talking") && drive.actions <= 2 && !drive.driving
+        let talked = Tools.finished(await plugins.run("computer_use_drive", ["goal": "Click the Start button, wait two seconds, and repeat that twenty times."]) ?? [:])
+        print("talking: stopped after action \(acts.value): \(talked["message"] ?? "")")
+        return ((talked["message"] as? String) ?? "").contains("you started talking") && acts.value == 1
     }
 
     private func waitForButton(_ title: String, in pid: pid_t, seconds: Double) async -> CGPoint? {

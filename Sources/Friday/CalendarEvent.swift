@@ -66,7 +66,7 @@ enum CalendarEvent {
         var result = Computer.shared.openInChrome(link, windowMentioning: account)
         guard result["error"] == nil else { return result }
         try? await Task.sleep(for: .milliseconds(1500))
-        result["next"] = "Read the change back and get a yes first. Then hand it to the driver (use_computer by voice, take_over in chat) with the event's title and the change: click the event, press e to edit (the pop-up's edit and delete buttons have no text), change the field, click Save; to delete, click the event and press delete."
+        result["next"] = "Read the change back and get a yes first. Then, if you have a tool that acts on the screen, hand it the event's title and the change; otherwise tell the user the steps: click the event, press e to edit (the pop-up's edit and delete buttons have no text), change the field, click Save; to delete, click the event and press delete."
         if let last = lastOpened { result["last_event"] = last.title }
         return result
     }

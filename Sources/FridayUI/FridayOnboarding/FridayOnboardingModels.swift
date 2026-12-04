@@ -679,6 +679,11 @@ public final class FridayOnboardingState: ObservableObject {
     public var onDockChosen: ((Bool) -> Void)?
     public var onModelPath: ((FridayModelPath) -> Void)?
     public var canTalk: (() -> Bool)?
+    public var canDrive: (() -> Bool)?
+
+    public var tutorialSteps: [FridayTutorialStep] {
+        FridayTutorialStep.allCases.filter { $0 != .fridayDrive || canDrive?() == true }
+    }
 
     public var activeVoiceTutorialStep: FridayTutorialStep? {
         guard case .tutorial(let step) = stage else { return nil }
@@ -884,7 +889,7 @@ public final class FridayOnboardingState: ObservableObject {
 
     public func advanceTutorial() {
         guard case .tutorial(let current) = stage else { return }
-        let all = FridayTutorialStep.allCases
+        let all = tutorialSteps
         if let idx = all.firstIndex(of: current), idx + 1 < all.count {
             enterTutorial(all[idx + 1])
         } else {
@@ -895,7 +900,7 @@ public final class FridayOnboardingState: ObservableObject {
 
     public func backTutorial() {
         guard case .tutorial(let current) = stage else { return }
-        let all = FridayTutorialStep.allCases
+        let all = tutorialSteps
         if let idx = all.firstIndex(of: current), idx > 0 {
             stage = .tutorial(all[idx - 1])
         }

@@ -20,6 +20,7 @@ final class Plugins: ObservableObject {
         let tick: Bool?
         let source: String?
         let app: String?
+        let uses: [String]?
     }
 
     struct Installed: Codable, Equatable {
@@ -38,6 +39,8 @@ final class Plugins: ObservableObject {
         let tools: [JSON]
         let instructions: String
         let tick: Double
+        let narrated: Set<String>
+        let uses: [String]
     }
 
     private final class Snapshot: @unchecked Sendable {
@@ -90,9 +93,22 @@ final class Plugins: ObservableObject {
         return lines.isEmpty ? "" : "Extensions:\n" + lines.joined(separator: "\n")
     }
 
-    nonisolated func run(_ name: String, _ arguments: JSON) async -> JSON? {
+    nonisolated var narrated: Set<String> { snapshot.get().reduce(into: []) { $0.formUnion($1.narrated) } }
+
+    nonisolated func run(_ name: String, _ arguments: JSON, say: ((String) -> Void)? = nil) async -> JSON? {
         guard let plugin = snapshot.get().first(where: { $0.tools.contains { $0["name"] as? String == name } }) else { return nil }
-        return await Self.offMain { Self.call(plugin.entry, ["op": "call", "tool": name, "arguments": arguments]) }
+        if say != nil { PluginHost.speaker = say }
+        defer { if say != nil { PluginHost.speaker = nil } }
+        return await Self.offMain { Self.call(plugin.entry, ["op": "call", "tool": name, "arguments": arguments, "spoken": say != nil]) }
+    }
+
+    nonisolated func stop(_ reason: String) async {
+        let users = snapshot.get().filter { !$0.uses.isEmpty }
+        guard !users.isEmpty else { return }
+        PluginHost.cancel()
+        for plugin in users {
+            _ = await Self.offMain { Self.call(plugin.entry, ["op": "stop", "reason": reason]) }
+        }
     }
 
     func refreshStore() async {
@@ -202,7 +218,14 @@ final class Plugins: ObservableObject {
         let described = call(entry, ["op": "describe", "friday": 1])
         if let error = described["error"] as? String { throw FridayError("\(listing.name): \(error)") }
         let prefix = listing.id.replacingOccurrences(of: "-", with: "_") + "_"
+        let uses = (described["uses"] as? [String] ?? []).sorted()
+        guard uses == (listing.uses ?? []).sorted() else { throw FridayError("\(listing.name) uses parts of Friday its store listing does not name.") }
+        if !uses.isEmpty {
+            guard let register = dlsym(handle, "friday_plugin_host") else { throw FridayError("\(listing.name) has no friday_plugin_host entry.") }
+            unsafeBitCast(register, to: PluginHost.Register.self)(PluginHost.callback)
+        }
         var tools: [JSON] = []
+        var narrated = Set<String>()
         for tool in described["tools"] as? [JSON] ?? [] {
             guard let name = tool["name"] as? String, name.hasPrefix(prefix), listing.tools.contains(name) else {
                 throw FridayError("\(listing.name) declares a tool its store listing does not: \(tool["name"] as? String ?? "unnamed").")
@@ -211,6 +234,7 @@ final class Plugins: ObservableObject {
             let schema = Connections.schema(tool["parameters"] as? JSON ?? [:])
             if (schema["properties"] as? JSON)?.isEmpty == false { declaration["parameters"] = schema.merging(["type": "OBJECT"]) { $1 } }
             tools.append(declaration)
+            if tool["narrates"] as? Bool == true { narrated.insert(name) }
         }
         let instructions = described["instructions"] as? String ?? ""
         guard instructions.isEmpty || instructions == listing.instructions else {
@@ -218,7 +242,7 @@ final class Plugins: ObservableObject {
         }
         let tick = (described["tick"] as? NSNumber)?.doubleValue ?? 0
         guard tick == 0 || listing.tick == true else { throw FridayError("\(listing.name) runs in the background, which its store listing does not say.") }
-        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick)
+        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick, narrated: narrated, uses: uses)
     }
 
     private nonisolated static func call(_ entry: Entry, _ request: JSON) -> JSON {

@@ -84,6 +84,7 @@ final class Onboarding {
             speakPrompt("[App] The user typed this answer instead of speaking, carry on with the interview: \(answer)")
         }
         coordinator.state.canTalk = { Provider.shared.canTalk }
+        coordinator.state.canDrive = { !Plugins.shared.narrated.isEmpty }
         coordinator.state.onModelPath = { [weak self] path in
             switch path {
             case .signIn: if !isSignedIn() { signIn() }

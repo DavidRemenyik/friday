@@ -55,9 +55,9 @@ enum Guide {
             and looks at the screen after each step before the next. \
             Friday asks before sending messages, spending money, deleting things, changing account/security settings, \
             or doing something irreversible. \
-            For a job with several steps, she offers to take over on a small card. After your yes she drives the mouse and keyboard \
-            while you watch, and your own input is held: press Esc or start talking to stop her, and if you move the mouse she waits \
-            until it rests. \
+            Working the mouse and keyboard for you is the Computer Use extension, added on the dashboard's Extensions page. With it she \
+            drives while you watch, and your own input is held: press Esc or start talking to stop her, and if you move the mouse she waits \
+            until it rests. In text chat a small card asks before she starts. \
             Ask her to show you where something is or how something works and she draws on the screen: rings, arrows, labels, notes \
             and clean 3D holograms and diagrams, each tied to a spoken line. For math equations, graphs, algorithms, and 3Blue1Brown-style \
             animated explainers, ask her to animate it and she renders a transparent Manim animation directly over your desktop \

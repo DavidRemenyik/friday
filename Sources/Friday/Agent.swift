@@ -176,7 +176,7 @@ final class Agent {
 
     func talkKeyDown() {
         guard !keyHeld else { return }
-        TakeOver.shared.stop("you started talking")
+        Task { await Plugins.shared.stop("you started talking") }
         Lasso.shared.begin()
         keyHeld = true
         pendingStreamEnd = false
@@ -600,7 +600,7 @@ final class Agent {
                 if !recalled.isEmpty { session?.sendContext(recalled) }
             }
         case .interrupted:
-            TakeOver.shared.stop("you started talking")
+            Task { await Plugins.shared.stop("you started talking") }
             visualNarration = VisualNarration()
             replying = false
             cutOff = false
@@ -791,8 +791,8 @@ final class Agent {
                     self.visualAloud(tool: name, id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
                     continue
                 }
-                if name == "use_computer", self.session?.supportsDeferredToolReply ?? true {
-                    self.computerAloud(id: (call["id"] as? String) ?? "", goal: (arguments["goal"] as? String) ?? "")
+                if Plugins.shared.narrated.contains(name), self.session?.supportsDeferredToolReply ?? true {
+                    self.pluginAloud(tool: name, id: (call["id"] as? String) ?? "", arguments: arguments)
                     continue
                 }
                 let started = Date()
@@ -891,25 +891,28 @@ final class Agent {
         }
     }
 
-    private func computerAloud(id: String, goal: String) {
-        visualNarration = VisualNarration(call: id, tool: "use_computer")
-        session?.sendToolResponses([["id": id, "name": "use_computer", "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "The driver is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; the progress lines to speak arrive next. Do not call any tools."] as JSON]])
+    private func pluginAloud(tool: String, id: String, arguments: JSON) {
+        visualNarration = VisualNarration(call: id, tool: tool)
+        session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "It is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; the progress lines to speak arrive next. Do not call any tools."] as JSON]])
         Task { [weak self] in
-            let result = Tools.finished(await TakeOver.shared.startUnattended(goal) { line in
-                guard let self, self.visualNarration.call == id else { return }
-                self.visualNarration.waiting.append(line)
-                self.flushVisualNarration()
-            })
+            let result = Tools.finished(await Plugins.shared.run(tool, arguments) { line in
+                MainActor.assumeIsolated {
+                    guard let self, self.visualNarration.call == id else { return }
+                    self.visualNarration.waiting.append(line)
+                    self.flushVisualNarration()
+                }
+            } ?? ["error": "That extension is no longer installed."])
             guard let self, self.visualNarration.call == id else { return }
-            Log.write("tool result: use_computer \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
+            Log.write("tool result: \(tool) \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
             if let summary = result["summary"] as? String, !summary.isEmpty {
+                Onboarding.shared.noteGesture("drive")
                 self.visualNarration.waiting.append(summary)
                 self.visualNarration.done = true
                 self.flushVisualNarration()
                 return
             }
             self.visualNarration = VisualNarration()
-            self.session?.sendToolResponses([["id": id, "name": "use_computer", "scheduling": "WHEN_IDLE", "response": result]], screenshot: nil)
+            self.session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": result]], screenshot: nil)
         }
     }
 
@@ -922,19 +925,19 @@ final class Agent {
         let tool = visualNarration.tool
         let id = visualNarration.call
         Log.write("\(tool): script to Live: \(script)")
-        let readyLine = tool == "animate" ? "The animation is playing on screen now." : tool == "use_computer" ? "The driver is working on the screen." : "The drawing is on screen now."
+        let readyLine = tool == "animate" ? "The animation is playing on screen now." : tool == "draw" ? "The drawing is on screen now." : "The work is under way."
         let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools.", "say": script] as JSON]
         session?.sendToolResponses([reply], screenshot: nil)
     }
 
     static func refusal(_ name: String, drawing: Bool) -> String? {
-        guard drawing, ["look_at_screen", "list_open", "show_screen", "use_computer"].contains(name) else { return nil }
+        guard drawing, ["look_at_screen", "list_open", "show_screen"].contains(name) || Plugins.shared.narrated.contains(name) else { return nil }
         return "Narration is in progress. Do not call tools; just finish speaking."
     }
 
     static func refusalSelftest() -> Bool {
-        let looking = ["look_at_screen", "use_computer", "draw"].allSatisfy { refusal($0, drawing: false) == nil }
-        let narrating = ["look_at_screen", "list_open", "show_screen", "use_computer"].allSatisfy { refusal($0, drawing: true) != nil }
+        let looking = ["look_at_screen", "draw"].allSatisfy { refusal($0, drawing: false) == nil }
+        let narrating = ["look_at_screen", "list_open", "show_screen"].allSatisfy { refusal($0, drawing: true) != nil }
             && ["draw", "animate", "end_conversation"].allSatisfy { refusal($0, drawing: true) == nil }
         print("hands off: tools allowed outside narration \(looking), stray tools blocked while narrating \(narrating)")
         return looking && narrating
@@ -1010,10 +1013,9 @@ enum Persona {
             \(chat ? """
             - You do things on the Mac yourself with your tools: opening apps and links, typing, shortcuts, shell commands.
             - Before opening an app, a page or a tab, call list_open or list_tabs to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one.
-            - A job with several steps on screen: call take_over with the goal; a card asks the user, then a driver does it. To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked; quick facts and small talk stay text. For math, equations, graphs, algorithms, physics, or 3Blue1Brown-style animated explanations, call animate to render a transparent Manim animation on screen.
+            - To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked; quick facts and small talk stay text. For math, equations, graphs, algorithms, physics, or 3Blue1Brown-style animated explanations, call animate to render a transparent Manim animation on screen.
             """ : """
-            - You never click, type, press keys or scroll yourself; write_text, for text in the field the user is in, is the one exception. Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call use_computer with the goal in the user's words and every detail they gave. A driver does it at once; say a brief 2 to 4 word intro, then speak each progress line word for word as it arrives without calling other tools.
-            - Put only what the user asked for in the goal: a next step they did not ask for, such as a button on the page a link opened, is theirs to ask for.
+            - You never click, type, press keys or scroll yourself; write_text, for text in the field the user is in, is the one exception. Acting on the screen takes an extension: when you have no tool for it, say that Computer Use can be added on the dashboard's Extensions page.
             - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, say a brief 2 to 4 word intro as it starts, and speak each explanation line smoothly as it arrives without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best. When they ask for a Manim animation, math visual, equation transform, graph, or animated algorithm/physics explainer, call animate instead and narrate it smoothly when playback begins. Quick facts, small talk and screen actions stay spoken, without a drawing.
             """)
             - To write or edit text in the field where the user's cursor is (a reply, an email, a rewrite, a fix), write the finished text yourself and call write_text; call read_field first to edit what is already there. Prefer it over typing for text.

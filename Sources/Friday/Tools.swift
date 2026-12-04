@@ -6,7 +6,8 @@ enum Tools {
         let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations()
         guard live else { return list + chatOnly }
-        return (list + liveOnly).map { $0.merging(["behavior": ["draw", "animate", "use_computer"].contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
+        let deferred = Plugins.shared.narrated.union(["draw", "animate"])
+        return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
     private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations
@@ -35,8 +36,6 @@ enum Tools {
         case "run_shell": return "Running a command"
         case "draw": return "Drawing on your screen"
         case "animate": return "Animating on your screen"
-        case "take_over": return "Asking to take over"
-        case "use_computer": return "Working on your screen"
         case "web_search": return "Searching the web"
         case "list_files": return "Looking through \(text("path"))"
         case "read_file": return "Reading \((text("path") as NSString).lastPathComponent)"
@@ -114,8 +113,6 @@ enum Tools {
         case "run_shell": return await offMain { computer.shell(text("command")) }
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "animate": return await Manim.shared.animate(request: text("request"), speak: false)
-        case "use_computer": return await TakeOver.shared.startUnattended(text("goal"))
-        case "take_over": return await TakeOver.shared.offerAndWait(text("goal"))
         case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual", newProject: text("new_project"))
         case "list_projects":
             let projects = await Subagents.shared.projects()
@@ -206,8 +203,6 @@ enum Tools {
                     ["text": string("Text to type")], required: ["text"]),
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
                     ["keys": string("Key combination")], required: ["keys"]),
-        declaration("take_over", "Do a job with several steps on the user's screen for them. A card asks the user first; after their yes a driver works the mouse and keyboard and reports back.",
-                    ["goal": string("The whole job in the user's words, with every detail they gave")], required: ["goal"]),
         declaration("open_app", "Open or bring forward a Mac app by name.", ["name": string("App name, for example Safari")], required: ["name"]),
         declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
         declaration("list_tabs", "List every Google Chrome tab with its id, title and address."),
@@ -217,8 +212,6 @@ enum Tools {
     ]
 
     private static let liveOnly: [JSON] = [
-        declaration("use_computer", "Hand any action on the screen to the computer-use driver: clicking, typing, shortcuts, scrolling, opening apps or pages, or a job with several steps. It starts at once, holds the mouse and keyboard while it works, and sends you short progress lines to speak.",
-                    ["goal": string("What to do, in the user's words, with every detail they gave")], required: ["goal"]),
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
         declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
         declaration("click", "Click a point on the latest screenshot. The pointer glides there visibly first. Coordinates are 0-1000: x from the left edge, y from the top edge. Aim at the middle of the control. The result names what was under the point and its app, and in front the app and element that have focus afterwards.",

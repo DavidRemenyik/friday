@@ -158,7 +158,7 @@ public struct FridayWelcomeTourView: View {
 
     private var progressDots: some View {
         HStack(spacing: 5) {
-            ForEach(FridayTutorialStep.allCases) { step in
+            ForEach(state.tutorialSteps) { step in
                 let isActive = step == currentStep
                 let isReached = step.index <= state.furthestTutorialStepIndex || state.completedTutorialSteps.contains(step)
                 Button {
