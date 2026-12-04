@@ -1,5 +1,4 @@
 import { Database } from "bun:sqlite";
-import type { Server } from "bun";
 import { firebaseVerifier, googleJWKS } from "./index";
 import type { Caller } from "./index";
 import { FirestoreInvites, googleHeaders, MemoryInvites } from "./quota";
@@ -88,6 +87,7 @@ export type ContextConfig = {
 class ContextError extends Error {}
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 const hex = (data: string) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
 const random = (size = 32) => b64url(crypto.getRandomValues(new Uint8Array(size)));
 const encodeId = (id: string) => Buffer.from(id).toString("base64url");
@@ -205,19 +205,25 @@ function unindex(db: Database, id: string) {
   db.query(`DELETE FROM ${kind.table}_fts WHERE rowid=?`).run(row.n);
 }
 
+function toCell(field: unknown): Cell {
+  if (field === undefined || field === null) return null;
+  if (typeof field === "object") return JSON.stringify(field);
+  if (typeof field === "boolean") return Number(field);
+  if (typeof field === "number" || typeof field === "string") return field;
+  return String(field);
+}
+
+const placeholders = (count: number) => Array(count).fill("?").join(",");
+
 function index(db: Database, id: string, value: unknown, deleteAfter?: number) {
   unindex(db, id);
   db.query("INSERT INTO records VALUES(?,?,?)").run(id, JSON.stringify(value), deleteAfter ?? null);
   const kind = kindOf(id);
   if (!kind || !isObject(value)) return;
-  const cell = (field: unknown): Cell => field === undefined || field === null ? null
-    : typeof field === "object" ? JSON.stringify(field) : typeof field === "boolean" ? Number(field)
-    : typeof field === "number" || typeof field === "string" ? field : String(field);
-  const marks = (count: number) => Array(count).fill("?").join(",");
-  const { lastInsertRowid } = db.query(`INSERT INTO ${kind.table}(rid,${kind.columns.join(",")}) VALUES(?,${marks(kind.columns.length)})`)
-    .run(id, ...kind.columns.map((column) => cell(value[column])));
-  db.query(`INSERT INTO ${kind.table}_fts(rowid,${kind.text.join(",")}) VALUES(?,${marks(kind.text.length)})`)
-    .run(Number(lastInsertRowid), ...kind.text.map((column) => String(cell(value[column]) ?? "")));
+  const { lastInsertRowid } = db.query(`INSERT INTO ${kind.table}(rid,${kind.columns.join(",")}) VALUES(?,${placeholders(kind.columns.length)})`)
+    .run(id, ...kind.columns.map((column) => toCell(value[column])));
+  db.query(`INSERT INTO ${kind.table}_fts(rowid,${kind.text.join(",")}) VALUES(?,${placeholders(kind.text.length)})`)
+    .run(Number(lastInsertRowid), ...kind.text.map((column) => String(toCell(value[column]) ?? "")));
 }
 
 const recordOf = (db: Database, id: string): unknown => {
@@ -299,7 +305,7 @@ async function unseal(key: CryptoKey, uid: string, id: string, data: string): Pr
   const bytes = Buffer.from(data, "base64");
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: encoder.encode(`${uid}|${id}`) },
     key, bytes.subarray(12));
-  return JSON.parse(new TextDecoder().decode(plain));
+  return JSON.parse(decoder.decode(plain));
 }
 
 const recordShape = /^(meta|core|today|preferences|(note|snapshot|chronicle|chat|event):[^\x00-\x1f]{1,200})$/;
@@ -361,17 +367,21 @@ export function contextService(config: ContextConfig) {
     return { key, db, uid, user };
   };
 
-  const sweep = () => {
-    for (const [uid, entry] of sessions) {
-      if (now() - entry.used <= idle) continue;
-      sessions.delete(uid);
-      entry.ready.then((session) => session.db.close(), () => {});
-    }
-  };
   const drop = (uid: string) => {
     const entry = sessions.get(uid);
     sessions.delete(uid);
     entry?.ready.then((session) => session.db.close(), () => {});
+  };
+  const sweep = () => {
+    for (const [uid, entry] of sessions) {
+      if (now() - entry.used > idle) drop(uid);
+    }
+  };
+  const deliverInbox = async (current: Session, payload: Row) => {
+    const id = `inbox:${crypto.randomUUID()}`;
+    const at = seconds();
+    await config.vault.deliver(current.user, { id, data: await seal(current.key, current.uid, id, { ...payload, at }) }, at);
+    return id;
   };
   const purge = async (session: Session) => {
     const expired = (rows(session.db, "SELECT id FROM records WHERE delete_after IS NOT NULL AND delete_after<=?", seconds()))
@@ -474,10 +484,7 @@ export function contextService(config: ContextConfig) {
       case "friday_remember": {
         const kind = args.kind?.trim() || "fact";
         const title = args.title?.trim() || "";
-        const id = `inbox:${crypto.randomUUID()}`;
-        const at = seconds();
-        await config.vault.deliver(current.user,
-          { id, data: await seal(current.key, current.uid, id, { tool: name, kind, title, text: args.text ?? "", client: grant.name, at }) }, at);
+        await deliverInbox(current, { tool: name, kind, title, text: args.text ?? "", client: grant.name });
         return { stored: true };
       }
       case "friday_snapshots": {
@@ -582,12 +589,13 @@ export function contextService(config: ContextConfig) {
     }
     const records: Stored[] = [];
     for (const item of upserts) {
-      const valid = isObject(item) && typeof item.id === "string" && recordShape.test(item.id) &&
-        typeof item.data === "string" && item.data.length <= 1_000_000 && Buffer.from(item.data, "base64").length >= 28 &&
-        (item.deleteAfter === undefined || (typeof item.deleteAfter === "number" && Number.isFinite(item.deleteAfter) && item.deleteAfter > 0));
-      if (!valid) return fail("Each upsert needs a record id, sealed base64 data and an optional deleteAfter", 400);
-      records.push(item.deleteAfter === undefined ? { id: item.id as string, data: item.data as string }
-        : { id: item.id as string, data: item.data as string, deleteAfter: item.deleteAfter as number });
+      if (!isObject(item) || typeof item.id !== "string" || !recordShape.test(item.id) ||
+          typeof item.data !== "string" || item.data.length > 1_000_000 || Buffer.from(item.data, "base64").length < 28 ||
+          (item.deleteAfter !== undefined && (typeof item.deleteAfter !== "number" || !Number.isFinite(item.deleteAfter) || item.deleteAfter <= 0))) {
+        return fail("Each upsert needs a record id, sealed base64 data and an optional deleteAfter", 400);
+      }
+      records.push(item.deleteAfter === undefined ? { id: item.id, data: item.data }
+        : { id: item.id, data: item.data, deleteAfter: item.deleteAfter });
     }
     if (!deletes.every((id) => typeof id === "string" && recordShape.test(id))) return fail("Deletes must be record ids", 400);
     await config.vault.apply(user, records, deletes as string[]);
@@ -624,15 +632,19 @@ export function contextService(config: ContextConfig) {
     }
     const grants = await config.grants.list(caller.uid);
     if (request.method === "GET" && path === "/v1/context/tokens") {
-      const used = (id: string) => grants.filter((grant) => grant.id === id && grant.lastUsed !== null)
-        .reduce<number | null>((last, grant) => Math.max(last ?? 0, grant.lastUsed!), null);
-      return json({ tokens: grants.filter((grant) => (grant.kind === "token" || grant.kind === "refresh") && grant.expires > seconds())
+      const nowSeconds = seconds();
+      const lastUsed = new Map<string, number>();
+      for (const grant of grants) {
+        if (grant.lastUsed !== null) lastUsed.set(grant.id, Math.max(lastUsed.get(grant.id) ?? 0, grant.lastUsed));
+      }
+      return json({ tokens: grants.filter((grant) => (grant.kind === "token" || grant.kind === "refresh") && grant.expires > nowSeconds)
         .map((grant) => ({ id: grant.id, name: grant.name, kind: grant.kind === "token" ? "token" : "oauth", tools: grant.tools,
-          write: grant.write, expires: grant.expires, lastUsed: used(grant.id) })) });
+          write: grant.write, expires: grant.expires, lastUsed: lastUsed.get(grant.id) ?? null })) });
     }
     const id = /^\/v1\/context\/tokens\/([^/]+)$/.exec(path)?.[1];
     if (request.method !== "DELETE" || !id) return fail("Not found", 404);
-    const matches = grants.filter((grant) => grant.id === decodeURIComponent(id));
+    const targetId = decodeURIComponent(id);
+    const matches = grants.filter((grant) => grant.id === targetId);
     if (!matches.length) return fail("No such token", 404);
     await config.grants.remove(matches.map((grant) => grant.hash));
     return json({ ok: true });
@@ -664,14 +676,9 @@ export function contextService(config: ContextConfig) {
             !validAnswers(answers) || (!text.trim() && Object.keys(answers).length === 0)) {
           return fail("Expected {eventId?, sessionId?, text?, answers?}", 400);
         }
-        const inboxId = `inbox:${crypto.randomUUID()}`;
-        const at = seconds();
-        await config.vault.deliver(current.user, {
-          id: inboxId,
-          data: await seal(current.key, current.uid, inboxId, {
-            tool: "agent_reply", eventId, mode: "direct", answers, text, sessionId, at,
-          }),
-        }, at);
+        const inboxId = await deliverInbox(current, {
+          tool: "agent_reply", eventId, mode: "direct", answers, text, sessionId,
+        });
         return json({ ok: true, inboxId });
       }
       const tool = isObject(input) ? tools.find((candidate) => candidate.name === input.name) : undefined;
@@ -688,9 +695,7 @@ export function contextService(config: ContextConfig) {
       const input = parse(await readText(request, 16384));
       const text = isObject(input) && typeof input.text === "string" ? input.text.trim() : "";
       if (!text || text.length > 4000) return fail("Expected {text: what the Mac should do}", 400);
-      const id = `inbox:${crypto.randomUUID()}`;
-      const at = seconds();
-      await config.vault.deliver(current.user, { id, data: await seal(current.key, current.uid, id, { tool: "friday_task", text, at }) }, at);
+      await deliverInbox(current, { tool: "friday_task", text });
       return json({ ok: true });
     }
     if (path === "/v1/context/preferences") {
@@ -750,14 +755,9 @@ export function contextService(config: ContextConfig) {
           typeof text !== "string" || text.length > 8000) {
         return fail("Expected {mode?: 'direct'|'ask_friday', answers?, text?}", 400);
       }
-      const inboxId = `inbox:${crypto.randomUUID()}`;
-      const at = seconds();
-      await config.vault.deliver(current.user, {
-        id: inboxId,
-        data: await seal(current.key, current.uid, inboxId, {
-          tool: "agent_reply", eventId: replyId, mode, answers, text, at,
-        }),
-      }, at);
+      const inboxId = await deliverInbox(current, {
+        tool: "agent_reply", eventId: replyId, mode, answers, text,
+      });
       const record = `event:${replyId}`;
       await config.vault.apply(current.user, [], [record]);
       unindex(db, record);
@@ -864,28 +864,21 @@ export function contextService(config: ContextConfig) {
     }
   };
 
+  const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  const blockedSchemes = new Set(["javascript:", "data:", "file:", "vbscript:", "blob:", "about:", "ftp:", "ws:", "wss:"]);
   const validRedirect = (value: string) => {
-    let url: URL;
-    try {
-      url = new URL(value);
-    } catch {
-      return false;
-    }
-    if (url.hash || value.length > 500) return false;
+    const url = URL.parse(value);
+    if (!url || url.hash || value.length > 500) return false;
     if (url.protocol === "https:") return true;
-    if (url.protocol === "http:") return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol) &&
-      !["javascript:", "data:", "file:", "vbscript:", "blob:", "about:", "ftp:", "ws:", "wss:"].includes(url.protocol);
+    if (url.protocol === "http:") return loopback.has(url.hostname);
+    return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol) && !blockedSchemes.has(url.protocol);
   };
   const redirectMatches = (registered: string, given: string) => {
     if (registered === given) return true;
-    try {
-      const [a, b] = [new URL(registered), new URL(given)];
-      return a.protocol === "http:" && b.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(a.hostname) &&
-        a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
-    } catch {
-      return false;
-    }
+    const a = URL.parse(registered);
+    const b = URL.parse(given);
+    return a !== null && b !== null && a.protocol === "http:" && b.protocol === "http:" &&
+      loopback.has(a.hostname) && a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
   };
   const oauthError = (error: string, description: string, status = 400) =>
     json({ error, error_description: description }, status, { pragma: "no-cache" });
@@ -1318,8 +1311,9 @@ export class FirestoreVault implements Vault {
 
   async ids(user: string) {
     return (await this.store.list(`fridayVault/${user}/records`, ["deleteAfter"])).map((doc) => {
+      const id = decodeId(doc.name);
       const deleteAfter = unix(doc.fields?.deleteAfter);
-      return deleteAfter === undefined ? { id: decodeId(doc.name) } : { id: decodeId(doc.name), deleteAfter };
+      return deleteAfter === undefined ? { id } : { id, deleteAfter };
     });
   }
 

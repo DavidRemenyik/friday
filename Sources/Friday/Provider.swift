@@ -122,9 +122,8 @@ final class Provider: ObservableObject {
         guard endpoint == nil || endpoint?.owner == owner else { return ["error": "Another extension owns the model endpoint."] }
         if Set(input.keys).isSubset(of: ["op", "lease"]) { clearEndpoint(owner: owner); return [:] }
         func address(_ key: String) -> URL? {
-            guard let raw = input[key] as? String, let url = Self.normalizedChatURL(raw), url.scheme == "http",
-                  ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? ""), url.user == nil, url.password == nil,
-                  url.query == nil, url.fragment == nil else { return nil }
+            guard let raw = input[key] as? String, let url = Self.normalizedChatURL(raw), Self.isLoopback(url),
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
             return url
         }
         let vision = address("visionURL"), visionModel = input["visionModel"] as? String
@@ -156,17 +155,16 @@ final class Provider: ObservableObject {
 
     private static func defaultFromEnv(_ env: [String: String]) -> Settings {
         guard !Account.shared.isSignedIn else { return Settings() }
-        if let key = env["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-            return Settings(backend: .gemini, geminiKey: "")
-        }
-        if let key = env["OPENROUTER_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-            return Settings(backend: .openrouter)
-        }
-        if let key = env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-            return Settings(backend: .openai)
-        }
-        if let key = env["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-            return Settings(backend: .anthropic)
+        let candidates: [(String, Backend)] = [
+            ("GEMINI_API_KEY", .gemini),
+            ("OPENROUTER_API_KEY", .openrouter),
+            ("OPENAI_API_KEY", .openai),
+            ("ANTHROPIC_API_KEY", .anthropic),
+        ]
+        for (envKey, backend) in candidates {
+            if let key = env[envKey]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+                return Settings(backend: backend)
+            }
         }
         return Settings()
     }
@@ -185,13 +183,14 @@ final class Provider: ObservableObject {
     var effectiveTextKey: String {
         let saved = settings.textKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !saved.isEmpty { return saved }
+        let envKey: String
         switch settings.backend {
-        case .openai: return env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        case .openrouter: return env["OPENROUTER_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        case .anthropic: return env["ANTHROPIC_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        case .custom: return env["OPENAI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        case .openai, .custom: envKey = "OPENAI_API_KEY"
+        case .openrouter: envKey = "OPENROUTER_API_KEY"
+        case .anthropic: envKey = "ANTHROPIC_API_KEY"
         case .cloud, .gemini: return ""
         }
+        return env[envKey]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     var liveModelName: String {
@@ -210,8 +209,7 @@ final class Provider: ObservableObject {
         case .custom:
             guard let url = Self.normalizedChatURL(settings.baseURL),
                   !settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-            let local = url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")
-            return local || !effectiveTextKey.isEmpty
+            return Self.isLoopback(url) || !effectiveTextKey.isEmpty
         }
     }
 
@@ -284,15 +282,11 @@ final class Provider: ObservableObject {
 
     var statusTitle: String {
         if usesLocal { return "Local (Incognito)" }
-        switch settings.backend {
-        case .cloud:
-            if Config.signedIn {
-                return Config.usingCustomGateway ? "Custom Gateway" : "Friday Account"
-            }
-            return "Not Signed In"
-        default:
-            return settings.backend.title
+        if settings.backend == .cloud {
+            guard Config.signedIn else { return "Not Signed In" }
+            return Config.usingCustomGateway ? "Custom Gateway" : "Friday Account"
         }
+        return settings.backend.title
     }
 
     var statusSubtitle: String {
@@ -311,7 +305,7 @@ final class Provider: ObservableObject {
             let model = Self.resolveModel(Config.workerModel, snapshot: snapshot())
             if usesOpenAIVoice { return "\(model) · Voice via \(RealtimeSession.modelName(settings.liveModel))" }
             if usesSpeechSession { return "\(model) · On-device speech" }
-            return canTalk ? "\(model) · Voice via Gemini key" : "\(model) · Chat & writing (add Gemini key for voice)"
+            return "\(model) · Voice via Gemini key"
         }
     }
 
@@ -379,13 +373,16 @@ final class Provider: ObservableObject {
     private func save() {
         do {
             let data = try JSONEncoder().encode(settings)
-            guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            if !FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) {
                 Log.write("provider: could not write \(file.lastPathComponent)")
-                return
             }
         } catch {
             Log.write("provider: save failed: \(error.localizedDescription)")
         }
+    }
+
+    private nonisolated static func isLoopback(_ url: URL) -> Bool {
+        url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")
     }
 
     nonisolated static func isFastModel(_ logical: String) -> Bool {
@@ -513,11 +510,7 @@ final class Provider: ObservableObject {
                     let request = try geminiRequest(snapshot: snapshot, model: model, method: "streamGenerateContent?alt=sse",
                                                     body: body, timeout: timeout)
                     let (bytes, response) = try await session.bytes(for: request)
-                    if (response as? HTTPURLResponse)?.statusCode != 200 {
-                        var data = Data()
-                        for try await byte in bytes { data.append(byte) }
-                        try checkHTTP(response, data, service: "Gemini")
-                    }
+                    try await checkStreamHTTP(response, bytes, service: "Gemini")
                     for try await line in bytes.lines where line.hasPrefix("data:") {
                         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                         if !payload.isEmpty { continuation.yield(Data(payload.utf8)) }
@@ -599,7 +592,6 @@ final class Provider: ObservableObject {
                     continue
                 }
                 var items: [JSON] = []
-                var hasMedia = false
                 for part in parts {
                     if let text = part["text"] as? String, !text.isEmpty {
                         items.append(["type": "text", "text": text])
@@ -607,14 +599,13 @@ final class Provider: ObservableObject {
                               let mime = inline["mimeType"] as? String,
                               let data = inline["data"] as? String {
                         if mime.hasPrefix("image/") {
-                            hasMedia = true
                             items.append(["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(data)"]])
                         } else {
                             items.append(["type": "text", "text": "[Attached \(mime) file]"])
                         }
                     }
                 }
-                if !hasMedia, items.count == 1, let single = items[0]["text"] as? String {
+                if items.count == 1, let single = items[0]["text"] as? String {
                     messages.append(["role": "user", "content": single])
                 } else if !items.isEmpty {
                     messages.append(["role": "user", "content": items])
@@ -634,13 +625,14 @@ final class Provider: ObservableObject {
                 return ["type": "function", "function": fn]
             }
         }
+        let effort = reasoningEffort(model)
         if let gen = gemini["generationConfig"] as? JSON {
             if gen["responseMimeType"] as? String == "application/json" {
                 req["response_format"] = ["type": "json_object"]
             }
-            if let max = gen["maxOutputTokens"] as? Int { req[reasoningEffort(model) == nil ? "max_tokens" : "max_completion_tokens"] = max }
+            if let max = gen["maxOutputTokens"] as? Int { req[effort == nil ? "max_tokens" : "max_completion_tokens"] = max }
         }
-        if let effort = reasoningEffort(model) { req["reasoning_effort"] = effort }
+        if let effort { req["reasoning_effort"] = effort }
         return req
     }
 
@@ -662,8 +654,9 @@ final class Provider: ObservableObject {
         var filter = OpenAIContent()
         let text = filter.push(message["content"] as? String ?? "") + filter.finish()
         if !text.isEmpty { parts.append(["text": text]) }
-        if (message["tool_calls"] as? [JSON] ?? []).isEmpty { parts += OpenAIContent.calls(filter.markup) }
-        for call in (message["tool_calls"] as? [JSON]) ?? [] {
+        let toolCalls = (message["tool_calls"] as? [JSON]) ?? []
+        if toolCalls.isEmpty { parts += OpenAIContent.calls(filter.markup) }
+        for call in toolCalls {
             let fn = (call["function"] as? JSON) ?? [:]
             let name = (fn["name"] as? String) ?? ""
             let id = (call["id"] as? String) ?? UUID().uuidString
@@ -678,10 +671,10 @@ final class Provider: ObservableObject {
                                                   timeout: Double) throws -> URLRequest {
         var resolved = resolveModel(model, snapshot: snapshot)
         var payload = openAIRequestBody(model: resolved, gemini: body, stream: stream)
-        let images = (payload["messages"] as? [JSON] ?? []).contains { message in
+        let hasImages = snapshot.endpoint?.visionURL != nil && (payload["messages"] as? [JSON] ?? []).contains { message in
             (message["content"] as? [JSON] ?? []).contains { $0["type"] as? String == "image_url" }
         }
-        let vision = images ? snapshot.endpoint?.visionURL : nil
+        let vision = hasImages ? snapshot.endpoint?.visionURL : nil
         if vision != nil, let model = snapshot.endpoint?.visionModel { resolved = model; payload["model"] = model }
         guard !resolved.isEmpty else { throw FridayError("Set a model name in Account settings.") }
         let url: URL
@@ -698,8 +691,7 @@ final class Provider: ObservableObject {
         default:
             throw FridayError("Unsupported OpenAI backend")
         }
-        let local = url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")
-        guard local || !snapshot.textKey.isEmpty else {
+        guard isLoopback(url) || !snapshot.textKey.isEmpty else {
             throw FridayError("Add your \(snapshot.backend.title) API key in Account settings.")
         }
         var request = URLRequest(url: url)
@@ -739,11 +731,7 @@ final class Provider: ObservableObject {
                 do {
                     let request = try openAIRequest(snapshot: snapshot, model: model, body: body, stream: true, timeout: timeout)
                     let (bytes, response) = try await session.bytes(for: request)
-                    if (response as? HTTPURLResponse)?.statusCode != 200 {
-                        var data = Data()
-                        for try await byte in bytes { data.append(byte) }
-                        try checkHTTP(response, data, service: snapshot.backend.title)
-                    }
+                    try await checkStreamHTTP(response, bytes, service: snapshot.backend.title)
                     var filter = OpenAIContent()
                     var toolBuffers: [Int: (id: String, name: String, args: String)] = [:]
                     for try await line in bytes.lines {
@@ -937,11 +925,7 @@ final class Provider: ObservableObject {
                 do {
                     let request = try anthropicRequest(snapshot: snapshot, model: model, body: body, stream: true, timeout: timeout)
                     let (bytes, response) = try await session.bytes(for: request)
-                    if (response as? HTTPURLResponse)?.statusCode != 200 {
-                        var data = Data()
-                        for try await byte in bytes { data.append(byte) }
-                        try checkHTTP(response, data, service: "Anthropic")
-                    }
+                    try await checkStreamHTTP(response, bytes, service: "Anthropic")
                     var toolBuffers: [Int: (id: String, name: String, json: String)] = [:]
                     for try await line in bytes.lines {
                         guard line.hasPrefix("data:") else { continue }
@@ -997,6 +981,13 @@ final class Provider: ObservableObject {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private nonisolated static func checkStreamHTTP(_ response: URLResponse, _ bytes: URLSession.AsyncBytes, service: String) async throws {
+        guard (response as? HTTPURLResponse)?.statusCode != 200 else { return }
+        var data = Data()
+        for try await byte in bytes { data.append(byte) }
+        try checkHTTP(response, data, service: service)
     }
 
     private nonisolated static func checkHTTP(_ response: URLResponse, _ data: Data, service: String) throws {

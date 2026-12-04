@@ -10,8 +10,6 @@ public struct FridayWelcomeTourView: View {
     @State private var wasComboHeld = false
 
     @State private var voiceHelloDraft = ""
-
-
     @State private var micSimTask: Task<Void, Never>?
     @FocusState private var dictationFocused: Bool
     @FocusState private var editFocused: Bool
@@ -29,10 +27,6 @@ public struct FridayWelcomeTourView: View {
 
     private var accent: Color {
         state.pickedCursorColor.color
-    }
-
-    private var accentForeground: Color {
-        Color.black
     }
 
     private var isStepCompleted: Bool {
@@ -243,7 +237,7 @@ public struct FridayWelcomeTourView: View {
                 .buttonStyle(
                     FridayGelButtonStyle(
                         fill: isStepCompleted ? accent : .white,
-                        foreground: isStepCompleted ? accentForeground : .black,
+                        foreground: .black,
                         compact: true
                     )
                 )
@@ -260,7 +254,7 @@ public struct FridayWelcomeTourView: View {
                 .buttonStyle(
                     FridayGelButtonStyle(
                         fill: isStepCompleted ? accent : .white,
-                        foreground: isStepCompleted ? accentForeground : .black,
+                        foreground: .black,
                         compact: true
                     )
                 )
@@ -397,14 +391,12 @@ public struct FridayWelcomeTourView: View {
                 .accessibilityLabel("Select microphone")
 
                 if state.cleanCaptureMode {
-                    HStack(spacing: 10) {
-                        Button {
-                            simulateMicSpeech()
-                        } label: {
-                            Label("Test mic (simulate speech)", systemImage: "waveform")
-                        }
-                        .buttonStyle(FridaySecondaryButtonStyle())
+                    Button {
+                        simulateMicSpeech()
+                    } label: {
+                        Label("Test mic (simulate speech)", systemImage: "waveform")
                     }
+                    .buttonStyle(FridaySecondaryButtonStyle())
                 }
 
                 if state.micConfirmed {
@@ -459,7 +451,7 @@ public struct FridayWelcomeTourView: View {
                 HStack(spacing: 4) {
                     ForEach(0..<10, id: \.self) { idx in
                         let threshold = (idx + 1) * 10
-                        let lit = state.speakerVolumePercent >= threshold && state.speakerVolumePercent > 0
+                        let lit = state.speakerVolumePercent >= threshold
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(lit ? accent : Color.white.opacity(0.14))
                             .frame(width: 16, height: 8)
@@ -480,7 +472,7 @@ public struct FridayWelcomeTourView: View {
                     .buttonStyle(
                         FridayGelButtonStyle(
                             fill: state.speakerConfirmed ? accent : .white,
-                            foreground: state.speakerConfirmed ? accentForeground : .black
+                            foreground: .black
                         )
                     )
 
@@ -545,17 +537,18 @@ public struct FridayWelcomeTourView: View {
                 )
 
                 HStack(spacing: 12) {
-                    Text(state.voiceHelloState == "listening" ? "Listening" : "Tap or Hold Right ⌥")
+                    let isListening = state.voiceHelloState == "listening"
+                    Text(isListening ? "Listening" : "Tap or Hold Right ⌥")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(state.voiceHelloState == "listening" ? Color.white : accentForeground)
+                        .foregroundStyle(isListening ? Color.white : .black)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
                         .background(
                             Capsule()
-                                .fill(state.voiceHelloState == "listening" ? FridayPaperPalette.successGreen : accent)
+                                .fill(isListening ? FridayPaperPalette.successGreen : accent)
                         )
-                        .shadow(color: (state.voiceHelloState == "listening" ? FridayPaperPalette.successGreen : accent).opacity(0.35), radius: 8, y: 2)
-                        .scaleEffect(state.voiceHelloState == "listening" ? 0.96 : 1.0)
+                        .shadow(color: (isListening ? FridayPaperPalette.successGreen : accent).opacity(0.35), radius: 8, y: 2)
+                        .scaleEffect(isListening ? 0.96 : 1.0)
                         .animation(.spring(duration: 0.16, bounce: 0.25), value: state.voiceHelloState)
 
                     Button {
@@ -666,7 +659,7 @@ public struct FridayWelcomeTourView: View {
 
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: interviewStageIcon)
+                    Image(systemName: state.isOptionPressed ? "mic.fill" : "waveform")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(accent)
                     Text(state.interviewTranscript.isEmpty ? "Friday is saying hello…" : "Getting to know you")
@@ -723,7 +716,7 @@ public struct FridayWelcomeTourView: View {
                                     Spacer(minLength: 16)
                                     Text(line.text)
                                         .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(accentForeground)
+                                        .foregroundStyle(Color.black)
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 7.5)
                                         .background(
@@ -830,16 +823,11 @@ public struct FridayWelcomeTourView: View {
         }
     }
 
-    private var interviewStageIcon: String {
-        if state.isOptionPressed { return "mic.fill" }
-        return "waveform"
-    }
-
     private func gelSendDisc(symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(enabled ? accentForeground : Color.white.opacity(0.35))
+                .foregroundStyle(enabled ? Color.black : Color.white.opacity(0.35))
                 .frame(width: 26, height: 26)
                 .background(
                     Circle()
@@ -1026,7 +1014,7 @@ public struct FridayWelcomeTourView: View {
                 } label: {
                     Label("Show me", systemImage: "sparkles")
                 }
-                .buttonStyle(FridayGelButtonStyle(fill: accent, foreground: accentForeground))
+                .buttonStyle(FridayGelButtonStyle(fill: accent, foreground: .black))
             } else {
                 VStack(spacing: 8) {
                     HStack(spacing: 6) {
@@ -1195,56 +1183,44 @@ public struct FridayWelcomeTourView: View {
     private func installEventMonitor() {
         guard eventMonitor == nil else { return }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-            if event.type == .flagsChanged {
-                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                let ctrl = flags.contains(.control)
-                let opt = flags.contains(.option)
-                let cmd = flags.contains(.command)
-                let shift = flags.contains(.shift)
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let ctrl = flags.contains(.control)
+            let opt = flags.contains(.option)
+            let cmd = flags.contains(.command)
+            let shift = flags.contains(.shift)
 
-                state.isControlPressed = ctrl
-                state.isOptionPressed = opt
-                state.isCommandPressed = cmd
-                state.isShiftPressed = shift
+            state.isControlPressed = ctrl
+            state.isOptionPressed = opt
+            state.isCommandPressed = cmd
+            state.isShiftPressed = shift
 
-                let comboNow = (event.keyCode == 61 && opt) || (opt && !ctrl && !cmd && !shift && wasComboHeld)
-                if event.keyCode == 61 {
-                    if opt && !wasComboHeld && !ctrl && !cmd && !shift {
-                        wasComboHeld = true
-                        handleComboPressed()
-                    } else if !opt && wasComboHeld {
-                        wasComboHeld = false
-                        handleComboReleased()
-                    }
-                } else if !comboNow && wasComboHeld {
+            if event.keyCode == 61 {
+                if opt && !wasComboHeld && !ctrl && !cmd && !shift {
+                    wasComboHeld = true
+                    handleComboPressed()
+                } else if !opt && wasComboHeld {
                     wasComboHeld = false
+                    handleComboReleased()
                 }
-
+            } else if wasComboHeld && !(opt && !ctrl && !cmd && !shift) {
+                wasComboHeld = false
             }
             return event
         }
     }
 
     private func handleComboPressed() {
-        switch currentStep {
-        case .voiceHello:
-            if state.voiceHelloState == "waiting" || state.voiceHelloState == "done" {
-                state.voiceHelloState = "listening"
-                playSound("gel-pop-1.wav")
-            }
-        default:
-            break
+        guard currentStep == .voiceHello else { return }
+        if state.voiceHelloState == "waiting" || state.voiceHelloState == "done" {
+            state.voiceHelloState = "listening"
+            playSound("gel-pop-1.wav")
         }
     }
 
     private func handleComboReleased() {
-        switch currentStep {
-        case .voiceHello:
-            if state.voiceHelloState == "listening" {
-                state.awaitVoiceHello()
-            }
-        default:
-            break
+        guard currentStep == .voiceHello else { return }
+        if state.voiceHelloState == "listening" {
+            state.awaitVoiceHello()
         }
     }
 
@@ -1274,7 +1250,7 @@ public struct FridaySkipWinBackView: View {
                 .fill(Color.black)
                 .frame(width: 18, height: 9)
                 .overlay(
-                    FridayWinBackTailEdgeShape()
+                    FridayWinBackTailShape(closed: false)
                         .stroke(Color.white.opacity(0.18), lineWidth: 1)
                 )
                 .padding(.trailing, 26)
@@ -1370,22 +1346,14 @@ public struct FridaySkipWinBackView: View {
 }
 
 private struct FridayWinBackTailShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
+    var closed = true
 
-private struct FridayWinBackTailEdgeShape: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
         p.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
         p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        if closed { p.closeSubpath() }
         return p
     }
 }
@@ -1434,10 +1402,9 @@ private struct FridayWrapLayout: Layout {
 @MainActor
 private final class FridayTourMicMonitor: ObservableObject {
     private var engine: AVAudioEngine?
-    private var isRunning = false
 
     func start(onLevel: @escaping @MainActor (Float) -> Void) {
-        guard !isRunning else { return }
+        guard self.engine == nil else { return }
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -1463,17 +1430,15 @@ private final class FridayTourMicMonitor: ObservableObject {
             engine.prepare()
             try engine.start()
             self.engine = engine
-            self.isRunning = true
         } catch {
             input.removeTap(onBus: 0)
         }
     }
 
     func stop() {
-        guard isRunning, let engine else { return }
+        guard let engine else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         self.engine = nil
-        self.isRunning = false
     }
 }

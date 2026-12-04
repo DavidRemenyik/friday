@@ -48,17 +48,15 @@ public enum AgentZooLayout {
     }
 
     public static func slotCenters(count: Int, edge: DropEdge, expanded: Bool, dragging: Bool, in size: CGSize) -> [CGPoint] {
-        let n = max(0, count)
-        guard n > 0 else { return [] }
+        guard count > 0 else { return [] }
         let pitch = (expanded && !dragging) ? expandedPitch : compactPitch
-        let span = CGFloat(n - 1) * pitch
+        let span = CGFloat(count - 1) * pitch
         if !dragging && isVertical(edge) {
             let startY = (size.height - span) * 0.5
-            return (0..<n).map { CGPoint(x: size.width * 0.5, y: startY + CGFloat($0) * pitch) }
-        } else {
-            let startX = (size.width - span) * 0.5
-            return (0..<n).map { CGPoint(x: startX + CGFloat($0) * pitch, y: size.height * 0.5) }
+            return (0..<count).map { CGPoint(x: size.width * 0.5, y: startY + CGFloat($0) * pitch) }
         }
+        let startX = (size.width - span) * 0.5
+        return (0..<count).map { CGPoint(x: startX + CGFloat($0) * pitch, y: size.height * 0.5) }
     }
 
     static func panelFrame(size: CGSize, placement: DropPlacement, screen: ScreenMetrics) -> CGRect {
@@ -68,12 +66,8 @@ public enum AgentZooLayout {
         let x: CGFloat
         let y: CGFloat
         switch edge {
-        case .left:
-            x = sf.minX
-            let usableH = max(0, sf.height - size.height - 64)
-            y = round(sf.minY + 32 + usableH * frac)
-        case .right:
-            x = sf.maxX - size.width
+        case .left, .right:
+            x = edge == .left ? sf.minX : sf.maxX - size.width
             let usableH = max(0, sf.height - size.height - 64)
             y = round(sf.minY + 32 + usableH * frac)
         case .top, .notch:
@@ -108,18 +102,14 @@ public enum AgentZooLayout {
         let dBottom = abs(point.y - metrics.bottomFloorY)
         let best = min(dLeft, dRight, dTop, dBottom)
         let edge: DropEdge
+        if best == dLeft { edge = .left }
+        else if best == dRight { edge = .right }
+        else if best == dTop { edge = .top }
+        else { edge = .bottom }
         let frac: CGFloat
-        if best == dLeft {
-            edge = .left
+        if isVertical(edge) {
             frac = sf.height > 1 ? (point.y - sf.minY) / sf.height : 0.5
-        } else if best == dRight {
-            edge = .right
-            frac = sf.height > 1 ? (point.y - sf.minY) / sf.height : 0.5
-        } else if best == dTop {
-            edge = .top
-            frac = sf.width > 1 ? (point.x - sf.minX) / sf.width : 0.5
         } else {
-            edge = .bottom
             frac = sf.width > 1 ? (point.x - sf.minX) / sf.width : 0.5
         }
         return DropPlacement(edge: edge, fraction: min(0.92, max(0.08, frac)), screenID: metrics.screenID)
@@ -133,18 +123,14 @@ public enum AgentZooLayout {
         let x: CGFloat
         let y: CGFloat
         switch e {
-        case .left:
-            x = zooFrame.maxX + cardGap
+        case .left, .right:
+            x = e == .left ? zooFrame.maxX + cardGap : zooFrame.minX - cardGap - w
             y = min(max(zooFrame.midY - h * 0.5, vf.minY + 12), vf.maxY - h - 12)
-        case .right:
-            x = zooFrame.minX - cardGap - w
-            y = min(max(zooFrame.midY - h * 0.5, vf.minY + 12), vf.maxY - h - 12)
-        case .top, .notch:
+        case .top, .notch, .bottom:
             x = min(max(zooFrame.midX - w * 0.5, vf.minX + 12), vf.maxX - w - 12)
-            y = max(vf.minY + 12, zooFrame.minY - cardGap - h)
-        case .bottom:
-            x = min(max(zooFrame.midX - w * 0.5, vf.minX + 12), vf.maxX - w - 12)
-            y = min(vf.maxY - h - 12, zooFrame.maxY + cardGap)
+            y = e == .bottom
+                ? min(vf.maxY - h - 12, zooFrame.maxY + cardGap)
+                : max(vf.minY + 12, zooFrame.minY - cardGap - h)
         }
         return CGRect(x: round(x), y: round(y), width: w, height: ceil(h))
     }
@@ -257,16 +243,11 @@ public final class AgentZooController {
     private var cardPanel: AgentZooPanel?
     private var tooltipWindow: AgentTooltipWindow?
     private var cancellables: Set<AnyCancellable> = []
-    private var screenObserver: NSObjectProtocol?
-    private var globalClickMonitor: Any?
-    private var localKeyMonitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private var eventMonitors: [Any] = []
     private var hoverCloseTimer: Timer?
     private var forcedHover = false
     private var installed = false
-    private var dragOffset: CGSize = .zero
-    private var globalMoveMonitor: Any?
-    private var localMoveMonitor: Any?
-    private var defaultsObserver: NSObjectProtocol?
     private var follows = AgentZooLayout.followsScreen
     private var travelTimer: Timer?
     private var knownIDs: Set<String> = []
@@ -350,79 +331,43 @@ public final class AgentZooController {
         let model = AgentZooModel(placement: initialPlacement)
         self.model = model
 
-        let panel = AgentZooPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 44, height: 60),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 3)
-        panel.ignoresMouseEvents = false
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        let panel = makePanel(frame: CGRect(x: 0, y: 0, width: 44, height: 60), levelOffset: 3)
         panel.onDragStart = { [weak self] pt in self?.beginDrag(at: pt) }
         panel.onDragMove = { [weak self] pt in self?.updateDrag(to: pt) }
         panel.onDragEnd = { [weak self] pt in self?.endDrag(at: pt) }
         panel.onClick = { [weak self] pt in self?.handlePanelClick(atWindowPoint: pt) }
         panel.onEscape = { [weak self] in self?.selectAgent(nil) }
-        FridayWindows.include(panel)
-
-        let zooView = AgentZooPillView(
-            model: model,
-            panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
-            onHoverZoo: { [weak self] inside in self?.handleZooHover(inside) },
-            onHoverAgent: { [weak self] id in self?.handleAgentHover(id) }
+        attachHosting(
+            AgentZooPillView(
+                model: model,
+                panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
+                onHoverZoo: { [weak self] inside in self?.handleZooHover(inside) },
+                onHoverAgent: { [weak self] id in self?.handleAgentHover(id) }
+            ),
+            to: panel
         )
-        let hosting = NSHostingView(rootView: zooView)
-        hosting.sizingOptions = []
-        hosting.autoresizingMask = [.width, .height]
-        hosting.wantsLayer = true
-        hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = hosting
         self.zooPanel = panel
 
-        let card = AgentZooPanel(
-            contentRect: CGRect(x: 0, y: 0, width: AgentZooLayout.cardWidth, height: 190),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        card.isOpaque = false
-        card.backgroundColor = .clear
-        card.hasShadow = false
+        let card = makePanel(frame: CGRect(x: 0, y: 0, width: AgentZooLayout.cardWidth, height: 190), levelOffset: 4)
         card.acceptsKey = true
-        card.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 4)
-        card.ignoresMouseEvents = false
-        card.hidesOnDeactivate = false
-        card.isMovable = false
-        card.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         card.onEscape = { [weak self] in self?.selectAgent(nil) }
-        FridayWindows.include(card)
-
-        let cardView = AgentZooOutputCardView(
-            model: model,
-            onClose: { [weak self] in self?.selectAgent(nil) },
-            onFocusInput: { [weak card] in card?.makeKey() },
-            onSteer: { [weak self] id, text in self?.sendSteer(id: id, text: text) },
-            onMeasuredHeight: { [weak self] h in
-                guard let self, let model = self.model else { return }
-                let clamped = min(AgentZooLayout.cardMaxHeight, max(120, ceil(h)))
-                if abs(model.cardMeasuredHeight - clamped) > 2 {
-                    model.cardMeasuredHeight = clamped
-                    self.layoutCard(animated: false)
+        attachHosting(
+            AgentZooOutputCardView(
+                model: model,
+                onClose: { [weak self] in self?.selectAgent(nil) },
+                onFocusInput: { [weak card] in card?.makeKey() },
+                onSteer: { [weak self] id, text in self?.sendSteer(id: id, text: text) },
+                onMeasuredHeight: { [weak self] h in
+                    guard let self, let model = self.model else { return }
+                    let clamped = min(AgentZooLayout.cardMaxHeight, max(120, ceil(h)))
+                    if abs(model.cardMeasuredHeight - clamped) > 2 {
+                        model.cardMeasuredHeight = clamped
+                        self.layoutCard(animated: false)
+                    }
                 }
-            }
+            ),
+            to: card
         )
-        let cardHosting = NSHostingView(rootView: cardView)
-        cardHosting.sizingOptions = []
-        cardHosting.autoresizingMask = [.width, .height]
-        cardHosting.wantsLayer = true
-        cardHosting.layer?.backgroundColor = NSColor.clear.cgColor
-        card.contentView = cardHosting
         self.cardPanel = card
 
         Publishers.CombineLatest3(state.$runningAgents, state.$prompts, state.$localAgentPrompts)
@@ -439,51 +384,81 @@ public final class AgentZooController {
             .sink { [weak self] hidden in self?.tuck(hidden) }
             .store(in: &cancellables)
 
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.layoutZoo(animated: false)
-                self?.layoutCard(animated: false)
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.layoutZoo(animated: false)
+                    self?.layoutCard(animated: false)
+                }
+            },
+            NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleFollowSettingChange()
+                }
             }
-        }
+        ]
 
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleOutsideClick()
-            }
-        }
-
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53, self?.model?.selectedAgentID != nil {
-                self?.selectAgent(nil)
-                return nil
-            }
-            return event
-        }
-
-        globalMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        eventMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleOutsideClick()
+                }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.keyCode == 53, self?.model?.selectedAgentID != nil {
+                    self?.selectAgent(nil)
+                    return nil
+                }
+                return event
+            },
+            NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.followPointer(to: NSEvent.mouseLocation)
+                }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
                 self?.followPointer(to: NSEvent.mouseLocation)
+                return event
             }
-        }
-        localMoveMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            self?.followPointer(to: NSEvent.mouseLocation)
-            return event
-        }
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleFollowSettingChange()
-            }
-        }
+        ].compactMap { $0 }
 
         reconcile(animated: false)
+    }
+
+    private func makePanel(frame: CGRect, levelOffset: Int) -> AgentZooPanel {
+        let panel = AgentZooPanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + levelOffset)
+        panel.ignoresMouseEvents = false
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        FridayWindows.include(panel)
+        return panel
+    }
+
+    private func attachHosting<Content: View>(_ rootView: Content, to panel: AgentZooPanel) {
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        hosting.autoresizingMask = [.width, .height]
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentView = hosting
     }
 
     private func tuck(_ hidden: Bool) {
@@ -599,18 +574,10 @@ public final class AgentZooController {
     public func remove() {
         hoverCloseTimer?.invalidate()
         hoverCloseTimer = nil
-        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
-        screenObserver = nil
-        if let globalClickMonitor { NSEvent.removeMonitor(globalClickMonitor) }
-        globalClickMonitor = nil
-        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
-        localKeyMonitor = nil
-        if let globalMoveMonitor { NSEvent.removeMonitor(globalMoveMonitor) }
-        globalMoveMonitor = nil
-        if let localMoveMonitor { NSEvent.removeMonitor(localMoveMonitor) }
-        localMoveMonitor = nil
-        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
-        defaultsObserver = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+        for monitor in eventMonitors { NSEvent.removeMonitor(monitor) }
+        eventMonitors.removeAll()
         travelTimer?.invalidate()
         travelTimer = nil
         knownIDs = []
@@ -677,31 +644,24 @@ public final class AgentZooController {
         guard let zooPanel else { return }
         let local = CGPoint(x: screenPoint.x - zooPanel.frame.minX, y: screenPoint.y - zooPanel.frame.minY)
         let now = ProcessInfo.processInfo.systemUptime
-        if let down = NSEvent.mouseEvent(
-            with: .leftMouseDown,
-            location: local,
-            modifierFlags: [],
-            timestamp: now,
-            windowNumber: zooPanel.windowNumber,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        ) {
-            zooPanel.sendEvent(down)
-        }
-        if let up = NSEvent.mouseEvent(
-            with: .leftMouseUp,
-            location: local,
-            modifierFlags: [],
-            timestamp: now + 0.02,
-            windowNumber: zooPanel.windowNumber,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 0
-        ) {
-            zooPanel.sendEvent(up)
+        let clicks: [(NSEvent.EventType, TimeInterval, Float)] = [
+            (.leftMouseDown, 0, 1),
+            (.leftMouseUp, 0.02, 0)
+        ]
+        for (type, dt, pressure) in clicks {
+            if let event = NSEvent.mouseEvent(
+                with: type,
+                location: local,
+                modifierFlags: [],
+                timestamp: now + dt,
+                windowNumber: zooPanel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: pressure
+            ) {
+                zooPanel.sendEvent(event)
+            }
         }
     }
 
@@ -728,7 +688,8 @@ public final class AgentZooController {
 
     private func handlePanelClick(atWindowPoint point: CGPoint) {
         guard let id = agentID(atWindowPoint: point) else { return }
-        toggleAgent(id)
+        IslandHaptics.play(.optionSelected)
+        selectAgent(model?.selectedAgentID == id ? nil : id)
     }
 
     private func agentID(atWindowPoint point: CGPoint) -> String? {
@@ -753,15 +714,6 @@ public final class AgentZooController {
             }
         }
         return best?.id
-    }
-
-    private func toggleAgent(_ id: String) {
-        IslandHaptics.play(.optionSelected)
-        if model?.selectedAgentID == id {
-            selectAgent(nil)
-        } else {
-            selectAgent(id)
-        }
     }
 
     private func handleZooHover(_ inside: Bool) {
@@ -839,8 +791,7 @@ public final class AgentZooController {
         cardPanel?.orderOut(nil)
         model.isLifted = true
         let dragSize = AgentZooLayout.pillSize(count: model.jobs.count, edge: model.placement.edge, expanded: false, dragging: true)
-        dragOffset = CGSize(width: dragSize.width * 0.5, height: dragSize.height * 0.5)
-        let rect = CGRect(x: round(point.x - dragOffset.width), y: round(point.y - dragOffset.height), width: dragSize.width, height: dragSize.height)
+        let rect = CGRect(x: round(point.x - dragSize.width * 0.5), y: round(point.y - dragSize.height * 0.5), width: dragSize.width, height: dragSize.height)
         zooPanel.setFrame(rect, display: true)
         IslandHaptics.play(.optionSelected)
     }
@@ -1038,14 +989,18 @@ private struct AgentZooPillView: View {
                         let isHovered = model.hoveredAgentID == job.id
                         let center = centers[idx]
 
+                        let fillOpacity: Double = if isSelected { 0.24 } else if isHovered { 0.16 } else { 0.06 }
+                        let strokeOpacity: Double = if isSelected { 0.45 } else if isHovered { 0.35 } else { 0.2 }
+                        let slotZ: Double = if isSelected { 20 } else if isHovered { 15 } else { Double(idx) }
+
                         ZStack {
                             if model.isExpanded {
                                 Circle()
-                                    .fill(look.color.opacity(isSelected ? 0.24 : (isHovered ? 0.16 : 0.06)))
+                                    .fill(look.color.opacity(fillOpacity))
                                     .overlay(
                                         Circle()
                                             .strokeBorder(
-                                                look.color.opacity(isSelected ? 0.45 : (isHovered ? 0.35 : 0.2)),
+                                                look.color.opacity(strokeOpacity),
                                                 lineWidth: isSelected ? 1.25 : 0.85
                                             )
                                     )
@@ -1080,10 +1035,14 @@ private struct AgentZooPillView: View {
                         .scaleEffect(isHovered ? 1.08 : 1.0)
                         .contentShape(Circle())
                         .onHover { inside in
-                            onHoverAgent(inside ? job.id : (model.hoveredAgentID == job.id ? nil : model.hoveredAgentID))
+                            if inside {
+                                onHoverAgent(job.id)
+                            } else if model.hoveredAgentID == job.id {
+                                onHoverAgent(nil)
+                            }
                         }
                         .position(center)
-                        .zIndex(isSelected ? 20 : (isHovered ? 15 : Double(idx)))
+                        .zIndex(slotZ)
                     }
                 }
             }

@@ -1,7 +1,7 @@
 import AppKit
+import Combine
 import CryptoKit
 import Foundation
-import SwiftUI
 
 enum BuildChannel: String, Codable, Sendable {
     case release
@@ -86,8 +86,7 @@ struct ReleaseManifest: Codable, Equatable, Sendable {
     func isNewer(than current: BuildInfo) -> Bool {
         if build > current.build { return true }
         if build < current.build { return false }
-        if version.compare(current.version, options: .numeric) == .orderedDescending { return true }
-        return false
+        return version.compare(current.version, options: .numeric) == .orderedDescending
     }
 }
 
@@ -469,30 +468,22 @@ final class Updater: ObservableObject {
         }
 
         let push = await Self.runProcess("/usr/bin/git", ["-C", repoPath, "push", "-u", "origin", branch])
-        if push.succeeded {
-            if let gh = Self.findGH() {
-                let auth = await Self.runProcess(gh, ["auth", "status"])
-                if auth.succeeded {
-                    let create = await Self.runProcess(gh, ["pr", "create", "--repo", Self.repoSlug, "--web"], cwd: repoPath)
-                    if create.succeeded {
-                        statusMessage = "Opened PR page for branch \(branch)."
-                        return
-                    }
-                }
-            }
-            let originURL = (await Self.runProcess("/usr/bin/git", ["-C", repoPath, "remote", "get-url", "origin"])).stdout
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let compareURL = Self.prCompareURL(repoURL: Config.repoURL, originURL: originURL, branch: branch) {
-                NSWorkspace.shared.open(compareURL)
-                statusMessage = "Pushed \(branch) and opened GitHub compare page."
-                return
-            }
+        if push.succeeded, let gh = Self.findGH(),
+           (await Self.runProcess(gh, ["auth", "status"])).succeeded,
+           (await Self.runProcess(gh, ["pr", "create", "--repo", Self.repoSlug, "--web"], cwd: repoPath)).succeeded {
+            statusMessage = "Opened PR page for branch \(branch)."
+            return
         }
 
         let originURL = (await Self.runProcess("/usr/bin/git", ["-C", repoPath, "remote", "get-url", "origin"])).stdout
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let compareURL = Self.prCompareURL(repoURL: Config.repoURL, originURL: originURL, branch: branch) {
+        let compareURL = Self.prCompareURL(repoURL: Config.repoURL, originURL: originURL, branch: branch)
+        if let compareURL {
             NSWorkspace.shared.open(compareURL)
+        }
+        if push.succeeded, compareURL != nil {
+            statusMessage = "Pushed \(branch) and opened GitHub compare page."
+            return
         }
         let cmd = "cd \"\(repoPath)\" && git push -u origin \(branch)"
         NSPasteboard.general.clearContents()
@@ -582,7 +573,7 @@ final class Updater: ObservableObject {
                 claStatus = .error("GitHub returned HTTP \(code) while checking CLA status.")
                 return
             }
-            let pr = await Self.findOpenPR(author: username)
+            let pr = await Self.findOpenPR(by: "--author", value: username)
             claStatus = .notSigned(username: username, openPRNumber: pr?.number, openPRURL: pr?.url)
         } catch {
             claStatus = .error("Could not reach GitHub to check CLA: \(error.localizedDescription)")
@@ -692,7 +683,6 @@ final class Updater: ObservableObject {
         if !buffer.isEmpty {
             try handle.write(contentsOf: buffer)
             hasher.update(data: buffer)
-            received += Int64(buffer.count)
         }
         phase = .downloading(1)
         let digest = hasher.finalize()
@@ -885,12 +875,9 @@ final class Updater: ObservableObject {
             }
         }
 
-        var prNumber: Int?
-        var prURL: String?
-        if aheadCount > 0, !branch.isEmpty, branch != "main", let pr = await findOpenPRForBranch(branch) {
-            prNumber = pr.number
-            prURL = pr.url
-        }
+        let openPR = (aheadCount > 0 && !branch.isEmpty && branch != "main")
+            ? await findOpenPR(by: "--head", value: branch)
+            : nil
 
         return LocalRepoStatus(
             repoPath: repoPath,
@@ -905,8 +892,8 @@ final class Updater: ObservableObject {
             upstreamCommits: upstreamCommits,
             localCommits: localCommits,
             mergePreview: mergePreview,
-            openPRNumber: prNumber,
-            openPRURL: prURL,
+            openPRNumber: openPR?.number,
+            openPRURL: openPR?.url,
             builtCommitDiffers: !builtCommit.isEmpty && head != builtCommit
         )
     }
@@ -1002,15 +989,10 @@ final class Updater: ObservableObject {
 
     static func githubOwner(from remoteURL: String) -> String? {
         let trimmed = remoteURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let range = trimmed.range(of: "github.com:") {
-            let rest = trimmed[range.upperBound...]
-            return rest.split(separator: "/").first.map(String.init)
+        guard let range = trimmed.range(of: "github.com:") ?? trimmed.range(of: "github.com/") else {
+            return nil
         }
-        if let range = trimmed.range(of: "github.com/") {
-            let rest = trimmed[range.upperBound...]
-            return rest.split(separator: "/").first.map(String.init)
-        }
-        return nil
+        return trimmed[range.upperBound...].split(separator: "/").first.map(String.init)
     }
 
     static func parseCLASignatures(data: Data, username: String) -> (signed: Bool, prNumber: Int?, signedAt: String?) {
@@ -1068,21 +1050,9 @@ final class Updater: ObservableObject {
         return nil
     }
 
-    private static func findOpenPR(author: String) async -> (number: Int, url: String)? {
+    private static func findOpenPR(by flag: String, value: String) async -> (number: Int, url: String)? {
         guard let gh = findGH() else { return nil }
-        let res = await runProcess(gh, ["pr", "list", "--repo", repoSlug, "--author", author, "--state", "open", "--json", "number,url", "--limit", "1"])
-        guard res.succeeded, let data = res.stdout.data(using: .utf8),
-              let list = try? JSONSerialization.jsonObject(with: data) as? [JSON],
-              let first = list.first,
-              let number = first["number"] as? Int,
-              let url = first["url"] as? String
-        else { return nil }
-        return (number, url)
-    }
-
-    private static func findOpenPRForBranch(_ branch: String) async -> (number: Int, url: String)? {
-        guard let gh = findGH() else { return nil }
-        let res = await runProcess(gh, ["pr", "list", "--repo", repoSlug, "--head", branch, "--state", "open", "--json", "number,url", "--limit", "1"])
+        let res = await runProcess(gh, ["pr", "list", "--repo", repoSlug, flag, value, "--state", "open", "--json", "number,url", "--limit", "1"])
         guard res.succeeded, let data = res.stdout.data(using: .utf8),
               let list = try? JSONSerialization.jsonObject(with: data) as? [JSON],
               let first = list.first,
