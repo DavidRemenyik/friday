@@ -153,7 +153,7 @@ import ServiceManagement
             if let deadline = gesture.deadline {
                 let work = DispatchWorkItem { perform(gesture.tick(deadline)) }
                 timer = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - event.timestamp), execute: work)
             }
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: handle) { monitors.append(global) }
