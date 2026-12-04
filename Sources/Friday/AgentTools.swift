@@ -112,7 +112,7 @@ extension Agent {
         let streamingDraw = deferred
         visualNarration = VisualNarration(call: id, tool: tool)
         if deferred {
-            let started: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
+            let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Say nothing yet: the lines to speak arrive next. Do not call any tools."] as JSON]
             session?.sendToolResponses([started])
         }
         let enqueue: ([String]) -> Void = { [weak self] new in
@@ -120,8 +120,10 @@ extension Agent {
             self.visualNarration.waiting += new
             self.flushVisualNarration()
         }
+        let spoken = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asked = spoken.isEmpty ? request : "\(request)\n\nFriday already said: \"\(spoken)\""
         Task { [weak self] in
-            let raw = await Lessons.shared.draw(request: request, speak: false, onLines: streamingDraw ? enqueue : nil)
+            let raw = await Lessons.shared.draw(request: asked, speak: false, onLines: streamingDraw ? enqueue : nil)
             let drawn = Tools.finished(raw)
             guard let self, self.visualNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
@@ -193,7 +195,7 @@ extension Agent {
         let id = visualNarration.call
         Log.write("\(tool): script to Live: \(script)")
         let readyLine = tool == "draw" ? "The drawing is on screen now." : "The work is under way."
-        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools.", "say": script] as JSON]
+        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added before or after it and without calling any tools.", "say": script] as JSON]
         session?.sendToolResponses([reply], screenshot: nil)
     }
 
