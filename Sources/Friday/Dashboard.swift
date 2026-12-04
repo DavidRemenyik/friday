@@ -342,9 +342,8 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     let model = DashboardModel()
     private(set) var window: NSWindow?
     private var defaultsObserver: NSObjectProtocol?
-    private var deactivateObserver: NSObjectProtocol?
 
-    func show(page: DashboardPage = .home, activate: Bool = true) {
+    func show(page: DashboardPage = .home, focus: Bool = true) {
         model.page = page
         let target = ensureWindow()
         let pointer = NSEvent.mouseLocation
@@ -353,8 +352,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
             let size = NSSize(width: min(target.frame.width, area.width), height: min(target.frame.height, area.height))
             target.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
         }
-        guard activate else { target.orderFrontRegardless(); return }
-        NSApp.activate(ignoringOtherApps: true)
+        guard focus else { target.orderFrontRegardless(); return }
         target.makeKeyAndOrderFront(nil)
     }
 
@@ -362,15 +360,23 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         window?.close()
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, window.isVisible, !window.isKeyWindow, NSApp.keyWindow == nil else { return }
+            self.close()
+        }
+    }
+
     private func ensureWindow() -> NSWindow {
         if let window { return window }
         let frame = NSRect(x: 0, y: 0, width: 920, height: 700)
-        let created = NSWindow(
+        let created = NSPanel(
             contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        created.hidesOnDeactivate = false
         created.title = "Friday Dashboard"
         created.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         if #available(macOS 26, *) {
@@ -400,17 +406,6 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.window?.invalidateShadow()
-                }
-            }
-        }
-        if deactivateObserver == nil {
-            deactivateObserver = NotificationCenter.default.addObserver(
-                forName: NSApplication.didResignActiveNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.close()
                 }
             }
         }
@@ -765,7 +760,7 @@ enum DashboardSelftest {
         if let appearanceName {
             NSApp.appearance = NSAppearance(named: appearanceName)
         }
-        DashboardWindow.shared.show(page: page, activate: false)
+        DashboardWindow.shared.show(page: page, focus: false)
         guard let window = DashboardWindow.shared.window else { return false }
         window.displayIfNeeded()
         try? await Task.sleep(for: .milliseconds(appearanceName != nil ? 700 : 350))
