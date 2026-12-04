@@ -1,13 +1,6 @@
 import FridayChat
 import SwiftUI
 
-private struct HeightPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct ComposerHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = IslandTheme.Size.composerMinHeight
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
@@ -73,12 +66,8 @@ struct IslandRootView: View {
         model.activePromptIndex(in: state)
     }
 
-    private var activeFridayPrompt: IslandPromptItem? {
-        state.fridayPrompts.first
-    }
-
     private var activeNotificationPrompt: IslandPromptItem? {
-        activeFridayPrompt ?? state.prompts.first(where: \.isAgentPrompt)
+        state.fridayPrompts.first ?? state.prompts.first(where: \.isAgentPrompt)
     }
 
     private var activeComposePrompt: IslandPromptItem? {
@@ -213,17 +202,22 @@ struct IslandRootView: View {
     }
 
     private var dropEdgePadding: EdgeInsets {
-        if layout.isVerticalEdge && model.canvasMode == .agentHome {
+        guard layout.isVerticalEdge else { return EdgeInsets() }
+        switch model.canvasMode {
+        case .agentHome:
             return EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0)
-        }
-        if layout.isVerticalEdge && (model.canvasMode == .hover || model.canvasMode == .compose || model.canvasMode == .nudge) {
-            let pad: CGFloat = model.canvasMode == .hover ? 12 : (model.canvasMode == .compose ? 6 : 4)
-            let anchorBottom = model.canvasMode == .hover ? layout.hoverGrowsUp : layout.stackUp
-            return anchorBottom
+        case .hover:
+            return layout.hoverGrowsUp
+                ? EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0)
+                : EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0)
+        case .compose, .nudge:
+            let pad: CGFloat = model.canvasMode == .compose ? 6 : 4
+            return layout.stackUp
                 ? EdgeInsets(top: 0, leading: 0, bottom: pad, trailing: 0)
                 : EdgeInsets(top: pad, leading: 0, bottom: 0, trailing: 0)
+        default:
+            return EdgeInsets()
         }
-        return EdgeInsets()
     }
 
     private var dropContentAlignment: Alignment {
@@ -234,7 +228,8 @@ struct IslandRootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        let morphAnimation: Animation? = (model.isOrb || model.travel != nil) ? nil : activeMorphAnimation
+        return ZStack(alignment: .topLeading) {
             if model.isComposing || model.isAgentHome {
                 Color.clear
                     .contentShape(Rectangle())
@@ -256,8 +251,8 @@ struct IslandRootView: View {
                     .padding(dropEdgePadding)
             }
             .frame(width: layout.panelSize.width, height: layout.panelSize.height, alignment: dropContainerAlignment)
-            .animation((model.isOrb || model.travel != nil) ? nil : activeMorphAnimation, value: layout.dropWidth)
-            .animation((model.isOrb || model.travel != nil) ? nil : activeMorphAnimation, value: layout.dropHeight)
+            .animation(morphAnimation, value: layout.dropWidth)
+            .animation(morphAnimation, value: layout.dropHeight)
 
             if model.isHovered, let tipAction = model.visibleTooltipAction {
                 tooltipOverlay(for: tipAction)
@@ -322,6 +317,22 @@ struct IslandRootView: View {
             outerCornerRadius: layout.outerCornerRadius
         )
         let scale = orbScale
+        let shadowOpacity: Double
+        let shadowRadius: CGFloat
+        let shadowY: CGFloat
+        if model.isOrb {
+            shadowOpacity = 0.45
+            shadowRadius = 7
+            shadowY = 3
+        } else if model.isComposing || model.isAgentHome {
+            shadowOpacity = 0.42
+            shadowRadius = 12
+            shadowY = 4
+        } else {
+            shadowOpacity = 0.28
+            shadowRadius = 6
+            shadowY = 2
+        }
         return ZStack(alignment: dropContentAlignment) {
             surfaceFill
 
@@ -331,10 +342,10 @@ struct IslandRootView: View {
         .clipShape(clipShape)
         .scaleEffect(x: scale.width, y: scale.height)
         .shadow(
-            color: layout.isHardwareNotch ? .clear : Color.black.opacity(model.isOrb ? 0.45 : ((model.isComposing || model.isAgentHome) ? 0.42 : 0.28)),
-            radius: model.isOrb ? 7 : ((model.isComposing || model.isAgentHome) ? 12 : 6),
+            color: layout.isHardwareNotch ? .clear : Color.black.opacity(shadowOpacity),
+            radius: shadowRadius,
             x: 0,
-            y: model.isOrb ? 3 : ((model.isComposing || model.isAgentHome) ? 4 : 2)
+            y: shadowY
         )
         .frame(width: layout.dropWidth, height: layout.dropHeight, alignment: dropContentAlignment)
     }
@@ -451,7 +462,14 @@ struct IslandRootView: View {
 
     private var composeContent: some View {
         let shown = model.composeContentShown
-        let topPad: CGFloat = layout.isHardwareNotch ? notchHeight : (layout.isVerticalEdge ? layout.earRadius : 0)
+        let topPad: CGFloat
+        if layout.isHardwareNotch {
+            topPad = notchHeight
+        } else if layout.isVerticalEdge {
+            topPad = layout.earRadius
+        } else {
+            topPad = 0
+        }
         let bottomPad: CGFloat = layout.isVerticalEdge ? layout.earRadius : 0
         let sidePad: CGFloat = layout.isVerticalEdge ? 0 : layout.earRadius
 
@@ -494,7 +512,7 @@ struct IslandRootView: View {
                 }
             }
             .opacity(shown ? 1 : 0)
-            .blur(radius: reduceMotion ? 0 : (shown ? 0 : 6))
+            .blur(radius: (reduceMotion || shown) ? 0 : 6)
             .animation(
                 reduceMotion
                     ? .easeOut(duration: 0.14)
@@ -539,6 +557,14 @@ struct IslandRootView: View {
             ? max(44, layout.dropOriginInPanel.y - IslandTheme.Spacing.bubbleStackOffset + 12)
             : max(44, layout.panelSize.height - stackFrameY - 2)
 
+        let handleMeasuredHeight: (CGFloat) -> Void = { height in
+            let measured = ceil(height)
+            if abs(model.measuredBubbleStackHeight - measured) > 1 {
+                model.measuredBubbleStackHeight = measured
+                onLayoutNeeded()
+            }
+        }
+
         return VStack(spacing: 0) {
             if layout.stackUp { Spacer(minLength: 0) }
             if state.projectPickerOpen && model.isComposing {
@@ -549,52 +575,38 @@ struct IslandRootView: View {
                     maxHeight: min(layout.bubbleMaxHeight, stackHeight),
                     glassStyle: effectiveGlassStyle,
                     glassClarity: glassClarity,
-                    onMeasuredHeight: { height in
-                        let measured = ceil(height)
-                        if abs(model.measuredBubbleStackHeight - measured) > 1 {
-                            model.measuredBubbleStackHeight = measured
-                            onLayoutNeeded()
-                        }
-                    }
+                    onMeasuredHeight: handleMeasuredHeight
                 )
             } else {
-            DropBubbleStackView(
-                items: rows,
-                prompt: promptForStack,
-                promptCount: state.allPrompts.count,
-                promptIndex: activePromptIndex,
-                model: model,
-                isReplying: (isNudgeOnly || promptForStack != nil) ? false : (state.chatReplying && !state.chatStreaming),
-                actionText: state.chatAction,
-                stackUp: layout.stackUp,
-                visible: isNudgeOnly ? true : model.bubblesVisible,
-                exiting: isNudgeOnly ? false : model.bubblesExiting,
-                columnWidth: layout.bubbleColumnWidth,
-                maxHeight: min(layout.bubbleMaxHeight, stackHeight),
-                glassStyle: effectiveGlassStyle,
-                glassClarity: glassClarity,
-                reduceMotion: reduceMotion,
-                onTapNudge: {
-                    if !model.isComposing {
-                        onNudgeClick()
-                    }
-                },
-                onDismissNudge: {
-                    state.nudge = ""
-                },
-                onSelectPromptIndex: onPromptSelectIndex,
-                onDismissPrompt: { id in
-                    onPromptDismiss(id)
-                },
-                onPromptFocus: onPromptFocus,
-                onMeasuredHeight: { height in
-                    let measured = ceil(height)
-                    if abs(model.measuredBubbleStackHeight - measured) > 1 {
-                        model.measuredBubbleStackHeight = measured
-                        onLayoutNeeded()
-                    }
-                }
-            )
+                DropBubbleStackView(
+                    items: rows,
+                    prompt: promptForStack,
+                    promptCount: state.allPrompts.count,
+                    promptIndex: activePromptIndex,
+                    model: model,
+                    isReplying: !isNudgeOnly && promptForStack == nil && state.chatReplying && !state.chatStreaming,
+                    actionText: state.chatAction,
+                    stackUp: layout.stackUp,
+                    visible: isNudgeOnly ? true : model.bubblesVisible,
+                    exiting: isNudgeOnly ? false : model.bubblesExiting,
+                    columnWidth: layout.bubbleColumnWidth,
+                    maxHeight: min(layout.bubbleMaxHeight, stackHeight),
+                    glassStyle: effectiveGlassStyle,
+                    glassClarity: glassClarity,
+                    reduceMotion: reduceMotion,
+                    onTapNudge: {
+                        if !model.isComposing {
+                            onNudgeClick()
+                        }
+                    },
+                    onDismissNudge: {
+                        state.nudge = ""
+                    },
+                    onSelectPromptIndex: onPromptSelectIndex,
+                    onDismissPrompt: onPromptDismiss,
+                    onPromptFocus: onPromptFocus,
+                    onMeasuredHeight: handleMeasuredHeight
+                )
             }
             if !layout.stackUp { Spacer(minLength: 0) }
         }
@@ -649,13 +661,14 @@ struct IslandRootView: View {
     }
 
     private var verticalEdgeHoverContent: some View {
-        VStack(spacing: 2) {
+        let faceButton = face()
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
+            .onTapGesture { onFaceClick() }
+
+        return VStack(spacing: 2) {
             if !layout.hoverGrowsUp {
-                face()
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onFaceClick() }
-                    .padding(.bottom, 4)
+                faceButton.padding(.bottom, 4)
             }
 
             if layout.hoverGrowsUp {
@@ -671,11 +684,7 @@ struct IslandRootView: View {
             }
 
             if layout.hoverGrowsUp {
-                face()
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onFaceClick() }
-                    .padding(.top, 4)
+                faceButton.padding(.top, 4)
             }
         }
         .padding(.vertical, layout.earRadius + 6)
@@ -711,6 +720,14 @@ struct IslandRootView: View {
         let isFocused = model.hoveredAction == action
         let showNudgeBadge = action == .chat && hasNudge
         let iconVisible = model.hoverIconsShown
+        let iconAnimation: Animation
+        if reduceMotion {
+            iconAnimation = .easeOut(duration: 0.14)
+        } else if iconVisible {
+            iconAnimation = .easeOut(duration: IslandTheme.Motion.hoverIconFadeIn).delay(IslandTheme.Motion.hoverIconFadeInDelay)
+        } else {
+            iconAnimation = .easeOut(duration: IslandTheme.Motion.hoverIconFadeOut)
+        }
 
         return Button {
             onHoverActionChanged(nil)
@@ -740,14 +757,7 @@ struct IslandRootView: View {
         }
         .buttonStyle(.plain)
         .opacity(iconVisible ? 1 : 0)
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: 0.14)
-                : (iconVisible
-                    ? .easeOut(duration: IslandTheme.Motion.hoverIconFadeIn).delay(IslandTheme.Motion.hoverIconFadeInDelay)
-                    : .easeOut(duration: IslandTheme.Motion.hoverIconFadeOut)),
-            value: iconVisible
-        )
+        .animation(iconAnimation, value: iconVisible)
         .animation(.easeOut(duration: 0.12), value: isFocused)
         .onHover { inside in
             if inside {
@@ -761,6 +771,8 @@ struct IslandRootView: View {
     @ViewBuilder
     private func tooltipOverlay(for action: DropAction) -> some View {
         let idx = CGFloat(DropAction.allCases.firstIndex(of: action) ?? 0)
+        let iconCount = CGFloat(DropAction.allCases.count)
+        let iconsTotalW: CGFloat = iconCount * IslandTheme.Size.hoverButton + max(0, iconCount - 1) * 2
         let tip = DropTooltipBadge(text: action.tooltipTitle)
 
         if layout.isVerticalEdge {
@@ -782,8 +794,6 @@ struct IslandRootView: View {
         } else if layout.isHardwareNotch {
             let bodyW = layout.dropWidth - layout.earRadius * 2
             let wingW = max(0, (bodyW - model.screen.notchWidth) * 0.5)
-            let iconCount = CGFloat(DropAction.allCases.count)
-            let iconsTotalW: CGFloat = iconCount * IslandTheme.Size.hoverButton + max(0, iconCount - 1) * 2
             let rightWingStart = layout.dropOriginInPanel.x + layout.earRadius + wingW + model.screen.notchWidth
             let iconsStart = rightWingStart + (wingW - iconsTotalW) * 0.5
             let buttonCenterX = iconsStart + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5
@@ -794,8 +804,6 @@ struct IslandRootView: View {
                 )
                 .allowsHitTesting(false)
         } else {
-            let iconCount = CGFloat(DropAction.allCases.count)
-            let iconsTotalW: CGFloat = iconCount * IslandTheme.Size.hoverButton + max(0, iconCount - 1) * 2
             let rowTotalW: CGFloat = 32 + 4 + 2 + iconsTotalW
             let rowStart = layout.dropOriginInPanel.x + (layout.dropWidth - rowTotalW) * 0.5
             let buttonCenterX = rowStart + 38 + idx * IslandTheme.Size.hoverIconStep + IslandTheme.Size.hoverButton * 0.5

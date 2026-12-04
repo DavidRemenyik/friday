@@ -175,7 +175,7 @@ extension DashboardSection where Header == EmptyView {
 struct DashboardDivider: View {
     var body: some View {
         Rectangle()
-            .fill(Color.primary.opacity(0.10))
+            .fill(FridayStyle.border)
             .frame(height: 1)
     }
 }
@@ -394,15 +394,13 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         created.center()
         FridayWindows.include(created)
         window = created
-        if defaultsObserver == nil {
-            defaultsObserver = NotificationCenter.default.addObserver(
-                forName: UserDefaults.didChangeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.window?.invalidateShadow()
-                }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.window?.invalidateShadow()
             }
         }
         return created
@@ -631,17 +629,14 @@ enum DashboardSelftest {
         await seedScratchState()
 
         let defaults = UserDefaults.standard
-        let savedStyle = defaults.object(forKey: GlassSettings.styleKey)
-        let savedClarity = defaults.object(forKey: GlassSettings.clarityKey)
-        let savedHideVideo = defaults.object(forKey: FaceSettings.hideDuringVideoKey)
+        let savedDefaults = [GlassSettings.styleKey, GlassSettings.clarityKey, FaceSettings.hideDuringVideoKey]
+            .map { ($0, defaults.object(forKey: $0)) }
         let savedIgnore = Capture.shared.ignoreList
         defer {
-            if let savedStyle { defaults.set(savedStyle, forKey: GlassSettings.styleKey) }
-            else { defaults.removeObject(forKey: GlassSettings.styleKey) }
-            if let savedClarity { defaults.set(savedClarity, forKey: GlassSettings.clarityKey) }
-            else { defaults.removeObject(forKey: GlassSettings.clarityKey) }
-            if let savedHideVideo { defaults.set(savedHideVideo, forKey: FaceSettings.hideDuringVideoKey) }
-            else { defaults.removeObject(forKey: FaceSettings.hideDuringVideoKey) }
+            for (key, value) in savedDefaults {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
             Capture.shared.ignoreList = savedIgnore
             DashboardWindow.shared.model.previewConnections = nil
         }
@@ -709,8 +704,11 @@ enum DashboardSelftest {
         while i < args.count {
             let arg = args[i]
             if arg == "--appearance", i + 1 < args.count {
-                let raw = args[i + 1].lowercased()
-                appearanceName = raw == "light" ? .aqua : (raw == "dark" ? .darkAqua : nil)
+                switch args[i + 1].lowercased() {
+                case "light": appearanceName = .aqua
+                case "dark": appearanceName = .darkAqua
+                default: appearanceName = nil
+                }
                 i += 2
             } else if i == 0, let parsed = DashboardPage(rawValue: arg.lowercased()) {
                 page = parsed

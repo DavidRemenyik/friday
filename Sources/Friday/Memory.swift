@@ -162,13 +162,8 @@ final class Memory: @unchecked Sendable {
             return (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
         }
         set {
-            let cleaned = String(Capture.maskSecrets(newValue.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
-            lock.lock()
-            let previous = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
-            guard cleaned != previous else { lock.unlock(); return }
-            try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
-            lock.unlock()
-            scheduleCommit("chore(memory): update core.md")
+            let written = lock.withLock { writeCoreLocked(newValue) }
+            if written { scheduleCommit("chore(memory): update core.md") }
         }
     }
 
@@ -507,13 +502,9 @@ final class Memory: @unchecked Sendable {
             appendSessionLocked(summary, at: Date())
             changed = true
         }
-        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let cleaned = String(Capture.maskSecrets(updated.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
-            let prev = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
-            if cleaned != prev {
-                try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
-                changed = true
-            }
+        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           writeCoreLocked(updated) {
+            changed = true
         }
         let known = Set(existing.map(\.id))
         let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: String, keeps: String)? in
@@ -545,13 +536,9 @@ final class Memory: @unchecked Sendable {
         var changed = false
         let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
         lock.lock()
-        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let cleaned = String(Capture.maskSecrets(updated.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
-            let prev = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
-            if cleaned != prev {
-                try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
-                changed = true
-            }
+        if let updated = reply["core"] as? String, !updated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           writeCoreLocked(updated) {
+            changed = true
         }
         var archivedLines: [String] = []
         var archived = Set<String>()
@@ -568,13 +555,12 @@ final class Memory: @unchecked Sendable {
                   let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else { continue }
             archive(id, Self.cleanText((entry["reason"] as? String) ?? "archived"))
         }
-        let known = Set(existing.map(\.id))
         let removals = ((reply["delete"] as? [JSON]) ?? []).compactMap { entry -> (id: String, keeps: String)? in
             guard let id = entry["id"] as? String, let keeps = entry["duplicate_of"] as? String else { return nil }
             return (id, keeps)
         }
         let removed = Set(removals.map(\.id))
-        for removal in removals where known.contains(removal.id) && known.contains(removal.keeps)
+        for removal in removals where byID[removal.id] != nil && byID[removal.keeps] != nil
             && removal.id != removal.keeps && !removed.contains(removal.keeps) {
             if let url = resolveSafeURL(removal.id), (try? FileManager.default.removeItem(at: url)) != nil {
                 changed = true
@@ -589,9 +575,10 @@ final class Memory: @unchecked Sendable {
             let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned, links: item.links)
             if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
         }
+        let inboxSet = Set(inbox)
         var promoted = Set<String>()
         for entry in (reply["promote"] as? [JSON]) ?? [] {
-            guard let id = entry["id"] as? String, inbox.contains(id), !archived.contains(id), let item = byID[id],
+            guard let id = entry["id"] as? String, inboxSet.contains(id), !archived.contains(id), let item = byID[id],
                   let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else { continue }
             let text = (entry["text"] as? String).flatMap { Self.cleanText($0).isEmpty ? nil : $0 } ?? item.text
             try? FileManager.default.removeItem(at: url)
@@ -617,8 +604,10 @@ final class Memory: @unchecked Sendable {
             guard let id = entry["id"] as? String, live.contains(id), let targets = entry["links"] as? [String],
                   let url = resolveSafeURL(id), let item = readItem(at: url, relPath: id) else { continue }
             var next: [String] = []
-            for target in targets where target != id && live.contains(target) && !next.contains(target) { next.append(target) }
-            next = Array(next.prefix(4))
+            for target in targets where target != id && live.contains(target) && !next.contains(target) {
+                next.append(target)
+                if next.count == 4 { break }
+            }
             guard next != item.links else { continue }
             let md = Self.renderMarkdown(kind: item.kind, title: item.title, updated: item.updated, body: item.text, links: next)
             if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
@@ -629,17 +618,26 @@ final class Memory: @unchecked Sendable {
         return changed
     }
 
+    private func writeCoreLocked(_ raw: String) -> Bool {
+        let cleaned = String(Capture.maskSecrets(raw.replacingOccurrences(of: "\0", with: "")).prefix(Self.coreLimit))
+        let previous = (try? String(contentsOf: coreFile, encoding: .utf8)) ?? ""
+        guard cleaned != previous else { return false }
+        try? cleaned.write(to: coreFile, atomically: true, encoding: .utf8)
+        return true
+    }
+
     private func writeNoteLocked(kind rawKind: String, title rawTitle: String?, text rawText: String, at timestamp: Double, inbox: Bool = false) -> Item? {
         let cleaned = Self.cleanText(rawText)
         guard !cleaned.isEmpty else { return nil }
         let kind = Self.validKinds.contains(rawKind) ? rawKind : "fact"
         let folder = inbox ? "inbox" : kind == "person" ? "people" : "notes"
         let dir = inbox ? inboxDir : kind == "person" ? peopleDir : notesDir
-        let existing = loadIndexLocked().map(\.item)
-        if existing.contains(where: { $0.text.lowercased() == cleaned.lowercased() }) { return nil }
+        let lowered = cleaned.lowercased()
+        if loadIndexLocked().contains(where: { $0.item.text.lowercased() == lowered }) { return nil }
 
         let title = rawTitle.map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? Self.deriveTitle(from: cleaned)
-        let baseSlug = Self.slug(title).isEmpty ? "note" : Self.slug(title)
+        let rawSlug = Self.slug(title)
+        let baseSlug = rawSlug.isEmpty ? "note" : rawSlug
         var slug = baseSlug
         var suffix = 2
         while FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(slug).md").path) {
@@ -692,30 +690,29 @@ final class Memory: @unchecked Sendable {
         guard !docs.isEmpty else { return [] }
 
         let n = Double(docs.count)
-        let avgLen = Double(docs.reduce(0) { $0 + $1.length }) / n
+        let safeAvgLen = max(1.0, Double(docs.reduce(0) { $0 + $1.length }) / n)
         let k1 = 1.5
         let b = 0.75
 
-        var df: [String: Int] = [:]
+        var idfByTerm: [String: Double] = [:]
         for term in Set(queryTerms) {
             var count = 0
             for doc in docs where Self.docMatches(doc, term: term) { count += 1 }
-            df[term] = count
+            if count > 0 {
+                let docFreq = Double(count)
+                idfByTerm[term] = log((n - docFreq + 0.5) / (docFreq + 0.5) + 1.0)
+            }
         }
 
         var scored: [(Item, Double)] = []
         for doc in docs {
+            let lengthNorm = k1 * (1.0 - b + b * Double(doc.length) / safeAvgLen)
             var score = 0.0
             for term in queryTerms {
-                let docFreq = Double(df[term] ?? 0)
-                guard docFreq > 0 else { continue }
-                let idf = log((n - docFreq + 0.5) / (docFreq + 0.5) + 1.0)
-                let titleTF = Self.termFreq(doc.titleTerms, term: term)
-                let bodyTF = Self.termFreq(doc.bodyTerms, term: term)
-                let tf = titleTF * 3.0 + bodyTF
+                guard let idf = idfByTerm[term] else { continue }
+                let tf = Self.termFreq(doc.titleTerms, term: term) * 3.0 + Self.termFreq(doc.bodyTerms, term: term)
                 guard tf > 0 else { continue }
-                let norm = tf * (k1 + 1.0) / (tf + k1 * (1.0 - b + b * Double(doc.length) / max(1.0, avgLen)))
-                score += idf * norm
+                score += idf * (tf * (k1 + 1.0) / (tf + lengthNorm))
             }
             if score > 0 { scored.append((doc.item, score)) }
         }
@@ -775,7 +772,7 @@ final class Memory: @unchecked Sendable {
         gitQueue.async { [weak self] in
             guard let self else { return }
             _ = self.runGit(["add", "-A"])
-            if self.runGitExitCode(["diff", "--cached", "--quiet"]) != 0 {
+            if self.runGit(["diff", "--cached", "--quiet"]) == nil {
                 _ = self.runGit(["commit", "-q", "-m", message])
             }
         }
@@ -800,25 +797,6 @@ final class Memory: @unchecked Sendable {
             return String(data: data, encoding: .utf8)
         } catch {
             return nil
-        }
-    }
-
-    private func runGitExitCode(_ arguments: [String]) -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = arguments
-        process.currentDirectoryURL = root
-        var env = ProcessInfo.processInfo.environment
-        env["GIT_TERMINAL_PROMPT"] = "0"
-        process.environment = env
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus
-        } catch {
-            return -1
         }
     }
 
@@ -950,7 +928,8 @@ final class Memory: @unchecked Sendable {
         let memory = Memory.shared
         memory.add(kind: "fact", text: "The user mentioned their cat once while testing the microphone.", title: "Mentioned a cat", inbox: true)
         memory.add(kind: "preference", text: "The user wants Friday's spoken replies kept under two sentences.", title: "Short replies", inbox: true)
-        print("memory-dream: before: \(memory.allNotes().count) notes, inbox \(memory.allNotes().filter { $0.id.hasPrefix("inbox/") }.count)")
+        let before = memory.allNotes()
+        print("memory-dream: before: \(before.count) notes, inbox \(before.filter { $0.id.hasPrefix("inbox/") }.count)")
         let dreamed = await memory.dream(force: true)
         memory.flushGit()
         let after = memory.allNotes()

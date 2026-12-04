@@ -429,15 +429,7 @@ public enum EyeAvatar: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public var id: String { rawValue }
 
-    public var label: String {
-        switch self {
-        case .classic: return "Classic"
-        case .glow: return "Glow"
-        case .sparkle: return "Sparkle"
-        case .pixel: return "Pixel"
-        case .beads: return "Beads"
-        }
-    }
+    public var label: String { rawValue.capitalized }
 }
 
 public enum EyeColor: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -460,11 +452,7 @@ public enum EyeColor: String, CaseIterable, Identifiable, Codable, Sendable {
     public var darkAccentRGB: (red: Double, green: Double, blue: Double) {
         switch self {
         case .white: return (0.95, 0.96, 0.98)
-        case .mint: return (0.45, 0.95, 0.78)
-        case .sky: return (0.45, 0.75, 1.0)
-        case .lavender: return (0.74, 0.62, 1.0)
-        case .pink: return (1.0, 0.55, 0.72)
-        case .amber: return (1.0, 0.76, 0.32)
+        default: return rgb
         }
     }
 
@@ -798,9 +786,9 @@ public struct FridayFace: View {
         let avatar = avatarOverride ?? EyeAvatar(rawValue: avatarRaw) ?? .classic
         let color = colorOverride ?? EyeColor(rawValue: colorRaw) ?? .white
         let mood = moodOverride ?? FaceMood(rawValue: moodRaw) ?? .happy
-        if animated && !reduceMotion {
-            GeometryReader { geo in
-                let local = geo.frame(in: .global)
+        GeometryReader { geo in
+            let local = geo.frame(in: .global)
+            if animated && !reduceMotion {
                 TimelineView(.animation(minimumInterval: (inputs.phase == .idle && !inputs.awake) ? 1.0 / 20.0 : nil, paused: false)) { timeline in
                     let cursor = gaze?(local) ?? .zero
                     Canvas { context, size in
@@ -813,10 +801,7 @@ public struct FridayFace: View {
                         )
                     }
                 }
-            }
-        } else {
-            GeometryReader { geo in
-                let local = geo.frame(in: .global)
+            } else {
                 let cursor = gaze?(local) ?? .zero
                 Canvas { context, size in
                     let pose = FaceBrain.staticPose(inputs: inputs, cursor: cursor, mood: mood)

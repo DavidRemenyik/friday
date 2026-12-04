@@ -3,23 +3,20 @@ import SwiftUI
 
 private struct FridayNotchCardShell<Content: View>: View {
     let fill: Color
-    let cornerRadius: CGFloat
     @ViewBuilder let content: () -> Content
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
 
     init(
-        fill: Color = FridayPaperPalette.panelFill,
-        cornerRadius: CGFloat = 22,
+        fill: Color = .black,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.fill = fill
-        self.cornerRadius = cornerRadius
         self.content = content
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let style = GlassStyle(rawValue: glassStyleRaw) ?? GlassSettings.defaultStyle
         content()
             .background(
@@ -51,7 +48,7 @@ public struct FridayNotchPermissionsView: View {
 
     public var body: some View {
         VStack(spacing: 12) {
-            FridayNotchCardShell(fill: .black, cornerRadius: 22) {
+            FridayNotchCardShell {
                 Group {
                     switch state.notchCardPhase {
                     case .signedOut:
@@ -305,7 +302,7 @@ public struct FridayNotchPermissionsView: View {
                         Capsule()
                             .fill(Color.white.opacity(0.08))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
+                                Capsule()
                                     .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                             )
                     )
@@ -339,6 +336,18 @@ public struct FridayNotchPermissionsView: View {
     private func permissionChip(for kind: FridayPermissionStepKind) -> some View {
         let granted = state.grantedPermissions.contains(kind)
         let isActive = state.activePermissionStep == kind && !granted
+        let fillColor: Color
+        let borderColor: Color
+        if granted {
+            fillColor = FridayPaperPalette.successGreen.opacity(0.18)
+            borderColor = FridayPaperPalette.successGreen.opacity(0.45)
+        } else if isActive {
+            fillColor = accent.opacity(0.22)
+            borderColor = accent.opacity(0.55)
+        } else {
+            fillColor = Color.white.opacity(0.05)
+            borderColor = Color.white.opacity(0.08)
+        }
 
         return HStack(spacing: 4) {
             if granted {
@@ -352,26 +361,14 @@ public struct FridayNotchPermissionsView: View {
             }
             Text(kind.shortName)
                 .font(.system(size: 11, weight: isActive || granted ? .semibold : .medium))
-                .foregroundStyle(granted ? Color.white : (isActive ? Color.white : Color.white.opacity(0.46)))
+                .foregroundStyle(granted || isActive ? Color.white : Color.white.opacity(0.46))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
             Capsule()
-                .fill(
-                    granted
-                        ? FridayPaperPalette.successGreen.opacity(0.18)
-                        : (isActive ? accent.opacity(0.22) : Color.white.opacity(0.05))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 999, style: .circular)
-                        .strokeBorder(
-                            granted
-                                ? FridayPaperPalette.successGreen.opacity(0.45)
-                                : (isActive ? accent.opacity(0.55) : Color.white.opacity(0.08)),
-                            lineWidth: 1
-                        )
-                )
+                .fill(fillColor)
+                .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
         )
     }
 
@@ -472,7 +469,7 @@ private struct PermissionGuideStripView: View {
             Capsule()
                 .fill(Color.black.opacity(0.84))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 999, style: .circular)
+                    Capsule()
                         .strokeBorder(isDragging ? accent : accent.opacity(0.48), lineWidth: isDragging ? 1.5 : 1)
                 )
         )
@@ -526,7 +523,7 @@ public struct FridayTourInviteView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            FridayNotchCardShell(fill: .black, cornerRadius: 22) {
+            FridayNotchCardShell {
                 VStack(spacing: 14) {
                     HStack(spacing: 13) {
                         ZStack {
@@ -577,7 +574,7 @@ public struct FridayTourInviteView: View {
                         Capsule()
                             .fill(Color.white.opacity(0.06))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 999, style: .circular)
+                                Capsule()
                                     .strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
                             )
                     )
@@ -669,7 +666,7 @@ public struct FridayHomeTourNotchView: View {
     }
 
     public var body: some View {
-        FridayNotchCardShell(fill: Color.black.opacity(0.95), cornerRadius: 22) {
+        FridayNotchCardShell(fill: Color.black.opacity(0.95)) {
             VStack(spacing: 12) {
                 notchDrawerTopBar
 
@@ -731,7 +728,7 @@ public struct FridayHomeTourNotchView: View {
                             Capsule()
                                 .fill(active ? Color.white.opacity(0.14) : Color.clear)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 999, style: .circular)
+                                    Capsule()
                                         .strokeBorder(active ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1)
                                 )
                         )
@@ -744,7 +741,7 @@ public struct FridayHomeTourNotchView: View {
                 Capsule()
                     .fill(Color.white.opacity(0.06))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 999, style: .circular)
+                        Capsule()
                             .strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
                     )
             )
@@ -763,9 +760,23 @@ public struct FridayHomeTourNotchView: View {
                         .foregroundStyle(Color.white.opacity(0.62))
                 }
                 Spacer(minLength: 4)
-                HStack(spacing: 5) {
-                    shortcutKeyBadge("⌥", "Right Option")
+                HStack(spacing: 3) {
+                    Text("⌥")
+                        .font(.system(size: 11, weight: .bold))
+                    Text("Right Option")
+                        .font(.system(size: 10.5, weight: .semibold))
                 }
+                .foregroundStyle(Color.white.opacity(0.88))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.09))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                        )
+                )
             }
             .padding(10)
             .background(
@@ -882,7 +893,7 @@ public struct FridayHomeTourNotchView: View {
                     Capsule()
                         .fill(Color.white.opacity(0.06))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 999, style: .circular)
+                            Capsule()
                                 .strokeBorder(agent.accent.opacity(0.30), lineWidth: 1)
                         )
                 )
@@ -1033,31 +1044,7 @@ public struct FridayHomeTourNotchView: View {
         )
     }
 
-    private func shortcutKeyBadge(_ symbol: String, _ title: String) -> some View {
-        HStack(spacing: 3) {
-            Text(symbol)
-                .font(.system(size: 11, weight: .bold))
-            Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
-        }
-        .foregroundStyle(Color.white.opacity(0.88))
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.white.opacity(0.09))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                )
-        )
-    }
-
     private func syncTabForBeat(_ beat: Int) {
-        switch beat {
-        case 0: selectedTab = .home
-        case 1: selectedTab = .agents
-        default: selectedTab = .home
-        }
+        selectedTab = beat == 1 ? .agents : .home
     }
 }
