@@ -30,9 +30,11 @@ esac
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/friday/$BOX"
 TAG="$IMAGE:$(git rev-parse --short HEAD)"
 CONFIG="$(mktemp)"
-trap 'rm -f "$CONFIG"' EXIT
+SOURCE="$(mktemp -d)"
+trap 'rm -rf "$CONFIG" "$SOURCE"' EXIT
+git archive HEAD -- . | tar -x -C "$SOURCE"
 printf 'steps:\n- name: gcr.io/cloud-builders/docker\n  args: [build, -f, %s, -t, "%s", .]\nimages: ["%s"]\n' "$DOCKERFILE" "$TAG" "$TAG" > "$CONFIG"
-gcloud builds submit --project="$PROJECT" --region="$REGION" --config="$CONFIG" .
+gcloud builds submit --project="$PROJECT" --region="$REGION" --config="$CONFIG" "$SOURCE"
 DIGEST="$(gcloud artifacts docker images describe "$TAG" --project="$PROJECT" --format='value(image_summary.digest)')"
 [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image digest for $TAG" >&2; exit 1; }
 echo "Image digest: $DIGEST"

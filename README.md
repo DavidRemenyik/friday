@@ -93,7 +93,7 @@ flowchart LR
 
     Live["☁️ Gemini Live<br/><sub>voice + vision</sub>"]
     Worker["⚙️ Gemini Flash<br/><sub>chat, memory, summaries</sub>"]
-    Gateway["🛡️ Friday gateway<br/><sub>server/ on Cloud Run</sub>"]
+    Gateway["🛡️ Friday gateway<br/><sub>server/ in a sealed Confidential Space box</sub>"]
     Clients["🤖 Claude Code · Codex<br/>VS Code · Cursor"]
 
     Key --> Agent
@@ -161,6 +161,9 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 - She never reads or writes password fields.
 - Pause capture or manage the ignore list in **Dashboard → Privacy**.
 
+> [!IMPORTANT]
+> **Friday Cloud can't see your data, and you can check that in the code.** The cloud runs only inside sealed Confidential Space servers. Your Mac and iPhone refuse to send anything until the server proves it runs a released open-source build ([`FridayChat/…/Sealed.swift`](FridayChat/Sources/FridayChat/Sealed.swift), [released builds](FridayChat/Sources/FridayChat/Released/)). Your memory key stays yours and is never stored in the cloud. Google still runs the models. The details, and what this does not cover, are in [SECURITY.md](SECURITY.md#what-friday-cloud-can-and-cannot-see).
+
 ---
 
 ## 🔌 MCP &amp; Context API
@@ -169,7 +172,7 @@ Other AI apps on your Mac can call:
 
 `friday_core_memory` · `friday_recall` · `friday_remember` · `friday_snapshots` · `friday_chronicle`
 
-**Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a service that proves, through Google Confidential Space attestation, that it runs a released Friday build. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
+**Cloud context** (off by default, **Dashboard → Account**) gives agents off your Mac the same tools. Every 5 minutes Friday encrypts memory, the wiki, summaries, time reports and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a sealed server that proves, through Google Confidential Space attestation, that it runs a released Friday build. That server keeps the key in memory only and never stores it. Agent tokens can read, or also write notes she merges into memory. Turning it off deletes the cloud copy.
 
 ---
 
@@ -183,7 +186,7 @@ Sources/
 FridayChat/       shared Swift package for full-screen chat, streaming, markdown, and Context API sync (macOS + iOS)
 desktop/          Friday Agents Chat (submodule: kristianvast/friday-desktop), the Casual and Complex agent app
 ios/              native iPhone companion app (SwiftUI: chat, voice, Context browser, Share, widget, App Intents)
-server/           Bun gateway on Cloud Run (sign-in, quota, turns) + Confidential Space Context API service
+server/           Bun gateway (sign-in, quota, turns) and Context API service, each in its own Confidential Space box
 site-v2/          production 3D website on friday.vastveit.dev (Cloudflare Worker)
 clips-v2/         HyperFrames source for site showcase clips
 scripts/          bundle.sh (build, sign, install) and release.sh (DMG + notarize)
