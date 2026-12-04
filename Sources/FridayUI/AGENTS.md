@@ -1,35 +1,48 @@
 # Sources/FridayUI - island, drop and shared glass
 
-Library target (10 files, ~5.3k lines) with the public UI types the app and `IslandDemo` import. It has its own file because it is a separate module with a public API (`GlassSettings` alone has ~40 uses in the app) and its own layout and motion rules.
+Library target (26 Swift files, ~19k lines incl. `FridayOnboarding/`) with the public UI types imported by the app (29 files), `IslandDemo` and `Tests/FridayUITests`. Own file: separate module with a public API (`GlassSettings` ~50 app uses) and its own layout and motion rules. Also covers `Sources/IslandDemo` and `Tests/FridayUITests` (too small for their own files).
 
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Agent <-> UI contract | `AppState.swift` | `AgentPhase` (idle, connecting, listening, thinking, speaking, acting, error), published fields, callback closures (`perform`, `sendChat`, ...) |
-| Panel, frames, hover/compose/home/drag | `IslandController.swift` | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel` spring |
+| Agent <-> UI contract | `AppState.swift` | `AgentPhase` (idle, connecting, listening, thinking, speaking, acting, error), published fields, callbacks (`perform`, `sendChat`, ...), `IslandPromptItem`/`PromptQuestion`/`PromptOption` cards, `RunningAgentJob`, `FridayWindows` (own windows kept in screenshots; every other Friday window is left out) |
+| Panel, frames, hover/compose/home/drag | `IslandController.swift` (2.6k lines) | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel`; secondary `IslandController()` per sub-agent task, torn down by `remove()` |
 | Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, agentHome, nudge, dragging |
-| Agent eyes & wall | `AgentEyes.swift`, `AgentEyesWall.swift` | `AgentEyesController`, `AgentWallLayout`, flying & docked agent eye pods |
-| Agent home | `AgentHome.swift` | `AgentHomeView`, `AgentHomeFilter`, opens on face click; shows running, waiting, finished, empty state & quick actions |
+| Throw, dock, hoop | `IslandPhysics.swift`, `IslandHoop.swift` | `BallPhysics` (120 Hz, 2 substeps), `DragTracker`, `DockFloor`, `HoopGeometry` |
+| Agent surfaces | `AgentHome.swift`, `AgentZoo.swift`, `AgentEyes.swift`, `AgentEyesWall.swift` | Agent Home opens on face click (running, waiting, finished, quick actions); `AgentZooController` docked pill + output/steer card (`friday.agentZoo.placement.v1`); `AgentEyesController` pods and flights, anchored only to `IslandController.shared` |
 | Tokens | `IslandTheme.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`, `DropEdge`, `DropPlacement`, `ScreenMetrics` |
-| Glass shared with the dashboard | `IslandTheme.swift` | `GlassSettings`, `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface` (macOS 26, solid fallback below) |
+| Glass shared with the dashboard | `IslandTheme.swift` | `GlassSettings` (`friday.glass.style`/`clarity`), `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface`; native glass behind `#available(macOS 26, *)`, solid/veil fallback on 14-15 and Reduce Transparency |
 | Chat blue (drop) | `IslandTheme.swift` `FridayChatColors` | dashboard mint is `FridayStyle` in the app target |
-| Face and eyes | `FridayFace.swift` | `FridayFace`, `FaceMood`, `EyeAvatar`, `EyeColor`, `FaceSettings` keys, `FridayFacePreview` |
-| Composer and bubbles | `DropComposerView.swift` | `DropComposerBar`, `DropBubbleStackView` |
-| Drop outline | `NotchShape.swift` | `DockedDropShape`, `DockedDropContourShape` |
-| Hover icons | `DropIcons.swift` | |
-| Onboarding flow | `FridayOnboarding/` | `FridayOnboardingCoordinator` presents the pre-sign-in modal (Skip onboarding on its first screen, eyes and colour picker, optional Dock icon, a model screen with real sign-in, local models or an own key), notch permissions, the welcome tour (every step completes on the real gesture through `Onboarding.noteGesture`: live talk, interview, 2D draw, 3D hologram, circle, take-over (only while a driving extension is installed, `FridayOnboardingState.tutorialSteps`), Control double-tap, writer tap, dictation), skip win-back, and modal-to-island mark flight; no plans screen |
+| Face and eyes | `FridayFace.swift` | re-exports `FridayChat` `FaceMood`, `EyeAvatar`, `EyeColor`, `FaceSettings`; `FridayFacePreview`, `AgentEyeLook` |
+| Composer and bubbles | `DropComposerView.swift`, `MiniChatSupport.swift` | `DropComposerBar` (`Casual | Complex` switch), `DropProjectPicker`, `DropBubbleStackView`, `DropPromptBubbleRow` (Direct / Ask Friday), `MiniChatSizing` |
+| Drop outline, hover icons | `NotchShape.swift`, `DropIcons.swift` | `DockedDropShape`, `DockedDropContourShape` |
+| Ink overlay | `Ink.swift`, `InkEngine/` | `InkOverlay`: click-through full-screen `WKWebView` running a drawing program; `InkEngine` loads bundled `engine.js`, `pieces.js`, `solid*.js`, `hand.woff2` via `Bundle.module`, or `FRIDAY_INK_ENGINE=<dir>` |
+| Pointer halo | `CursorHalo.swift` | computer-use pointer trail and press halo |
+| Onboarding flow | `FridayOnboarding/` | `FridayOnboardingCoordinator` presents the pre-sign-in modal (skip on the first screen, eyes and colour, optional Dock icon, model screen: sign-in, local models or own key), notch permissions, the welcome tour (each step completes on the real gesture via `Onboarding.noteGesture`; take-over only while a driving extension is installed, `FridayOnboardingState.tutorialSteps`), skip win-back, modal-to-island mark flight; no plans screen. Replay: menu **Run Onboarding** |
+| Voice previews | `VoicePreviews/*.m4a` | six bundled samples; the voice picker comes before sign-in, so never generate them live |
+
+## ISLANDDEMO (`swift run IslandDemo ...`)
+- Island: `--phase <phase> [--edge left|right|top|bottom|notch] [--fraction f] [--hover] [--hover-action chat|dashboard] [--compose] [--projects] [--replying] [--draft t] [--nudge] [--mic-closed] [--hover-after s] [--compose-after s] [--shot out.png]`.
+- Look: `--appearance light|dark --glass tinted|clear|solid --clarity f --avatar a --eye-color c --mood m [--caption|--action|--error t]`.
+- Agents: `--agent-notice|--agent-question|--agent-long-question|--agent-finished|--agent-short-finished|--agents [--agent-open n]|--agent-home|--agent-home-empty|--agent-launch|--agent-launch-notify|--zoo [--zoo-hover] [--zoo-select n] [--zoo-shot out.png]`.
+- Motion and overlays: `--throw`, `--hoop`, `--cursor`, `--ink [program.js] [--ink-shot out.png] [--ink-shot-after n] [--ink-hidden]`.
+- Onboarding: `--friday-onboarding [--friday-step s] [--friday-clean] [--friday-shot out.png] [--friday-shots-dir d] [--friday-flight [t]] [--friday-screen-shot out.png]` (`FRIDAY_RESOURCES_PATH=<dir>`). There is no `--onboarding`, `--lesson` or `--splash`.
+- Tests: `swift test` runs `FridayUITests` (`IslandPhysicsTests`, `MiniChatTests`, `InkOverlayTests`; `@testable import FridayUI`).
 
 ## CONVENTIONS
-- The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (menu and hover chat). `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose`, `setForcedAgentHome` and `triggerAnimated*` exist for `IslandDemo`.
-- Clicking Friday's face (compact or hover) toggles Agent Home; quick actions (`Talk`, `Chat`, `Dashboard`) and any pending Friday question remain reachable inside Agent Home, and hovering still opens the hover menu. Holding + dragging >= 5 pt keeps its orb drag/throw meaning.
+- The app uses only `IslandController.shared.install` / `currentFrame` / `openCompose` (plus secondary heads). `setEdge`, `setPlacement`, `setForcedHover`, `setForcedCompose`, `setForcedAgentHome`, `triggerAnimated*` exist for `IslandDemo`.
+- Clicking Friday's face (compact or hover) toggles Agent Home; quick actions (`Talk`, `Chat`, `Dashboard`) and any pending Friday question stay reachable there; hovering still opens the hover menu. Holding + dragging >= 5 pt keeps the orb drag/throw.
 - Rest mode precedence: nudge > compact.
-- Hover opens after `Motion.hoverOpenDelay` (0.35 s) and closes 0.26 s after the pointer leaves. A drag starts after 5 pt. Placement persists under `friday.drop.placement.v1`, with the fraction clamped to 0.08...0.92.
-- SwiftUI springs live in `IslandTheme.Motion`. Panel frame moves use the custom damped spring in `animatePanel`, which is skipped under reduce motion.
+- Hover opens after `Motion.hoverOpenDelay` (0.35 s), closes 0.26 s after the pointer leaves. Placement persists under `friday.drop.placement.v1`, fraction clamped to 0.08...0.92.
+- SwiftUI springs live in `IslandTheme.Motion`; panel frame moves use the custom damped spring in `animatePanel` (60 Hz), skipped under reduce motion.
 - `IslandRootView` hard-codes `palette: .dark`. `IslandPalette.light` is literal RGB, separate from `Colors`.
+- Overlay panels (`DropPanel`, `AgentZooPanel`, `AgentPodWindow`, `InkOverlay`, onboarding) are borderless `.nonactivatingPanel`, and the notch/edge ones return `frameRect` unclipped from `constrainFrameRect`. Only panels Live should see (agent pods, zoo) call `FridayWindows.include`.
 
 ## ANTI-PATTERNS
-- Changing a size in only one place: the literals in `IslandSurfaceLayout.resolve` must match the frame literals in `IslandView` (hover wing 112, drag 44, face 30/32/34, hover button 24 with step 26).
-- An empty trailing wing `.frame(width:)` collapses and slides the right eye behind the camera.
-- On the notch, the eyes shift left when the hover menu opens. Pointer QA must recompute their position after hover.
-- The face blinks at about 1.5 s in `IslandDemo`; take captures after 2 s or more.
-- Esc is handled in two places on `DropPanel` (`cancelOperation`, `performKeyEquivalent`); change both.
+- Changing a size in one place: `IslandSurfaceLayout.resolve` literals must match `IslandView` frames (`Size.hoverWingWidth` 76, drag orb 44 in a 68 panel, face 30/32/34, hover button 24 with step 26).
+- An empty trailing wing `.frame(width:)` collapses and slides the right eye behind the camera; keep the `Color.clear` wrapper in `hardwareNotchCompactContent`.
+- On the notch the eyes shift left when hover opens; pointer QA must recompute their position after hover.
+- The face blinks at ~1.5 s in `IslandDemo`; capture after 2 s or more.
+- Esc is handled twice on `DropPanel` and `AgentZooPanel` (`cancelOperation`, `performKeyEquivalent`); change both.
+- `InkOverlay` must not dismiss on its own process's events or momentum / zero-delta scrolls (`InkOverlayTests`).
+- A new view for sub-agents: reuse `IslandController`, `AppState`, `IslandPromptItem`.

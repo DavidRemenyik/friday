@@ -1,0 +1,57 @@
+# Maintainers
+
+Release, signing and deploy notes for the people who ship FRIDAY. These steps need the maintainer's Apple, Google Cloud, Cloudflare and Resend accounts. Contributors do not need any of this: `AGENTS.md` and the subdirectory `AGENTS.md` files cover building and testing.
+
+## Release (`scripts/release.sh`, DMG, CI runner)
+
+- `scripts/release.sh` ships exactly `main`. It stops on any other branch or with any uncommitted or untracked file, pushes `main` to origin, then bundles. The build number is the commit count of `main`, set by `scripts/bundle.sh`.
+- It then builds a signed `.build/Friday-<version>.dmg` with `uvx dmgbuild` from `scripts/dmg.json`. The install window uses `Assets/dmg-background.png` and `Assets/dmg-background@2x.png`, rendered from `Assets/dmg-background.svg` with `rsvg-convert`. Finder draws icon labels black, hence the mint pills.
+- The DMG is notarized through the keychain profile `friday-notary`, stapled, checked with `spctl`, copied to `site-v2/download/Friday.dmg`, deployed, and checked against the live download's hash.
+- Two bundling passes. The public DMG leaves Friday Agents Chat out: `scripts/release.sh` bundles with `FRIDAY_SKIP_AGENTS=1 --no-install`. With the chat app included the DMG is 269 MiB, over the 25 MiB Workers asset limit. Users install the chat app from the Extensions page's Friday Agents listing (user decision 2026-12-04). After publishing, `scripts/release.sh` bundles again with the chat app to reinstall this Mac's `/Applications/Friday.app`; each run reinstalls it without relaunching.
+- For that second pass the release workflow checks out `kristianvast/friday-chat` `main` into `friday-chat/` (git-ignored), puts `~/.cargo/bin` on PATH and installs its packages. The release log names the commit it built.
+- CI runs `scripts/release.sh` on every push to `main` that touches `Sources/`, `Package.*`, `Assets/`, `scripts/`, `site-v2/` or the workflow (`.github/workflows/release.yml`), and on manual dispatch. Docs-only pushes do not release.
+- Runner: self-hosted `friday-mac` in `~/actions-runner`, LaunchAgent `actions.runner.kristianvast-friday.friday-mac`, label `friday-release`, clean PATH in `.path`. It uses this Mac's keychain and Xcode.
+- The runner notarizes with the API key named by `FRIDAY_NOTARY_KEY`, `FRIDAY_NOTARY_KEY_ID` and `FRIDAY_NOTARY_ISSUER` in the runner's `.env`, because the service could not reliably read the `friday-notary` keychain item.
+- `CLOUDFLARE_API_TOKEN` is a repo secret (Workers edit + Zone DNS edit). Workflow runs from outside contributors always need approval.
+- Before enabling any unattended deploy path, test it end to end in the runner's own service context. Three early release attempts failed on environment, fresh-checkout and notarization differences.
+
+## Signing and notarization
+
+- `scripts/bundle.sh` signs `.build/Friday.app` with Developer ID, or else Apple Development, or else the self-signed local identity `"Friday Local"` in the login keychain. It uses hardened runtime and `scripts/Friday.entitlements`, installs `/Applications/Friday.app`, and prints a one-time TCC reset hint when the signing authority changes.
+- Overrides: `FRIDAY_SIGN_IDENTITY`, `FRIDAY_NOTARY_PROFILE`.
+- Create the notary profile once: `xcrun notarytool store-credentials friday-notary --key ~/.orbit-signing/AuthKey_UT2KT44DG9.p8 --key-id UT2KT44DG9 --issuer <issuer id>`.
+- Apple Developer Team ID `CVJWS3US42`. `ios/project.yml` hardcodes this `DEVELOPMENT_TEAM` and the Release manual profiles; contributors override it locally and do not commit the change.
+
+## iPhone TestFlight
+
+- App Store Connect app HeyFriday (id 6840610815, SKU heyfriday-ios). App Group `group.com.kristianvastveit.friday` is on all three bundle ids (`com.kristianvastveit.friday` plus its share and widget extensions).
+- Release signing is manual. The Apple Distribution certificate is in `~/.orbit-signing/friday-dist.keychain-db` (unlock it with `friday-dist.keychain.pass`). Profiles `Friday AppStore friday|share|widget` were made with API key 9Q5DLBF9P9 (key file in `~/.private`); key UT2KT44DG9 cannot provision.
+- Ship:
+  1. `xcodebuild ... -configuration Release -destination 'generic/platform=iOS' CURRENT_PROJECT_VERSION=$(git rev-list --count HEAD) archive`
+  2. `-exportArchive` with method `app-store-connect` and those profiles
+  3. `xcrun altool --upload-app -t ios --apiKey 9Q5DLBF9P9 --apiIssuer 19b90ce7-6c90-4d8e-8c57-c2c7eff6c309` (key file in `API_PRIVATE_KEYS_DIR`)
+- Build numbers must grow.
+
+## Friday Cloud boxes deploy
+
+- VMs `friday-gateway` and `friday-context` run in europe-west1-b on n2d SEV Confidential Space.
+- `server/deploy-box.sh` runs Cloud Build from `git archive HEAD`, appends the new digest to `FridayChat/Sources/FridayChat/Released/` (`FridayChat/Sources/FridayChat/Released/gateway.txt` or `FridayChat/Sources/FridayChat/Released/context.txt`), removes stale `tee-env-*` metadata and resets the VM. Afterwards, commit the digest and ship both apps.
+- Secrets: `friday-gemini-api-key`, `friday-resend-api-key`, and later `friday-e2b-api-key`. The runtime service account has the custom role `fridayEmailLinks` (`firebaseauth.users.sendEmail` only). `OWNER_EMAILS` is set in `server/deploy-box.sh`. Each box gets its env list through `tee-env-*`: `GATEWAY_HOST`/`CONTEXT_HOST`, Firebase/Firestore ids, `DAILY_BUDGET_USD`, `APNS_*`, `ACME_*`.
+- Firebase: the site domain must stay in Firebase's authorized domains, and its `/__/auth/handler` in the Google OAuth client's redirect URIs. The `/__/auth/*` proxy uses the Firebase project id.
+- DNS: the sealed hosts `gateway.` and `context.` must be DNS-only (grey cloud) on Cloudflare.
+- Resend: the domain is in region eu-west-1, with DKIM, a `send` MX + SPF and an `rsend` CNAME on Cloudflare. Deploy a domain-scoped key only once the domain reads exactly `verified` (`resend domains get <id>`). `server/invite.ts` uses the logged-in `resend` CLI and `gcloud auth print-access-token`.
+- GCP, Firestore, IAM and secret setup: `server/README.md`. Owner approval is required.
+- Reviving the cloud VM hand-off (parked 2026-12-02): create the secret `friday-e2b-api-key` and read it inside the box like the other secrets (an operator-set env would sit outside the attestation). Then flip the phone's `ContextTools.cloudHandoff`, publish the Cloud Hand-off extension, and restore the Connections toggle.
+- Known follow-up: `server/Dockerfile.context` does not COPY `server/agentsRelay.ts`, but `server/context.ts` imports `./index`, which imports `./agentsRelay`. Add it to the COPY list before the next context image, or the box fails at startup.
+
+## Site deploy
+
+- `site-v2/` deploys as the Cloudflare Worker `friday` at friday.vastveit.dev; `scripts/release.sh` copies the DMG into `site-v2/download/` and deploys.
+- After a release, verify `/download/latest.json` and `/download/Friday.dmg` live.
+
+## Local machine notes
+
+- Selftests that call a model need a signed-in Friday Cloud `account.json` copied into the scratch `FRIDAY_HOME`; QA accounts are created by the maintainer.
+- The omo shell's `SSL_CERT_FILE` breaks curl, so probe HTTP from the eval kernel instead. Do not change certificate settings.
+- Run `elevenlabs` (film voiceovers) as `env -u SSL_CERT_FILE -u SSL_CERT_DIR elevenlabs ...`.
+- Doc drift to fix: `.github/ISSUE_TEMPLATE/bug_report.yml` and `CONTRIBUTING.md` still mention the removed gcloud Developer Mode; the `README.md` privacy table mentions `memory.sqlite`; `Vendor/WebRTCAEC3/README.md` says the high-pass filter is off, while the wrapper turns it on.
