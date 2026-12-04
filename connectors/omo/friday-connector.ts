@@ -139,44 +139,39 @@ export function detectSurface(
 
 export class TurnTracker {
   private inTurn = false;
-  private ranWork = false;
   private lastState: "idle" | "working" = "idle";
   private readonly wakeSources = new Map<string, number>();
 
   startTurn(): "working" | null {
     this.inTurn = true;
-    this.ranWork = true;
-    return this.transition(false);
+    return this.transition() === "working" ? "working" : null;
   }
 
   settleTurn(): { state: "idle" | "working" | null; finished: boolean } {
     this.inTurn = false;
     const prev = this.lastState;
-    const next = this.transition(true);
+    const next = this.transition();
     return { state: next, finished: prev === "working" && next === "idle" };
   }
 
   abortTurn(): "idle" | "working" | null {
     this.inTurn = false;
-    this.ranWork = false;
-    return this.transition(false);
+    return this.transition();
   }
 
   setWakeSource(source: string, count: number): { state: "idle" | "working" | null; finished: boolean } {
     if (count > 0) {
       this.wakeSources.set(source, count);
-      this.ranWork = true;
     } else {
       this.wakeSources.delete(source);
     }
     const prev = this.lastState;
-    const next = this.transition(true);
+    const next = this.transition();
     return { state: next, finished: prev === "working" && next === "idle" };
   }
 
   reset(): void {
     this.inTurn = false;
-    this.ranWork = false;
     this.lastState = "idle";
     this.wakeSources.clear();
   }
@@ -185,14 +180,10 @@ export class TurnTracker {
     return this.inTurn || this.wakeSources.size > 0 ? "working" : "idle";
   }
 
-  private transition(allowFinish: boolean): "idle" | "working" | null {
+  private transition(): "idle" | "working" | null {
     const next = this.state;
     if (next === this.lastState) return null;
     this.lastState = next;
-    if (next === "idle") {
-      if (!allowFinish || !this.ranWork) return "idle";
-      this.ranWork = false;
-    }
     return next;
   }
 }
@@ -215,43 +206,54 @@ function extractTextContent(content: unknown): string {
   for (const item of content) {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
-    if (rec.type === "text" && typeof rec.text === "string" && rec.text.trim()) {
-      parts.push(rec.text.trim());
+    if (rec.type === "text" && typeof rec.text === "string") {
+      const trimmed = rec.text.trim();
+      if (trimmed) parts.push(trimmed);
     }
   }
-  return parts.join("\n").trim();
+  return parts.join("\n");
 }
 
-export function readFirstUserPrompt(transcriptPath: string | undefined, maxBytes = 32_768): string {
-  if (!transcriptPath) return "";
+function readFileChunk(
+  path: string,
+  maxBytes: number,
+  fromEnd: boolean,
+): { text: string; partialFirstLine: boolean } | null {
   let fd: number | undefined;
   try {
-    const size = statSync(transcriptPath).size;
-    const length = Math.min(size, maxBytes);
-    if (length <= 0) return "";
-    fd = openSync(transcriptPath, "r");
+    const size = statSync(path).size;
+    const start = fromEnd ? Math.max(0, size - maxBytes) : 0;
+    const length = fromEnd ? size - start : Math.min(size, maxBytes);
+    if (length <= 0) return null;
+    fd = openSync(path, "r");
     const buf = Buffer.allocUnsafe(length);
-    readSync(fd, buf, 0, length, 0);
-    const lines = buf.toString("utf8").split("\n");
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      try {
-        const entry = JSON.parse(line) as Record<string, unknown>;
-        const msg = (entry.message ?? entry) as Record<string, unknown>;
-        if (msg.role !== "user") continue;
-        const cleaned = stripSessionScaffolding(extractTextContent(msg.content ?? msg.text));
-        if (cleaned) return cleaned.slice(0, 1200);
-      } catch {}
-    }
-    return "";
+    readSync(fd, buf, 0, length, start);
+    return { text: buf.toString("utf8"), partialFirstLine: start > 0 };
   } catch {
-    return "";
+    return null;
   } finally {
     if (fd !== undefined) {
       try { closeSync(fd); } catch {}
     }
   }
+}
+
+export function readFirstUserPrompt(transcriptPath: string | undefined, maxBytes = 32_768): string {
+  if (!transcriptPath) return "";
+  const chunk = readFileChunk(transcriptPath, maxBytes, false);
+  if (!chunk) return "";
+  for (const raw of chunk.text.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    try {
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      const msg = (entry.message ?? entry) as Record<string, unknown>;
+      if (msg.role !== "user") continue;
+      const cleaned = stripSessionScaffolding(extractTextContent(msg.content ?? msg.text));
+      if (cleaned) return cleaned.slice(0, 1200);
+    } catch {}
+  }
+  return "";
 }
 
 export function readFirstUserTitle(transcriptPath: string | undefined, maxBytes = 32_768): string {
@@ -266,49 +268,34 @@ export function readRecentTurnContext(
 ): { sessionPrompt: string; lastUserMessage: string; lastAssistantMessage: string } {
   if (!transcriptPath) return { sessionPrompt: "", lastUserMessage: "", lastAssistantMessage: "" };
   const sessionPrompt = readFirstUserPrompt(transcriptPath);
-  let fd: number | undefined;
-  try {
-    const size = statSync(transcriptPath).size;
-    const start = Math.max(0, size - maxBytes);
-    const length = size - start;
-    if (length <= 0) return { sessionPrompt, lastUserMessage: sessionPrompt, lastAssistantMessage: "" };
-    fd = openSync(transcriptPath, "r");
-    const buf = Buffer.allocUnsafe(length);
-    readSync(fd, buf, 0, length, start);
-    const text = buf.toString("utf8");
-    const lines = text.split("\n");
-    if (start > 0 && lines.length > 0) lines.shift();
-    let lastUser = "";
-    let lastAssistant = "";
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      try {
-        const entry = JSON.parse(line) as Record<string, unknown>;
-        const msg = (entry.message ?? entry) as Record<string, unknown>;
-        const role = typeof msg.role === "string" ? msg.role : "";
-        const extracted = extractTextContent(msg.content ?? msg.text);
-        if (!extracted) continue;
-        if (role === "user") {
-          const cleaned = stripSessionScaffolding(extracted);
-          if (cleaned) lastUser = cleaned.slice(0, 2000);
-        } else if (role === "assistant") {
-          lastAssistant = extracted.slice(0, 5000);
-        }
-      } catch {}
-    }
-    return {
-      sessionPrompt,
-      lastUserMessage: lastUser || sessionPrompt,
-      lastAssistantMessage: lastAssistant,
-    };
-  } catch {
-    return { sessionPrompt, lastUserMessage: sessionPrompt, lastAssistantMessage: "" };
-  } finally {
-    if (fd !== undefined) {
-      try { closeSync(fd); } catch {}
-    }
+  const chunk = readFileChunk(transcriptPath, maxBytes, true);
+  if (!chunk) return { sessionPrompt, lastUserMessage: sessionPrompt, lastAssistantMessage: "" };
+  const lines = chunk.text.split("\n");
+  if (chunk.partialFirstLine && lines.length > 0) lines.shift();
+  let lastUser = "";
+  let lastAssistant = "";
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    try {
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      const msg = (entry.message ?? entry) as Record<string, unknown>;
+      const role = typeof msg.role === "string" ? msg.role : "";
+      const extracted = extractTextContent(msg.content ?? msg.text);
+      if (!extracted) continue;
+      if (role === "user") {
+        const cleaned = stripSessionScaffolding(extracted);
+        if (cleaned) lastUser = cleaned.slice(0, 2000);
+      } else if (role === "assistant") {
+        lastAssistant = extracted.slice(0, 5000);
+      }
+    } catch {}
   }
+  return {
+    sessionPrompt,
+    lastUserMessage: lastUser || sessionPrompt,
+    lastAssistantMessage: lastAssistant,
+  };
 }
 
 export class FridayBridgeClient {
@@ -413,13 +400,12 @@ export class FridayBridgeClient {
       }
     });
 
-    const onDisconnect = () => {
+    sock.on("error", () => {});
+    sock.on("close", () => {
       if (this.socket === sock) this.socket = null;
       this.buffer = "";
       if (!this.closed) this.scheduleReconnect();
-    };
-    sock.on("error", () => {});
-    sock.on("close", onDisconnect);
+    });
   }
 
   private scheduleReconnect(): void {
@@ -471,17 +457,18 @@ function buildFridayQuestionResponse(
       answers[q.id] = text ? { selected, text } : { selected };
     }
   }
-  if (Object.keys(answers).length === 0 && incoming.comment?.trim() && request.questions.length === 1) {
+  const comment = incoming.comment?.trim() ?? "";
+  if (Object.keys(answers).length === 0 && comment && request.questions.length === 1) {
     const only = request.questions[0];
-    if (only) answers[only.id] = { selected: [], text: incoming.comment.trim() };
+    if (only) answers[only.id] = { selected: [], text: comment };
   }
-  const answered = Object.keys(answers).length > 0 || Boolean(incoming.comment?.trim());
+  const answered = Object.keys(answers).length > 0 || Boolean(comment);
   return {
     status: answered ? "answered" : "cancelled",
     answers,
     unanswered: request.questions.filter((q) => !answers[q.id]).map((q) => q.id),
     resolvedBy: "friday",
-    ...(incoming.comment?.trim() ? { comment: incoming.comment.trim() } : {}),
+    ...(comment ? { comment } : {}),
   };
 }
 
@@ -554,17 +541,15 @@ export function installFridayQuestionBridge(
       throw err;
     });
 
-    let resolvedLocallyStatus = { status: "answered" };
     let sentResolved = false;
     try {
       const winner = await Promise.race([localPromise, fridayPromise]);
       if (fridayResponse) return fridayResponse;
-      resolvedLocallyStatus.status = winner.status || "answered";
       client.send({
         type: "question_resolved",
         request_id: requestId,
         session_id: meta.sessionId,
-        status: resolvedLocallyStatus.status,
+        status: winner.status || "answered",
       });
       sentResolved = true;
       return winner;
@@ -631,9 +616,6 @@ export default function fridayConnector(pi: any): void {
   const sessionState: ActiveConnectorState = {
     get client() {
       return client;
-    },
-    set client(v) {
-      client = v;
     },
     getMeta: () => currentMeta,
   };
@@ -760,17 +742,13 @@ export default function fridayConnector(pi: any): void {
     emitUpdate(tracker.state);
   });
 
-  pi.on("agent_start", async () => {
+  const onTurnStart = async () => {
     if (!currentMeta) return;
     const next = tracker.startTurn();
     if (next) emitUpdate(next);
-  });
-
-  pi.on("turn_start", async () => {
-    if (!currentMeta) return;
-    const next = tracker.startTurn();
-    if (next) emitUpdate(next);
-  });
+  };
+  pi.on("agent_start", onTurnStart);
+  pi.on("turn_start", onTurnStart);
 
   pi.on("agent_settled", async () => {
     if (!currentMeta) return;

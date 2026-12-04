@@ -296,16 +296,7 @@ public struct FridayGlassSurface<S: InsettableShape>: View {
                     shape.fill(baseTint.opacity(veilAlpha))
                 }
 
-                if accentGlow != .clear {
-                    shape.fill(
-                        RadialGradient(
-                            colors: [accentGlow.opacity(accentGlowStrength), Color.clear],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 160
-                        )
-                    )
-                }
+                accentGlowLayer
 
                 if showsSpecularBorder {
                     shape.strokeBorder(
@@ -326,20 +317,25 @@ public struct FridayGlassSurface<S: InsettableShape>: View {
         } else {
             ZStack {
                 shape.fill(fallbackFill)
-                if accentGlow != .clear {
-                    shape.fill(
-                        RadialGradient(
-                            colors: [accentGlow.opacity(accentGlowStrength), Color.clear],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 160
-                        )
-                    )
-                }
+                accentGlowLayer
                 if fallbackBorderWidth > 0 {
                     shape.strokeBorder(fallbackBorder, lineWidth: fallbackBorderWidth)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var accentGlowLayer: some View {
+        if accentGlow != .clear {
+            shape.fill(
+                RadialGradient(
+                    colors: [accentGlow.opacity(accentGlowStrength), Color.clear],
+                    center: .center,
+                    startRadius: 2,
+                    endRadius: 160
+                )
+            )
         }
     }
 }
@@ -351,19 +347,16 @@ struct IslandPalette {
     let surfaceRowDone: Color
     let surfaceButton: Color
     let surfaceButtonHover: Color
-    let surfaceInput: Color
     let rimNeutral: Color
     let rimSubtle: Color
     let divider: Color
     let textPrimary: Color
     let textSecondary: Color
     let textMuted: Color
-    let primaryButtonText: Color
     let accentSystem: Color
     let accentSystemLight: Color
     let accentThinking: Color
     let accentVoice: Color
-    let accentVoiceLight: Color
     let accentError: Color
     let accentErrorLight: Color
     let accentConnect: Color
@@ -380,19 +373,16 @@ struct IslandPalette {
         surfaceRowDone: IslandTheme.Colors.surfaceRowDone,
         surfaceButton: IslandTheme.Colors.surfaceButton,
         surfaceButtonHover: IslandTheme.Colors.surfaceButtonHover,
-        surfaceInput: IslandTheme.Colors.surfaceInput,
         rimNeutral: IslandTheme.Colors.rimNeutral,
         rimSubtle: IslandTheme.Colors.rimSubtle,
         divider: IslandTheme.Colors.divider,
         textPrimary: IslandTheme.Colors.textPrimary,
         textSecondary: Color.white.opacity(0.76),
         textMuted: Color.white.opacity(0.62),
-        primaryButtonText: Color.black,
         accentSystem: IslandTheme.Colors.accentSystem,
         accentSystemLight: IslandTheme.Colors.accentSystemLight,
         accentThinking: IslandTheme.Colors.accentThinking,
         accentVoice: IslandTheme.Colors.accentVoice,
-        accentVoiceLight: IslandTheme.Colors.accentVoiceLight,
         accentError: IslandTheme.Colors.accentError,
         accentErrorLight: IslandTheme.Colors.accentErrorLight,
         accentConnect: IslandTheme.Colors.accentConnect,
@@ -410,19 +400,16 @@ struct IslandPalette {
         surfaceRowDone: Color.black.opacity(0.03),
         surfaceButton: Color.black.opacity(0.09),
         surfaceButtonHover: Color.black.opacity(0.15),
-        surfaceInput: Color.black.opacity(0.06),
         rimNeutral: Color.black.opacity(0.22),
         rimSubtle: Color.black.opacity(0.10),
         divider: Color.black.opacity(0.12),
         textPrimary: Color.black.opacity(0.92),
         textSecondary: Color.black.opacity(0.70),
         textMuted: Color.black.opacity(0.56),
-        primaryButtonText: Color.white,
         accentSystem: Color(red: 0.0, green: 0.48, blue: 0.84),
         accentSystemLight: Color(red: 0.06, green: 0.56, blue: 0.90),
         accentThinking: Color(red: 0.32, green: 0.35, blue: 0.84),
         accentVoice: Color(red: 0.82, green: 0.48, blue: 0.0),
-        accentVoiceLight: Color(red: 0.92, green: 0.60, blue: 0.06),
         accentError: Color(red: 0.82, green: 0.14, blue: 0.22),
         accentErrorLight: Color(red: 0.86, green: 0.18, blue: 0.26),
         accentConnect: Color(red: 0.14, green: 0.46, blue: 0.78),
@@ -546,36 +533,25 @@ struct ScreenMetrics: Equatable {
             primaryMaxY: refMaxY,
             dockRectCG: dockRectCG
         )
-        if safeTop > 0 {
-            let width: CGFloat
-            let centerX: CGFloat
-            if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-                let gap = right.minX - left.maxX
-                width = gap > 40 ? gap : 185
-                centerX = (left.maxX + right.minX) * 0.5
-            } else {
-                width = 185
-                centerX = screen.frame.midX
-            }
-            return ScreenMetrics(
-                screenID: id,
-                hasNotch: true,
-                notchWidth: width,
-                notchHeight: safeTop,
-                screenFrame: screen.frame,
-                visibleFrame: screen.visibleFrame,
-                notchCenterX: centerX,
-                bottomFloorY: floorY
-            )
+        let hasNotch = safeTop > 0
+        let notchWidth: CGFloat
+        let notchCenterX: CGFloat
+        if hasNotch, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            let gap = right.minX - left.maxX
+            notchWidth = gap > 40 ? gap : 185
+            notchCenterX = (left.maxX + right.minX) * 0.5
+        } else {
+            notchWidth = hasNotch ? 185 : 0
+            notchCenterX = screen.frame.midX
         }
         return ScreenMetrics(
             screenID: id,
-            hasNotch: false,
-            notchWidth: 0,
-            notchHeight: 0,
+            hasNotch: hasNotch,
+            notchWidth: notchWidth,
+            notchHeight: hasNotch ? safeTop : 0,
             screenFrame: screen.frame,
             visibleFrame: screen.visibleFrame,
-            notchCenterX: screen.frame.midX,
+            notchCenterX: notchCenterX,
             bottomFloorY: floorY
         )
     }
@@ -626,13 +602,11 @@ struct ScreenMetrics: Equatable {
 enum IslandTheme {
     enum Colors {
         static let surface = Color.black
-        static let surfacePanel = Color(red: 0.06, green: 0.06, blue: 0.07)
         static let surfaceRow = Color.white.opacity(0.05)
         static let surfaceRowHover = Color.white.opacity(0.11)
         static let surfaceRowDone = Color.white.opacity(0.025)
         static let surfaceButton = Color.white.opacity(0.14)
         static let surfaceButtonHover = Color.white.opacity(0.22)
-        static let surfaceInput = Color.white.opacity(0.07)
 
         static let rimNeutral = Color.white.opacity(0.16)
         static let rimSubtle = Color.white.opacity(0.08)
@@ -646,7 +620,6 @@ enum IslandTheme {
         static let accentSystemLight = Color(red: 0.56, green: 0.87, blue: 1.0)
         static let accentThinking = Color(red: 0.51, green: 0.55, blue: 0.98)
         static let accentVoice = Color(red: 0.98, green: 0.75, blue: 0.19)
-        static let accentVoiceLight = Color(red: 1.0, green: 0.91, blue: 0.62)
         static let accentError = Color(red: 0.96, green: 0.28, blue: 0.36)
         static let accentErrorLight = Color(red: 1.0, green: 0.56, blue: 0.60)
         static let accentConnect = Color(red: 0.70, green: 0.88, blue: 1.0)
@@ -679,8 +652,6 @@ enum IslandTheme {
         static let xs: CGFloat = 4
         static let sm: CGFloat = 8
         static let md: CGFloat = 12
-        static let lg: CGFloat = 16
-        static let xl: CGFloat = 20
         static let tooltipV: CGFloat = 3
         static let tooltipH: CGFloat = 8
         static let bubbleGap: CGFloat = 8
@@ -688,14 +659,9 @@ enum IslandTheme {
     }
 
     enum Radius {
-        static let notchTopExpanded: CGFloat = 12
-        static let bottomExpanded: CGFloat = 18
-        static let drop: CGFloat = 17
-        static let card: CGFloat = 16
         static let row: CGFloat = 10
         static let button: CGFloat = 8
         static let tooltip: CGFloat = 6
-        static let badge: CGFloat = 9
         static let composer: CGFloat = 22
         static let bubble: CGFloat = 19
         static let bubbleTail: CGFloat = 7
@@ -707,12 +673,9 @@ enum IslandTheme {
         static let hoverIconGlyph: CGFloat = 15
         static let hoverIconStep: CGFloat = 26
         static let hoverWingWidth: CGFloat = 76
-        static let composerWidth: CGFloat = 356
         static let composerMinHeight: CGFloat = 48
         static let composerButton: CGFloat = 28
         static let pendingHeight: CGFloat = 26
-        static let bubbleStackMaxHeight: CGFloat = 320
-        static let onboardingWidth: CGFloat = 324
         static let nudgeDot: CGFloat = 8
         static let agentHomeMinWidth: CGFloat = 340
         static let agentHomePreferredWidth: CGFloat = 416
@@ -729,9 +692,7 @@ enum IslandTheme {
         static let panelTitle = Font.system(size: 13, weight: .semibold, design: .rounded)
         static let rowTitle = Font.system(size: 12.5, weight: .semibold, design: .rounded)
         static let rowDetail = Font.system(size: 11, weight: .regular, design: .default)
-        static let hint = Font.system(size: 11, weight: .medium, design: .rounded)
         static let actionButton = Font.system(size: 11, weight: .semibold, design: .rounded)
-        static let todoText = Font.system(size: 12.5, weight: .regular, design: .default)
         static let badge = Font.system(size: 10, weight: .bold, design: .rounded).monospacedDigit()
     }
 

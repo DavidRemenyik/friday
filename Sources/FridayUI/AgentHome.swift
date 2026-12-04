@@ -1,14 +1,11 @@
-import AppKit
 import FridayChat
 import SwiftUI
 
-enum AgentHomeFilter: String, CaseIterable, Identifiable {
+enum AgentHomeFilter: String {
     case all = "All"
     case waiting = "Waiting"
     case running = "Running"
     case finished = "Done"
-
-    var id: String { rawValue }
 }
 
 private struct AgentHomeContentHeightKey: PreferenceKey {
@@ -36,34 +33,22 @@ struct AgentHomeView: View {
     @State private var hoveredClose = false
     @State private var measuredBodyHeight: CGFloat = 0
 
-    private var palette: IslandPalette { .dark }
     private var notchH: CGFloat { max(model.screen.notchHeight, 32) }
     private var sidePad: CGFloat { layout.isVerticalEdge ? 0 : layout.earRadius }
-    private var topPad: CGFloat { layout.isVerticalEdge ? layout.earRadius : 0 }
-    private var bottomPad: CGFloat { layout.isVerticalEdge ? layout.earRadius : 0 }
+    private var verticalPad: CGFloat { layout.isVerticalEdge ? layout.earRadius : 0 }
 
     private var waitingItems: [IslandPromptItem] { state.waitingAgentPrompts }
     private var runningItems: [RunningAgentJob] { state.activeRunningAgents }
     private var finishedItems: [IslandPromptItem] { state.finishedAgentPrompts }
-    private var fridayPrompt: IslandPromptItem? { state.fridayPrompts.first }
-    private var hasAnyAgents: Bool { state.hasAnyAgents }
 
-    private var showWaiting: Bool {
-        !waitingItems.isEmpty && (model.agentHomeFilter == .all || model.agentHomeFilter == .waiting)
-    }
-
-    private var showRunning: Bool {
-        !runningItems.isEmpty && (model.agentHomeFilter == .all || model.agentHomeFilter == .running)
-    }
-
-    private var showFinished: Bool {
-        !finishedItems.isEmpty && (model.agentHomeFilter == .all || model.agentHomeFilter == .finished)
+    private func matchesFilter(_ filter: AgentHomeFilter) -> Bool {
+        model.agentHomeFilter == .all || model.agentHomeFilter == filter
     }
 
     private var chromeHeight: CGFloat {
         var h: CGFloat = 0
         if !layout.isHardwareNotch { h += 39 }
-        if hasAnyAgents { h += 34 }
+        if state.hasAnyAgents { h += 34 }
         return h
     }
 
@@ -78,8 +63,8 @@ struct AgentHomeView: View {
     var body: some View {
         let shown = model.agentHomeContentShown
         VStack(spacing: 0) {
-            if topPad > 0 {
-                Color.clear.frame(height: topPad)
+            if verticalPad > 0 {
+                Color.clear.frame(height: verticalPad)
             }
 
             if layout.isHardwareNotch {
@@ -94,7 +79,7 @@ struct AgentHomeView: View {
                 .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
 
             VStack(spacing: 0) {
-                if hasAnyAgents {
+                if state.hasAnyAgents {
                     filterStrip
                         .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
                         .padding(.top, IslandTheme.Spacing.sm)
@@ -104,22 +89,16 @@ struct AgentHomeView: View {
                 bodyScrollArea
             }
             .opacity(shown ? 1 : 0)
-            .blur(radius: reduceMotion ? 0 : (shown ? 0 : 6))
+            .blur(radius: (reduceMotion || shown) ? 0 : 6)
             .animation(
                 reduceMotion
                     ? .easeOut(duration: 0.14)
                     : .easeOut(duration: shown ? IslandTheme.Motion.contentFadeIn : IslandTheme.Motion.contentExit),
                 value: shown
             )
-            .animation(
-                reduceMotion
-                    ? .easeOut(duration: 0.14)
-                    : .easeOut(duration: shown ? IslandTheme.Motion.contentBlurIn : IslandTheme.Motion.contentExit),
-                value: shown
-            )
 
-            if bottomPad > 0 {
-                Color.clear.frame(height: bottomPad)
+            if verticalPad > 0 {
+                Color.clear.frame(height: verticalPad)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -200,12 +179,10 @@ struct AgentHomeView: View {
 
     private func quickActionButton(for action: DropAction) -> some View {
         let isFocused = hoveredAction == action
-        let label: String = {
-            switch action {
-            case .chat: return "Chat"
-            case .dashboard: return "Dashboard"
-            }
-        }()
+        let label: String = switch action {
+        case .chat: "Chat"
+        case .dashboard: "Dashboard"
+        }
 
         return Button {
             IslandHaptics.play(.optionSelected)
@@ -317,12 +294,12 @@ struct AgentHomeView: View {
     private var bodyScrollArea: some View {
         let scroll = ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: IslandTheme.Spacing.sm + 2) {
-                if let prompt = fridayPrompt {
+                if let prompt = state.fridayPrompts.first {
                     fridayQuestionBanner(prompt)
                 }
 
-                if hasAnyAgents {
-                    if showWaiting {
+                if state.hasAnyAgents {
+                    if !waitingItems.isEmpty && matchesFilter(.waiting) {
                         sectionBlock(title: "Waiting on you", count: waitingItems.count, dot: IslandTheme.Colors.accentNudge) {
                             ForEach(waitingItems) { item in
                                 waitingRow(item)
@@ -330,7 +307,7 @@ struct AgentHomeView: View {
                         }
                     }
 
-                    if showRunning {
+                    if !runningItems.isEmpty && matchesFilter(.running) {
                         sectionBlock(title: "Running", count: runningItems.count, dot: IslandTheme.Colors.accentSystem) {
                             ForEach(runningItems) { job in
                                 runningRow(job)
@@ -338,7 +315,7 @@ struct AgentHomeView: View {
                         }
                     }
 
-                    if showFinished {
+                    if !finishedItems.isEmpty && matchesFilter(.finished) {
                         sectionBlock(title: "Finished", count: finishedItems.count, dot: IslandTheme.Colors.accentSuccess) {
                             ForEach(finishedItems) { item in
                                 finishedRow(item)
@@ -350,7 +327,7 @@ struct AgentHomeView: View {
                 }
             }
             .padding(.horizontal, sidePad + IslandTheme.Spacing.md)
-            .padding(.top, hasAnyAgents ? IslandTheme.Spacing.xs : IslandTheme.Spacing.md)
+            .padding(.top, state.hasAnyAgents ? IslandTheme.Spacing.xs : IslandTheme.Spacing.md)
             .padding(.bottom, IslandTheme.Spacing.md)
             .background(
                 GeometryReader { geo in
@@ -396,7 +373,8 @@ struct AgentHomeView: View {
     }
 
     private func fridayQuestionBanner(_ item: IslandPromptItem) -> some View {
-        let hovered = hoveredRowID == "friday-\(item.id)"
+        let rowKey = "friday-\(item.id)"
+        let hovered = hoveredRowID == rowKey
         return Button {
             IslandHaptics.play(.optionSelected)
             onOpenFridayPrompt(item.id)
@@ -447,9 +425,7 @@ struct AgentHomeView: View {
             )
         }
         .buttonStyle(.plain)
-        .onHover { inside in
-            hoveredRowID = inside ? "friday-\(item.id)" : (hoveredRowID == "friday-\(item.id)" ? nil : hoveredRowID)
-        }
+        .onHover { setRowHover(rowKey, inside: $0) }
     }
 
     private func sectionBlock<Content: View>(
@@ -538,9 +514,7 @@ struct AgentHomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle(pressedScale: 0.985))
-        .onHover { inside in
-            hoveredRowID = inside ? rowKey : (hoveredRowID == rowKey ? nil : hoveredRowID)
-        }
+        .onHover { setRowHover(rowKey, inside: $0) }
     }
 
     private func runningRow(_ job: RunningAgentJob) -> some View {
@@ -590,7 +564,7 @@ struct AgentHomeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 13, palette: palette)
+            ActingOrbitalSpinner(reduceMotion: reduceMotion, size: 13, palette: .dark)
         }
         .padding(.horizontal, IslandTheme.Spacing.sm + 2)
         .padding(.vertical, 6.5)
@@ -602,9 +576,7 @@ struct AgentHomeView: View {
                         .strokeBorder(look.color.opacity(hovered ? 0.42 : 0.22), lineWidth: 0.75)
                 )
         )
-        .onHover { inside in
-            hoveredRowID = inside ? rowKey : (hoveredRowID == rowKey ? nil : hoveredRowID)
-        }
+        .onHover { setRowHover(rowKey, inside: $0) }
     }
 
     private func finishedRow(_ item: IslandPromptItem) -> some View {
@@ -673,8 +645,14 @@ struct AgentHomeView: View {
                         .strokeBorder(hovered ? IslandTheme.Colors.rimNeutral : IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
                 )
         )
-        .onHover { inside in
-            hoveredRowID = inside ? rowKey : (hoveredRowID == rowKey ? nil : hoveredRowID)
+        .onHover { setRowHover(rowKey, inside: $0) }
+    }
+
+    private func setRowHover(_ key: String, inside: Bool) {
+        if inside {
+            hoveredRowID = key
+        } else if hoveredRowID == key {
+            hoveredRowID = nil
         }
     }
 
@@ -791,17 +769,14 @@ struct AgentHomeView: View {
     }
 
     private func reconcileFilter() {
-        switch model.agentHomeFilter {
-        case .all:
-            break
-        case .waiting where waitingItems.isEmpty:
+        let isEmpty = switch model.agentHomeFilter {
+        case .all: false
+        case .waiting: waitingItems.isEmpty
+        case .running: runningItems.isEmpty
+        case .finished: finishedItems.isEmpty
+        }
+        if isEmpty {
             model.agentHomeFilter = .all
-        case .running where runningItems.isEmpty:
-            model.agentHomeFilter = .all
-        case .finished where finishedItems.isEmpty:
-            model.agentHomeFilter = .all
-        default:
-            break
         }
     }
 }

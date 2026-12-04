@@ -50,8 +50,6 @@ struct ReplyView: View {
     let working: String?
     let streaming: Bool
     @ObservedObject var engine: ChatEngine
-    let defaultThoughtExpanded: Bool
-    let defaultSourcesOpen: Bool
 
     @State private var thoughtExpanded: Bool
     @State private var showingSources: Bool
@@ -61,7 +59,6 @@ struct ReplyView: View {
     @State private var selectingText = false
     @State private var justFinished = false
     @ObservedObject private var reader = SpeechReader.shared
-    @Environment(\.colorScheme) private var colorScheme
 
     init(message: ChatMessage, working: String?, streaming: Bool, engine: ChatEngine,
          defaultThoughtExpanded: Bool = false, defaultSourcesOpen: Bool = false) {
@@ -69,16 +66,12 @@ struct ReplyView: View {
         self.working = working
         self.streaming = streaming
         self.engine = engine
-        self.defaultThoughtExpanded = defaultThoughtExpanded
-        self.defaultSourcesOpen = defaultSourcesOpen
         _thoughtExpanded = State(initialValue: defaultThoughtExpanded)
         _showingSources = State(initialValue: defaultSourcesOpen)
     }
 
     private var isThinkingNow: Bool {
-        if streaming && message.text.isEmpty && !message.thought.isEmpty { return true }
-        if !message.thought.isEmpty && message.thoughtSeconds == nil && message.text.isEmpty { return true }
-        return false
+        message.text.isEmpty && !message.thought.isEmpty && (streaming || message.thoughtSeconds == nil)
     }
 
     private var hasThought: Bool {
@@ -87,7 +80,7 @@ struct ReplyView: View {
 
     private var isSearchingWeb: Bool {
         if let working, working.localizedCaseInsensitiveContains("search") { return true }
-        return (streaming || isThinkingNow || (message.text.isEmpty && message.sources.isEmpty)) && !message.queries.isEmpty && message.sources.isEmpty && message.text.isEmpty
+        return !message.queries.isEmpty && message.sources.isEmpty && message.text.isEmpty
     }
 
     private var cleanGrounding: (sources: [ChatSource], citations: [ChatCitation]) {
@@ -135,14 +128,10 @@ struct ReplyView: View {
                     ShimmerText(text: "Searching the web", font: ChatTheme.doto(size: 14, weight: 800))
                 } else if streaming && message.text.isEmpty && message.images.isEmpty, let working, !working.isEmpty {
                     ShimmerText(text: working, font: ChatTheme.doto(size: 14, weight: 800))
-                } else if streaming {
-                    Text("FRIDAY")
-                        .font(ChatTheme.doto(size: 12.5, weight: 800))
-                        .foregroundStyle(ChatTheme.mint)
                 } else {
                     Text("FRIDAY")
                         .font(ChatTheme.doto(size: 12.5, weight: 800))
-                        .foregroundStyle(ChatTheme.inkSecondary)
+                        .foregroundStyle(streaming ? ChatTheme.mint : ChatTheme.inkSecondary)
                 }
 
                 Spacer(minLength: 0)
@@ -162,7 +151,7 @@ struct ReplyView: View {
             }
 
             if isSearchingWeb && (hasThought || !message.queries.isEmpty) {
-                WebSearchStatusRow(queries: message.queries, active: true, showHeader: hasThought)
+                WebSearchStatusRow(queries: message.queries, showHeader: hasThought)
             }
 
             let nonSearchActions = message.actions.filter { !$0.localizedCaseInsensitiveContains("search") }
@@ -331,7 +320,6 @@ struct ShimmerText: View {
 
 private struct WebSearchStatusRow: View {
     let queries: [String]
-    let active: Bool
     let showHeader: Bool
 
     var body: some View {
@@ -341,13 +329,7 @@ private struct WebSearchStatusRow: View {
                     Image(systemName: "globe")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(ChatTheme.mint)
-                    if active {
-                        ShimmerText(text: "Searching the web", font: ChatTheme.doto(size: 13, weight: 700))
-                    } else {
-                        Text("Searched the web")
-                            .font(ChatTheme.doto(size: 12.5, weight: 700))
-                            .foregroundStyle(ChatTheme.inkSecondary)
-                    }
+                    ShimmerText(text: "Searching the web", font: ChatTheme.doto(size: 13, weight: 700))
                 }
             }
             if !queries.isEmpty {
@@ -586,10 +568,11 @@ private struct GeneratedImageLightbox: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let uiImage = decodeUIImage(base64)
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
-                if let uiImage = decodeUIImage(base64) {
+                if let uiImage {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
@@ -602,7 +585,7 @@ private struct GeneratedImageLightbox: View {
                         .tint(.white)
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
-                    if let uiImage = decodeUIImage(base64) {
+                    if let uiImage {
                         Button {
                             UIImageWriteToSavedPhotosAlbum(uiImage, nil, nil, nil)
                             ChatHaptics.tap()

@@ -117,6 +117,22 @@ const fromSite = {
   vary: "origin",
 };
 const sitePaths = new Set(["/v1/email-link", "/v1/access", "/v1/invites", "/v1/invites/send"]);
+const signedInMethods = new Map<string, readonly string[]>([
+  ["/v1/live", ["GET"]],
+  ["/v1/agents/relay", ["GET"]],
+  ["/v1/turns", ["POST"]],
+  ["/v1/generate", ["POST"]],
+  ["/v1/preview", ["GET"]],
+  ["/v1/push/register", ["POST", "DELETE"]],
+  ["/v1/push/send", ["POST"]],
+  ["/v1/plan", ["GET", "POST"]],
+  ["/v1/admin/plan", ["POST"]],
+  ["/v1/account/discovery", ["POST"]],
+  ["/v1/cloud", ["POST"]],
+  ["/v1/access", ["POST"]],
+  ["/v1/invites", ["POST"]],
+  ["/v1/invites/send", ["POST"]],
+]);
 const open = (response: Response, headers: Record<string, string> = cors) => {
   for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
@@ -257,10 +273,10 @@ export function gateway(config: Gateway) {
     if (path === "/v1/push/register" && request.method === "POST") {
       const token = typeof input.token === "string" ? input.token.trim() : "";
       const environment = input.environment === undefined ? "production" : input.environment;
-      const deviceId = input.deviceId === undefined ? "" : input.deviceId;
+      const deviceId = optionalField(input, "deviceId");
       const platform = input.platform === undefined ? "ios" : input.platform;
       if (!apnsTokenShape.test(token) || (environment !== "production" && environment !== "sandbox") ||
-          typeof deviceId !== "string" || deviceId.length > 128 || platform !== "ios") {
+          deviceId === null || platform !== "ios") {
         return fail("Expected {token: hex string, environment?, deviceId?, platform?}", 400);
       }
       try {
@@ -507,26 +523,9 @@ export function gateway(config: Gateway) {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
       if (request.method === "POST") return open(await invite(request));
     }
-    const live = path === "/v1/live";
-    const agentsPath = path === "/v1/agents/relay";
-    const starting = path === "/v1/turns";
     const turnID = turnPath.exec(path)?.[1];
-    const previewing = path === "/v1/preview";
-    const pushRegister = path === "/v1/push/register";
-    const pushSend = path === "/v1/push/send";
-    const pushing = pushRegister || pushSend;
-    const planning = path === "/v1/plan";
-    const adminPlan = path === "/v1/admin/plan";
-    const discovering = path === "/v1/account/discovery";
-    const cloudPath = path === "/v1/cloud";
-    const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = agentsPath || usage || previewing || pushing || planning || adminPlan || discovering || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
-    const methodOk = pushRegister
-      ? (request.method === "POST" || request.method === "DELETE")
-      : planning
-      ? (request.method === "GET" || request.method === "POST")
-      : request.method === (agentsPath || live || turnID || previewing ? "GET" : "POST");
-    if (!signedIn || !methodOk) return fail("Not found", 404);
+    const methods = turnID ? ["GET"] : signedInMethods.get(path);
+    if (!methods?.includes(request.method)) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
     const email = caller.email;
@@ -559,7 +558,7 @@ export function gateway(config: Gateway) {
       return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
-    if (agentsPath) {
+    if (path === "/v1/agents/relay") {
       const room = url.searchParams.get("mac");
       const role = url.searchParams.get("role");
       if (!room || !/^[a-f0-9]{32}$/.test(room) || (role !== "phone" && role !== "mac")) return fail("Invalid relay address", 400);
@@ -573,13 +572,13 @@ export function gateway(config: Gateway) {
       return server.upgrade(request, { data: { kind: "agents", uid: caller.uid, room, role } })
         ? undefined : fail("Expected a WebSocket upgrade", 426);
     }
-    if (previewing) return preview(url, caller.uid);
-    if (pushing) return handlePush(request, path, caller.uid);
-    if (planning) return handlePlan(request, caller.uid);
-    if (adminPlan) return handleAdminPlan(request, email);
-    if (discovering) return handleDiscovery(request, caller.uid);
-    if (cloudPath) return cloudSessions ? handleCloud(request, caller.uid, cloudSessions) : fail("Cloud hand-off is not available yet", 503);
-    if (!usage) {
+    if (path === "/v1/preview") return preview(url, caller.uid);
+    if (path === "/v1/push/register" || path === "/v1/push/send") return handlePush(request, path, caller.uid);
+    if (path === "/v1/plan") return handlePlan(request, caller.uid);
+    if (path === "/v1/admin/plan") return handleAdminPlan(request, email);
+    if (path === "/v1/account/discovery") return handleDiscovery(request, caller.uid);
+    if (path === "/v1/cloud") return cloudSessions ? handleCloud(request, caller.uid, cloudSessions) : fail("Cloud hand-off is not available yet", 503);
+    if (path === "/v1/invites" || path === "/v1/invites/send") {
       try {
         return path === "/v1/invites" ? await inviteList(email) : await sendInvite(request, email);
       } catch {
@@ -597,7 +596,7 @@ export function gateway(config: Gateway) {
     }
 
     let generation: { model: string; body: Record<string, unknown>; stream: boolean } | undefined;
-    if (!live) {
+    if (path !== "/v1/live") {
       const input: unknown = await request.json().catch(() => null);
       if (!isObject(input) || typeof input.model !== "string" || !generateModels.has(input.model) ||
           !isObject(input.body) || (input.stream !== undefined && typeof input.stream !== "boolean")) {
@@ -620,22 +619,22 @@ export function gateway(config: Gateway) {
       return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
     }
     try {
-      if (starting) {
+      if (path === "/v1/turns" || generation.stream) {
         const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
         if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
-        for (const [id, turn] of turns) if (turn.expires <= Date.now()) turns.delete(id);
+        const stream = metered(uid, generation.model, reply.body);
+        if (path !== "/v1/turns") {
+          return new Response(stream, {
+            headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+          });
+        }
+        const now = Date.now();
+        for (const [id, turn] of turns) if (turn.expires <= now) turns.delete(id);
         const id = crypto.randomUUID();
         const turn: Turn = { uid, events: [], done: false, expires: Infinity, waiting: new Set() };
         turns.set(id, turn);
-        void pump(turn, metered(uid, generation.model, reply.body));
+        void pump(turn, stream);
         return follow(id, turn, 0);
-      }
-      if (generation.stream) {
-        const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
-        if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
-        return new Response(metered(uid, generation.model, reply.body), {
-          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
-        });
       }
       const reply = await send(`v1beta/models/${generation.model}:generateContent`, generation.body);
       const body: unknown = await reply.json();
@@ -739,12 +738,13 @@ if (import.meta.main) {
     max: Math.round(budgetUSD("PLAN_BUDGET_MAX_USD", freeUSD * planBudgetRatios.max) * 1_000_000),
   };
   const tls = { hash: "" };
+  const useFirestore = cloud || Boolean(env.FIRESTORE_PROJECT_ID);
   const handlers = gateway({
     firebase: { projectId, apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "" },
     jwksURL: new URL(env.JWKS_URL ?? googleJWKS),
-    quota: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
-    invites: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
-    devices: cloud || env.FIRESTORE_PROJECT_ID ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
+    quota: useFirestore ? new FirestoreQuota(firestoreProject) : new MemoryQuota(),
+    invites: useFirestore ? new FirestoreInvites(firestoreProject) : new MemoryInvites(),
+    devices: useFirestore ? new FirestoreDevices(firestoreProject) : new MemoryDevices(),
     apns: readApnsConfig(env),
     boxFactory: env.E2B_API_KEY
       ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
