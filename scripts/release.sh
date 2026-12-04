@@ -28,7 +28,7 @@ if ! xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1; then
 fi
 
 [ -n "${GITHUB_ACTIONS:-}" ] || git push origin main
-FRIDAY_BUILD_CHANNEL=release scripts/bundle.sh
+FRIDAY_BUILD_CHANNEL=release FRIDAY_SKIP_AGENTS=1 scripts/bundle.sh --no-install
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Contents/Info.plist")
 MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print LSMinimumSystemVersion" "$APP/Contents/Info.plist")
@@ -84,4 +84,5 @@ sha256, commit, build = sys.argv[2], sys.argv[3], int(sys.argv[4])
 if data.get("sha256") != sha256 or data.get("commit") != commit or data.get("build") != build:
     sys.exit(f"latest.json mismatch on friday.vastveit.dev: {data}")
 PY
+FRIDAY_BUILD_CHANNEL=release scripts/bundle.sh
 echo "RELEASED $DMG, build $BUILD at $SHORT_COMMIT, live on friday.vastveit.dev"
