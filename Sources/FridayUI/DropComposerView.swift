@@ -186,7 +186,7 @@ struct DropComposerBar: View {
                             chatKindToggle
                             composerIconButton(
                                 kind: .expand,
-                                label: "Open Friday Agent Chat",
+                                label: "Open Friday Agents Chat",
                                 action: onOpenChatWindow
                             )
                         }

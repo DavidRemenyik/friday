@@ -309,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !Onboarding.shared.isNeeded { Desk.openApp() }
+        if !Onboarding.shared.isNeeded { FridayAgents.openApp() }
         return false
     }
 
@@ -389,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { Subagents.shared.syncWorkingSessions($0) }
             .store(in: &chatWatch)
         Subagents.shared.onProblem = { [agent] in agent.notify($0) }
+        FridayAgents.moveOldHome()
         Subagents.shared.start()
         Capture.shared.start()
         CloudContext.shared.start()
@@ -430,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         state.newChat = { Chat.shared.newChat() }
-        state.openChatWindow = { Desk.openApp() }
+        state.openChatWindow = { FridayAgents.openApp() }
         let engine = Chat.shared.engine
         engine.onQuestionPresented = { pending in
             AgentBridge.shared.mirrorChatQuestion(pending)

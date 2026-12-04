@@ -15,15 +15,15 @@ struct AgentSessionsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("omo sub-agents")
                             .font(.body)
-                        Text(omo.status.isEmpty ? (Desk.omoInstalled ? "Installed. Friday can hand jobs to sub-agents in Friday Agent Chat." : "Install omo sub-agents that work for you and Friday can monitor.") : omo.status)
+                        Text(omo.status.isEmpty ? (FridayAgents.omoInstalled ? "Installed. Friday can hand jobs to sub-agents in Friday Agents Chat." : "Install omo sub-agents that work for you and Friday can monitor.") : omo.status)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(Desk.omoInstalled ? "Installed" : "Install") { Task { await omo.install() } }
+                    Button(FridayAgents.omoInstalled ? "Installed" : "Install") { Task { await omo.install() } }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(omo.busy || Desk.omoInstalled)
+                        .disabled(omo.busy || FridayAgents.omoInstalled)
                 }
 
                 DashboardDivider()
@@ -32,7 +32,7 @@ struct AgentSessionsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Developer copy")
                             .font(.body)
-                        Text("A Friday Agent Chat checkout. When set, hand-offs run there instead of the bundled app.")
+                        Text("A Friday Agents Chat checkout. When set, hand-offs run there instead of the bundled app.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

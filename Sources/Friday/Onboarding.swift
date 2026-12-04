@@ -112,7 +112,7 @@ final class Onboarding {
         coordinator.state.onSkillsChosen = { ids in
             Skills.shared.setEnabled(ids)
         }
-        coordinator.state.omoInstalled = Desk.omoInstalled
+        coordinator.state.omoInstalled = FridayAgents.omoInstalled
         coordinator.state.onInstallOmo = { onProgress in
             await OmoInstaller.shared.install(onProgress: onProgress)
         }

@@ -74,10 +74,10 @@ enum Guide {
             Double-tap Control (⌃) anywhere or click Friday's eyes to type right in the drop. Type and press Enter; \
             Friday can use the same tools and memory as by voice. Messages sent while she replies wait their turn. \
             The plus button starts a new chat, and a new chat starts on its own after 30 idle minutes. Pick Casual \
-            or Complex in the drop's line to send your message straight to that coding agent in Friday Agent Chat \
+            or Complex in the drop's line to send your message straight to that coding agent in Friday Agents Chat \
             instead: a second Friday on the screen edge brings its questions and answer. Tap the picked one again \
             to talk to Friday herself. The folder button picks the project they work in, from the same list as \
-            Friday Agent Chat, or starts a new one. The arrows button opens Friday Agent Chat. With cloud context on, chats also \
+            Friday Agents Chat, or starts a new one. The arrows button opens Friday Agents Chat. With cloud context on, chats also \
             appear in Friday on your iPhone, and a task sent from the iPhone asks on the island before it starts as \
             a Casual thread; Account, Cloud context has a switch to run those without asking.
             """,
@@ -116,10 +116,10 @@ enum Guide {
             Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
             idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections. \
             Big, long-running jobs can be handed off: Friday asks first, then starts the job as a thread in Friday \
-            Desktop on omo or another agent set up there (she opens Friday Complex when it is closed; its folder is set \
+            Agents on omo or another agent set up there (she opens Friday Agents Chat when it is closed; its folder is set \
             in Dashboard > Connections). Each job gets a second Friday on another screen edge that watches the thread \
             and shows every question and every result in simple words in the same mini chat: hover it to answer or \
-            to say what to do next. Closing a card closes that task; the thread stays in Friday Complex. \
+            to say what to do next. Closing a card closes that task; the thread stays in Friday Agents Chat. \
             Google Calendar: Friday books, finds, changes and deletes events on your Google Workspace calendars through \
             the Calendar API, reading each one back and waiting for your yes before saving, moving, changing guests or \
             deleting. Ask who is in a meeting, what it is about or where it is and she reads its guests and their replies, \

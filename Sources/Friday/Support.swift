@@ -213,13 +213,13 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "relayAutomatic") }
     }
 
-    static var deskPath: String {
+    static var agentsPath: String {
         get { UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-desktop" }
         set { UserDefaults.standard.set(newValue, forKey: "deskPath") }
     }
 
-    static var deskHome: String {
-        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-complex"
+    static var agentsHome: String {
+        UserDefaults.standard.string(forKey: "deskHome") ?? "~/.friday-agents"
     }
 
     static var agentBridgeEnabled: Bool {

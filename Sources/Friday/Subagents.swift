@@ -2,15 +2,15 @@ import AppKit
 import Combine
 import FridayUI
 
-struct Desk: Sendable {
+struct FridayAgents: Sendable {
     var command: [String]
     var launch: [String]
 
     static let checkInterval = Duration.milliseconds(1500)
     private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String {
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agent Chat.app").path
-        let candidates = [helper, "/Applications/Friday Agent Chat.app", "/Applications/Friday Complex.app"]
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agents Chat.app").path
+        let candidates = [helper, "/Applications/Friday Agents Chat.app", "/Applications/Friday Agent Chat.app", "/Applications/Friday Complex.app"]
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? helper
     }
 
@@ -40,22 +40,32 @@ struct Desk: Sendable {
     }
     private static var developerCopy: Bool { UserDefaults.standard.string(forKey: "deskPath") != nil || !installed }
     static var available: Bool {
-        installed || FileManager.default.fileExists(atPath: (Config.deskPath as NSString).expandingTildeInPath + "/apps/server/dist/bin.mjs")
+        installed || FileManager.default.fileExists(atPath: (Config.agentsPath as NSString).expandingTildeInPath + "/apps/server/dist/bin.mjs")
     }
 
-    static var configured: Desk {
-        let home = (Config.deskHome as NSString).expandingTildeInPath
+    static var configured: FridayAgents {
+        let home = (Config.agentsHome as NSString).expandingTildeInPath
         guard developerCopy else {
-            return Desk(
+            return FridayAgents(
                 command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" ELECTRON_RUN_AS_NODE=1 exec \"$2\" \"$0/Contents/Resources/app.asar/apps/server/dist/bin.mjs\" \"${@:3}\"", app, home, Bundle(path: app)?.executablePath ?? app],
                 launch: ["/usr/bin/open", "-a", app]
             )
         }
-        let root = (Config.deskPath as NSString).expandingTildeInPath
-        return Desk(
+        let root = (Config.agentsPath as NSString).expandingTildeInPath
+        return FridayAgents(
             command: ["/bin/zsh", "-lc", "T3CODE_HOME=\"$1\" exec node \"$0\" \"${@:2}\"", root + "/apps/server/dist/bin.mjs", home],
             launch: ["/bin/zsh", "-lc", "cd \"$0/apps/desktop\" && unset ELECTRON_RUN_AS_NODE VITE_DEV_SERVER_URL && T3CODE_HOME=\"$1\" exec node scripts/start-electron.mjs", root, home]
         )
+    }
+
+    static func moveOldHome() {
+        guard UserDefaults.standard.string(forKey: "deskHome") == nil else { return }
+        let old = NSHomeDirectory() + "/.friday-complex"
+        let home = (Config.agentsHome as NSString).expandingTildeInPath
+        guard FileManager.default.fileExists(atPath: old), !FileManager.default.fileExists(atPath: home) else { return }
+        do { try FileManager.default.moveItem(atPath: old, toPath: home) } catch {
+            Log.write("subagents: moving \(old) to \(home) failed: \(error.localizedDescription)")
+        }
     }
 
     @MainActor static func openApp() {
@@ -83,7 +93,7 @@ struct Desk: Sendable {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch {
-            Log.write("subagents: starting Friday Complex failed: \(error.localizedDescription)")
+            Log.write("subagents: starting Friday Agents Chat failed: \(error.localizedDescription)")
             return false
         }
         return true
@@ -107,7 +117,7 @@ struct Desk: Sendable {
         @MainActor init(_ result: ProcessResult) {
             guard let json = decodeJSON(Data(result.stdout.utf8)) else {
                 let error = String((result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
-                self.init(status: "failed", error: error.isEmpty ? "Friday Complex gave no answer." : error)
+                self.init(status: "failed", error: error.isEmpty ? "Friday Agents Chat gave no answer." : error)
                 return
             }
             self.init(json: json)
@@ -135,7 +145,7 @@ struct Desk: Sendable {
     }
 
     func cli(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
-        await Updater.runProcess(command[0], Array(command.dropFirst()) + arguments, env: Desk.environment, timeout: timeout)
+        await Updater.runProcess(command[0], Array(command.dropFirst()) + arguments, env: FridayAgents.environment, timeout: timeout)
     }
 
     func thread(_ arguments: [String], timeout: Double = 60) async -> ProcessResult {
@@ -169,9 +179,9 @@ struct Desk: Sendable {
     }
 
     func ready() async -> Bool {
-        guard Desk.serverDown(await thread(["list", "--json"])) else { return true }
-        Log.write("subagents: starting Friday Complex")
-        guard Desk.spawn(launch) else { return false }
+        guard FridayAgents.serverDown(await thread(["list", "--json"])) else { return true }
+        Log.write("subagents: starting Friday Agents Chat")
+        guard FridayAgents.spawn(launch) else { return false }
         for _ in 0..<180 {
             try? await Task.sleep(for: .milliseconds(500))
             if await providers().contains(where: { $0["ready"] as? Bool == true }) { return true }
@@ -204,7 +214,7 @@ struct Desk: Sendable {
         }
         guard result.succeeded, let json = decodeJSON(Data(result.stdout.utf8)) else {
             let error = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
-            return Launch(error: error.isEmpty ? "Friday Agent Chat gave no answer." : String(error.prefix(600)))
+            return Launch(error: error.isEmpty ? "Friday Agents Chat gave no answer." : String(error.prefix(600)))
         }
         return Launch(threadID: json["threadId"] as? String ?? "", runID: json["runId"] as? String ?? "")
     }
@@ -219,8 +229,8 @@ struct Desk: Sendable {
     @MainActor func check(_ threadID: String) async -> Progress {
         let result = await thread(["show", threadID, "--messages", "3", "--json"], timeout: 15)
         guard let json = decodeJSON(Data(result.stdout.utf8)), let thread = json["thread"] as? JSON else {
-            guard Desk.serverDown(result) else { return Progress() }
-            return Progress(turn: Turn(status: "failed", error: "Friday Agent Chat closed while this was running. Open it to see the thread."), closed: true)
+            guard FridayAgents.serverDown(result) else { return Progress() }
+            return Progress(turn: Turn(status: "failed", error: "Friday Agents Chat closed while this was running. Open it to see the thread."), closed: true)
         }
         let status = thread["status"] as? String ?? ""
         let run = thread["latestRunId"] as? String ?? ""
@@ -228,7 +238,7 @@ struct Desk: Sendable {
         let waitingOn = (thread["pendingBackgroundTasks"] as? [JSON] ?? []).compactMap { $0["description"] as? String ?? $0["kind"] as? String }
         var progress = Progress(run: run, output: waitingOn.isEmpty ? replies.last?["text"] as? String ?? "" : "Waiting on " + waitingOn.joined(separator: ", "))
         let request = (json["pendingRequests"] as? [JSON])?.first
-        guard request != nil || (Desk.ended.contains(status) && waitingOn.isEmpty) else { return progress }
+        guard request != nil || (FridayAgents.ended.contains(status) && waitingOn.isEmpty) else { return progress }
         let reply = status == "completed" ? replies.last { $0["runId"] as? String == run }?["text"] as? String ?? "" : ""
         var turn = Turn(status: request == nil ? status : "waiting", reply: reply, error: json["error"] as? String ?? "")
         turn.readRequest(request)
@@ -258,7 +268,7 @@ final class OmoInstaller: ObservableObject {
     @discardableResult
     func install(onProgress: ((String) -> Void)? = nil) async -> Bool {
         guard !busy else { return false }
-        if Desk.omoInstalled {
+        if FridayAgents.omoInstalled {
             status = "Installed."
             onProgress?(status)
             return true
@@ -268,7 +278,7 @@ final class OmoInstaller: ObservableObject {
         status = "Downloading omo…"
         onProgress?(status)
         let result = await Updater.runProcess("/bin/zsh", ["-lc", Self.installCommand], timeout: 900)
-        if result.succeeded && Desk.omoInstalled {
+        if result.succeeded && FridayAgents.omoInstalled {
             status = "Installed."
             onProgress?(status)
             return true
@@ -316,7 +326,7 @@ final class Subagents {
     private var restoring = false
     private var work: [Task<Void, Never>] = []
     private let file: URL
-    var desk: Desk?
+    var desk: FridayAgents?
     private var threadLinks: [String: String] = [:]
     var showsHeads = true
     var zooState: AppState? = .shared
@@ -346,7 +356,7 @@ final class Subagents {
         for index in jobs.indices where jobs[index].stage == .working {
             if jobs[index].threadID.isEmpty || jobs[index].runner != nil {
                 jobs[index].stage = .problem
-                jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Agent Chat to see where it is, or tell it what to do next."
+                jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Agents Chat to see where it is, or tell it what to do next."
             } else {
                 jobs[index].runID = nil
             }
@@ -376,7 +386,7 @@ final class Subagents {
         work.append(Task { [weak self] in
             guard let self else { return }
             if fromPhone, !Config.relayAutomatic {
-                guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agent Chat.") else { return }
+                guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agents Chat.") else { return }
             }
             let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "")
             guard let error = result["error"] as? String else { return }
@@ -386,7 +396,7 @@ final class Subagents {
     }
 
     func projects() async -> Result<[DropProject], FridayError> {
-        guard desk != nil || Desk.available else { return .failure(FridayError("Friday Agent Chat is not installed.")) }
+        guard desk != nil || FridayAgents.available else { return .failure(FridayError("Friday Agents Chat is not installed.")) }
         return await (desk ?? .configured).projects()
     }
 
@@ -395,7 +405,7 @@ final class Subagents {
         let projects: [DropProject]
         switch await self.projects() {
         case .failure(let error):
-            return ["error": "Friday Agent Chat's threads could not be read: \(error.message) If it is not running, open it with open_app."]
+            return ["error": "Friday Agents Chat's threads could not be read: \(error.message) If it is not running, open it with open_app."]
         case .success(let list): projects = list
         }
         let rows = await withTaskGroup(of: [JSON].self) { group in
@@ -420,13 +430,13 @@ final class Subagents {
             return ["id": id, "agent": agent, "title": row["title"] ?? "", "project": row["project"] ?? "", "status": row["status"] ?? "", "updated": row["updatedAt"] ?? ""]
         }
         .sorted { ($0["updated"] as? String ?? "") > ($1["updated"] as? String ?? "") }
-        return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agent Chat yet."] : ["threads": Array(threads.prefix(25))]
+        return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agents Chat yet."] : ["threads": Array(threads.prefix(25))]
     }
 
     func openAgentThread(_ id: String) async -> JSON {
         guard let link = threadLinks[id] else { return ["error": "Unknown thread id; call list_agent_threads first."] }
-        guard Desk.installed else { return ["error": "Friday Agent Chat is not installed."] }
-        let result = await Updater.runProcess("/usr/bin/open", ["-a", Desk.app, link], env: Desk.environment, timeout: 15)
+        guard FridayAgents.installed else { return ["error": "Friday Agents Chat is not installed."] }
+        let result = await Updater.runProcess("/usr/bin/open", ["-a", FridayAgents.app, link], env: FridayAgents.environment, timeout: 15)
         return result.succeeded ? ["ok": true] : ["error": "Could not open the thread: \(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"]
     }
 
@@ -447,7 +457,7 @@ final class Subagents {
         let git = await Updater.runProcess("/usr/bin/git", ["init", "-q"], cwd: folder)
         guard git.succeeded else { return .failure(FridayError("git init failed in \(folder): \(git.stderr)")) }
         let added = await (desk ?? .configured).cli(["project", "add", folder])
-        guard added.succeeded else { return .failure(FridayError("Friday Agent Chat did not add \(folder): \(added.stderr)")) }
+        guard added.succeeded else { return .failure(FridayError("Friday Agents Chat did not add \(folder): \(added.stderr)")) }
         Log.write("subagents: created project \(folder)")
         return .success(folder)
     }
@@ -460,7 +470,7 @@ final class Subagents {
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
-            guard runner == nil else { return ["error": "A new project can only be started in Friday Agent Chat."] }
+            guard runner == nil else { return ["error": "A new project can only be started in Friday Agents Chat."] }
             switch await createProject(named: newProject) {
             case .success(let created): folder = created
             case .failure(let error): return ["error": error.message]
@@ -470,7 +480,7 @@ final class Subagents {
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
-        guard runner != nil || desk != nil || (Desk.available && Desk.omoInstalled) else {
+        guard runner != nil || desk != nil || (FridayAgents.available && FridayAgents.omoInstalled) else {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
         var choice: [String] = []
@@ -479,22 +489,22 @@ final class Subagents {
             if !agent.isEmpty { choice = ["--provider", agent] }
         } else {
             guard await desk.ready() else {
-                return ["error": "Friday Complex did not start. Its folder is set in the dashboard under Connections."]
+                return ["error": "Friday Agents Chat did not start. Its folder is set in the dashboard under Connections."]
             }
             if !agent.isEmpty {
                 let known = await desk.agents()
                 guard let model = known[agent] else {
-                    return ["error": "No agent named \(agent) in Friday Complex. Available: \(known.keys.sorted().joined(separator: ", "))."]
+                    return ["error": "No agent named \(agent) in Friday Agents Chat. Available: \(known.keys.sorted().joined(separator: ", "))."]
                 }
                 guard !model.isEmpty else {
-                    return ["error": "\(agent) has no default model in Friday Complex. Leave the agent out to use Friday Complex's own default."]
+                    return ["error": "\(agent) has no default model in Friday Agents Chat. Leave the agent out to use Friday Agents Chat's own default."]
                 }
                 choice = ["--provider", agent, "--model", model]
             } else {
                 choice = ["--provider", "omo", "--model", "default"]
             }
         }
-        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
+        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Agents") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
         jobs.append(job)
         save()
         show(job)
@@ -508,13 +518,13 @@ final class Subagents {
             if let shot { try? FileManager.default.removeItem(at: shot) }
             guard adopt(job.id, launched) else {
                 dismiss(job.id)
-                return ["error": "Friday Agent Chat did not start the thread: \(launched.error)"]
+                return ["error": "Friday Agents Chat did not start the thread: \(launched.error)"]
             }
             work.append(Task { [weak self] in await self?.watch(job.id, desk) })
         }
         return ["started": true, "message": runner != nil
             ? "Running. A second Friday on the screen edge brings its questions and results."
-            : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
+            : "Running in Friday Agents Chat. A second Friday on the screen edge brings its questions and results."]
     }
 
     private static func screenshotFile(_ id: String) async -> URL? {
@@ -795,7 +805,7 @@ final class Subagents {
         if let runner = job.runner {
             work.append(Task { [weak self] in
                 let reply = await Plugins.shared.turn(runner, arguments, folder: job.folder)
-                let turn = (reply["turn"] as? JSON).map(Desk.Turn.init(json:)) ?? Desk.Turn(status: "failed", error: reply["error"] as? String ?? "The extension running this hand-off gave no answer.")
+                let turn = (reply["turn"] as? JSON).map(FridayAgents.Turn.init(json:)) ?? FridayAgents.Turn(status: "failed", error: reply["error"] as? String ?? "The extension running this hand-off gave no answer.")
                 await self?.finish(id, turn)
             })
             return
@@ -805,14 +815,14 @@ final class Subagents {
             let launched = await desk.launch(arguments)
             guard let self else { return }
             guard self.adopt(id, launched) else {
-                await self.finish(id, Desk.Turn(status: "failed", error: launched.error))
+                await self.finish(id, FridayAgents.Turn(status: "failed", error: launched.error))
                 return
             }
             await self.watch(id, desk)
         })
     }
 
-    private func adopt(_ id: String, _ launched: Desk.Launch) -> Bool {
+    private func adopt(_ id: String, _ launched: FridayAgents.Launch) -> Bool {
         guard launched.error.isEmpty, let index = jobs.firstIndex(where: { $0.id == id }) else { return false }
         if !launched.threadID.isEmpty { jobs[index].threadID = launched.threadID }
         jobs[index].runID = launched.runID.isEmpty ? nil : launched.runID
@@ -821,11 +831,11 @@ final class Subagents {
         return true
     }
 
-    private func follow(_ id: String, _ desk: Desk) {
+    private func follow(_ id: String, _ desk: FridayAgents) {
         Task { [weak self] in await self?.watch(id, desk) }
     }
 
-    private func watch(_ id: String, _ desk: Desk) async {
+    private func watch(_ id: String, _ desk: FridayAgents) async {
         guard let first = jobs.first(where: { $0.id == id }),
               first.stage == .working || (first.stage == .question && first.runner == nil && !first.requestID.isEmpty) else { return }
         var stage = first.stage
@@ -833,7 +843,7 @@ final class Subagents {
         while let job = jobs.first(where: { $0.id == id }), job.stage == stage, job.requestID == request, !job.threadID.isEmpty {
             let progress = await desk.check(job.threadID)
             guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].stage == stage, jobs[index].requestID == request else { return }
-            var turn: Desk.Turn?
+            var turn: FridayAgents.Turn?
             if stage == .question {
                 if !progress.closed, !progress.run.isEmpty, progress.turn?.requestID != request {
                     turn = progress.turn
@@ -859,11 +869,11 @@ final class Subagents {
                 if jobs.first(where: { $0.id == id })?.stage == .question { follow(id, desk) }
                 return
             }
-            try? await Task.sleep(for: Desk.checkInterval)
+            try? await Task.sleep(for: FridayAgents.checkInterval)
         }
     }
 
-    private func finish(_ id: String, _ turn: Desk.Turn) async {
+    private func finish(_ id: String, _ turn: FridayAgents.Turn) async {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         if !turn.threadID.isEmpty { jobs[index].threadID = turn.threadID }
         jobs[index].runID = nil
@@ -1024,14 +1034,14 @@ final class Subagents {
 
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
-        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
+        "description": "Start a coding job in a project as a thread in Friday Agents Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
         "parameters": [
             "type": "OBJECT",
             "properties": [
                 "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
                 "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
                 "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
-                "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agent Chat"],
+                "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agents Chat"],
                 "screenshot": ["type": "BOOLEAN", "description": "Attach a screenshot of the screen to the job. Set it when the problem or what the user points at is on screen."],
                 "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
             ],
@@ -1041,13 +1051,13 @@ final class Subagents {
 
     nonisolated static var listProjectsDeclaration: JSON { [
         "name": "list_projects",
-        "description": "The user's coding projects from Friday Agent Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
+        "description": "The user's coding projects from Friday Agents Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
         "parameters": ["type": "OBJECT", "properties": [:] as JSON],
     ] }
 
     nonisolated static var listThreadsDeclaration: JSON { [
         "name": "list_agent_threads",
-        "description": "The user's Friday Complex and Friday Casual threads (sessions) in Friday Agent Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
+        "description": "The user's Complex and Casual threads (sessions) in Friday Agents Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
         "parameters": [
             "type": "OBJECT",
             "properties": [
@@ -1058,7 +1068,7 @@ final class Subagents {
 
     nonisolated static var openThreadDeclaration: JSON { [
         "name": "open_agent_thread",
-        "description": "Open a thread in the Friday Agent Chat window by its id from list_agent_threads.",
+        "description": "Open a thread in the Friday Agents Chat window by its id from list_agent_threads.",
         "parameters": [
             "type": "OBJECT",
             "properties": ["id": ["type": "STRING", "description": "Thread id from list_agent_threads"]],
@@ -1350,7 +1360,7 @@ final class Subagents {
         guard let job = subagents.jobs.first, let card = subagents.state(for: job.id)?.prompts.first else { return false }
         print("subagents-live: thread=\(job.threadID) stage=\(job.stage.rawValue) summary=\(card.summary)")
         subagents.dismiss(job.id)
-        _ = await Desk.configured.cli(["project", "remove", "--force", folder])
+        _ = await FridayAgents.configured.cli(["project", "remove", "--force", folder])
         return job.stage == .result
     }
 
@@ -1401,7 +1411,7 @@ final class Subagents {
         let log = { (try? String(contentsOf: calls, encoding: .utf8)) ?? "" }
         let subagents = Subagents(file: folder.appendingPathComponent("subagents.json"))
         subagents.showsHeads = false
-        subagents.desk = Desk(command: [stub.path], launch: [stub.path, "launch"])
+        subagents.desk = FridayAgents(command: [stub.path], launch: [stub.path, "launch"])
         var shownBeforeSummary: [Bool] = []
         subagents.summarizer = { prompt in
             shownBeforeSummary.append(subagents.jobs.contains { subagents.state(for: $0.id)?.prompts.isEmpty == false })
@@ -1459,7 +1469,7 @@ final class Subagents {
               subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
               let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary.isEmpty,
-              asked.sourceLabel == "Friday Complex · \(goal) · \(project.lastPathComponent)" else {
+              asked.sourceLabel == "Friday Agents · \(goal) · \(project.lastPathComponent)" else {
             print("subagents: start or question card wrong: \(started) | \(afterStart) | \(subagents.jobs)")
             return false
         }
@@ -1513,8 +1523,8 @@ final class Subagents {
         }
         try? "answered".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)
         let running = [
-            Job(title: "Running", agent: "Friday Complex", threadID: "t1", runID: "r1", goal: goal, folder: project.path, lastAsk: goal),
-            Job(title: "Not started", agent: "Friday Complex", goal: goal, folder: project.path, lastAsk: goal),
+            Job(title: "Running", agent: "Friday Agents", threadID: "t1", runID: "r1", goal: goal, folder: project.path, lastAsk: goal),
+            Job(title: "Not started", agent: "Friday Agents", goal: goal, folder: project.path, lastAsk: goal),
         ]
         let runningFile = folder.appendingPathComponent("running.json")
         try? JSONEncoder().encode(running).write(to: runningFile)
@@ -1531,7 +1541,7 @@ final class Subagents {
         try? "running".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)
         let askedFile = folder.appendingPathComponent("asked.json")
         try? JSONEncoder().encode([
-            Job(title: "Asked", agent: "Friday Complex", stage: .question, threadID: "t1", requestID: "req-1", goal: goal, folder: project.path, lastAsk: goal),
+            Job(title: "Asked", agent: "Friday Agents", stage: .question, threadID: "t1", requestID: "req-1", goal: goal, folder: project.path, lastAsk: goal),
         ]).write(to: askedFile)
         let followed = Subagents(file: askedFile)
         followed.showsHeads = false
@@ -1546,12 +1556,12 @@ final class Subagents {
             return condition()
         }
         guard await settles({ followed.jobs.first?.stage == .working }) else {
-            print("subagents: a question answered in Friday Complex did not turn the head back to working: \(followed.jobs)")
+            print("subagents: a question answered in Friday Agents Chat did not turn the head back to working: \(followed.jobs)")
             return false
         }
         try? "answered".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)
         guard await settles({ followed.jobs.first?.summary == "S: Fixed the scroll. Tests pass." }), followed.jobs.first?.stage == .result else {
-            print("subagents: the result after an answer in Friday Complex did not reach the head: \(followed.jobs)")
+            print("subagents: the result after an answer in Friday Agents Chat did not reach the head: \(followed.jobs)")
             return false
         }
         head.dismissPrompt(asked.id)
@@ -1593,7 +1603,7 @@ final class Subagents {
             return false
         }
         let working = subagents.desk
-        subagents.desk = Desk(command: ["/bin/sh", "-c", "echo 'Unknown subcommand \"list\" for \"t3 project\"' >&2; exit 1", "t3"], launch: ["/usr/bin/true"])
+        subagents.desk = FridayAgents(command: ["/bin/sh", "-c", "echo 'Unknown subcommand \"list\" for \"t3 project\"' >&2; exit 1", "t3"], launch: ["/usr/bin/true"])
         let broken = await subagents.projects()
         subagents.desk = working
         guard case .failure(let error) = broken, error.message.contains("Unknown subcommand") else {

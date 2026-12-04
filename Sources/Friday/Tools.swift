@@ -3,7 +3,7 @@ import Foundation
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = !Addon.agents.added ? [] : live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
-        let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration, Subagents.listThreadsDeclaration, Subagents.openThreadDeclaration] : []
+        let handoff = FridayAgents.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration, Subagents.listThreadsDeclaration, Subagents.openThreadDeclaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
@@ -118,7 +118,7 @@ enum Tools {
             case .failure(let error):
                 return ["error": "The project list could not be read: \(error.message) Tell the user the lookup failed; list_files on ~/projects still shows their folders."]
             case .success(let projects) where projects.isEmpty:
-                return ["projects": [JSON](), "message": "Friday Agent Chat has no projects yet."]
+                return ["projects": [JSON](), "message": "Friday Agents Chat has no projects yet."]
             case .success(let projects):
                 return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
             }

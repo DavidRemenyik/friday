@@ -73,40 +73,40 @@ PREV_AUTHORITY=""
 swift build -c "$CONFIG" --product Friday
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
 
-AGENT_CHAT_APP="${FRIDAY_AGENT_CHAT_APP:-}"
-AGENT_CHAT_STAGE=""
+AGENTS_APP="${FRIDAY_AGENTS_APP:-}"
+AGENTS_STAGE=""
 cleanup_agent_chat() {
-    if [ -n "$AGENT_CHAT_STAGE" ]; then
-        rm -rf "$AGENT_CHAT_STAGE"
+    if [ -n "$AGENTS_STAGE" ]; then
+        rm -rf "$AGENTS_STAGE"
     fi
 }
 trap cleanup_agent_chat EXIT
 
-if [ -z "$AGENT_CHAT_APP" ] && [ "${FRIDAY_SKIP_AGENT_CHAT:-0}" != "1" ]; then
-    AGENT_CHAT_SOURCE="${FRIDAY_AGENT_CHAT_SOURCE:-../friday-desktop}"
-    if [ -f "$AGENT_CHAT_SOURCE/scripts/build-desktop-artifact.ts" ]; then
-        AGENT_CHAT_STAGE="$(mktemp -d)"
-        echo "Building Friday Agent Chat from $AGENT_CHAT_SOURCE"
+if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
+    AGENTS_SOURCE="${FRIDAY_AGENTS_SOURCE:-../friday-desktop}"
+    if [ -f "$AGENTS_SOURCE/scripts/build-desktop-artifact.ts" ]; then
+        AGENTS_STAGE="$(mktemp -d)"
+        echo "Building Friday Agents Chat from $AGENTS_SOURCE"
         (
-            cd "$AGENT_CHAT_SOURCE"
+            cd "$AGENTS_SOURCE"
             if ! command -v pnpm >/dev/null; then
-                mkdir -p "$AGENT_CHAT_STAGE/bin"
-                printf '#!/bin/sh\nexec corepack pnpm "$@"\n' > "$AGENT_CHAT_STAGE/bin/pnpm"
-                chmod +x "$AGENT_CHAT_STAGE/bin/pnpm"
-                PATH="$AGENT_CHAT_STAGE/bin:$PATH"
+                mkdir -p "$AGENTS_STAGE/bin"
+                printf '#!/bin/sh\nexec corepack pnpm "$@"\n' > "$AGENTS_STAGE/bin/pnpm"
+                chmod +x "$AGENTS_STAGE/bin/pnpm"
+                PATH="$AGENTS_STAGE/bin:$PATH"
             fi
             CSC_NAME="${IDENTITY#*: }" PATH="$PWD/node_modules/.bin:$PATH" \
-                node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENT_CHAT_STAGE"
+                node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENTS_STAGE"
         )
-        AGENT_CHAT_APP="$(find "$AGENT_CHAT_STAGE" -maxdepth 3 -name 'Friday Agent Chat.app' -type d | head -1 || true)"
+        AGENTS_APP="$(find "$AGENTS_STAGE" -maxdepth 3 -name 'Friday Agents Chat.app' -type d | head -1 || true)"
     fi
 fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cp "$BIN" "$APP/Contents/MacOS/Friday"
-if [ -n "$AGENT_CHAT_APP" ] && [ -d "$AGENT_CHAT_APP" ]; then
-    ditto "$AGENT_CHAT_APP" "$APP/Contents/Helpers/Friday Agent Chat.app"
+if [ -n "$AGENTS_APP" ] && [ -d "$AGENTS_APP" ]; then
+    ditto "$AGENTS_APP" "$APP/Contents/Helpers/Friday Agents Chat.app"
 fi
 for bundle in "$(dirname "$BIN")"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"

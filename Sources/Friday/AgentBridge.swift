@@ -933,7 +933,7 @@ final class AgentBridge: ObservableObject {
         let maxMessages = max(2, min(20, (arguments["max_messages"] as? Int) ?? 6))
         if let job = Subagents.shared.jobs.first(where: { $0.threadID == sid }) {
             guard let messages = await (Subagents.shared.desk ?? .configured).messages(sid, limit: maxMessages) else {
-                return ["error": "Couldn't read this sub-agent's thread from Friday Agent Chat."]
+                return ["error": "Couldn't read this sub-agent's thread from Friday Agents Chat."]
             }
             guard !messages.isEmpty else { return ["error": "This sub-agent's thread has no messages yet."] }
             return ["session_id": sid, "agent": job.agent, "title": job.title, "cwd": job.folder, "messages": messages]
