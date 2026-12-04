@@ -108,46 +108,36 @@ struct DragTracker {
     }
 
     private struct AxisShake {
+        private static let strokeMin: CGFloat = 30
+        private static let window: TimeInterval = 0.65
+
         var extreme: CGFloat?
         var direction: Int = 0
         var reversals: [TimeInterval] = []
 
-        mutating func record(_ value: CGFloat, at time: TimeInterval, strokeMin: CGFloat, window: TimeInterval) -> Bool {
-            reversals.removeAll { time - $0 > window }
+        mutating func record(_ value: CGFloat, at time: TimeInterval) -> Bool {
+            reversals.removeAll { time - $0 > Self.window }
             guard let ext = extreme else {
                 extreme = value
                 return false
             }
             if direction == 0 {
                 let delta = value - ext
-                if abs(delta) >= strokeMin {
+                if abs(delta) >= Self.strokeMin {
                     direction = delta > 0 ? 1 : -1
                     extreme = value
                 }
                 return false
             }
-            if direction > 0 {
-                if value > ext {
-                    extreme = value
-                } else if ext - value >= strokeMin {
-                    direction = -1
-                    extreme = value
-                    reversals.append(time)
-                }
-            } else {
-                if value < ext {
-                    extreme = value
-                } else if value - ext >= strokeMin {
-                    direction = 1
-                    extreme = value
-                    reversals.append(time)
-                }
+            let progress = (value - ext) * CGFloat(direction)
+            if progress > 0 {
+                extreme = value
+            } else if -progress >= Self.strokeMin {
+                direction = -direction
+                extreme = value
+                reversals.append(time)
             }
             return reversals.count >= 3
-        }
-
-        mutating func clearReversals() {
-            reversals.removeAll()
         }
     }
 
@@ -160,8 +150,8 @@ struct DragTracker {
         samples = [Sample(point: point, time: time)]
         xShake = AxisShake()
         yShake = AxisShake()
-        _ = xShake.record(point.x, at: time, strokeMin: 30, window: 0.65)
-        _ = yShake.record(point.y, at: time, strokeMin: 30, window: 0.65)
+        _ = xShake.record(point.x, at: time)
+        _ = yShake.record(point.y, at: time)
     }
 
     @discardableResult
@@ -169,12 +159,12 @@ struct DragTracker {
         samples.append(Sample(point: point, time: time))
         samples.removeAll { time - $0.time > 0.45 }
 
-        let shookX = xShake.record(point.x, at: time, strokeMin: 30, window: 0.65)
-        let shookY = yShake.record(point.y, at: time, strokeMin: 30, window: 0.65)
+        let shookX = xShake.record(point.x, at: time)
+        let shookY = yShake.record(point.y, at: time)
         if (shookX || shookY) && time - lastShakeTime >= 1.0 {
             lastShakeTime = time
-            xShake.clearReversals()
-            yShake.clearReversals()
+            xShake.reversals.removeAll()
+            yShake.reversals.removeAll()
             return true
         }
         return false
@@ -310,12 +300,6 @@ struct BallPhysics {
     var velocity: CGVector
     var bounces: Int = 0
     var scoredThisThrow: Bool = false
-    var flightTime: CGFloat = 0
-
-    init(position: CGPoint, velocity: CGVector) {
-        self.position = position
-        self.velocity = velocity
-    }
 
     mutating func step(
         dt: CGFloat,
@@ -330,7 +314,6 @@ struct BallPhysics {
 
         for _ in 0..<substeps {
             let prev = position
-            flightTime += subDt
             let dragFactor = max(0, 1 - Self.airDrag * subDt)
             velocity.dx *= dragFactor
             velocity.dy = (velocity.dy - Self.gravity * subDt) * dragFactor
@@ -371,22 +354,17 @@ struct BallPhysics {
         let bb = hoop.backboardRect
 
         if position.y >= bb.minY - r * 0.4 && position.y <= bb.maxY + r * 0.4 {
-            if hoop.edge == .right {
-                if position.x + r > bb.minX && position.x < bb.maxX && velocity.dx > 0 {
-                    let impact = abs(velocity.dx)
-                    position.x = bb.minX - r
-                    velocity.dx = -impact * 0.72
-                    velocity.dy *= 0.92
-                    return .bounced(normal: CGVector(dx: -1, dy: 0), intensity: min(1, impact / 1200))
-                }
-            } else {
-                if position.x - r < bb.maxX && position.x > bb.minX && velocity.dx < 0 {
-                    let impact = abs(velocity.dx)
-                    position.x = bb.maxX + r
-                    velocity.dx = impact * 0.72
-                    velocity.dy *= 0.92
-                    return .bounced(normal: CGVector(dx: 1, dy: 0), intensity: min(1, impact / 1200))
-                }
+            let isRight = hoop.edge == .right
+            let hit = isRight
+                ? (position.x + r > bb.minX && position.x < bb.maxX && velocity.dx > 0)
+                : (position.x - r < bb.maxX && position.x > bb.minX && velocity.dx < 0)
+            if hit {
+                let nx: CGFloat = isRight ? -1 : 1
+                let impact = abs(velocity.dx)
+                position.x = hoop.backboardFaceX + nx * r
+                velocity.dx = nx * impact * 0.72
+                velocity.dy *= 0.92
+                return .bounced(normal: CGVector(dx: nx, dy: 0), intensity: min(1, impact / 1200))
             }
         }
 
@@ -422,79 +400,61 @@ struct BallPhysics {
         let sf = screen.screenFrame
         let vis = screen.visibleFrame
 
+        var sideHit: (edge: DropEdge, wallX: CGFloat, nx: CGFloat)?
         if position.x - r <= sf.minX && velocity.dx < 0 {
-            if !Self.hasAdjacentScreen(from: screen, edge: .left, at: position, screens: screens) {
-                let impact = abs(velocity.dx)
-                let nearHoop = hoop?.screenID == screen.screenID && hoop?.edge == .left
-                    && position.y >= (hoop?.backboardRect.minY ?? 0) - r && position.y <= (hoop?.backboardRect.maxY ?? 0) + r
-                if !nearHoop && (impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces) {
-                    position.x = sf.minX + r
-                    let frac = Self.verticalFraction(y: position.y, visible: vis)
-                    return .landed(placement: DropPlacement(edge: .left, fraction: frac, screenID: screen.screenID), screen: screen)
-                }
-                position.x = sf.minX + r
-                velocity.dx = impact * Self.restitution
-                velocity.dy *= Self.tangentialFriction
-                bounces += 1
-                return .bounced(normal: CGVector(dx: 1, dy: 0), intensity: min(1, impact / 1400))
+            sideHit = (.left, sf.minX + r, 1)
+        } else if position.x + r >= sf.maxX && velocity.dx > 0 {
+            sideHit = (.right, sf.maxX - r, -1)
+        }
+        if let side = sideHit, !Self.hasAdjacentScreen(from: screen, edge: side.edge, at: position, screens: screens) {
+            let impact = abs(velocity.dx)
+            let nearHoop = hoop.map {
+                $0.screenID == screen.screenID && $0.edge == side.edge
+                    && position.y >= $0.backboardRect.minY - r && position.y <= $0.backboardRect.maxY + r
+            } ?? false
+            position.x = side.wallX
+            if !nearHoop && (impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces) {
+                let frac = Self.verticalFraction(y: position.y, visible: vis)
+                return .landed(placement: DropPlacement(edge: side.edge, fraction: frac, screenID: screen.screenID), screen: screen)
             }
+            velocity.dx = side.nx * impact * Self.restitution
+            velocity.dy *= Self.tangentialFriction
+            bounces += 1
+            return .bounced(normal: CGVector(dx: side.nx, dy: 0), intensity: min(1, impact / 1400))
         }
 
-        if position.x + r >= sf.maxX && velocity.dx > 0 {
-            if !Self.hasAdjacentScreen(from: screen, edge: .right, at: position, screens: screens) {
-                let impact = abs(velocity.dx)
-                let nearHoop = hoop?.screenID == screen.screenID && hoop?.edge == .right
-                    && position.y >= (hoop?.backboardRect.minY ?? 0) - r && position.y <= (hoop?.backboardRect.maxY ?? 0) + r
-                if !nearHoop && (impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces) {
-                    position.x = sf.maxX - r
-                    let frac = Self.verticalFraction(y: position.y, visible: vis)
-                    return .landed(placement: DropPlacement(edge: .right, fraction: frac, screenID: screen.screenID), screen: screen)
+        if position.y + r >= sf.maxY && velocity.dy > 0,
+           !Self.hasAdjacentScreen(from: screen, edge: .top, at: position, screens: screens) {
+            let impact = abs(velocity.dy)
+            let inNotch = Self.overlapsHardwareNotch(x: position.x, screen: screen)
+            position.y = sf.maxY - r
+            if (inNotch && impact < 1350) || impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces {
+                if inNotch {
+                    return .landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen)
                 }
-                position.x = sf.maxX - r
-                velocity.dx = -impact * Self.restitution
-                velocity.dy *= Self.tangentialFriction
-                bounces += 1
-                return .bounced(normal: CGVector(dx: -1, dy: 0), intensity: min(1, impact / 1400))
+                let frac = Self.horizontalFraction(x: position.x, visible: vis)
+                let raw = DropPlacement(edge: .top, fraction: frac, screenID: screen.screenID)
+                return .landed(placement: Self.normalizePlacement(raw, on: screen), screen: screen)
             }
-        }
-
-        if position.y + r >= sf.maxY && velocity.dy > 0 {
-            if !Self.hasAdjacentScreen(from: screen, edge: .top, at: position, screens: screens) {
-                let impact = abs(velocity.dy)
-                let inNotch = Self.isInNotchCaptureZone(point: position, screen: screen)
-                    || Self.overlapsHardwareNotch(x: position.x, screen: screen)
-                if (inNotch && impact < 1350) || impact < Self.wallBounceMinSpeed || bounces >= Self.maxBounces {
-                    position.y = sf.maxY - r
-                    if inNotch {
-                        return .landed(placement: DropPlacement(edge: .notch, fraction: 0.5, screenID: screen.screenID), screen: screen)
-                    }
-                    let frac = Self.horizontalFraction(x: position.x, visible: vis)
-                    let raw = DropPlacement(edge: .top, fraction: frac, screenID: screen.screenID)
-                    return .landed(placement: Self.normalizePlacement(raw, on: screen), screen: screen)
-                }
-                position.y = sf.maxY - r
-                velocity.dy = -impact * Self.restitution
-                velocity.dx *= Self.tangentialFriction
-                bounces += 1
-                return .bounced(normal: CGVector(dx: 0, dy: -1), intensity: min(1, impact / 1400))
-            }
+            velocity.dy = -impact * Self.restitution
+            velocity.dx *= Self.tangentialFriction
+            bounces += 1
+            return .bounced(normal: CGVector(dx: 0, dy: -1), intensity: min(1, impact / 1400))
         }
 
         let floorY = screen.bottomFloorY
-        if position.y - r <= floorY && velocity.dy < 0 {
-            if !Self.hasAdjacentScreen(from: screen, edge: .bottom, at: position, screens: screens) {
-                let impact = abs(velocity.dy)
-                if impact < Self.floorBounceMinSpeed || bounces >= Self.maxBounces {
-                    position.y = floorY + r
-                    let frac = Self.horizontalFraction(x: position.x, visible: vis)
-                    return .landed(placement: DropPlacement(edge: .bottom, fraction: frac, screenID: screen.screenID), screen: screen)
-                }
-                position.y = floorY + r
-                velocity.dy = impact * Self.restitution
-                velocity.dx *= 0.84
-                bounces += 1
-                return .bounced(normal: CGVector(dx: 0, dy: 1), intensity: min(1, impact / 1400))
+        if position.y - r <= floorY && velocity.dy < 0,
+           !Self.hasAdjacentScreen(from: screen, edge: .bottom, at: position, screens: screens) {
+            let impact = abs(velocity.dy)
+            position.y = floorY + r
+            if impact < Self.floorBounceMinSpeed || bounces >= Self.maxBounces {
+                let frac = Self.horizontalFraction(x: position.x, visible: vis)
+                return .landed(placement: DropPlacement(edge: .bottom, fraction: frac, screenID: screen.screenID), screen: screen)
             }
+            velocity.dy = impact * Self.restitution
+            velocity.dx *= 0.84
+            bounces += 1
+            return .bounced(normal: CGVector(dx: 0, dy: 1), intensity: min(1, impact / 1400))
         }
 
         return nil

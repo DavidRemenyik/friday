@@ -135,9 +135,8 @@ struct HomeView: View {
         self.push = push
         #if DEBUG
         let screen = SampleScreen.current
-        let isSample = SampleScreen.enabled
         let folder: URL
-        if isSample {
+        if SampleScreen.enabled {
             folder = SampleData.folder()
             initialChatID = SampleData.seed(into: folder, screen: screen)
         } else {
@@ -433,12 +432,14 @@ struct ChatScreen: View {
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { value in
-                let vertical = abs(value.translation.height) > abs(value.translation.width) * 1.5
-                let bottom = (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.height ?? 0) - 200
-                if vertical && value.translation.height > 40 {
+                guard abs(value.translation.height) > abs(value.translation.width) * 1.5 else { return }
+                if value.translation.height > 40 {
                     NotificationCenter.default.post(name: ComposerView.focus, object: false)
-                } else if vertical && value.translation.height < -40 && value.startLocation.y > bottom {
-                    NotificationCenter.default.post(name: ComposerView.focus, object: true)
+                } else if value.translation.height < -40 {
+                    let bottom = (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.height ?? 0) - 200
+                    if value.startLocation.y > bottom {
+                        NotificationCenter.default.post(name: ComposerView.focus, object: true)
+                    }
                 }
             }
         )
@@ -534,6 +535,7 @@ struct ChatScreen: View {
             }
         }
         .onChange(of: picked) {
+            guard !picked.isEmpty else { return }
             Task {
                 var loaded: [Data] = []
                 for item in picked {

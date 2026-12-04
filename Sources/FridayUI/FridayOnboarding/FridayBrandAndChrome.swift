@@ -5,20 +5,8 @@ import FridayChat
 import SwiftUI
 
 public enum FridayPaperPalette {
-    public static let paper = Color(red: 0.043, green: 0.045, blue: 0.055)
-    public static let paperElevated = Color(red: 0.078, green: 0.082, blue: 0.098)
-    public static let paperCard = IslandTheme.Colors.surfaceRow
-    public static let paperSubtle = IslandTheme.Colors.surfaceButton
-    public static let ink = IslandTheme.Colors.textPrimary
-    public static let inkSecondary = IslandTheme.Colors.textSecondary
-    public static let inkTertiary = IslandTheme.Colors.textMuted
-    public static let border = IslandTheme.Colors.rimNeutral
-    public static let borderStrong = Color.white.opacity(0.22)
-    public static let darkNotch = Color(red: 0.028, green: 0.030, blue: 0.038)
-    public static let darkNotchSurface = Color(red: 0.075, green: 0.078, blue: 0.095)
     public static let warmHighlight = EyeColor.amber.color
     public static let successGreen = IslandTheme.Colors.accentSuccess
-    public static let fridayMint = EyeColor.mint.color
     public static let panelFill = Color(red: 0.045, green: 0.048, blue: 0.060).opacity(0.94)
     public static let panelBorder = Color.white.opacity(0.14)
 }
@@ -28,11 +16,10 @@ public final class FridayAssetLoader {
     public static let shared = FridayAssetLoader()
 
     private let externalPath: String?
-    private var appBundle: Bundle?
+    private let appBundle: Bundle?
     private var imageCache: [String: NSImage] = [:]
     private var audioPlayer: AVAudioPlayer?
     private var musicPlayer: AVAudioPlayer?
-    private var fontsRegistered = false
 
     public init() {
         let envPath = ProcessInfo.processInfo.environment["FRIDAY_RESOURCES_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,14 +52,7 @@ public final class FridayAssetLoader {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     }
 
-    public var hasExternalBundle: Bool {
-        guard externalPath != nil else { return false }
-        return FileManager.default.fileExists(atPath: resourcesDirectory.appendingPathComponent("en.lproj").path)
-    }
-
     private func registerFontsIfAvailable() {
-        guard !fontsRegistered else { return }
-        fontsRegistered = true
         let names = [
             "Doto-latin.woff2",
             "FridayDraw-PatrickHand.ttf",
@@ -86,17 +66,6 @@ public final class FridayAssetLoader {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
         }
-    }
-
-    public func handFont(size: CGFloat) -> Font {
-        if NSFont(name: "PatrickHand-Regular", size: size) != nil {
-            return .custom("PatrickHand-Regular", size: size)
-        }
-        return .system(size: size, weight: .medium, design: .rounded)
-    }
-
-    public func barlowFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .default)
     }
 
     public func image(named name: String) -> NSImage? {
@@ -119,14 +88,12 @@ public final class FridayAssetLoader {
     }
 
     public func playSound(_ fileName: String, volume: Float = 0.65) {
-        guard let url = resourceURL(named: fileName) else { return }
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = volume
-            player.prepareToPlay()
-            player.play()
-            audioPlayer = player
-        } catch {}
+        guard let url = resourceURL(named: fileName),
+              let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        player.volume = volume
+        player.prepareToPlay()
+        player.play()
+        audioPlayer = player
     }
 
     public func setTourMusicPlaying(_ playing: Bool) {
@@ -138,15 +105,13 @@ public final class FridayAssetLoader {
             if !player.isPlaying { player.play() }
             return
         }
-        guard let url = resourceURL(named: "ff.m4a") else { return }
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.numberOfLoops = -1
-            player.volume = 0.18
-            player.prepareToPlay()
-            player.play()
-            musicPlayer = player
-        } catch {}
+        guard let url = resourceURL(named: "ff.m4a"),
+              let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        player.numberOfLoops = -1
+        player.volume = 0.18
+        player.prepareToPlay()
+        player.play()
+        musicPlayer = player
     }
 
     public func stopAllAudio() {
@@ -185,58 +150,56 @@ public struct FridayBrandMark: View {
                     .fill(color)
                     .overlay(FridayCursorArrowShape().stroke(Color.white, lineWidth: max(1.5, size * 0.06)))
             } else {
-                ZStack {
-                    if glowing {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [color.opacity(0.32), color.opacity(0.08), Color.clear],
-                                    center: .center,
-                                    startRadius: size * 0.08,
-                                    endRadius: size * 0.72
-                                )
-                            )
-                            .frame(width: size * 1.28, height: size * 1.28)
-                            .allowsHitTesting(false)
-                    }
-
-                    RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
+                if glowing {
+                    Circle()
                         .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.09, green: 0.10, blue: 0.13),
-                                    Color(red: 0.03, green: 0.035, blue: 0.048)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
+                            RadialGradient(
+                                colors: [color.opacity(0.32), color.opacity(0.08), Color.clear],
+                                center: .center,
+                                startRadius: size * 0.08,
+                                endRadius: size * 0.72
                             )
                         )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
-                                .strokeBorder(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.30), color.opacity(0.45)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ),
-                                    lineWidth: max(0.8, size * 0.035)
-                                )
-                        )
-                        .frame(width: size, height: size * 0.78)
-
-                    FridayFace(
-                        inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
-                        isLight: false,
-                        reduceMotion: !blinking,
-                        animated: blinking,
-                        avatarOverride: FaceSettings.current().avatar,
-                        colorOverride: .white,
-                        tintOverride: color,
-                        inkOverride: Color.black,
-                        moodOverride: .happy
-                    )
-                    .frame(width: size * 0.84, height: size * 0.56)
+                        .frame(width: size * 1.28, height: size * 1.28)
+                        .allowsHitTesting(false)
                 }
+
+                RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.09, green: 0.10, blue: 0.13),
+                                Color(red: 0.03, green: 0.035, blue: 0.048)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: size * 0.34, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.30), color.opacity(0.45)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: max(0.8, size * 0.035)
+                            )
+                    )
+                    .frame(width: size, height: size * 0.78)
+
+                FridayFace(
+                    inputs: FaceInputs(phase: .idle, awake: true, startAwake: true),
+                    isLight: false,
+                    reduceMotion: !blinking,
+                    animated: blinking,
+                    avatarOverride: FaceSettings.current().avatar,
+                    colorOverride: .white,
+                    tintOverride: color,
+                    inkOverride: Color.black,
+                    moodOverride: .happy
+                )
+                .frame(width: size * 0.84, height: size * 0.56)
             }
         }
         .frame(width: size, height: size)
@@ -484,31 +447,6 @@ public struct FridayMicLevelMeter: View {
         }
         .frame(height: 46)
         .accessibilityLabel("Microphone level meter")
-    }
-}
-
-public struct FridayTapedTag: View {
-    public let text: String
-    public let fill: Color
-
-    public init(text: String, fill: Color = FridayPaperPalette.warmHighlight) {
-        self.text = text
-        self.fill = fill
-    }
-
-    public var body: some View {
-        Text(text)
-            .font(.system(size: 10, weight: .bold))
-            .tracking(0.6)
-            .foregroundStyle(Color(red: 0.09, green: 0.09, blue: 0.11))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(fill)
-                    .shadow(color: Color.black.opacity(0.28), radius: 3, y: 1.5)
-            )
-            .rotationEffect(.degrees(-2.2))
     }
 }
 

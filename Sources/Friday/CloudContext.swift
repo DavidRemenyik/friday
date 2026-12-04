@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import FridayChat
 import FridayUI
-import Security
 
 @MainActor
 final class CloudContext: ObservableObject {
@@ -52,6 +51,12 @@ final class CloudContext: ObservableObject {
     }
 
     private nonisolated static let week = 7 * 86_400.0
+    private static let isoPrecise: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let isoBasic = ISO8601DateFormatter()
     private let keyFile = Config.home.appendingPathComponent("vault.key")
     private let stateFile = Config.home.appendingPathComponent("cloud-sync.json")
     private var state: State?
@@ -157,10 +162,7 @@ final class CloudContext: ObservableObject {
         inboxTimer?.invalidate()
         inboxTimer = nil
         guard enabled, Account.shared.isSignedIn else { return }
-        let inboxInterval: TimeInterval = AgentBridge.shared.hasPhonePendingEvents ? 3 : 20
-        inboxTimer = Timer.scheduledTimer(withTimeInterval: inboxInterval, repeats: true) { _ in
-            Task { @MainActor in CloudContext.shared.pullSoon() }
-        }
+        refreshInboxCadence()
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in CloudContext.shared.syncSoon() }
         }
@@ -333,41 +335,31 @@ final class CloudContext: ObservableObject {
                 Log.write("cloud context: could not open inbox item \(id)")
                 continue
             }
-            let tool = entry["tool"] as? String ?? ""
-            if tool == "agent_reply" {
-                let eventID = (entry["eventId"] as? String) ?? ""
-                let mode = (entry["mode"] as? String) ?? "direct"
-                let replyText = (entry["text"] as? String) ?? ""
-                let sessionID = entry["sessionId"] as? String
-                var parsedAnswers: [String: PromptAnswer] = [:]
-                if let rawAnswers = entry["answers"] as? JSON {
-                    for (k, v) in rawAnswers {
-                        if let obj = v as? JSON {
-                            let selected = obj["selected"] as? [String] ?? []
-                            let ansText = obj["text"] as? String ?? ""
-                            parsedAnswers[k] = PromptAnswer(selected: selected, text: ansText)
-                        }
-                    }
-                }
+            switch entry["tool"] as? String {
+            case "agent_reply":
+                let answers = (entry["answers"] as? JSON)?.compactMapValues { value -> PromptAnswer? in
+                    guard let obj = value as? JSON else { return nil }
+                    return PromptAnswer(selected: obj["selected"] as? [String] ?? [], text: obj["text"] as? String ?? "")
+                } ?? [:]
                 AgentBridge.shared.handleRemoteReply(
-                    eventID: eventID,
-                    mode: mode,
-                    answers: parsedAnswers,
-                    text: replyText,
-                    sessionID: sessionID
+                    eventID: entry["eventId"] as? String ?? "",
+                    mode: entry["mode"] as? String ?? "direct",
+                    answers: answers,
+                    text: entry["text"] as? String ?? "",
+                    sessionID: entry["sessionId"] as? String
                 )
-                continue
-            }
-            guard let text = entry["text"] as? String else { continue }
-            if tool == "friday_task" {
+            case "friday_task":
+                guard let text = entry["text"] as? String else { continue }
                 Subagents.shared.direct(text, casual: true, folder: AppState.shared.dropProjectPath, fromPhone: true)
-                continue
-            }
-            guard tool == "friday_remember" else { continue }
-            let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let title = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text, title: title.isEmpty ? nil : title) {
-                Log.write("cloud context: remembered a note from \(entry["client"] as? String ?? "an agent")")
+            case "friday_remember":
+                guard let text = entry["text"] as? String else { continue }
+                let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let title = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text, title: title.isEmpty ? nil : title) {
+                    Log.write("cloud context: remembered a note from \(entry["client"] as? String ?? "an agent")")
+                }
+            default:
+                break
             }
         }
         guard !handled.isEmpty else { return }
@@ -395,8 +387,14 @@ final class CloudContext: ObservableObject {
         let token = try await Account.shared.idToken()
         let test = token.split(separator: ":")
         if test.first == "test", test.count >= 2 { return String(test[1]) }
-        guard let claims = Self.jwtPart(token, 1), let uid = claims["user_id"] as? String ?? claims["sub"] as? String,
-              !uid.isEmpty else { throw FridayError("Could not read the Friday account id") }
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { throw FridayError("Could not read the Friday account id") }
+        var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload), let claims = decodeJSON(data),
+              let uid = claims["user_id"] as? String ?? claims["sub"] as? String, !uid.isEmpty else {
+            throw FridayError("Could not read the Friday account id")
+        }
         return uid
     }
 
@@ -452,35 +450,10 @@ final class CloudContext: ObservableObject {
         return try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key, authenticating: Data(aad.utf8))
     }
 
-    private nonisolated static func jwtPart(_ token: String, _ index: Int) -> JSON? {
-        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3 else { return nil }
-        return base64URLDecode(String(parts[index])).flatMap(decodeJSON)
-    }
-
-    private nonisolated static func base64URL<Bytes: Sequence>(_ bytes: Bytes) -> String where Bytes.Element == UInt8 {
-        Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-
-    private nonisolated static func base64URLDecode(_ text: String) -> Data? {
-        var value = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        value += String(repeating: "=", count: (4 - value.count % 4) % 4)
-        return Data(base64Encoded: value)
-    }
-
-    private nonisolated static func random(_ count: Int) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: count)
-        guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { throw FridayError("No secure random bytes") }
-        return bytes
-    }
-
     private static func date(_ value: Any?) -> Date? {
         if let number = value as? Double { return Date(timeIntervalSince1970: number > 1e11 ? number / 1000 : number) }
         guard let text = value as? String else { return nil }
-        let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        return isoPrecise.date(from: text) ?? isoBasic.date(from: text)
     }
 
     static func selftest() async -> Bool {
@@ -495,7 +468,9 @@ final class CloudContext: ObservableObject {
         let cloud = shared
         do {
             if base.scheme == "http" {
-                let probe = base.appendingPathComponent("v1/attest").appending(queryItems: [URLQueryItem(name: "nonce", value: base64URL(try random(32)))])
+                let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64EncodedString()
+                    .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+                let probe = base.appendingPathComponent("v1/attest").appending(queryItems: [URLQueryItem(name: "nonce", value: nonce)])
                 guard let served = decodeJSON(try await URLSession.shared.data(from: probe).0)?["imageDigest"] as? String else {
                     return fail("unreadable attestation reply")
                 }

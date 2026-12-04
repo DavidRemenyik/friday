@@ -35,23 +35,22 @@ final class GoogleCalendar {
     var lastTurn: () -> Date = { UserTurns.last }
     var zone = TimeZone.current
 
-    /// The last event Friday made or changed here, with its account.
     private(set) var lastEvent: (id: String, title: String, account: String)?
     private var pending: (fingerprint: String, at: Date)?
     private var access: [String: (token: String, expires: Date)] = [:]
+    private let iso = ISO8601DateFormatter()
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    // MARK: accounts
-
-    private func names(_ key: String) -> [String] {
-        (secret(key) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+    private static func csv(_ value: String) -> [String] {
+        value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
     }
+    private func names(_ key: String) -> [String] { Self.csv(secret(key) ?? "") }
     private func setNames(_ key: String, _ values: [String]) {
         var seen = Set<String>()
         store(values.filter { seen.insert($0).inserted }.joined(separator: ","), key)
     }
     static func domain(_ email: String) -> String { email.split(separator: "@").last.map { String($0).lowercased() } ?? "" }
 
-    /// Connected emails, in the order they were connected.
     var accounts: [String] { names(Self.accountsKey).filter { secret(Self.scoped(Self.refreshKey, $0))?.isEmpty == false } }
     var connected: Bool { !accounts.isEmpty }
     var clientDomains: [String] { names(Self.domainsKey) }
@@ -67,19 +66,18 @@ final class GoogleCalendar {
     func rows() async -> [Row] {
         Secrets.reload()
         let signedIn = accounts
+        let signedInDomains = Set(signedIn.map(Self.domain))
         var rows = signedIn.map { Row(email: $0, domain: Self.domain($0), connected: true) }
-        for domain in clientDomains where !signedIn.contains(where: { Self.domain($0) == domain }) {
+        for domain in clientDomains where !signedInDomains.contains(domain) {
             rows.append(Row(email: nil, domain: domain, connected: false))
         }
-        if rows.isEmpty && hasClient { rows.append(Row(email: nil, domain: nil, connected: false)) }
         return rows
     }
 
-    /// Forget the sign-in here and ask Google to revoke it (best effort).
     func disconnect(_ email: String) async {
         let key = Self.scoped(Self.refreshKey, email)
-        if let refresh = secret(key), !refresh.isEmpty,
-           var request = URL(string: "https://oauth2.googleapis.com/revoke").map({ URLRequest(url: $0) }) {
+        if let refresh = secret(key), !refresh.isEmpty {
+            var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             request.httpMethod = "POST"
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data("token=\(refresh)".utf8)
@@ -92,12 +90,9 @@ final class GoogleCalendar {
         Log.write("google-calendar: disconnected \(email)")
     }
 
-    /// Said after a read-back only when more than one calendar is connected.
     private func calendarName(_ email: String) -> String {
         accounts.count > 1 ? ", on your \(Self.domain(email)) calendar" : ""
     }
-
-    // MARK: tools
 
     nonisolated static let toolDeclarations: [JSON] = [
         ["name": "calendar_find", "description": "Find events on the user's connected Google Calendars through the Calendar API. last true returns the event Friday just made or changed, for \"change it\". Otherwise pass any of query (title words), guest (a name or email), day, or from and to; account only when the user named a calendar, else every connected calendar is searched. Returns up to 5 events with id, account, title, when, guests (name, email, reply), organizer, location, call link and description: use it too for who is in a meeting, what it is about and where it is. Several matches: read them out and ask which; none: say so.",
@@ -157,10 +152,6 @@ final class GoogleCalendar {
         }
     }
 
-    func remember(id: String, title: String, account: String) { lastEvent = (id, title, account) }
-
-    // MARK: create
-
     /// calendar_event: with Google connected, the first call returns the read-back to say, and the event is made
     /// only on a second identical call after the user spoke. Not connected, or another account: the filled form
     /// opens in Chrome and the user clicks Save.
@@ -169,7 +160,10 @@ final class GoogleCalendar {
         guard draft["error"] == nil else { return draft }
         let account = draft["account"] as? String ?? ""
         guard accounts.contains(account) else {
-            return await openForm(arguments, because: accounts.isEmpty ? "Google Calendar isn't connected" : "\(account) isn't connected to Friday (connected: \(accounts.joined(separator: ", ")))")
+            let reason = accounts.isEmpty ? "Google Calendar isn't connected" : "\(account) isn't connected to Friday (connected: \(accounts.joined(separator: ", ")))"
+            var result = await CalendarEvent.open(arguments)
+            if result["error"] == nil { result["route"] = "\(reason), so the filled form is open in Chrome. Friday doesn't save it: the user clicks Save." }
+            return result
         }
         do {
             return try await create(draft, arguments, on: account)
@@ -178,22 +172,14 @@ final class GoogleCalendar {
         }
     }
 
-    private func openForm(_ arguments: JSON, because reason: String) async -> JSON {
-        var result = await CalendarEvent.open(arguments)
-        if result["error"] == nil { result["route"] = "\(reason), so the filled form is open in Chrome. Friday doesn't save it: the user clicks Save." }
-        return result
-    }
-
     private func create(_ draft: JSON, _ arguments: JSON, on account: String) async throws -> JSON {
         guard let start = draft["start"] as? Date, let end = draft["end"] as? Date, let title = draft["title"] as? String,
               let eventZone = (draft["zone"] as? String).flatMap(TimeZone.init(identifier:)) else { return ["error": "Could not read the event."] }
         let guests = draft["guests"] as? [String] ?? []
-        var keyed = arguments
-        keyed["notify"] = nil
-        let fingerprint = "create " + keyed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "|")
         var readBack = draft["say"] as? String ?? title
-        if !calendarName(account).isEmpty { readBack = readBack.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + calendarName(account) + "." }
-        if let stop = gate(fingerprint: fingerprint, ask: readBack + " Save it?", guests: guests, notify: arguments["notify"] as? Bool) { return stop }
+        let cal = calendarName(account)
+        if !cal.isEmpty { readBack = readBack.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + cal + "." }
+        if let stop = gate(fingerprint: fingerprint("create", arguments), ask: readBack + " Save it?", guests: guests, notify: arguments["notify"] as? Bool) { return stop }
         var body: JSON = ["summary": title,
                           "start": ["dateTime": stamp(start, eventZone), "timeZone": eventZone.identifier],
                           "end": ["dateTime": stamp(end, eventZone), "timeZone": eventZone.identifier]]
@@ -202,14 +188,12 @@ final class GoogleCalendar {
         if let location = draft["location"] as? String { body["location"] = location }
         let notify = arguments["notify"] as? Bool == true
         let made = try await send(account, "POST", "events", query: [("sendUpdates", notify ? "all" : "none")], body: body)
-        remember(id: made["id"] as? String ?? "", title: title, account: account)
-        CalendarEvent.lastOpened = (title, start, draft["account"] as? String ?? "")
+        lastEvent = (made["id"] as? String ?? "", title, account)
+        CalendarEvent.lastOpened = (title, start, account)
         var result: JSON = ["done": "Saved: " + readBack, "event": summary(made, account), "next": "Tell the user in one short line it's saved."]
         if !guests.isEmpty { result["guests_emailed"] = notify }
         return result
     }
-
-    // MARK: find
 
     func find(_ arguments: JSON) async throws -> JSON {
         let text = { (key: String) in ((arguments[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -224,7 +208,7 @@ final class GoogleCalendar {
             guard let event = events.first(where: { ($0["summary"] as? String) == made.title }) ?? events.first else {
                 return ["error": "The event Friday opened (\(made.title)) isn't on the calendar: it may not have been saved."]
             }
-            remember(id: event["id"] as? String ?? "", title: event["summary"] as? String ?? "", account: account)
+            lastEvent = (event["id"] as? String ?? "", event["summary"] as? String ?? "", account)
             return ["events": [summary(event, account)]]
         }
         let named = text("account").lowercased()
@@ -233,16 +217,21 @@ final class GoogleCalendar {
         }
         let searched = named.isEmpty ? accounts : [named]
         var from = now().addingTimeInterval(-86_400), to = now().addingTimeInterval(14 * 86_400)
-        if !text("day").isEmpty {
-            guard let day = parse(text("day") + "T00:00") else { return ["error": "day must be YYYY-MM-DD."] }
+        let dayText = text("day")
+        if !dayText.isEmpty {
+            guard let day = parse(dayText + "T00:00") else { return ["error": "day must be YYYY-MM-DD."] }
             from = day
             to = day.addingTimeInterval(86_400)
         }
-        if !text("from").isEmpty { guard let date = parse(text("from")) else { return ["error": "from must be YYYY-MM-DDTHH:MM."] }; from = date }
-        if !text("to").isEmpty { guard let date = parse(text("to")) else { return ["error": "to must be YYYY-MM-DDTHH:MM."] }; to = date }
+        let fromText = text("from")
+        if !fromText.isEmpty { guard let date = parse(fromText) else { return ["error": "from must be YYYY-MM-DDTHH:MM."] }; from = date }
+        let toText = text("to")
+        if !toText.isEmpty { guard let date = parse(toText) else { return ["error": "to must be YYYY-MM-DDTHH:MM."] }; to = date }
+        let queryText = text("query")
+        let query = queryText.isEmpty ? nil : queryText
         var found: [(event: JSON, account: String)] = []
         for account in searched {
-            found += try await list(account, from: from, to: to, query: text("query").isEmpty ? nil : text("query")).map { ($0, account) }
+            found += try await list(account, from: from, to: to, query: query).map { ($0, account) }
         }
         found.sort { (times($0.event)?.0 ?? .distantPast) < (times($1.event)?.0 ?? .distantPast) }
         let guest = text("guest").lowercased()
@@ -261,8 +250,6 @@ final class GoogleCalendar {
         return result
     }
 
-    // MARK: change
-
     func change(_ arguments: JSON) async throws -> JSON {
         let text = { (key: String) in ((arguments[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let number = { (key: String) in (arguments[key] as? NSNumber)?.intValue }
@@ -275,10 +262,12 @@ final class GoogleCalendar {
         var said: [String] = []
         var big = false
 
-        if !text("title").isEmpty { patch["summary"] = text("title"); said.append("rename it to “\(text("title"))”") }
+        let newTitle = text("title")
+        if !newTitle.isEmpty { patch["summary"] = newTitle; said.append("rename it to “\(newTitle)”") }
         var newStart = start, newEnd = end
-        if !text("start").isEmpty {
-            guard let date = parse(text("start"), eventZone) else { return ["error": "start must be YYYY-MM-DDTHH:MM."] }
+        let startText = text("start")
+        if !startText.isEmpty {
+            guard let date = parse(startText, eventZone) else { return ["error": "start must be YYYY-MM-DDTHH:MM."] }
             newStart = date
             newEnd = date.addingTimeInterval(end.timeIntervalSince(start))
             big = true
@@ -292,7 +281,7 @@ final class GoogleCalendar {
             patch["end"] = ["dateTime": stamp(newEnd, eventZone), "timeZone": eventZone.identifier]
             said.append(newStart != start ? "move it to \(CalendarEvent.spoken(newStart, newEnd, eventZone))" : "make it \(Int(newEnd.timeIntervalSince(newStart) / 60)) minutes")
         }
-        let add = emails(text("add_guests")), remove = emails(text("remove_guests"))
+        let add = Self.csv(text("add_guests")), remove = Self.csv(text("remove_guests"))
         if let bad = (add + remove).first(where: { !$0.contains("@") }) { return ["error": "“\(bad)” is not a full email address."] }
         if !add.isEmpty || !remove.isEmpty {
             var attendees = (event["attendees"] as? [JSON]) ?? []
@@ -303,7 +292,11 @@ final class GoogleCalendar {
             if !remove.isEmpty { said.append("take off \(remove.joined(separator: ", "))") }
             big = true
         }
-        if arguments["location"] != nil { patch["location"] = text("location"); said.append("set the place to “\(text("location"))”") }
+        if arguments["location"] != nil {
+            let location = text("location")
+            patch["location"] = location
+            said.append("set the place to “\(location)”")
+        }
         if arguments["details"] != nil { patch["description"] = text("details"); said.append("change the description") }
         if let minutes = number("reminder_minutes") {
             patch["reminders"] = ["useDefault": false, "overrides": [["method": "popup", "minutes": minutes]]]
@@ -315,13 +308,10 @@ final class GoogleCalendar {
         let notify = arguments["notify"] as? Bool
         let readBack = "“\(title)”, \(CalendarEvent.spoken(start, end, eventZone))\(calendarName(account)): \(said.joined(separator: ", "))"
         if big || !guests.isEmpty {
-            var keyed = arguments
-            keyed["notify"] = nil
-            if let stop = gate(fingerprint: "change " + account + " " + String(data: encodeJSON(keyed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }), encoding: .utf8)!,
-                               ask: readBack + "?", guests: guests, notify: notify) { return stop }
+            if let stop = gate(fingerprint: fingerprint("change " + account, arguments), ask: readBack + "?", guests: guests, notify: notify) { return stop }
         }
         let updated = try await send(account, "PATCH", "events/\(escape(id))", query: [("sendUpdates", notify == true ? "all" : "none")], body: patch)
-        remember(id: id, title: updated["summary"] as? String ?? title, account: account)
+        lastEvent = (id, updated["summary"] as? String ?? title, account)
         var result: JSON = ["done": readBack, "event": summary(updated, account)]
         if !guests.isEmpty { result["guests_emailed"] = notify == true }
         result["next"] = "Tell the user in one short line what changed."
@@ -358,13 +348,16 @@ final class GoogleCalendar {
                 "next": "Say the question, wait for the user's answer, and only if they say yes call again with exactly the same arguments\(guests.isEmpty ? "" : " plus notify set to their answer about emailing")."]
     }
 
-    // MARK: API
+    private func fingerprint(_ prefix: String, _ arguments: JSON) -> String {
+        var keyed = arguments
+        keyed["notify"] = nil
+        return prefix + " " + keyed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "|")
+    }
 
-    /// The event and its account: the one named, else the last event's, else the only one, else whichever has it.
     private func locate(_ id: String, _ named: String) async throws -> (JSON, String) {
         let named = named.trimmingCharacters(in: .whitespaces).lowercased()
         if !named.isEmpty {
-            guard accounts.contains(named) else { throw NSError(domain: "GoogleCalendar", code: 0, userInfo: [NSLocalizedDescriptionKey: "\(named) isn't connected to Friday"]) }
+            guard accounts.contains(named) else { throw FridayError("\(named) isn't connected to Friday") }
             return (try await get(id, named), named)
         }
         var order = accounts
@@ -373,7 +366,7 @@ final class GoogleCalendar {
         for account in order {
             do { return (try await get(id, account), account) } catch { failure = error }
         }
-        throw failure ?? NSError(domain: "GoogleCalendar", code: 0, userInfo: [NSLocalizedDescriptionKey: "not connected"])
+        throw failure ?? FridayError("not connected")
     }
 
     private func list(_ account: String, from: Date, to: Date, query: String?) async throws -> [JSON] {
@@ -397,7 +390,7 @@ final class GoogleCalendar {
     private func send(_ account: String, _ method: String, _ path: String, query: [(String, String)], body: JSON?) async throws -> JSON {
         do {
             return try await raw(try await accessToken(account), method, path, query: query, body: body)
-        } catch let error as NSError where error.code == 401 {
+        } catch let error as FridayError where error.status == 401 {
             access[account] = nil
             throw error
         }
@@ -416,7 +409,7 @@ final class GoogleCalendar {
         let (data, status) = try await http(request)
         guard (200..<300).contains(status) else {
             let message = ((decodeJSON(data)?["error"] as? JSON)?["message"] as? String) ?? "HTTP \(status)"
-            throw NSError(domain: "GoogleCalendar", code: status, userInfo: [NSLocalizedDescriptionKey: message])
+            throw FridayError(message, status: status)
         }
         return data.isEmpty ? [:] : (decodeJSON(data) ?? [:])
     }
@@ -424,11 +417,11 @@ final class GoogleCalendar {
     private func accessToken(_ account: String) async throws -> String {
         if let cached = access[account], cached.expires > now().addingTimeInterval(60) { return cached.token }
         guard let refresh = secret(Self.scoped(Self.refreshKey, account)), !refresh.isEmpty, let client = client(for: Self.domain(account)) else {
-            throw NSError(domain: "GoogleCalendar", code: 0, userInfo: [NSLocalizedDescriptionKey: "\(account) isn't connected"])
+            throw FridayError("\(account) isn't connected")
         }
         let reply = try await token(["grant_type": "refresh_token", "refresh_token": refresh, "client_id": client.id, "client_secret": client.secret])
         guard let token = reply["access_token"] as? String else {
-            throw NSError(domain: "GoogleCalendar", code: 0, userInfo: [NSLocalizedDescriptionKey: "the sign-in for \(account) expired; connect it again"])
+            throw FridayError("the sign-in for \(account) expired; connect it again")
         }
         access[account] = (token, now().addingTimeInterval(Double((reply["expires_in"] as? NSNumber)?.intValue ?? 3000)))
         return token
@@ -443,10 +436,6 @@ final class GoogleCalendar {
         return decodeJSON(data) ?? [:]
     }
 
-    // MARK: sign-in (loopback redirect with PKCE)
-
-    /// Signs in one account. The Workspace comes from the email, else the only Workspace with a client and no
-    /// account yet; its own client is used when there is one.
     func connect(account: String? = nil, domain: String? = nil) async -> JSON {
         Secrets.reload()
         let signedIn = accounts
@@ -531,8 +520,6 @@ final class GoogleCalendar {
         }
     }
 
-    // MARK: helpers
-
     private func summary(_ event: JSON, _ account: String) -> JSON {
         var result: JSON = ["id": event["id"] ?? "", "account": account, "title": event["summary"] ?? "(no title)"]
         if let (start, end, zone) = times(event) {
@@ -577,9 +564,8 @@ final class GoogleCalendar {
 
     private func times(_ event: JSON) -> (Date, Date, TimeZone)? {
         guard let start = event["start"] as? JSON, let end = event["end"] as? JSON,
-              let startText = start["dateTime"] as? String, let endText = end["dateTime"] as? String else { return nil }
-        let formatter = ISO8601DateFormatter()
-        guard let from = formatter.date(from: startText), let to = formatter.date(from: endText) else { return nil }
+              let startText = start["dateTime"] as? String, let endText = end["dateTime"] as? String,
+              let from = iso.date(from: startText), let to = iso.date(from: endText) else { return nil }
         return (from, to, (start["timeZone"] as? String).flatMap(TimeZone.init(identifier:)) ?? zone)
     }
 
@@ -601,12 +587,8 @@ final class GoogleCalendar {
         return formatter.string(from: date)
     }
 
-    private func emails(_ value: String) -> [String] {
-        value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-    }
-
     private func escape(_ value: String) -> String {
-        value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? value
+        value.addingPercentEncoding(withAllowedCharacters: Self.unreserved) ?? value
     }
 
     /// `Friday --set-google-client <client json> <domain>`: saves a Workspace's Desktop client into the Keychain.
@@ -618,7 +600,7 @@ final class GoogleCalendar {
         }
         let domain = arguments[1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
         guard domain.contains("."), !domain.contains("@") else { print("The second argument is the Workspace domain, for example example.com"); return 2 }
-        let domains = (Secrets.read(domainsKey) ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty && $0 != domain } + [domain]
+        let domains = csv(Secrets.read(domainsKey) ?? "").filter { $0 != domain } + [domain]
         guard Secrets.write(id, scoped(clientIDKey, domain)), Secrets.write((installed["client_secret"] as? String) ?? "", scoped(clientSecretKey, domain)),
               Secrets.write(domains.joined(separator: ","), domainsKey) else { print("Could not save to the Keychain."); return 1 }
         print("Saved the Google client for \(domain).")
