@@ -17,10 +17,10 @@ enum PluginHost {
     nonisolated(unsafe) private static var currentDesk = Desk()
     nonisolated(unsafe) private static var currentSpeaker: ((String) -> Void)?
     nonisolated(unsafe) private static var generating: Task<JSON, Error>?
-    nonisolated(unsafe) private static var phaseBefore: AgentPhase?
 
     @MainActor static var providerLeases = Set<String>()
     @MainActor private static var statusLease: String?
+    @MainActor private static var phaseBefore: AgentPhase?
     @MainActor static func clearStatus(owner: String) {
         if statusLease == owner { statusLease = nil; AppState.shared.nudge = "" }
     }
@@ -104,10 +104,9 @@ enum PluginHost {
                 }
                 if text.isEmpty {
                     state.actionText = ""
-                    if let before = lock.withLock({ phaseBefore }) { state.phase = before }
-                    lock.withLock { phaseBefore = nil }
+                    if let before = phaseBefore { state.phase = before; phaseBefore = nil }
                 } else {
-                    lock.withLock { if phaseBefore == nil { phaseBefore = state.phase } }
+                    if phaseBefore == nil { phaseBefore = state.phase }
                     state.phase = .acting
                     state.actionText = String(text.prefix(70))
                 }

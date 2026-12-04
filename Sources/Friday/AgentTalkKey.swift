@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import Combine
 import FridayUI
 
 struct HeldKey {

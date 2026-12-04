@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 public struct FridayCompletedView: View {
@@ -60,9 +59,7 @@ public struct FridayCompletedView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        HStack(spacing: 8) {
-                            FridayTutorialKeyCap(symbol: "⌥", name: "Right Option", isPressed: state.isOptionPressed, accent: accent)
-                        }
+                        FridayTutorialKeyCap(symbol: "⌥", name: "Right Option", isPressed: state.isOptionPressed, accent: accent)
 
                         if state.skippedTour {
                             VStack(spacing: 8) {

@@ -45,8 +45,7 @@ private final class HaloModel: ObservableObject {
 
     func velocity(at t: TimeInterval) -> CGVector {
         guard let last = samples.last else { return .zero }
-        let recent = samples.filter { last.time - $0.time < 0.08 }
-        guard let first = recent.first, last.time - first.time > 0.005 else { return .zero }
+        guard let first = samples.first(where: { last.time - $0.time < 0.08 }), last.time - first.time > 0.005 else { return .zero }
         let fade = max(0, 1 - (t - last.time) / 0.12)
         let dt = last.time - first.time
         return CGVector(dx: (last.point.x - first.point.x) / dt * fade, dy: (last.point.y - first.point.y) / dt * fade)

@@ -50,7 +50,7 @@ final class WakeWord {
     static func matches(_ text: String, phrase: String) -> Bool {
         let heard = words(text), wanted = words(phrase)
         guard !wanted.isEmpty, heard.count >= wanted.count else { return false }
-        return (0...(heard.count - wanted.count)).contains { Array(heard[$0..<($0 + wanted.count)]) == wanted }
+        return (0...(heard.count - wanted.count)).contains { heard[$0..<($0 + wanted.count)].elementsEqual(wanted) }
     }
 
     private static func words(_ text: String) -> [Substring] {
