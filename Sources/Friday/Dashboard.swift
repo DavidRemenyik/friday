@@ -260,7 +260,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case store
     case local
     case agents
-    case animations
     case privacy
     case account
     case updates
@@ -280,7 +279,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .store: return "Extensions"
         case .local: return "Local Models"
         case .agents: return "Agent Sessions"
-        case .animations: return "Animations"
         case .privacy: return "Privacy & Permissions"
         case .account: return "Account"
         case .updates: return "Updates"
@@ -300,7 +298,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .store: return "Add built-in features, apps and reviewed community extensions to Friday."
         case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
         case .agents: return "Your open coding agents, hand-off settings and when their questions go to your iPhone."
-        case .animations: return "The Manim engine behind Friday's animated explanations."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Sign in to Friday Cloud, connect a custom gateway, or bring your own API key."
         case .updates: return "App updates, local checkout sync, pull requests, and contributor CLA."
@@ -320,7 +317,6 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .store: return "puzzlepiece.extension"
         case .local: return "cpu"
         case .agents: return "terminal"
-        case .animations: return "function"
         case .privacy: return "hand.raised"
         case .account: return "person.crop.circle"
         case .updates: return "arrow.triangle.2.circlepath"
@@ -464,7 +460,6 @@ private struct DashboardRootView: View {
         .tint(FridayStyle.accent)
     }
 
-    @AppStorage(Addon.animations.key) private var animationsAdded = Addon.animations.defaultAdded
     @AppStorage(Addon.agents.key) private var agentsAdded = Addon.agents.defaultAdded
     @AppStorage(Addon.local.key) private var localAdded = Addon.local.defaultAdded
     @AppStorage("localMode") private var localMode = false
@@ -489,7 +484,6 @@ private struct DashboardRootView: View {
                 sidebarButton(.connections)
                 if localAdded || localMode { sidebarButton(.local) }
                 if agentsAdded { sidebarButton(.agents) }
-                if animationsAdded { sidebarButton(.animations) }
 
                 sidebarTitle("System")
                 sidebarButton(.privacy)
@@ -619,8 +613,6 @@ private struct DashboardRootView: View {
             LocalPage()
         case .agents:
             AgentSessionsPage()
-        case .animations:
-            AnimationsPage()
         case .privacy:
             PrivacyPage()
         case .account:

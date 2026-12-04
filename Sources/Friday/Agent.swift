@@ -476,7 +476,6 @@ final class Agent {
         idleTimer = nil
         toolWork?.cancel()
         toolWork = nil
-        Manim.shared.cancelActiveRender()
         if let since = mic.runningSince {
             Log.write("audio: microphone gave \(mic.chunks) chunks in \(Int(Date().timeIntervalSince(since))) s, \(mic.silent) silent, loudest \(String(format: "%.2f", mic.loudest))")
         }
@@ -533,7 +532,6 @@ final class Agent {
     func stopEverything() {
         Log.write("agent: stop everything")
         InkOverlay.shared.clear()
-        Manim.shared.clear()
         Computer.shared.stopShells()
         end(because: "stop everything")
     }
@@ -796,7 +794,7 @@ final class Agent {
                 self.actions.append(description)
                 Log.write("tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
                 if name == "web_search", let query = arguments["query"] as? String { self.webSearchQueries.append(query) }
-                if name == "draw" || name == "animate" {
+                if name == "draw" {
                     self.visualAloud(tool: name, id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
                     continue
                 }
@@ -843,16 +841,10 @@ final class Agent {
     private func visualAloud(tool: String, id: String, request: String) {
         let began = Date()
         let deferred = session?.supportsDeferredToolReply ?? true
-        let isAnimate = tool == "animate"
-        let streamingDraw = deferred && !isAnimate
+        let streamingDraw = deferred
         visualNarration = VisualNarration(call: id, tool: tool)
         if deferred {
-            let started: JSON
-            if streamingDraw {
-                started = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
-            } else {
-                started = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Rendering the Manim animation now. Stay silent until the explanation arrives, then speak it smoothly in one turn without calling any tools."] as JSON]
-            }
+            let started: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "Drawing now. Say one brief 2 to 4 word intro like \"Sure, drawing now.\" and stop — the lines to speak arrive next. Do not explain yet and do not call any tools."] as JSON]
             session?.sendToolResponses([started])
         }
         let enqueue: ([String]) -> Void = { [weak self] new in
@@ -861,13 +853,11 @@ final class Agent {
             self.flushVisualNarration()
         }
         Task { [weak self] in
-            let raw = isAnimate
-                ? await Manim.shared.animate(request: request, speak: false)
-                : await Lessons.shared.draw(request: request, speak: false, onLines: streamingDraw ? enqueue : nil)
+            let raw = await Lessons.shared.draw(request: request, speak: false, onLines: streamingDraw ? enqueue : nil)
             let drawn = Tools.finished(raw)
             guard let self, self.visualNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
-            if !failed, !isAnimate { Onboarding.shared.noteGesture("draw") }
+            if !failed { Onboarding.shared.noteGesture("draw") }
             Log.write("tool result (\(Int(Date().timeIntervalSince(began) * 1000)) ms): \(tool) \(failed ? "failed" : "finished")")
             if failed {
                 self.visualNarration = VisualNarration()
@@ -934,7 +924,7 @@ final class Agent {
         let tool = visualNarration.tool
         let id = visualNarration.call
         Log.write("\(tool): script to Live: \(script)")
-        let readyLine = tool == "animate" ? "The animation is playing on screen now." : tool == "draw" ? "The drawing is on screen now." : "The work is under way."
+        let readyLine = tool == "draw" ? "The drawing is on screen now." : "The work is under way."
         let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added and without calling any tools.", "say": script] as JSON]
         session?.sendToolResponses([reply], screenshot: nil)
     }
@@ -947,7 +937,7 @@ final class Agent {
     static func refusalSelftest() -> Bool {
         let looking = ["look_at_screen", "draw"].allSatisfy { refusal($0, drawing: false) == nil }
         let narrating = ["look_at_screen", "list_open", "show_screen"].allSatisfy { refusal($0, drawing: true) != nil }
-            && ["draw", "animate", "end_conversation"].allSatisfy { refusal($0, drawing: true) == nil }
+            && ["draw", "end_conversation"].allSatisfy { refusal($0, drawing: true) == nil }
         print("hands off: tools allowed outside narration \(looking), stray tools blocked while narrating \(narrating)")
         return looking && narrating
     }
@@ -1022,10 +1012,10 @@ enum Persona {
             \(chat ? """
             - You do things on the Mac yourself with your tools: opening apps and links, typing, shortcuts, shell commands.
             - Before opening an app, a page or a tab, call list_open or list_tabs to see what is already open. If it is there, bring it forward with open_app or switch_tab instead of opening a new one; open a new one only when it is not open or the user asks for a new one.
-            - To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked; quick facts and small talk stay text.\(Addon.animations.added ? " For math, equations, graphs, algorithms, physics, or 3Blue1Brown-style animated explanations, call animate to render a transparent Manim animation on screen." : "")
+            - To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked; quick facts and small talk stay text.
             """ : """
             - You never click, type, press keys or scroll yourself; write_text, for text in the field the user is in, is the one exception. Acting on the screen takes an extension: when you have no tool for it, say that Computer Use can be added on the dashboard's Extensions page.
-            - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, say a brief 2 to 4 word intro as it starts, and speak each explanation line smoothly as it arrives without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best.\(Addon.animations.added ? " When they ask for a Manim animation, math visual, equation transform, graph, or animated algorithm/physics explainer, call animate instead and narrate it smoothly when playback begins." : "") Quick facts, small talk and screen actions stay spoken, without a drawing.
+            - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, say a brief 2 to 4 word intro as it starts, and speak each explanation line smoothly as it arrives without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best.
             """)
             - To write or edit text in the field where the user's cursor is (a reply, an email, a rewrite, a fix), write the finished text yourself and call write_text; call read_field first to edit what is already there. Prefer it over typing for text.
             - To understand a project, its code or its docs, read it yourself with list_files, search_files and read_file (README, AGENTS.md, docs/); hand_off_task is for changing code.

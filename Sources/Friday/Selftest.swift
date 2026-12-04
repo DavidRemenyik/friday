@@ -55,7 +55,6 @@ final class Selftest {
         case "writer": passed = await Writer.selftest()
         case "files": passed = Files.selftest()
         case "lessons": passed = await Lessons.selftest()
-        case "manim": passed = await Manim.selftest()
         case "lasso": passed = Lasso.selftest(shot: arguments.dropFirst().first)
         case "lasso-live": passed = await test.lassoLive(saveMarked: arguments.dropFirst().first)
         case "screen": passed = await Screen.selftest()
