@@ -466,6 +466,7 @@ final class Selftest {
 
     private func pushToTalk() async -> Bool {
         guard let hello = synthesize("Hello."),
+              let quick = synthesize("What is the capital of Sweden?"),
               let first = synthesize("What is the capital of Norway?"),
               let chatter = synthesize("Martin, do you want some coffee? I will make a pot."),
               let second = synthesize("What is two plus two?") else { return false }
@@ -482,6 +483,15 @@ final class Selftest {
             } ?? 0
             return start + 8000
         }
+
+        agent.talkKeyDown()
+        agent.sendAudio(quick)
+        let releasedEarly = agent.session?.isReady != true
+        agent.talkKeyUp()
+        let answered = await exchange(20)
+        print("cold hold released before Live was ready (\(releasedEarly ? "not ready" : "already ready")): \(answered.map { "answered \"\($0.assistant)\"" } ?? "no answer")")
+        agent.end()
+        guard releasedEarly, let answered, answered.user.lowercased().contains("sweden"), !answered.assistant.isEmpty else { return false }
 
         let helloCut = late(hello)
         await feed(hello.prefix(helloCut))

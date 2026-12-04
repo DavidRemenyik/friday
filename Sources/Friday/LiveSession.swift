@@ -31,6 +31,8 @@ final class LiveSession {
     private var wanted = false
     private var epoch = 0
     private var failures = 0
+    private var userSpeaking = false
+    private var streamEndWaiting = false
     private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
 
     init(instruction: String, declarations: [JSON], voice: String? = nil) {
@@ -59,11 +61,18 @@ final class LiveSession {
 
     func sendAudio(_ pcm: Data) {
         guard isReady else { return }
+        streamEndWaiting = false
         send(["realtimeInput": ["audio": ["mimeType": "audio/pcm;rate=16000", "data": pcm.base64EncodedString()]]])
     }
 
+    // Audio saved while connecting arrives in one burst; Live notices the speech in it a moment later,
+    // and a stream end sent before that is lost, leaving the turn open.
     func endAudioStream() {
         guard isReady else { return }
+        guard userSpeaking else {
+            streamEndWaiting = true
+            return
+        }
         send(["realtimeInput": ["audioStreamEnd": true]])
     }
 
@@ -156,6 +165,8 @@ final class LiveSession {
         epoch += 1
         let mine = epoch
         isReady = false
+        userSpeaking = false
+        streamEndWaiting = false
         Task { [weak self] in
             guard let self else { return }
             var opened: URLSessionWebSocketTask?
@@ -240,8 +251,20 @@ final class LiveSession {
             connect()
             return
         }
-        if let activity = message["voiceActivity"] as? JSON, (activity["type"] as? String) == "ACTIVITY_END" {
-            onEvent(.userStoppedSpeaking)
+        if let activity = message["voiceActivity"] as? JSON {
+            switch activity["type"] as? String {
+            case "ACTIVITY_START":
+                userSpeaking = true
+                if streamEndWaiting {
+                    streamEndWaiting = false
+                    send(["realtimeInput": ["audioStreamEnd": true]])
+                }
+            case "ACTIVITY_END":
+                userSpeaking = false
+                onEvent(.userStoppedSpeaking)
+            default:
+                break
+            }
         }
         if let call = message["toolCall"] as? JSON, let calls = call["functionCalls"] as? [JSON] {
             onEvent(.toolCalls(calls))
