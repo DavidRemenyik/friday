@@ -39,12 +39,7 @@ enum IslandHaptics {
 
 enum PromptVisualTokens {
     static func accent(for item: IslandPromptItem, isDark: Bool) -> Color {
-        switch item.kind {
-        case .agentQuestion:
-            return isDark ? IslandTheme.Colors.accentNudge : IslandPalette.light.accentNudge
-        case .agentFinished, .fridayQuestion:
-            return isDark ? IslandTheme.Colors.accentSuccess : IslandPalette.light.accentSuccess
-        }
+        dotColor(for: item, palette: isDark ? .dark : .light)
     }
 
     static func dotColor(for item: IslandPromptItem, palette: IslandPalette = .dark) -> Color {
@@ -100,9 +95,10 @@ enum MiniChatSizing {
 
     private static func promptIdealWidth(_ prompt: IslandPromptItem) -> CGFloat {
         if prompt.isQuestion && !prompt.questions.isEmpty {
+            let options = prompt.questions.flatMap(\.options)
             let maxQuestionLen = prompt.questions.map { $0.question.count }.max() ?? 0
-            let maxDescLen = prompt.questions.flatMap(\.options).map { $0.description.count }.max() ?? 0
-            let maxLabelLen = prompt.questions.flatMap(\.options).map { $0.label.count }.max() ?? 0
+            let maxDescLen = options.map { $0.description.count }.max() ?? 0
+            let maxLabelLen = options.map { $0.label.count }.max() ?? 0
             let maxOptionCount = prompt.questions.map { $0.options.count }.max() ?? 0
             if maxQuestionLen > 110 || maxDescLen > 52 || maxOptionCount >= 4 || prompt.questions.count >= 3 {
                 return 456

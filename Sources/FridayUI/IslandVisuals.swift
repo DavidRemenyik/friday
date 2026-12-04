@@ -54,9 +54,11 @@ struct ActingOrbitalSpinner: View {
                 let baseAngle = reduceMotion ? -Double.pi * 0.5 : t * 4.4
                 let sweep = reduceMotion ? Double.pi * 1.15 : Double.pi * 0.92 + 0.36 * sin(t * 2.4)
                 let segments = 18
+                let segmentCount = Double(segments)
+                let strokeStyle = StrokeStyle(lineWidth: 1.9, lineCap: .round)
                 for s in 0..<segments {
-                    let f0 = Double(s) / Double(segments)
-                    let f1 = Double(s + 1) / Double(segments)
+                    let f0 = Double(s) / segmentCount
+                    let f1 = Double(s + 1) / segmentCount
                     var seg = Path()
                     seg.addArc(
                         center: center,
@@ -68,7 +70,7 @@ struct ActingOrbitalSpinner: View {
                     context.stroke(
                         seg,
                         with: .color(palette.accentSystem.opacity(0.15 + 0.85 * f1)),
-                        style: StrokeStyle(lineWidth: 1.9, lineCap: .round)
+                        style: strokeStyle
                     )
                 }
 

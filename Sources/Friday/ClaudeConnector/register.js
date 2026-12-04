@@ -16,13 +16,6 @@ function update($, s) {
   post($, s, { type: 'session_update', title: s.title, cwd: s.cwd, state: s.state, transcript_path: s.transcript })
 }
 
-function hello(s) {
-  return {
-    type: 'hello', version: 1, agent: 'claude', session_id: s.id, title: s.title, cwd: s.cwd,
-    surface, interactive: true, transcript_path: s.transcript, capabilities: ['prompt', 'question'],
-  }
-}
-
 function receive($, s, line) {
   let message
   try { message = JSON.parse(line) } catch { return }
@@ -39,7 +32,11 @@ function receive($, s, line) {
 
 async function hold($, s) {
   while (!s.ended) {
-    s.stream = $.process.spawn({ argv: [RELAY, '--agent-relay', SOCKET], input: JSON.stringify(hello(s)) + '\n' })
+    const hello = {
+      type: 'hello', version: 1, agent: 'claude', session_id: s.id, title: s.title, cwd: s.cwd,
+      surface, interactive: true, transcript_path: s.transcript, capabilities: ['prompt', 'question'],
+    }
+    s.stream = $.process.spawn({ argv: [RELAY, '--agent-relay', SOCKET], input: JSON.stringify(hello) + '\n' })
     let buffer = ''
     try {
       for await (const piece of s.stream) {
@@ -66,10 +63,6 @@ async function open($, cwd) {
     queue: Promise.resolve(), waiting: new Map(), stream: null,
   }
   void hold($, session)
-}
-
-function answerText(answer) {
-  return [...(answer?.selected ?? []), answer?.text ?? ''].map(part => part.trim()).filter(Boolean).join(', ')
 }
 
 export function register(on) {
@@ -141,7 +134,10 @@ export function register(on) {
     }
     if (winner.answer.cancelled) return { deny: 'The user dismissed these questions in Friday.' }
     const answers = {}
-    asked.forEach((q, i) => { answers[q.question] = answerText(winner.answer.answers?.[`q${i + 1}`]) })
+    asked.forEach((q, i) => {
+      const answer = winner.answer.answers?.[`q${i + 1}`]
+      answers[q.question] = [...(answer?.selected ?? []), answer?.text ?? ''].map(part => part.trim()).filter(Boolean).join(', ')
+    })
     return { result: { questions: asked, answers } }
   })
 }
