@@ -1,6 +1,6 @@
 # FridayChat
 
-Standalone Swift package (macOS 14, iOS 17) holding the chat shared by the Mac app and the iPhone app, plus the face, theme and the Friday Cloud attestation. Linked by root `Package.swift` (`FridayUI`, `Friday`) and `ios/project.yml` (`Friday`, `Share`, `FridayWidget`). It earned its own file as a separate package that 30+ files import across two platforms.
+Standalone Swift package (macOS 14) holding the Mac app's chat, plus the face, theme and the Friday Cloud attestation. Linked by root `Package.swift` (`FridayUI`, `Friday`). The iPhone app is the Expo app in `../friday-chat/apps/mobile`, which ports this chat engine to TypeScript; keep the two wire formats in step.
 
 ## WHERE TO LOOK
 | Task | File | Notes |
@@ -48,4 +48,4 @@ swift build --package-path FridayChat
 swift test --package-path FridayChat     # ChatEngine, cloud tool, Sealed tests
 swift build --product Friday             # from repo root: package inside the Mac app
 ```
-Mac integration: `--selftest chat` and `cloud-context` (see root AGENTS.md). iPhone: `ios/AGENTS.md`.
+Mac integration: `--selftest chat` and `cloud-context` (see root AGENTS.md).

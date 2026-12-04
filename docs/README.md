@@ -28,7 +28,6 @@ Start with the root map, then open the file next to the directory you're editing
 | [`../Sources/Friday/AGENTS.md`](../Sources/Friday/AGENTS.md) | Mac app target: voice sessions, tools, writer, Git-backed memory, capture, dashboard, extensions host, and selftests |
 | [`../Sources/FridayUI/AGENTS.md`](../Sources/FridayUI/AGENTS.md) | Notch island, drop composer, Agent Home/Zoo, `InkOverlay` + `InkEngine`, onboarding, Liquid Glass, and `IslandDemo` |
 | [`../FridayChat/AGENTS.md`](../FridayChat/AGENTS.md) | Standalone Swift package shared by Mac and iPhone: chat engine, Markdown renderer, face types, and `Sealed.swift` attestation |
-| [`../ios/AGENTS.md`](../ios/AGENTS.md) | Native iPhone app (`project.yml`), Share and Widget extensions, debug launch args, UI tests, and QA harness |
 | [`../server/AGENTS.md`](../server/AGENTS.md) | Bun gateway and encrypted context service running inside Confidential Space boxes |
 | [`../connectors/AGENTS.md`](../connectors/AGENTS.md) | Agent Bridge client connectors (`connectors/omo/`) and wire behavior |
 | [`../site/AGENTS.md`](../site/AGENTS.md) | Original landing page (`site/`) and shared `face.js` rules |

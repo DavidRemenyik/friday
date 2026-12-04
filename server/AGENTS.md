@@ -60,5 +60,5 @@ cd server && bun install && bun test          # 4 hermetic suites
 cd server && bun index.ts                     # gateway, HOST 127.0.0.1 PORT 8080 (PORT=0 = free port)
 cd server && CONTEXT_LOCAL=1 bun context.ts   # context service, PORT 8787
 FRIDAY_HOME=<scratch> .build/debug/Friday --selftest cloud-context -contextURL http://127.0.0.1:<port> -contextTestIdentity test:<uid>:<email>
-cd ios/qa && bun harness.ts                   # scripted model + real gateway + real context for the iPhone app
+cd ../friday-chat/apps/mobile && bun qa/harness.mjs   # scripted model + real gateway + real context for the iPhone app
 ```

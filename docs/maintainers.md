@@ -20,14 +20,15 @@ Release, signing and deploy notes for the people who ship FRIDAY. These steps ne
 - `scripts/bundle.sh` signs `.build/Friday.app` with Developer ID, or else Apple Development, or else the self-signed local identity `"Friday Local"` in the login keychain. It uses hardened runtime and `scripts/Friday.entitlements`, installs `/Applications/Friday.app`, and prints a one-time TCC reset hint when the signing authority changes.
 - Overrides: `FRIDAY_SIGN_IDENTITY`, `FRIDAY_NOTARY_PROFILE`.
 - Create the notary profile once: `xcrun notarytool store-credentials friday-notary --key ~/.orbit-signing/AuthKey_UT2KT44DG9.p8 --key-id UT2KT44DG9 --issuer <issuer id>`.
-- Apple Developer Team ID `CVJWS3US42`. `ios/project.yml` hardcodes this `DEVELOPMENT_TEAM` and the Release manual profiles; contributors override it locally and do not commit the change.
+- Apple Developer Team ID `CVJWS3US42`, set in `../friday-chat/apps/mobile/app.config.ts`; contributors override it locally and do not commit the change.
 
 ## iPhone TestFlight
 
 - App Store Connect app HeyFriday (id 6840610815, SKU heyfriday-ios). App Group `group.com.kristianvastveit.friday` is on all three bundle ids (`com.kristianvastveit.friday` plus its share and widget extensions).
 - Release signing is manual. The Apple Distribution certificate is in `~/.orbit-signing/friday-dist.keychain-db` (unlock it with `friday-dist.keychain.pass`). Profiles `Friday AppStore friday|share|widget` were made with API key 9Q5DLBF9P9 (key file in `~/.private`); key UT2KT44DG9 cannot provision.
-- Ship:
-  1. `xcodebuild ... -configuration Release -destination 'generic/platform=iOS' CURRENT_PROJECT_VERSION=$(git rev-list --count HEAD) archive`
+- The iPhone app is the Expo app in `../friday-chat/apps/mobile` (Friday, store name HeyFriday). The production variant uses these bundle ids; `development` and `preview` add `.dev` / `.preview`.
+- Ship, from `../friday-chat/apps/mobile`:
+  1. `APP_VARIANT=production EXPO_NO_GIT_STATUS=1 EXPO_USE_PRECOMPILED_MODULES=0 npx expo prebuild --platform ios --clean`, then `xcodebuild -workspace ios/Friday.xcworkspace -scheme Friday -configuration Release -destination 'generic/platform=iOS' CURRENT_PROJECT_VERSION=<higher than the last upload> archive`
   2. `-exportArchive` with method `app-store-connect` and those profiles
   3. `xcrun altool --upload-app -t ios --apiKey 9Q5DLBF9P9 --apiIssuer 19b90ce7-6c90-4d8e-8c57-c2c7eff6c309` (key file in `API_PRIVATE_KEYS_DIR`)
 - Build numbers must grow.
@@ -42,7 +43,6 @@ Release, signing and deploy notes for the people who ship FRIDAY. These steps ne
 - Resend: the domain is in region eu-west-1, with DKIM, a `send` MX + SPF and an `rsend` CNAME on Cloudflare. Deploy a domain-scoped key only once the domain reads exactly `verified` (`resend domains get <id>`). `server/invite.ts` uses the logged-in `resend` CLI and `gcloud auth print-access-token`.
 - GCP, Firestore, IAM and secret setup: `server/README.md`. Owner approval is required.
 - Reviving the cloud VM hand-off (parked 2026-12-02): create the secret `friday-e2b-api-key` and read it inside the box like the other secrets (an operator-set env would sit outside the attestation). Then flip the phone's `ContextTools.cloudHandoff`, publish the Cloud Hand-off extension, and restore the Connections toggle.
-- Known follow-up: `server/Dockerfile.context` does not COPY `server/agentsRelay.ts`, but `server/context.ts` imports `./index`, which imports `./agentsRelay`. Add it to the COPY list before the next context image, or the box fails at startup.
 
 ## Site deploy
 

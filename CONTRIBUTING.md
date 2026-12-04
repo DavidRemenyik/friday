@@ -46,7 +46,6 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 | macOS 14+ (26 for Liquid Glass) + Xcode 26 (Swift 6.1) | Builds everything; Liquid Glass and Apple speech need macOS 26 |
 | Friday Cloud sign-in **or** your own API key | Friday Cloud (invite), a Gemini API key, OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible API, Local Models, or a self-hosted gateway |
 | [Bun](https://bun.sh) | For `server/`, `connectors/`, and the iOS QA harness |
-| [XcodeGen](https://github.com/yonaskolb/XcodeGen) | Only when working on `ios/` (`cd ios && xcodegen generate`) |
 
 ```bash
 git clone https://github.com/kristianvast/friday.git
@@ -78,7 +77,7 @@ Start with the root [`AGENTS.md`](AGENTS.md), then read the `AGENTS.md` next to 
 | 🧠 App target: voice, tools, writer, memory, capture, dashboard, extensions host | [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md) |
 | 🏝️ Notch island, drop composer, Agent Home/Zoo, ink overlay, onboarding, glass | [`Sources/FridayUI/AGENTS.md`](Sources/FridayUI/AGENTS.md) |
 | 💬 Shared Mac + iPhone chat package and `Sealed.swift` cloud verification | [`FridayChat/AGENTS.md`](FridayChat/AGENTS.md) |
-| 📱 iPhone companion app, launch args, UI tests, and QA harness | [`ios/AGENTS.md`](ios/AGENTS.md) |
+| 📱 iPhone app, launch args, and QA harness | `apps/mobile` in [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) |
 | 🛡️ Sealed gateway and context service | [`server/AGENTS.md`](server/AGENTS.md) |
 | 🔌 Agent Bridge connectors (`connectors/omo/`) and wire spec | [`connectors/AGENTS.md`](connectors/AGENTS.md) · [`docs/agent-bridge.md`](docs/agent-bridge.md) |
 | 🌐 Landing pages, showcase clips, and films | [`site/AGENTS.md`](site/AGENTS.md) · [`site-v2/AGENTS.md`](site-v2/AGENTS.md) · [`clips-v2/AGENTS.md`](clips-v2/AGENTS.md) · [`film-v2/AGENTS.md`](film-v2/AGENTS.md) |
@@ -122,7 +121,6 @@ Match the checks to the change:
 | :-- | :-- |
 | Anything Swift in the Mac app | `swift build --product Friday` and `swift test` (SourceKit can be stale; the build is the authority) |
 | `FridayChat/` | `cd FridayChat && swift test` (plus `swift build --product Friday`) |
-| `ios/` | `cd ios && xcodegen generate` and build/test via [`ios/AGENTS.md`](ios/AGENTS.md) |
 | A feature with a selftest | That selftest, alone, with a scratch `FRIDAY_HOME` |
 | The island, Agent Home/Zoo, or onboarding | `swift run IslandDemo --phase <state>` and inspect it |
 | The dashboard | `--selftest dashboard` (off-screen) or `--selftest dashboard-shot <page> [out.png]` |

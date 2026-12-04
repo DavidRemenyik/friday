@@ -82,7 +82,7 @@ Option shortcuts such as <kbd>⌥</kbd><kbd>2</kbd> for `@` keep typing normally
 Local Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `inbox/`, `sessions/`, `ARCHIVE.md`) plus `activity.sqlite` for passive activity capture, daily summaries, and your personal wiki. Friday serves that context locally over MCP (`--mcp`), connects interactive coding sessions to the notch island and iPhone through the [Agent Bridge](docs/agent-bridge.md) (`connectors/`), and offers opt-in end-to-end encrypted **Cloud Context** sync.
 
 ### 📱 iPhone companion &amp; FridayChat
-Native SwiftUI iPhone app ([`ios/`](ios/)) for voice, full-screen chat, browsing your synced context, Share sheet saves, widgets, and App Intents. Both the Mac and iPhone apps share the standalone [`FridayChat/`](FridayChat/) Swift package for chat streaming, rich Markdown, face rendering, and cloud verification.
+iPhone app ([kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), `apps/mobile`) for voice, chat, browsing your synced context, Share sheet saves, widgets, App Intents, and your coding agents on the Mac, over Wi-Fi/Tailscale or the end-to-end encrypted Friday Cloud relay. The Mac's chat lives in the standalone [`FridayChat/`](FridayChat/) Swift package (chat streaming, rich Markdown, face rendering, cloud verification).
 
 ### 🧑‍💻 Friday Agents Chat
 Hand off coding and multi-step project work by voice or from the notch composer to **Casual** and **Complex** coding agents in [Friday Agents Chat](https://github.com/kristianvast/friday-chat), a separate MIT app that pairs with Friday's notch cards and Agent Bridge.
@@ -214,7 +214,7 @@ Friday is split across three public repositories:
 
 | Repository | What lives there | License |
 | :-- | :-- | :-- |
-| [github.com/kristianvast/friday](https://github.com/kristianvast/friday) | Mac companion app, `FridayChat`, iPhone app (`ios/`), sealed gateway + context service (`server/`), Agent Bridge connectors (`connectors/`), docs, and sites | [AGPL-3.0](LICENSE) + [CLA](CLA.md) |
+| [github.com/kristianvast/friday](https://github.com/kristianvast/friday) | Mac companion app, `FridayChat`, sealed gateway + context service (`server/`), Agent Bridge connectors (`connectors/`), docs, and sites | [AGPL-3.0](LICENSE) + [CLA](CLA.md) |
 | [github.com/kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) | **Friday Agents Chat** (Casual and Complex coding agents, a t3code fork), checked out as `../friday-chat` when bundling | MIT |
 | [github.com/kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions) | Reviewed extensions index and source (`../friday-extensions`): Computer Use, Local Models, Animations, and community extensions | First-party: AGPL-3.0 · Community: MIT |
 
@@ -229,7 +229,6 @@ Sources/
 └── IslandDemo/   render any island, cursor, onboarding, or ink state without running the agent
 Tests/            FridayUITests (island physics, mini chat, ink overlay)
 FridayChat/       standalone Swift package (macOS 14 + iOS 17): chat engine, face, markdown, Sealed.swift + Released/ digests
-ios/              native iPhone app (SwiftUI, XcodeGen project.yml, Share + Widget extensions, QA harness)
 server/           Bun gateway and context service, each deployed in a sealed Confidential Space box
 connectors/       Agent Bridge connectors (omo extension; protocol in docs/agent-bridge.md)
 docs/             documentation index, Agent Bridge spec, and maintainer release/deploy notes
@@ -244,7 +243,7 @@ Assets/           app icon and DMG artwork
 
 ## 🤖 Working with an AI agent (or contributing)
 
-Every major directory carries a concise [`AGENTS.md`](AGENTS.md) knowledge base for contributors and coding agents: architecture, file maps, runtime invariants, and local traps, with a `CLAUDE.md` pointer beside each one so Claude Code loads it too. Start at the root [`AGENTS.md`](AGENTS.md), then check [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md), [`Sources/FridayUI/AGENTS.md`](Sources/FridayUI/AGENTS.md), [`FridayChat/AGENTS.md`](FridayChat/AGENTS.md), [`ios/AGENTS.md`](ios/AGENTS.md), [`server/AGENTS.md`](server/AGENTS.md), [`connectors/AGENTS.md`](connectors/AGENTS.md), and [`docs/README.md`](docs/README.md).
+Every major directory carries a concise [`AGENTS.md`](AGENTS.md) knowledge base for contributors and coding agents: architecture, file maps, runtime invariants, and local traps, with a `CLAUDE.md` pointer beside each one so Claude Code loads it too. Start at the root [`AGENTS.md`](AGENTS.md), then check [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md), [`Sources/FridayUI/AGENTS.md`](Sources/FridayUI/AGENTS.md), [`FridayChat/AGENTS.md`](FridayChat/AGENTS.md), [`server/AGENTS.md`](server/AGENTS.md), [`connectors/AGENTS.md`](connectors/AGENTS.md), and [`docs/README.md`](docs/README.md).
 
 Common newcomer commands from a fresh clone:
 
@@ -254,7 +253,6 @@ FRIDAY_SKIP_AGENTS=1 scripts/bundle.sh --debug # bundle + sign without ../friday
 scripts/bundle.sh --debug                      # bundle + sign with ../friday-chat into /Applications/Friday.app
 cd server && bun install && bun test           # install + test gateway and context service
 cd FridayChat && swift test                    # run shared chat + attestation package tests
-cd ios && xcodegen generate                    # generate ios/Friday.xcodeproj
 ```
 
 Full contributor workflow, signing notes, and PR checklist: [CONTRIBUTING.md](CONTRIBUTING.md).

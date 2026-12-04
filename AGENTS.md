@@ -5,7 +5,7 @@
 ## OVERVIEW
 FRIDAY is a native macOS menu bar companion (Swift 6.1 package, language mode v5, macOS 14+). It talks with you by voice (Gemini Live through Friday Cloud), looks at your screen on demand, writes for you in any text field (right Option), teaches with drawings on a click-through overlay, and controls the Mac through the Computer Use extension. It keeps local Git-backed Markdown memory and passive activity capture. The rest of the project:
 - **Context layer:** Friday's memory and activity, served to other agents over MCP (`--mcp`), the Agent Bridge (`connectors/`) and opt-in encrypted cloud sync.
-- **iPhone app** (`ios/`) and the shared chat package `FridayChat/` used by both apps.
+- **iPhone app**: the Expo app in `../friday-chat/apps/mobile` (Friday Agents Chat's phone client plus Friday chat, voice, Context, widget and Siri), and the Mac's chat package `FridayChat/`.
 - **Friday Agents Chat:** coding agents (Casual and Complex), a separate MIT repo checked out as `../friday-chat`.
 - **Extensions:** native dylibs from the reviewed index `kristianvast/friday-extensions`, checked out as `../friday-extensions` (first-party AGPL-3.0, community MIT): computer use, animations, local models, cloud hand-off.
 - **Friday Cloud** (`server/`): gateway and context service, each sealed in a Confidential Space box that the apps verify. The operator must not be able to see user data, and the code must make that checkable. What is covered and what is not: SECURITY.md.
@@ -19,7 +19,6 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 ├── Sources/IslandDemo/   # swift run IslandDemo --phase <state>: one island state, no pointer needed
 ├── Tests/FridayUITests/  # swift test
 ├── FridayChat/           # own SwiftPM package (macOS 14, iOS 17): chat engine, Sealed.swift, Released/ digests
-├── ios/                  # iPhone app, XcodeGen project.yml, qa/harness.ts
 ├── server/               # Bun gateway + context service (sealed boxes)
 ├── connectors/           # omo Agent Bridge connector (contract also in docs/agent-bridge.md)
 ├── Vendor/WebRTCAEC3/    # vendored echo canceller
@@ -37,7 +36,7 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 | App file map, adding a tool, runtime facts, selftests | `Sources/Friday/AGENTS.md` | read before touching the app |
 | Island, drop, glass, ink, onboarding, IslandDemo flags | `Sources/FridayUI/AGENTS.md` | layout and motion rules |
 | Shared chat, sealed-cloud verification | `FridayChat/AGENTS.md` | `FridayChat/Sources/FridayChat/Released/` is written only by `server/deploy-box.sh` |
-| iPhone app, launch args, QA harness, UI tests | `ios/AGENTS.md` | harness imports `server/` (`cd server && bun install`) |
+| iPhone app, launch args, QA harness | `../friday-chat/apps/mobile` | `bun qa/harness.mjs` imports `server/` (`cd server && bun install`) |
 | Gateway, context service, routes, budget | `server/AGENTS.md` | |
 | Agent Bridge connector | `connectors/AGENTS.md` | spans `connectors/omo/`, `Sources/Friday/AgentBridge.swift`, `Sources/Friday/ClaudeConnector/`, `docs/agent-bridge.md` |
 | Landing pages | `site/AGENTS.md`, `site-v2/AGENTS.md` | change `site/` in place, never rebuild it from scratch |
@@ -85,7 +84,6 @@ scripts/bundle.sh [--debug]                      # build, sign, install /Applica
 FRIDAY_HOME=$(mktemp -d) .build/debug/Friday --selftest <name>   # see Sources/Friday/AGENTS.md
 cd server && bun install && bun test
 swift test --package-path FridayChat
-cd ios && xcodegen generate                      # writes Friday.xcodeproj (git-ignored)
 swift run IslandDemo --phase listening
 ```
 
