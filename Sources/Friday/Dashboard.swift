@@ -334,6 +334,7 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
     let model = DashboardModel()
     private(set) var window: NSWindow?
     private var defaultsObserver: NSObjectProtocol?
+    private var outsideClick: Any?
 
     func show(page: DashboardPage = .home, focus: Bool = true) {
         model.page = page
@@ -346,17 +347,20 @@ final class DashboardWindow: NSObject, NSWindowDelegate {
         }
         guard focus else { target.orderFrontRegardless(); return }
         target.makeKeyAndOrderFront(nil)
+        if outsideClick == nil {
+            outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.close() }
+            }
+        }
     }
 
     func close() {
         window?.close()
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window, window.isVisible, !window.isKeyWindow, NSApp.keyWindow == nil else { return }
-            self.close()
-        }
+    func windowWillClose(_ notification: Notification) {
+        if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+        outsideClick = nil
     }
 
     private func ensureWindow() -> NSWindow {
