@@ -6,7 +6,6 @@ final class HoopModel: ObservableObject {
     @Published var geometry: HoopGeometry
     @Published var visible: Bool = false
     @Published var streak: Int = 0
-    @Published var bestStreak: Int = 0
     @Published var swishTick: Int = 0
     @Published var missTick: Int = 0
     @Published var lastScoredAt: TimeInterval = -.infinity
@@ -63,26 +62,15 @@ final class HoopOverlay {
             return geom
         }
 
-        if let oldPanel = panel {
-            oldPanel.orderOut(nil)
-            self.panel = nil
-        }
+        panel?.orderOut(nil)
 
         let model = HoopModel(geometry: geom)
         self.model = model
 
         let targetNSScreen = NSScreen.screens.first { ScreenMetrics.identifier(for: $0) == screen.screenID }
-        let localRect: CGRect
-        if let targetNSScreen {
-            localRect = CGRect(
-                x: geom.panelFrame.minX - targetNSScreen.frame.minX,
-                y: geom.panelFrame.minY - targetNSScreen.frame.minY,
-                width: geom.panelFrame.width,
-                height: geom.panelFrame.height
-            )
-        } else {
-            localRect = geom.panelFrame
-        }
+        let localRect = targetNSScreen.map {
+            geom.panelFrame.offsetBy(dx: -$0.frame.minX, dy: -$0.frame.minY)
+        } ?? geom.panelFrame
         let panel = HoopPanel(
             contentRect: localRect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -121,7 +109,6 @@ final class HoopOverlay {
         dismissTimer?.invalidate()
         dismissTimer = nil
         model.streak += 1
-        model.bestStreak = max(model.bestStreak, model.streak)
         model.lastScoredAt = Date().timeIntervalSinceReferenceDate
         model.swishTick += 1
     }
@@ -378,26 +365,27 @@ private struct IslandHoopView: View {
         let botLeft = centerX - botW * 0.5 + swayX
 
         let strands = 5
+        let midY = rimY + (botY - rimY) * 0.55
+        let controlSwayX = swayX * 0.35
         var mesh = Path()
         for i in 0...strands {
             let f = CGFloat(i) / CGFloat(strands)
             let tx = topLeft + f * topW
             let bxRight = botLeft + min(1, f + 0.24) * botW
             let bxLeft = botLeft + max(0, f - 0.24) * botW
-            let midY = rimY + (botY - rimY) * 0.55
 
             if i < strands {
                 mesh.move(to: CGPoint(x: tx, y: rimY + 2))
                 mesh.addQuadCurve(
                     to: CGPoint(x: bxRight, y: botY),
-                    control: CGPoint(x: (tx + bxRight) * 0.5 + swayX * 0.35, y: midY)
+                    control: CGPoint(x: (tx + bxRight) * 0.5 + controlSwayX, y: midY)
                 )
             }
             if i > 0 {
                 mesh.move(to: CGPoint(x: tx, y: rimY + 2))
                 mesh.addQuadCurve(
                     to: CGPoint(x: bxLeft, y: botY),
-                    control: CGPoint(x: (tx + bxLeft) * 0.5 + swayX * 0.35, y: midY)
+                    control: CGPoint(x: (tx + bxLeft) * 0.5 + controlSwayX, y: midY)
                 )
             }
         }

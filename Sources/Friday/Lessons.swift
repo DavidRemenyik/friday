@@ -133,11 +133,6 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         return Screen.displays().first { $0.number == shown }.flatMap { Lasso.screen(at: CGPoint(x: $0.frame.midX, y: $0.frame.midY)) } ?? NSScreen.screens.first
     }
 
-    func list() -> JSON {
-        ["lessons": Self.saved().compactMap { folder in Self.read(folder).map { ["name": folder.lastPathComponent, "title": $0.title, "question": $0.question] } }]
-    }
-
-    @discardableResult
     private func show(_ program: String, question: String, picture: Data?, speak: Bool, save: Bool, width: Double = 1280) async -> [String] {
         guard let screen = Self.screenInView, open(on: screen, speak: speak, picture: picture, width: width) else { return [] }
         return await play(program, on: screen, question: question, picture: picture, speak: speak, save: save, width: width, shown: showing)
@@ -359,8 +354,9 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         lessons.volume = 1
         let savedB = await lessons.wait(10) { lessons.overlay.snapshot(to: shotB, done: $0) } ?? false
         let difference = savedB ? distance(shotA, shotB) : 1
-        print("lessons: replay lines=\(replayed.count) spoken=\(lessons.starts) errors=\(String(describing: second)) difference=\(String(format: "%.4f", difference)) inked=\(String(format: "%.4f", distance(shotA, nil))) shots=\(shotA.path) \(shotB.path)")
-        guard replayed == lines, lessons.starts == Array(lines.indices), second == [], difference < 0.01, distance(shotA, nil) > 0.004 else { return false }
+        let inked = distance(shotA, nil)
+        print("lessons: replay lines=\(replayed.count) spoken=\(lessons.starts) errors=\(String(describing: second)) difference=\(String(format: "%.4f", difference)) inked=\(String(format: "%.4f", inked)) shots=\(shotA.path) \(shotB.path)")
+        guard replayed == lines, lessons.starts == Array(lines.indices), second == [], difference < 0.01, inked > 0.004 else { return false }
         lessons.overlay.clear()
 
         let buttons: [(name: String, box: CGRect)] = [
@@ -382,10 +378,11 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         guard let tiff = fixture.tiffRepresentation, let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return false }
         let drawn = await lessons.draw(request: "Ring the Save button, the Export button and the Cancel button: one ring each, named after its button.", speak: false, shot: jpeg)
         let third = await lessons.finished(within: 90)
-        let written = saved().last.flatMap { try? String(contentsOf: $0.appendingPathComponent("program.js"), encoding: .utf8) } ?? ""
+        let drawnFolder = saved().last
+        let written = drawnFolder.flatMap { try? String(contentsOf: $0.appendingPathComponent("program.js"), encoding: .utf8) } ?? ""
         print("lessons: model drew \(drawn) errors=\(String(describing: third))\n\(written)")
         lessons.overlay.clear()
-        let size = saved().last.flatMap(read).map { CGSize(width: $0.canvasWidth, height: $0.canvasHeight) } ?? .zero
+        let size = drawnFolder.flatMap(read).map { CGSize(width: $0.canvasWidth, height: $0.canvasHeight) } ?? .zero
         let pattern = try? NSRegularExpression(pattern: #"ring\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*"([^"]*)""#)
         let rings = (pattern?.matches(in: written, range: NSRange(written.startIndex..., in: written)) ?? []).map { match -> (name: String, centre: CGPoint) in
             let part = { (index: Int) in Range(match.range(at: index), in: written).map { String(written[$0]) } ?? "" }
@@ -410,8 +407,9 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         }
         let seconds = Date().timeIntervalSince(began)
         let fourth = await lessons.finished(within: 90)
-        let savedSolid = saved().last.flatMap(read)
-        let model = saved().last.flatMap { try? String(contentsOf: $0.appendingPathComponent("program.js"), encoding: .utf8) } ?? ""
+        let solidFolder = saved().last
+        let savedSolid = solidFolder.flatMap(read)
+        let model = solidFolder.flatMap { try? String(contentsOf: $0.appendingPathComponent("program.js"), encoding: .utf8) } ?? ""
         let shotC = scratch.appendingPathComponent("lesson-3d.png")
         let savedC = await lessons.wait(10) { lessons.overlay.snapshot(to: shotC, done: $0) } ?? false
         let filled = savedC ? distance(shotC, nil) : 0

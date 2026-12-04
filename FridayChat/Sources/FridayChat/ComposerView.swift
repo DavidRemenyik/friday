@@ -74,6 +74,20 @@ public struct ComposerView: View {
         let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
         let mint = ChatTheme.mint(colorScheme, color: eyeColor)
         let onMint = ChatTheme.onMint(colorScheme, color: eyeColor)
+        let dark = colorScheme == .dark
+        let borderColor: Color = if replying {
+            mint.opacity(0.60)
+        } else if focused {
+            ChatTheme.hairlineStrong
+        } else {
+            ChatTheme.hairline
+        }
+        let borderWidth: CGFloat = if replying { 1.25 } else if focused { 1.05 } else { 0.85 }
+        let shadowColor: Color = if replying {
+            mint.opacity(dark ? 0.24 : 0.14)
+        } else {
+            Color.black.opacity(dark ? 0.28 : 0.06)
+        }
 
         VStack(spacing: 0) {
             if !images.isEmpty || !files.isEmpty {
@@ -156,7 +170,7 @@ public struct ComposerView: View {
                             .frame(width: 34, height: 34)
                             .foregroundStyle(onMint)
                             .background(mint, in: Circle())
-                            .shadow(color: mint.opacity(colorScheme == .dark ? 0.35 : 0.20), radius: 8)
+                            .shadow(color: mint.opacity(dark ? 0.35 : 0.20), radius: 8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Stop")
@@ -170,11 +184,12 @@ public struct ComposerView: View {
                             .frame(width: 34, height: 34)
                             .foregroundStyle(onMint)
                             .background(mint, in: Circle())
-                            .shadow(color: mint.opacity(colorScheme == .dark ? 0.30 : 0.18), radius: 7)
+                            .shadow(color: mint.opacity(dark ? 0.30 : 0.18), radius: 7)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Talk")
                 } else {
+                    let sendShadow: Color = if empty { .clear } else { mint.opacity(dark ? 0.34 : 0.18) }
                     Button {
                         ChatHaptics.send()
                         onSend()
@@ -182,9 +197,9 @@ public struct ComposerView: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 15, weight: .bold))
                             .frame(width: 34, height: 34)
-                            .foregroundStyle(!empty ? onMint : ChatTheme.inkMuted)
-                            .background(!empty ? AnyShapeStyle(mint) : AnyShapeStyle(ChatTheme.surfaceSubtle), in: Circle())
-                            .shadow(color: !empty ? mint.opacity(colorScheme == .dark ? 0.34 : 0.18) : .clear, radius: 8)
+                            .foregroundStyle(empty ? ChatTheme.inkMuted : onMint)
+                            .background(empty ? ChatTheme.surfaceSubtle : mint, in: Circle())
+                            .shadow(color: sendShadow, radius: 8)
                     }
                     .buttonStyle(.plain)
                     .disabled(empty)
@@ -198,8 +213,8 @@ public struct ComposerView: View {
             in: shape,
             interactive: true,
             prominent: true,
-            borderColor: replying ? mint.opacity(0.60) : (focused ? ChatTheme.hairlineStrong : ChatTheme.hairline),
-            borderWidth: replying ? 1.25 : (focused ? 1.05 : 0.85)
+            borderColor: borderColor,
+            borderWidth: borderWidth
         )
         .overlay {
             if replying {
@@ -207,7 +222,7 @@ public struct ComposerView: View {
             }
         }
         .shadow(
-            color: replying ? mint.opacity(colorScheme == .dark ? 0.24 : 0.14) : Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
+            color: shadowColor,
             radius: replying ? 14 : 10,
             y: replying ? 0 : 4
         )
@@ -353,14 +368,15 @@ public struct EmptySuggestionsView: View {
 
     private var gazeVector: CGPoint {
         guard isTyping else { return .zero }
-        let progress = min(1.0, Double(draft.count % 42) / 42.0)
-        let x = draft.isEmpty ? 0.0 : (-0.42 + progress * 0.84)
-        return CGPoint(x: x, y: 0.88)
+        if draft.isEmpty { return CGPoint(x: 0, y: 0.88) }
+        let progress = Double(draft.count % 42) / 42.0
+        return CGPoint(x: -0.42 + progress * 0.84, y: 0.88)
     }
 
     public var body: some View {
         let eyeColor = EyeColor(rawValue: eyeColorRaw) ?? .white
         let accent = ChatTheme.mint(colorScheme, color: eyeColor)
+        let dark = colorScheme == .dark
         let inputs = FaceInputs(
             phase: .idle,
             awake: awake || isTyping,
@@ -375,8 +391,8 @@ public struct EmptySuggestionsView: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                accent.opacity(colorScheme == .dark ? 0.22 : 0.14),
-                                accent.opacity(colorScheme == .dark ? 0.07 : 0.04),
+                                accent.opacity(dark ? 0.22 : 0.14),
+                                accent.opacity(dark ? 0.07 : 0.04),
                                 .clear,
                             ],
                             center: .center,
@@ -408,7 +424,7 @@ public struct EmptySuggestionsView: View {
                         lineWidth: 1.1
                     )
                 )
-                .shadow(color: accent.opacity(colorScheme == .dark ? 0.26 : 0.14), radius: 16, y: 4)
+                .shadow(color: accent.opacity(dark ? 0.26 : 0.14), radius: 16, y: 4)
             }
             .frame(height: 88)
 
@@ -417,7 +433,7 @@ public struct EmptySuggestionsView: View {
                     .font(ChatTheme.doto(size: 26, weight: 800))
                     .foregroundStyle(ChatTheme.inkPrimary)
                     .multilineTextAlignment(.center)
-                    .shadow(color: colorScheme == .dark ? accent.opacity(0.22) : .clear, radius: 10)
+                    .shadow(color: dark ? accent.opacity(0.22) : .clear, radius: 10)
                     .padding(.horizontal, 20)
 
                 if waitlisted {

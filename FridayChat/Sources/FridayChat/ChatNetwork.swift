@@ -185,14 +185,11 @@ public struct ContextClient: Sendable {
     }
 
     public func registerPush(token: String, environment: String, deviceID: String) async throws {
-        let body = try JSONSerialization.data(withJSONObject: [
+        try await gatewayPost("push/register", [
             "token": token,
             "environment": environment,
             "deviceId": deviceID,
         ])
-        let request = try await account.request(account.gatewayURL, "push/register", method: "POST", body: body)
-        let (data, response) = try await session.data(for: request)
-        if let error = failure(data, response, "Friday") { throw error }
     }
 
     public func sendPush(
@@ -208,10 +205,7 @@ public struct ContextClient: Sendable {
         if let kind { payload["kind"] = kind }
         if let agent { payload["agent"] = agent }
         if let sessionID { payload["sessionId"] = sessionID }
-        let dataBody = try JSONSerialization.data(withJSONObject: payload)
-        let request = try await account.request(account.gatewayURL, "push/send", method: "POST", body: dataBody)
-        let (data, response) = try await session.data(for: request)
-        if let error = failure(data, response, "Friday") { throw error }
+        try await gatewayPost("push/send", payload)
     }
 
     public func cloudStart(goal: String, repo: String?, branch: String?) async throws -> [String: Any] {
@@ -238,11 +232,17 @@ public struct ContextClient: Sendable {
         return try await cloudPost(payload)
     }
 
-    private func cloudPost(_ payload: [String: Any]) async throws -> [String: Any] {
+    @discardableResult
+    private func gatewayPost(_ path: String, _ payload: [String: Any]) async throws -> Data {
         let body = try JSONSerialization.data(withJSONObject: payload)
-        let request = try await account.request(account.gatewayURL, "cloud", method: "POST", body: body)
+        let request = try await account.request(account.gatewayURL, path, method: "POST", body: body)
         let (data, response) = try await session.data(for: request)
         if let error = failure(data, response, "Friday") { throw error }
+        return data
+    }
+
+    private func cloudPost(_ payload: [String: Any]) async throws -> [String: Any] {
+        let data = try await gatewayPost("cloud", payload)
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
@@ -401,11 +401,11 @@ public final class ContextTools: ChatTools {
 
     public func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
         do {
-            if name == "friday_mac_task" {
+            switch name {
+            case "friday_mac_task":
                 try await context.task(arguments["text"] as? String ?? "")
                 return ["status": "ok", "message": "Sent to the Mac. It runs once the user approves it there, unless they allowed automatic runs."]
-            }
-            if name == "friday_agent_reply" {
+            case "friday_agent_reply":
                 let eventID = (arguments["event_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !eventID.isEmpty else { return ["status": "error", "message": "Missing event_id"] }
                 let text = arguments["text"] as? String ?? ""
@@ -415,28 +415,27 @@ public final class ContextTools: ChatTools {
                 }
                 try await context.replyToEvent(eventID, mode: "ask_friday", answers: answers, text: text)
                 return ["status": "ok", "message": "Sent your reply to the agent session on your Mac."]
-            }
-            if name == "hand_off_task_cloud" {
+            case "hand_off_task_cloud":
                 let reply = try await context.cloudStart(goal: arguments["goal"] as? String ?? "", repo: arguments["repo"] as? String, branch: arguments["branch"] as? String)
-                if let error = reply["error"] as? String { return ["status": "error", "message": error] }
-                let turn = reply["turn"] as? [String: Any] ?? [:]
-                let question = (turn["pendingRequests"] as? [[String: Any]])?.first?["summary"] as? String
-                let text = (turn["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? question ?? "Running in the cloud."
-                return ["status": "ok", "message": text, "session_id": reply["sessionId"] ?? ""]
-            }
-            if name == "cloud_task_reply" {
+                return cloudResult(reply, sessionID: reply["sessionId"] ?? "", fallback: "Running in the cloud.")
+            case "cloud_task_reply":
                 let sessionID = (arguments["session_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !sessionID.isEmpty else { return ["status": "error", "message": "Missing session_id"] }
                 let reply = try await context.cloudReply(sessionId: sessionID, text: arguments["text"] as? String, requestId: arguments["request_id"] as? String, answersJson: arguments["answers_json"] as? String)
-                if let error = reply["error"] as? String { return ["status": "error", "message": error] }
-                let turn = reply["turn"] as? [String: Any] ?? [:]
-                let question = (turn["pendingRequests"] as? [[String: Any]])?.first?["summary"] as? String
-                let text = (turn["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? question ?? "Working in the cloud."
-                return ["status": "ok", "message": text, "session_id": sessionID]
+                return cloudResult(reply, sessionID: sessionID, fallback: "Working in the cloud.")
+            default:
+                return try await context.tool(name, arguments.mapValues { "\($0)" })
             }
-            return try await context.tool(name, arguments.mapValues { "\($0)" })
         } catch {
             return ["status": "error", "message": error.localizedDescription]
         }
+    }
+
+    private func cloudResult(_ reply: [String: Any], sessionID: Any, fallback: String) -> [String: Any] {
+        if let error = reply["error"] as? String { return ["status": "error", "message": error] }
+        let turn = reply["turn"] as? [String: Any] ?? [:]
+        let question = (turn["pendingRequests"] as? [[String: Any]])?.first?["summary"] as? String
+        let text = (turn["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? question ?? fallback
+        return ["status": "ok", "message": text, "session_id": sessionID]
     }
 }
