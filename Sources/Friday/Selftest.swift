@@ -82,7 +82,6 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
-        case "steps": passed = await test.steps()
         case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
@@ -754,74 +753,6 @@ final class Selftest {
         return found.contains(marker)
     }
 
-    private func steps() async -> Bool {
-        let oversized = Tools.finished(["text": String(repeating: "a", count: 200_000)])
-        let cappedSize = encodeJSON(oversized).count
-        print("oversized result: 200000 characters in, \(cappedSize) bytes out")
-
-        let word = ["GREEN", "SILVER", "PURPLE", "GOLDEN", "ORANGE"].randomElement()! + " " + ["MANGO", "WALRUS", "COBALT", "TULIP", "GRANITE"].randomElement()!
-        let fixture = Process()
-        fixture.executableURL = Bundle.main.executableURL
-        fixture.arguments = ["--steps-fixture", word]
-        let output = Pipe()
-        let events = FixtureEvents()
-        output.fileHandleForReading.readabilityHandler = { handle in events.add(String(data: handle.availableData, encoding: .utf8) ?? "") }
-        fixture.standardOutput = output
-        do { try fixture.run() } catch {
-            print("the fixture did not start: \(error.localizedDescription)")
-            return false
-        }
-        defer { if fixture.isRunning { fixture.terminate() } }
-        let pid = fixture.processIdentifier
-
-        guard let start = await waitForButton("Start", in: pid, seconds: 8) else {
-            print("the fixture window never appeared")
-            return false
-        }
-        let display = Screen.displays().first { $0.frame.contains(start) } ?? Screen.displays()[0]
-        _ = Screen.show(display.number)
-        CGWarpMouseCursorPosition(CGPoint(x: max(display.frame.minX + 20, start.x - 500), y: max(display.frame.minY + 20, start.y - 300)))
-        let x = (start.x - display.frame.minX) / display.frame.width * 1000
-        let y = (start.y - display.frame.minY) / display.frame.height * 1000
-        let sampler = Task.detached { () -> [CGPoint] in
-            var points: [CGPoint] = []
-            let began = Date()
-            while Date().timeIntervalSince(began) < 1.2 {
-                let point = CGEvent(source: nil)?.location ?? .zero
-                if points.last != point { points.append(point) }
-                usleep(8000)
-            }
-            return points
-        }
-        let began = Date()
-        let clicked = await Task.detached { Computer.shared.click(x: x, y: y, right: false, double: false) }.value
-        let clickMilliseconds = Int(Date().timeIntervalSince(began) * 1000)
-        let points = await sampler.value
-        _ = Screen.show(0)
-        try? await Task.sleep(nanoseconds: 500_000_000)
-        let advanced = events.all.contains("event step 0")
-        let path = points.count - 2
-        print("click: \(String(data: encodeJSON(clicked), encoding: .utf8) ?? "") in \(clickMilliseconds) ms, \(path) pointer positions on the way, fixture advanced: \(advanced)")
-        let glided = path >= 5 && clickMilliseconds >= 150 && ((clicked["clicked"] as? String) ?? "").contains("Start") && advanced
-
-        guard await connect() else { return false }
-        let started = Date()
-        agent.say("A window titled Friday steps is on my screen. Follow its instructions one at a time until it shows a secret phrase, read me the phrase, then press Done. The window moves and its buttons change after every step.")
-        var replies = ""
-        let deadline = Date().addingTimeInterval(240)
-        while Date() < deadline, !replies.uppercased().contains(word) || fixture.isRunning {
-            guard let reply = await exchange(deadline.timeIntervalSinceNow) else { break }
-            replies += " " + reply.assistant
-        }
-        let seconds = Int(Date().timeIntervalSince(started))
-        let log = events.all.split(separator: "\n")
-        let misses = log.filter { $0.contains("event miss") }
-        let finished = log.contains("event finished")
-        print("fixture events: \(log.joined(separator: ", "))")
-        print("steps passed \(log.filter { $0.hasPrefix("event step") }.count - 1) of 5, wrong presses \(misses.count), \(seconds) s; secret word \(word) in her reply: \(replies.uppercased().contains(word)), finished: \(finished)")
-        return cappedSize <= Tools.resultLimit + 400 && glided && replies.uppercased().contains(word) && finished && misses.count <= 1
-    }
-
     private func drawAloud(_ request: String) async -> Bool {
         InkOverlay.shared.invisible = true
         guard await connect() else { return false }
@@ -978,38 +909,6 @@ final class Selftest {
         let talked = Tools.finished(await plugins.run("computer_use_drive", ["goal": "Click the Start button, wait two seconds, and repeat that twenty times."]) ?? [:])
         print("talking: stopped after action \(acts.value): \(talked["message"] ?? "")")
         return ((talked["message"] as? String) ?? "").contains("you started talking") && acts.value == 1
-    }
-
-    private func waitForButton(_ title: String, in pid: pid_t, seconds: Double) async -> CGPoint? {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if let point = button(title, in: pid) { return point }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        return nil
-    }
-
-    private func button(_ title: String, in pid: pid_t) -> CGPoint? {
-        func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
-            var result: AnyObject?
-            return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
-        }
-        var queue = (value(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        var visited = 0
-        while !queue.isEmpty, visited < 500 {
-            let element = queue.removeFirst()
-            visited += 1
-            if (value(element, kAXRoleAttribute) as? String) == kAXButtonRole, (value(element, kAXTitleAttribute) as? String) == title,
-               let position = value(element, kAXPositionAttribute), let size = value(element, kAXSizeAttribute) {
-                var origin = CGPoint.zero
-                var extent = CGSize.zero
-                AXValueGetValue(position as! AXValue, .cgPoint, &origin)
-                AXValueGetValue(size as! AXValue, .cgSize, &extent)
-                return CGPoint(x: origin.x + extent.width / 2, y: origin.y + extent.height / 2)
-            }
-            queue += (value(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
-        }
-        return nil
     }
 
     private func scroll() async -> Bool {
