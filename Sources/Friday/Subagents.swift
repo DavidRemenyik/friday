@@ -114,15 +114,6 @@ struct FridayAgents: Sendable {
             self.error = error
         }
 
-        @MainActor init(_ result: ProcessResult) {
-            guard let json = decodeJSON(Data(result.stdout.utf8)) else {
-                let error = String((result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
-                self.init(status: "failed", error: error.isEmpty ? "Friday Agents Chat gave no answer." : error)
-                return
-            }
-            self.init(json: json)
-        }
-
         @MainActor init(json: JSON) {
             threadID = json["threadId"] as? String ?? ""
             status = json["status"] as? String ?? "failed"
@@ -953,16 +944,17 @@ final class Subagents {
         let head = { (path: String, length: Int) in
             String(((try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? "").prefix(length))
         }
-        let scored = candidates.compactMap { path -> (path: String, score: Int)? in
-            let haystack = (path + " " + head(path, 2000)).lowercased()
+        let scored = candidates.compactMap { path -> (path: String, text: String, score: Int)? in
+            let text = head(path, 2000)
+            let haystack = (path + " " + text).lowercased()
             let score = words.filter { haystack.contains($0) }.count
-            return score > 0 ? (path, score) : nil
+            return score > 0 ? (path, text, score) : nil
         }
-        let picked = scored.sorted { $0.score > $1.score }.prefix(3).map(\.path)
+        let picked = scored.sorted { $0.score > $1.score }.prefix(3)
         var sections: [String] = []
         let agents = head("AGENTS.md", 3000)
         if !agents.isEmpty { sections.append("AGENTS.md:\n\(agents)") }
-        sections += picked.map { "\($0):\n\(head($0, 1500))" }
+        sections += picked.map { "\($0.path):\n\($0.text.prefix(1500))" }
         return sections.joined(separator: "\n\n")
     }
 
@@ -1198,7 +1190,6 @@ final class Subagents {
             return false
         }
 
-        // Click each slot in turn via real mouse events and verify that exact agent is selected
         for targetID in [j1.id, j2.id, "ext-term-1"] {
             guard let slot = slots[targetID] else {
                 print("subagents-zoo: missing slot for \(targetID)")

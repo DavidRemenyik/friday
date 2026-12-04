@@ -68,7 +68,6 @@ struct DropComposerBar: View {
     }
 
     private var inputBinding: Binding<String> {
-        guard let prompt = activePrompt else { return $model.composeDraft }
         if isNoteStep {
             return $model.promptNoteDraft
         }
@@ -82,7 +81,6 @@ struct DropComposerBar: View {
                 }
             )
         }
-        _ = prompt
         return $model.composeDraft
     }
 
@@ -279,34 +277,27 @@ struct DropComposerBar: View {
                     .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
                     .help("Ask Friday")
                 } else {
-                    Button(action: onPromptSubmit) {
-                        Circle()
-                            .fill(canSubmitPrompt ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.composerSendIdleFill)
-                            .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
-                            .overlay(
-                                DropIcon(kind: .sendArrow, size: 14, lineWidth: 2.0)
-                                    .foregroundStyle(canSubmitPrompt ? IslandTheme.Colors.composerSendReadyInk : IslandTheme.Colors.composerActionIcon)
-                            )
-                    }
-                    .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
-                    .disabled(!canSubmitPrompt)
-                    .help("Send")
+                    sendCircleButton(enabled: canSubmitPrompt, action: onPromptSubmit)
                 }
             }
         } else {
-            Button(action: submitChatDraft) {
-                Circle()
-                    .fill(canSendChat ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.composerSendIdleFill)
-                    .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
-                    .overlay(
-                        DropIcon(kind: .sendArrow, size: 14, lineWidth: 2.0)
-                            .foregroundStyle(canSendChat ? IslandTheme.Colors.composerSendReadyInk : IslandTheme.Colors.composerActionIcon)
-                    )
-            }
-            .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
-            .disabled(!canSendChat)
-            .help("Send")
+            sendCircleButton(enabled: canSendChat, action: submitChatDraft)
         }
+    }
+
+    private func sendCircleButton(enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Circle()
+                .fill(enabled ? IslandTheme.Colors.accentSystem : IslandTheme.Colors.composerSendIdleFill)
+                .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
+                .overlay(
+                    DropIcon(kind: .sendArrow, size: 14, lineWidth: 2.0)
+                        .foregroundStyle(enabled ? IslandTheme.Colors.composerSendReadyInk : IslandTheme.Colors.composerActionIcon)
+                )
+        }
+        .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
+        .disabled(!enabled)
+        .help("Send")
     }
 
     private func promptModeStrip(for prompt: IslandPromptItem) -> some View {
@@ -359,6 +350,13 @@ struct DropComposerBar: View {
     private var projectButton: some View {
         let hovered = hoveredTool == "project"
         let open = state.projectPickerOpen
+        let fill: Color = if open {
+            IslandTheme.Colors.surfaceButton
+        } else if hovered {
+            IslandTheme.Colors.composerActionHoverFill
+        } else {
+            .clear
+        }
         return Button {
             IslandHaptics.play(.optionSelected)
             if open {
@@ -373,7 +371,7 @@ struct DropComposerBar: View {
             inputFocused = true
         } label: {
             Circle()
-                .fill(open ? IslandTheme.Colors.surfaceButton : (hovered ? IslandTheme.Colors.composerActionHoverFill : .clear))
+                .fill(fill)
                 .frame(width: IslandTheme.Size.composerButton, height: IslandTheme.Size.composerButton)
                 .overlay(
                     DropProjectIcon(project: state.dropProject, size: 14)
@@ -932,16 +930,16 @@ private struct DropPromptBubbleRow: View {
         .offset(y: yOffset)
         .scaleEffect(scale, anchor: .bottomLeading)
         .opacity(opacity)
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: 0.16)
-                : (exiting ? IslandTheme.Motion.bubbleExitCurve : IslandTheme.Motion.bubbleMoveSpring),
-            value: visible
-        )
+        .animation(visibleAnimation, value: visible)
         .animation(
             reduceMotion ? .easeOut(duration: 0.16) : IslandTheme.Motion.bubbleExitCurve,
             value: exiting
         )
+    }
+
+    private var visibleAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.16) }
+        return exiting ? IslandTheme.Motion.bubbleExitCurve : IslandTheme.Motion.bubbleMoveSpring
     }
 
     private var headerBar: some View {
@@ -986,7 +984,11 @@ private struct DropPromptBubbleRow: View {
             }
             .buttonStyle(.plain)
             .onHover { inside in
-                hoveredControl = inside ? "dismiss" : (hoveredControl == "dismiss" ? nil : hoveredControl)
+                if inside {
+                    hoveredControl = "dismiss"
+                } else if hoveredControl == "dismiss" {
+                    hoveredControl = nil
+                }
             }
             .help("Dismiss")
         }
@@ -994,17 +996,28 @@ private struct DropPromptBubbleRow: View {
 
     private func miniHeaderButton(id: String, systemName: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         let hovered = hoveredControl == id && !disabled
+        let ink: Color = if disabled {
+            palette.textMuted.opacity(0.45)
+        } else if hovered {
+            primaryText
+        } else {
+            palette.textSecondary
+        }
         return Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(disabled ? palette.textMuted.opacity(0.45) : (hovered ? primaryText : palette.textSecondary))
+                .foregroundStyle(ink)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(hovered ? palette.surfaceButton : .clear))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .onHover { inside in
-            hoveredControl = inside ? id : (hoveredControl == id ? nil : hoveredControl)
+            if inside {
+                hoveredControl = id
+            } else if hoveredControl == id {
+                hoveredControl = nil
+            }
         }
     }
 
@@ -1018,82 +1031,25 @@ private struct DropPromptBubbleRow: View {
                         let title = question.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? "Q\(idx + 1)"
                             : question.header
-                        Button {
-                            onFocus()
-                            if model.promptStepIndex != idx {
-                                IslandHaptics.play(.optionSelected)
-                                withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-                                    model.selectPromptStep(idx)
-                                }
+                        stepTabButton(step: idx, title: title, isSelected: isSelected) {
+                            if answered {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(accent)
+                            } else {
+                                Text("\(idx + 1)")
+                                    .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(isSelected ? accent : palette.textMuted)
                             }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if answered {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(accent)
-                                } else {
-                                    Text("\(idx + 1)")
-                                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                                        .foregroundStyle(isSelected ? accent : palette.textMuted)
-                                }
-                                Text(title)
-                                    .font(IslandTheme.Typography.actionButton)
-                                    .foregroundStyle(isSelected ? primaryText : palette.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(isSelected ? accent.opacity(isDark ? 0.22 : 0.16) : palette.surfaceRow)
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(
-                                                isSelected ? accent.opacity(0.65) : palette.rimSubtle,
-                                                lineWidth: isSelected ? 1.0 : 0.75
-                                            )
-                                    )
-                            )
                         }
-                        .buttonStyle(.plain)
                     }
 
-                    let noteSelected = isNoteStep
                     let hasNote = !model.promptNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    Button {
-                        onFocus()
-                        if model.promptStepIndex != item.questions.count {
-                            IslandHaptics.play(.optionSelected)
-                            withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-                                model.selectPromptStep(item.questions.count)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: hasNote ? "checkmark" : "note.text")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(noteSelected || hasNote ? accent : palette.textMuted)
-                            Text("Note")
-                                .font(IslandTheme.Typography.actionButton)
-                                .foregroundStyle(noteSelected ? primaryText : palette.textSecondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(noteSelected ? accent.opacity(isDark ? 0.22 : 0.16) : palette.surfaceRow)
-                                .overlay(
-                                    Capsule(style: .continuous)
-                                        .strokeBorder(
-                                            noteSelected ? accent.opacity(0.65) : palette.rimSubtle,
-                                            lineWidth: noteSelected ? 1.0 : 0.75
-                                        )
-                                )
-                        )
+                    stepTabButton(step: item.questions.count, title: "Note", isSelected: isNoteStep) {
+                        Image(systemName: hasNote ? "checkmark" : "note.text")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(isNoteStep || hasNote ? accent : palette.textMuted)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -1105,6 +1061,45 @@ private struct DropPromptBubbleRow: View {
                 .background(Capsule(style: .continuous).fill(accent.opacity(isDark ? 0.16 : 0.12)))
                 .fixedSize()
         }
+    }
+
+    private func stepTabButton<Icon: View>(
+        step: Int,
+        title: String,
+        isSelected: Bool,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        Button {
+            onFocus()
+            if model.promptStepIndex != step {
+                IslandHaptics.play(.optionSelected)
+                withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
+                    model.selectPromptStep(step)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                icon()
+                Text(title)
+                    .font(IslandTheme.Typography.actionButton)
+                    .foregroundStyle(isSelected ? primaryText : palette.textSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isSelected ? accent.opacity(isDark ? 0.22 : 0.16) : palette.surfaceRow)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                isSelected ? accent.opacity(0.65) : palette.rimSubtle,
+                                lineWidth: isSelected ? 1.0 : 0.75
+                            )
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func questionBody(_ question: PromptQuestion) -> some View {
@@ -1150,6 +1145,20 @@ private struct DropPromptBubbleRow: View {
         let optKey = "\(question.id)::\(option.id)"
         let hovered = hoveredOptionID == optKey
         let keyFocused = model.promptKeyboardNavigating && model.promptHighlightedOption == index
+        let fillColor: Color = if selected {
+            accent.opacity(isDark ? 0.18 : 0.13)
+        } else if hovered || keyFocused {
+            palette.surfaceRowHover
+        } else {
+            palette.surfaceRow
+        }
+        let borderColor: Color = if keyFocused {
+            accent.opacity(0.85)
+        } else if selected {
+            accent.opacity(0.55)
+        } else {
+            palette.rimSubtle
+        }
 
         return Button {
             onFocus()
@@ -1185,17 +1194,11 @@ private struct DropPromptBubbleRow: View {
             .padding(.vertical, 7.5)
             .background(
                 RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
-                    .fill(
-                        selected
-                            ? accent.opacity(isDark ? 0.18 : 0.13)
-                            : ((hovered || keyFocused) ? palette.surfaceRowHover : palette.surfaceRow)
-                    )
+                    .fill(fillColor)
                     .overlay(
                         RoundedRectangle(cornerRadius: IslandTheme.Radius.row, style: .continuous)
                             .strokeBorder(
-                                keyFocused
-                                    ? accent.opacity(0.85)
-                                    : (selected ? accent.opacity(0.55) : palette.rimSubtle),
+                                borderColor,
                                 lineWidth: (keyFocused || selected) ? 1.15 : 0.75
                             )
                     )
@@ -1318,22 +1321,16 @@ private struct DropPromptBubbleRow: View {
 
         return VStack(alignment: .leading, spacing: 5) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                if line.hasPrefix("- ") || line.hasPrefix("• ") {
-                    let content = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                    HStack(alignment: .top, spacing: 6) {
+                let isBullet = line.hasPrefix("- ") || line.hasPrefix("• ")
+                let content = isBullet ? String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces) : line
+                HStack(alignment: .top, spacing: 6) {
+                    if isBullet {
                         Circle()
                             .fill(accent.opacity(0.85))
                             .frame(width: 4.5, height: 4.5)
                             .padding(.top, 6)
-                        markdownLine(content)
-                            .font(IslandTheme.Typography.bubbleText)
-                            .lineSpacing(3)
-                            .foregroundStyle(primaryText)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } else {
-                    markdownLine(line)
+                    inlineMarkdownText(content)
                         .font(IslandTheme.Typography.bubbleText)
                         .lineSpacing(3)
                         .foregroundStyle(primaryText)
@@ -1344,14 +1341,14 @@ private struct DropPromptBubbleRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    private func markdownLine(_ text: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        if let attributed = try? AttributedString(markdown: text, options: options) {
-            return Text(attributed)
-        }
-        return Text(text)
+private func inlineMarkdownText(_ text: String) -> Text {
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    if let attributed = try? AttributedString(markdown: text, options: options) {
+        return Text(attributed)
     }
+    return Text(text)
 }
 
 private struct DropGlassBubbleRow: View {
@@ -1387,13 +1384,7 @@ private struct DropGlassBubbleRow: View {
     }
 
     private var renderedText: Text {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace
-        )
-        if let attributed = try? AttributedString(markdown: item.text, options: options) {
-            return Text(attributed)
-        }
-        return Text(item.text)
+        inlineMarkdownText(item.text)
     }
 
     private var yOffset: CGFloat {
@@ -1517,11 +1508,36 @@ private struct DropPendingReplyPill: View {
         GlassSettings.effectiveStyle(glassStyle, reduceTransparency: reduceTransparency)
     }
 
+    private var yOffset: CGFloat {
+        guard !reduceMotion else { return 0 }
+        let sign: CGFloat = stackUp ? 1 : -1
+        if exiting { return 12 * sign }
+        return visible ? 0 : 14 * sign
+    }
+
+    private var scale: CGFloat {
+        guard !reduceMotion else { return 1 }
+        if exiting { return 0.94 }
+        return visible ? 1 : 0.96
+    }
+
+    private var exitAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.16) }
+        return IslandTheme.Motion.bubbleExitCurve
+            .delay(Double(min(staggerIndex, 8)) * IslandTheme.Motion.bubbleExitStagger)
+    }
+
+    private var visibleAnimation: Animation {
+        if reduceMotion { return .easeOut(duration: 0.16) }
+        if exiting { return exitAnimation }
+        return IslandTheme.Motion.bubbleMoveSpring
+            .delay(Double(min(staggerIndex, 8)) * IslandTheme.Motion.bubbleEnterStagger)
+    }
+
     var body: some View {
         let trimmedAction: String = actionText.trimmingCharacters(in: .whitespacesAndNewlines)
         let shape = RoundedRectangle(cornerRadius: IslandTheme.Radius.pendingPill, style: .continuous)
         let fg = isDark ? IslandTheme.Colors.bubbleGlassDarkText : IslandTheme.Colors.bubbleGlassLightText
-        let sign: CGFloat = stackUp ? 1 : -1
 
         HStack {
             HStack(spacing: 7) {
@@ -1551,23 +1567,11 @@ private struct DropPendingReplyPill: View {
 
             Spacer(minLength: 0)
         }
-        .offset(y: reduceMotion ? 0 : (exiting ? 12 * sign : (visible ? 0 : 14 * sign)))
-        .scaleEffect(reduceMotion ? 1 : (exiting ? 0.94 : (visible ? 1 : 0.96)), anchor: .bottomLeading)
+        .offset(y: yOffset)
+        .scaleEffect(scale, anchor: .bottomLeading)
         .opacity(visible && !exiting ? 1 : 0)
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: 0.16)
-                : (exiting
-                    ? IslandTheme.Motion.bubbleExitCurve.delay(Double(min(staggerIndex, 8)) * IslandTheme.Motion.bubbleExitStagger)
-                    : IslandTheme.Motion.bubbleMoveSpring.delay(Double(min(staggerIndex, 8)) * IslandTheme.Motion.bubbleEnterStagger)),
-            value: visible
-        )
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: 0.16)
-                : IslandTheme.Motion.bubbleExitCurve.delay(Double(min(staggerIndex, 8)) * IslandTheme.Motion.bubbleExitStagger),
-            value: exiting
-        )
+        .animation(visibleAnimation, value: visible)
+        .animation(exitAnimation, value: exiting)
     }
 }
 
@@ -1648,7 +1652,7 @@ private struct DropTypingDots: View {
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { index in
                     let phase = ((t - Double(index) * 0.2).truncatingRemainder(dividingBy: 1.2) + 1.2).truncatingRemainder(dividingBy: 1.2) / 1.2
-                    let pulse = reduceMotion ? 0.7 : (phase < 0.6 ? sin(phase / 0.6 * .pi) : 0)
+                    let pulse = dotPulse(phase: phase)
                     Circle()
                         .fill(color.opacity(0.35 + 0.60 * pulse))
                         .frame(width: 5, height: 5)
@@ -1656,5 +1660,10 @@ private struct DropTypingDots: View {
                 }
             }
         }
+    }
+
+    private func dotPulse(phase: Double) -> Double {
+        if reduceMotion { return 0.7 }
+        return phase < 0.6 ? sin(phase / 0.6 * .pi) : 0
     }
 }

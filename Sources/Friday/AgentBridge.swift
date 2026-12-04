@@ -108,7 +108,7 @@ final class AgentBridgeSocket: @unchecked Sendable {
         source.resume()
     }
 
-    private static func address(_ path: String) -> sockaddr_un? {
+    fileprivate static func address(_ path: String) -> sockaddr_un? {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let pathBytes = Array(path.utf8)
@@ -148,10 +148,7 @@ final class AgentBridgeSocket: @unchecked Sendable {
     private func acceptClients() {
         while serverFD >= 0 {
             let clientFD = Darwin.accept(serverFD, nil, nil)
-            if clientFD < 0 {
-                if errno == EAGAIN || errno == EWOULDBLOCK { break }
-                break
-            }
+            if clientFD < 0 { break }
             var one: Int32 = 1
             setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             _ = fcntl(clientFD, F_SETFL, fcntl(clientFD, F_GETFL) | O_NONBLOCK)
@@ -250,7 +247,6 @@ final class AgentBridge: ObservableObject {
 
     var phoneDispatcher: ((IslandPromptItem) async -> Void)?
     var mirror: (([IslandPromptItem]) -> Void)?
-    var remoteClearer: ((String) async -> Void)?
     var summarizer: ((_ sessionPrompt: String, _ lastUser: String, _ assistant: String) async -> String?)?
 
     private var socket: AgentBridgeSocket?
@@ -415,7 +411,7 @@ final class AgentBridge: ObservableObject {
 
         if item.kind == .fridayQuestion {
             if let cont = fridayQuestionContinuations.removeValue(forKey: id) {
-                cont.resume(returning: formatAnswersJSON(submission.answers, text: submission.text))
+                cont.resume(returning: ["status": "answered", "answers": encodePromptAnswers(submission.answers), "text": submission.text])
             } else if Chat.shared.engine.pendingQuestion?.id == id {
                 let mapped = submission.answers.mapValues { ChatQuestionAnswer(selected: $0.selected, text: $0.text) }
                 Chat.shared.engine.submitQuestionAnswer(mapped, text: submission.text)
@@ -568,9 +564,10 @@ final class AgentBridge: ObservableObject {
         let rawSessionPrompt = payload["session_prompt"] as? String ?? ""
         let rawLastUser = payload["last_user_message"] as? String ?? ""
         let transcriptPath = (payload["transcript_path"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? session.transcriptPath
-        let sessionPrompt = Self.stripScaffolding(rawSessionPrompt).isEmpty
+        let cleanedSessionPrompt = Self.stripScaffolding(rawSessionPrompt)
+        let sessionPrompt = cleanedSessionPrompt.isEmpty
             ? Self.readFirstUserPrompt(path: transcriptPath)
-            : Self.stripScaffolding(rawSessionPrompt)
+            : cleanedSessionPrompt
         let cleanedLastUser = Self.stripScaffolding(rawLastUser)
         let lastUser = cleanedLastUser.isEmpty ? sessionPrompt : cleanedLastUser
         let lastAssistant = payload["last_assistant_message"] as? String ?? ""
@@ -764,11 +761,7 @@ final class AgentBridge: ObservableObject {
 
     private func clearRemoteEvent(_ id: String) {
         CloudContext.shared.refreshInboxCadence()
-        Task { [weak self] in
-            if let custom = self?.remoteClearer {
-                await custom(id)
-                return
-            }
+        Task {
             guard CloudContext.shared.enabled, let account = MacAccount.current else { return }
             try? await ContextClient(account: account).deleteEvent(id)
         }
@@ -1094,15 +1087,7 @@ final class AgentBridge: ObservableObject {
     }
 
     private func encodePromptAnswers(_ answers: [String: PromptAnswer]) -> JSON {
-        var out: JSON = [:]
-        for (k, v) in answers {
-            out[k] = ["selected": v.selected, "text": v.text]
-        }
-        return out
-    }
-
-    private func formatAnswersJSON(_ answers: [String: PromptAnswer], text: String) -> JSON {
-        ["status": "answered", "answers": encodePromptAnswers(answers), "text": text]
+        answers.mapValues { ["selected": $0.selected, "text": $0.text] }
     }
 
     static func fallbackSummary(assistant: String, title: String) -> String {
@@ -1195,24 +1180,25 @@ final class AgentBridge: ObservableObject {
         return last.count > 72 ? String(last.prefix(71)) + "…" : last
     }
 
+    nonisolated private static let overallProgressRegex = try! NSRegularExpression(pattern: #"Overall:\s*(\d+)/(\d+)\s*done"#)
+    nonisolated private static let nowProgressRegex = try! NSRegularExpression(pattern: #"(?m)^Now:\s*(.+?)(?:\s*\([^)]+\))?\s*$"#)
+
     nonisolated static func parseProgressCounts(in text: String) -> (done: Int, total: Int, now: String)? {
-        guard let overallRegex = try? NSRegularExpression(pattern: #"Overall:\s*(\d+)/(\d+)\s*done"#),
-              let match = overallRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        guard let match = overallProgressRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let doneRange = Range(match.range(at: 1), in: text),
               let totalRange = Range(match.range(at: 2), in: text),
               let done = Int(text[doneRange]),
               let total = Int(text[totalRange]),
               total > 0 else { return nil }
         var now = ""
-        if let nowRegex = try? NSRegularExpression(pattern: #"(?m)^Now:\s*(.+?)(?:\s*\([^)]+\))?\s*$"#),
-           let nowMatch = nowRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        if let nowMatch = nowProgressRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let nowRange = Range(nowMatch.range(at: 1), in: text) {
             now = String(text[nowRange]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return (done, total, now)
     }
 
-    nonisolated private static func describeToolCall(name: String, args: [String: Any]?) -> String {
+    nonisolated private static func describeToolCall(name: String, args: JSON?) -> String {
         if let args {
             for key in ["summary", "task_summary", "description"] {
                 if let text = args[key] as? String {
@@ -1263,15 +1249,15 @@ final class AgentBridge: ObservableObject {
             foundTodo = true
         }
         for raw in lines.reversed() {
-            guard let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else { continue }
-            let msg = (obj["message"] as? [String: Any]) ?? obj
+            guard let obj = decodeJSON(Data(raw.utf8)) else { continue }
+            let msg = (obj["message"] as? JSON) ?? obj
             let role = msg["role"] as? String ?? ""
 
             if !foundTodo {
                 if let output = (msg["output"] as? String) ?? (obj["output"] as? String),
                    let parsed = parseProgressCounts(in: output) {
                     apply(done: parsed.done, total: parsed.total, now: parsed.now)
-                } else if let parts = msg["content"] as? [[String: Any]] {
+                } else if let parts = msg["content"] as? [JSON] {
                     for part in parts.reversed() {
                         let type = part["type"] as? String ?? ""
                         let toolText: String? =
@@ -1283,8 +1269,8 @@ final class AgentBridge: ObservableObject {
                         }
                         if (type == "tool_use" || type == "toolCall"),
                            (part["name"] as? String) == "TodoWrite",
-                           let input = (part["input"] as? [String: Any]) ?? (part["arguments"] as? [String: Any]),
-                           let todos = input["todos"] as? [[String: Any]], !todos.isEmpty {
+                           let input = (part["input"] as? JSON) ?? (part["arguments"] as? JSON),
+                           let todos = input["todos"] as? [JSON], !todos.isEmpty {
                             let done = todos.filter { ($0["status"] as? String) == "completed" }.count
                             let active = todos.first { ($0["status"] as? String) == "in_progress" }
                             let label = (active?["activeForm"] as? String) ?? (active?["content"] as? String) ?? ""
@@ -1379,17 +1365,9 @@ final class AgentBridge: ObservableObject {
 
         func connectClient() -> Int32 {
             let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-            guard fd >= 0 else { return -1 }
-            var addr = sockaddr_un()
-            addr.sun_family = sa_family_t(AF_UNIX)
-            let bytes = Array(testSock.utf8)
-            guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
-                Darwin.close(fd)
+            guard fd >= 0, var addr = AgentBridgeSocket.address(testSock) else {
+                if fd >= 0 { Darwin.close(fd) }
                 return -1
-            }
-            withUnsafeMutableBytes(of: &addr.sun_path) { dest in
-                dest.copyBytes(from: bytes)
-                dest[bytes.count] = 0
             }
             let rc = withUnsafePointer(to: &addr) { ptr in
                 ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {

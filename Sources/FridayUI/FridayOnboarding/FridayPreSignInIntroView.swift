@@ -18,20 +18,31 @@ public struct FridayPreSignInIntroView: View {
         return .whatIsFriday
     }
 
-    private var accentColor: Color {
-        state.pickedCursorColor.color
-    }
-
     public var body: some View {
-        FridayDarkPanelSurface(cornerRadius: 22, accentGlow: accentColor) {
-            OnboardingIntroLayout(
-                showBack: currentStep != .whatIsFriday,
-                onBack: {
-                    withAnimation(.spring(duration: 0.3, bounce: 0.12)) {
-                        state.backPreSignIn()
+        FridayDarkPanelSurface(cornerRadius: 22, accentGlow: state.pickedCursorColor.color) {
+            VStack(spacing: 0) {
+                if currentStep != .whatIsFriday {
+                    HStack {
+                        Button {
+                            withAnimation(.spring(duration: 0.3, bounce: 0.12)) {
+                                state.backPreSignIn()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("Back")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundStyle(Color.white.opacity(0.55))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Spacer(minLength: 0)
                     }
+                    .padding(.bottom, 8)
                 }
-            ) {
+
                 ZStack {
                     stepContent(for: currentStep)
                         .id(currentStep)
@@ -39,6 +50,9 @@ public struct FridayPreSignInIntroView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 440)
         .frame(maxHeight: .infinity)
@@ -99,37 +113,73 @@ public struct FridayPreSignInIntroView: View {
     }
 }
 
-private struct OnboardingIntroLayout<Content: View>: View {
-    let showBack: Bool
-    let onBack: () -> Void
-    @ViewBuilder let content: () -> Content
+private let scrollFadeMask = LinearGradient(
+    stops: [
+        .init(color: .black, location: 0),
+        .init(color: .black, location: 0.84),
+        .init(color: .clear, location: 1),
+    ],
+    startPoint: .top,
+    endPoint: .bottom
+)
+
+private struct LanguageOptionRow: View {
+    let lang: FridayAppLanguage
+    let isSelected: Bool
+    let accentColor: Color
+    let verticalPadding: CGFloat
+    let action: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            if showBack {
-                HStack {
-                    Button(action: onBack) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text("Back")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .foregroundStyle(Color.white.opacity(0.55))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer(minLength: 0)
-                }
-                .padding(.bottom, 8)
-            }
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(lang.native)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
 
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if lang.native != lang.english {
+                    Text(lang.english)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+
+                if lang.rtl {
+                    Text("RTL")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.68))
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule()
+                                .fill(Color.white.opacity(0.10))
+                        )
+                }
+
+                Spacer(minLength: 6)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accentColor)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, verticalPadding)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? accentColor.opacity(0.16) : Color.white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? accentColor.opacity(0.75) : Color.white.opacity(0.09),
+                                lineWidth: isSelected ? 1 : 0.6
+                            )
+                    )
+            )
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .buttonStyle(.plain)
     }
 }
 
@@ -290,7 +340,7 @@ private struct FridayGetsLostStepView: View {
             Spacer(minLength: 14)
 
             VStack(spacing: 12) {
-                menubarMock(crowded: true)
+                menubarMock
                 dockPreviewCard
             }
 
@@ -316,7 +366,7 @@ private struct FridayGetsLostStepView: View {
         }
     }
 
-    private func menubarMock(crowded: Bool) -> some View {
+    private var menubarMock: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Crowded menubar")
@@ -342,13 +392,13 @@ private struct FridayGetsLostStepView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .strokeBorder(
-                            state.pickedCursorColor.color.opacity(crowded ? 0.65 : 0.9),
+                            state.pickedCursorColor.color.opacity(0.65),
                             style: StrokeStyle(lineWidth: 1, dash: [2.5, 2])
                         )
                         .frame(width: 20, height: 18)
 
                     FridayBrandMark(
-                        color: .white.opacity(crowded ? 0.34 : 0.95),
+                        color: .white.opacity(0.34),
                         size: 11,
                         blinking: false,
                         glowing: false
@@ -555,88 +605,30 @@ private struct PickLanguageStepView: View {
             ScrollView {
                 LazyVStack(spacing: 6) {
                     ForEach(FridayOnboardingCatalog.languages) { lang in
-                        languageRow(lang)
+                        LanguageOptionRow(
+                            lang: lang,
+                            isSelected: state.pickedAppLanguageCode == lang.code,
+                            accentColor: state.pickedCursorColor.color,
+                            verticalPadding: 9
+                        ) {
+                            withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
+                                state.pickedAppLanguageCode = lang.code
+                            }
+                            UserDefaults.standard.set(lang.code, forKey: "appLanguage")
+                            state.onPlaySound?("gel-pop-1.wav")
+                        }
                     }
                 }
                 .padding(.top, 2)
                 .padding(.bottom, 22)
             }
             .scrollIndicators(.automatic)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.84),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            .mask(scrollFadeMask)
 
             Button("Continue", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
                 .padding(.top, 14)
         }
-    }
-
-    private func languageRow(_ lang: FridayAppLanguage) -> some View {
-        let isSelected = state.pickedAppLanguageCode == lang.code
-        return Button {
-            withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
-                state.pickedAppLanguageCode = lang.code
-            }
-            UserDefaults.standard.set(lang.code, forKey: "appLanguage")
-            state.onPlaySound?("gel-pop-1.wav")
-        } label: {
-            HStack(spacing: 8) {
-                Text(lang.native)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-
-                if lang.native != lang.english {
-                    Text(lang.english)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-
-                if lang.rtl {
-                    Text("RTL")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.68))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.10))
-                        )
-                }
-
-                Spacer(minLength: 6)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(state.pickedCursorColor.color)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? state.pickedCursorColor.color.opacity(0.16) : Color.white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(
-                                isSelected ? state.pickedCursorColor.color.opacity(0.75) : Color.white.opacity(0.09),
-                                lineWidth: isSelected ? 1 : 0.6
-                            )
-                    )
-            )
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -715,7 +707,14 @@ private struct PickVoiceLanguageStepView: View {
                         .padding(.vertical, 28)
                     } else {
                         ForEach(filteredLanguages) { lang in
-                            voiceLanguageRow(lang)
+                            LanguageOptionRow(
+                                lang: lang,
+                                isSelected: state.pickedVoiceLanguageCode == lang.code,
+                                accentColor: state.pickedCursorColor.color,
+                                verticalPadding: 8.5
+                            ) {
+                                selectVoiceLanguage(lang.code)
+                            }
                         }
                     }
                 }
@@ -723,17 +722,7 @@ private struct PickVoiceLanguageStepView: View {
                 .padding(.bottom, 22)
             }
             .scrollIndicators(.automatic)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.84),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            .mask(scrollFadeMask)
 
             Button("Continue", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
@@ -741,15 +730,19 @@ private struct PickVoiceLanguageStepView: View {
         }
     }
 
+    private func selectVoiceLanguage(_ code: String) {
+        withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
+            state.pickedVoiceLanguageCode = code
+        }
+        UserDefaults.standard.set(code, forKey: "voiceLanguage")
+        NotificationCenter.default.post(name: Notification.Name("FridayWakeChanged"), object: nil)
+        state.onPlaySound?("gel-pop-1.wav")
+    }
+
     private var autoOptionCard: some View {
         let isSelected = state.pickedVoiceLanguageCode == "auto"
         return Button {
-            withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
-                state.pickedVoiceLanguageCode = "auto"
-            }
-            UserDefaults.standard.set("auto", forKey: "voiceLanguage")
-            NotificationCenter.default.post(name: Notification.Name("FridayWakeChanged"), object: nil)
-            state.onPlaySound?("gel-pop-1.wav")
+            selectVoiceLanguage("auto")
         } label: {
             HStack(spacing: 10) {
                 ZStack {
@@ -789,66 +782,6 @@ private struct PickVoiceLanguageStepView: View {
                             .strokeBorder(
                                 isSelected ? state.pickedCursorColor.color : Color.white.opacity(0.14),
                                 lineWidth: isSelected ? 1.1 : 0.7
-                            )
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func voiceLanguageRow(_ lang: FridayAppLanguage) -> some View {
-        let isSelected = state.pickedVoiceLanguageCode == lang.code
-        return Button {
-            withAnimation(.spring(duration: 0.2, bounce: 0.14)) {
-                state.pickedVoiceLanguageCode = lang.code
-            }
-            UserDefaults.standard.set(lang.code, forKey: "voiceLanguage")
-            NotificationCenter.default.post(name: Notification.Name("FridayWakeChanged"), object: nil)
-            state.onPlaySound?("gel-pop-1.wav")
-        } label: {
-            HStack(spacing: 8) {
-                Text(lang.native)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-
-                if lang.native != lang.english {
-                    Text(lang.english)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-
-                if lang.rtl {
-                    Text("RTL")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.68))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.10))
-                        )
-                }
-
-                Spacer(minLength: 6)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(state.pickedCursorColor.color)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8.5)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? state.pickedCursorColor.color.opacity(0.16) : Color.white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(
-                                isSelected ? state.pickedCursorColor.color.opacity(0.75) : Color.white.opacity(0.09),
-                                lineWidth: isSelected ? 1 : 0.6
                             )
                     )
             )
@@ -1020,7 +953,7 @@ private struct HatchedAndVoiceStepView: View {
                             Capsule()
                                 .fill(Color.white.opacity(0.06))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 999, style: .circular)
+                                    Capsule()
                                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
                                 )
                         )
@@ -1197,7 +1130,7 @@ private struct HatchedAndVoiceStepView: View {
                                 Capsule()
                                     .fill(state.pickedCursorColor.color.opacity(0.28))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 999, style: .circular)
+                                        Capsule()
                                             .strokeBorder(state.pickedCursorColor.color.opacity(0.5), lineWidth: 0.6)
                                     )
                             )
@@ -1354,7 +1287,7 @@ private struct SkillSelectionStepView: View {
                 Capsule()
                     .fill(Color.white.opacity(0.07))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 999, style: .circular)
+                        Capsule()
                             .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
                     )
             )
@@ -1391,17 +1324,7 @@ private struct SkillSelectionStepView: View {
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.automatic)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.84),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            .mask(scrollFadeMask)
 
             Button("Continue", action: onContinue)
                 .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))

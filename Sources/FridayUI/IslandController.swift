@@ -277,32 +277,13 @@ struct IslandSurfaceLayout: Equatable {
         let ear: CGFloat
         let outR: CGFloat
 
-        if model.isAgentHome {
+        if model.isAgentHome || model.isComposing {
+            let bodyW = model.isAgentHome ? homeBodyW : bubbleColW
+            let bodyH = model.isAgentHome ? homeBodyH : composerH
             ear = 11
             outR = IslandTheme.Radius.composer
-            if isHardwareNotch {
-                dropW = homeBodyW + ear * 2
-                dropH = notchH + homeBodyH
-            } else if isVerticalEdge {
-                dropW = homeBodyW
-                dropH = homeBodyH + ear * 2
-            } else {
-                dropW = homeBodyW + ear * 2
-                dropH = homeBodyH
-            }
-        } else if model.isComposing {
-            ear = 11
-            outR = IslandTheme.Radius.composer
-            if isHardwareNotch {
-                dropW = bubbleColW + ear * 2
-                dropH = notchH + composerH
-            } else if isVerticalEdge {
-                dropW = bubbleColW
-                dropH = composerH + ear * 2
-            } else {
-                dropW = bubbleColW + ear * 2
-                dropH = composerH
-            }
+            dropW = isVerticalEdge ? bodyW : bodyW + ear * 2
+            dropH = isHardwareNotch ? notchH + bodyH : (isVerticalEdge ? bodyH + ear * 2 : bodyH)
         } else if model.isHovered {
             ear = 10
             if isHardwareNotch {
@@ -320,9 +301,10 @@ struct IslandSurfaceLayout: Equatable {
                 outR = 18
             }
         } else {
+            let showingBriefError = state.phase == .error && model.showsBriefError && hasErrorText
             ear = 10
             if isHardwareNotch {
-                if state.phase == .error && model.showsBriefError && hasErrorText {
+                if showingBriefError {
                     dropW = max(screen.notchWidth + 68, 252) + ear * 2
                     dropH = notchH + 26
                     outR = 16
@@ -334,21 +316,12 @@ struct IslandSurfaceLayout: Equatable {
                 }
             } else if isVerticalEdge {
                 outR = 18
-                if state.phase == .error && model.showsBriefError && hasErrorText {
-                    dropW = 220
-                    dropH = 40 + ear * 2
-                } else {
-                    dropW = 36
-                    dropH = 46 + ear * 2
-                }
+                dropW = showingBriefError ? 220 : 36
+                dropH = (showingBriefError ? 40 : 46) + ear * 2
             } else {
                 dropH = 36
                 outR = 18
-                if state.phase == .error && model.showsBriefError && hasErrorText {
-                    dropW = 224 + ear * 2
-                } else {
-                    dropW = 46 + ear * 2
-                }
+                dropW = (showingBriefError ? 224 : 46) + ear * 2
             }
         }
 
@@ -391,22 +364,10 @@ struct IslandSurfaceLayout: Equatable {
         case .agentHome:
             let homeDropW = isVerticalEdge ? homeBodyW : (homeBodyW + 22)
             let homeDropH = isHardwareNotch ? (notchH + homeBodyH) : (isVerticalEdge ? (homeBodyH + 22) : homeBodyH)
-            if isHardwareNotch {
-                panelW = homeDropW + 24
-                panelH = homeDropH + 20
-                originX = (panelW - dropW) * 0.5
-                originY = 0
-            } else if isVerticalEdge {
-                panelW = homeDropW + 24
-                panelH = homeDropH + 24
-                originX = edge == .right ? (panelW - dropW) : 0
-                originY = 12
-            } else {
-                panelW = homeDropW + 24
-                panelH = homeDropH + 24
-                originX = (panelW - dropW) * 0.5
-                originY = edge == .bottom ? (panelH - dropH) : 0
-            }
+            panelW = homeDropW + 24
+            panelH = homeDropH + (isHardwareNotch ? 20 : 24)
+            originX = isVerticalEdge ? (edge == .right ? panelW - dropW : 0) : (panelW - dropW) * 0.5
+            originY = isVerticalEdge ? 12 : (edge == .bottom ? panelH - dropH : 0)
 
         case .hover:
             if isHardwareNotch {
@@ -789,22 +750,7 @@ public final class IslandController {
     public func setPlacement(_ placement: DropPlacement, animated: Bool = false, persist: Bool = true) {
         self.persistPlacement = persist
         guard let model else { return }
-        stopSpring()
-        stopFlight()
-        model.isDragging = false
-        model.isFlying = false
-        model.travel = nil
-        model.flightVelocity = .zero
-        model.bounceSquash = 0
-        let targetScreen = ScreenMetrics.resolve(screenID: placement.screenID.isEmpty ? model.screen.screenID : placement.screenID)
-        var resolved = placement
-        resolved.screenID = targetScreen.screenID
-        resolved = BallPhysics.normalizePlacement(resolved, on: targetScreen)
-        model.screen = targetScreen
-        model.placement = resolved
-        if persist {
-            Self.savePlacement(resolved)
-        }
+        applyPlacement(placement, to: model, persist: persist)
         relayout(animated: animated)
     }
 
@@ -819,6 +765,13 @@ public final class IslandController {
             setPlacement(placement, animated: false, persist: persist)
             return
         }
+        applyPlacement(placement, to: model, persist: persist)
+        let fromScreen = ScreenMetrics.screenContaining(point: start)
+        panel.orderFrontRegardless()
+        fly(panel, from: start, fromScreen: fromScreen)
+    }
+
+    private func applyPlacement(_ placement: DropPlacement, to model: IslandModel, persist: Bool) {
         stopSpring()
         stopFlight()
         model.isDragging = false
@@ -835,9 +788,6 @@ public final class IslandController {
         if persist {
             Self.savePlacement(resolved)
         }
-        let fromScreen = ScreenMetrics.screenContaining(point: start)
-        panel.orderFrontRegardless()
-        fly(panel, from: start, fromScreen: fromScreen)
     }
 
     public func setEdge(_ edge: DropEdge, fraction: CGFloat = 0.5, persist: Bool = true) {
@@ -887,10 +837,9 @@ public final class IslandController {
             if let promptID, let idx = allPrompts.firstIndex(where: { $0.id == promptID }) {
                 model.selectedPromptIndex = idx
                 model.activePromptID = promptID
+                model.resetPromptDrafts(for: promptID)
             } else if let item = activePromptItem() {
                 model.activePromptID = item.id
-            }
-            if let item = activePromptItem() {
                 model.resetPromptDrafts(for: item.id)
             }
         } else {
@@ -1067,12 +1016,13 @@ public final class IslandController {
         }
         let filterH: CGFloat = 34
         let fridayH: CGFloat = state.fridayPrompts.isEmpty ? 0 : 56
-        let waitH = state.waitingAgentPrompts.isEmpty ? 0 : (22 + CGFloat(state.waitingAgentPrompts.count) * 58)
-        let runH = state.activeRunningAgents.isEmpty ? 0 : (22 + CGFloat(state.activeRunningAgents.count) * 66)
-        let finH = state.finishedAgentPrompts.isEmpty ? 0 : (22 + CGFloat(state.finishedAgentPrompts.count) * 58)
-        let sections = (state.waitingAgentPrompts.isEmpty ? 0 : 1)
-            + (state.activeRunningAgents.isEmpty ? 0 : 1)
-            + (state.finishedAgentPrompts.isEmpty ? 0 : 1)
+        let waitCount = state.waitingAgentPrompts.count
+        let runCount = state.activeRunningAgents.count
+        let finCount = state.finishedAgentPrompts.count
+        let waitH = waitCount == 0 ? 0 : (22 + CGFloat(waitCount) * 58)
+        let runH = runCount == 0 ? 0 : (22 + CGFloat(runCount) * 66)
+        let finH = finCount == 0 ? 0 : (22 + CGFloat(finCount) * 58)
+        let sections = (waitCount == 0 ? 0 : 1) + (runCount == 0 ? 0 : 1) + (finCount == 0 ? 0 : 1)
         let gaps = CGFloat(max(0, sections - 1)) * 12 + 24
         return min(IslandTheme.Size.agentHomeMaxBodyHeight, max(IslandTheme.Size.agentHomeMinBodyHeight, headerH + filterH + fridayH + waitH + runH + finH + gaps))
     }
@@ -1390,22 +1340,22 @@ public final class IslandController {
 
     private func stepPromptBack() {
         guard let model, model.promptStepIndex > 0 else { return }
-        IslandHaptics.play(.optionSelected)
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-            model.selectPromptStep(model.promptStepIndex - 1)
-        }
-        relayout(animated: false)
+        stepPrompt(to: model.promptStepIndex - 1)
     }
 
     private func stepPromptNext() {
         guard let model, let item = activePromptItem(), item.isQuestion, !item.questions.isEmpty else { return }
         let next = min(item.questions.count, model.promptStepIndex + 1)
         guard next != model.promptStepIndex else { return }
+        stepPrompt(to: next)
+    }
+
+    private func stepPrompt(to index: Int) {
+        guard let model else { return }
         IslandHaptics.play(.optionSelected)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
-            model.selectPromptStep(next)
+            model.selectPromptStep(index)
         }
         relayout(animated: false)
     }
@@ -1637,91 +1587,85 @@ public final class IslandController {
             return event
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == 53 {
-                if let model = self.model, model.isAgentHome, !self.forcedAgentHome {
-                    self.closeAgentHome()
-                    return nil
-                }
-                if let model = self.model, model.isComposing, !self.forcedCompose {
-                    self.closeCompose(dismissViewedFinished: false)
-                    return nil
-                }
-                if self.hoop.isActive {
-                    self.hoop.hide(animated: true)
-                    return nil
-                }
+            self?.handleLocalKeyDown(event) ?? event
+        }
+    }
+
+    private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
+        if event.keyCode == 53 {
+            if let model, model.isAgentHome, !forcedAgentHome {
+                closeAgentHome()
+                return nil
             }
-            if let model = self.model, model.isComposing, model.composeShowsPrompt,
-               let item = self.activePromptItem() {
-                let editingView = self.panel?.firstResponder as? NSTextView
-                let hasTypedText = !(editingView?.string.isEmpty ?? true)
-                let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                if mods.isEmpty {
-                    let hasQuestions = item.isQuestion && !item.questions.isEmpty
-                    let activeQuestion: PromptQuestion? = (hasQuestions && model.promptStepIndex >= 0 && model.promptStepIndex < item.questions.count)
-                        ? item.questions[model.promptStepIndex]
-                        : nil
-                    switch event.keyCode {
-                    case 126:
-                        if let q = activeQuestion, !q.options.isEmpty {
-                            let next = (model.promptHighlightedOption - 1 + q.options.count) % q.options.count
-                            model.promptKeyboardNavigating = true
-                            model.promptHighlightedOption = next
-                            model.promptLastHapticKey = "\(q.id)::\(q.options[next].id)"
-                            IslandHaptics.play(.optionStepped)
-                            return nil
-                        }
-                    case 125:
-                        if let q = activeQuestion, !q.options.isEmpty {
-                            let next = (model.promptHighlightedOption + 1) % q.options.count
-                            model.promptKeyboardNavigating = true
-                            model.promptHighlightedOption = next
-                            model.promptLastHapticKey = "\(q.id)::\(q.options[next].id)"
-                            IslandHaptics.play(.optionStepped)
-                            return nil
-                        }
-                    case 123 where !hasTypedText:
-                        if hasQuestions && model.promptStepIndex > 0 {
-                            self.stepPromptBack()
-                            return nil
-                        }
-                    case 124 where !hasTypedText:
-                        if hasQuestions && model.promptStepIndex < item.questions.count {
-                            self.stepPromptNext()
-                            return nil
-                        }
-                    case 49 where editingView == nil:
-                        if let q = activeQuestion, !q.options.isEmpty {
-                            let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
-                            model.toggleOption(q.options[idx].label, in: q)
-                            IslandHaptics.play(.optionSelected)
-                            return nil
-                        }
-                    case 36 where !hasTypedText, 76 where !hasTypedText:
-                        if let q = activeQuestion {
-                            if !q.options.isEmpty && !model.isQuestionAnswered(q.id) {
-                                let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
-                                model.toggleOption(q.options[idx].label, in: q)
-                                IslandHaptics.play(.optionSelected)
-                                if !q.multiSelect {
-                                    self.stepPromptNext()
-                                }
-                            } else {
-                                self.stepPromptNext()
-                            }
-                            return nil
-                        } else if model.canSubmitPrompt(item) {
-                            self.submitActivePrompt()
-                            return nil
-                        }
-                    default:
-                        break
-                    }
-                }
+            if let model, model.isComposing, !forcedCompose {
+                closeCompose(dismissViewedFinished: false)
+                return nil
             }
+            if hoop.isActive {
+                hoop.hide(animated: true)
+                return nil
+            }
+        }
+        guard let model, model.isComposing, model.composeShowsPrompt,
+              let item = activePromptItem(),
+              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
             return event
         }
+        let editingView = panel?.firstResponder as? NSTextView
+        let hasTypedText = !(editingView?.string.isEmpty ?? true)
+        let hasQuestions = item.isQuestion && !item.questions.isEmpty
+        let activeQuestion: PromptQuestion? = (hasQuestions && model.promptStepIndex >= 0 && model.promptStepIndex < item.questions.count)
+            ? item.questions[model.promptStepIndex]
+            : nil
+        switch event.keyCode {
+        case 125, 126:
+            if let q = activeQuestion, !q.options.isEmpty {
+                let delta = event.keyCode == 126 ? -1 : 1
+                let next = (model.promptHighlightedOption + delta + q.options.count) % q.options.count
+                model.promptKeyboardNavigating = true
+                model.promptHighlightedOption = next
+                model.promptLastHapticKey = "\(q.id)::\(q.options[next].id)"
+                IslandHaptics.play(.optionStepped)
+                return nil
+            }
+        case 123 where !hasTypedText:
+            if hasQuestions && model.promptStepIndex > 0 {
+                stepPromptBack()
+                return nil
+            }
+        case 124 where !hasTypedText:
+            if hasQuestions && model.promptStepIndex < item.questions.count {
+                stepPromptNext()
+                return nil
+            }
+        case 49 where editingView == nil:
+            if let q = activeQuestion, !q.options.isEmpty {
+                let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
+                model.toggleOption(q.options[idx].label, in: q)
+                IslandHaptics.play(.optionSelected)
+                return nil
+            }
+        case 36 where !hasTypedText, 76 where !hasTypedText:
+            if let q = activeQuestion {
+                if !q.options.isEmpty && !model.isQuestionAnswered(q.id) {
+                    let idx = min(max(0, model.promptHighlightedOption), q.options.count - 1)
+                    model.toggleOption(q.options[idx].label, in: q)
+                    IslandHaptics.play(.optionSelected)
+                    if !q.multiSelect {
+                        stepPromptNext()
+                    }
+                } else {
+                    stepPromptNext()
+                }
+                return nil
+            } else if model.canSubmitPrompt(item) {
+                submitActivePrompt()
+                return nil
+            }
+        default:
+            break
+        }
+        return event
     }
 
     private func handleGlobalClick() {
@@ -1756,10 +1700,9 @@ public final class IslandController {
         }
         let updated = ScreenMetrics.resolve(screenID: model.placement.screenID)
         model.screen = updated
-        if model.placement.screenID != updated.screenID {
-            model.placement.screenID = updated.screenID
-        }
-        model.placement = BallPhysics.normalizePlacement(model.placement, on: updated)
+        var placement = model.placement
+        placement.screenID = updated.screenID
+        model.placement = BallPhysics.normalizePlacement(placement, on: updated)
         relayout(animated: false)
         panel?.orderFrontRegardless()
     }
@@ -2218,13 +2161,7 @@ public final class IslandController {
         }
     }
 
-    private func beginDrag(at point: CGPoint) {
-        guard let panel, let model else { return }
-        stopSpring()
-        stopFlight()
-        cancelTimers()
-        hoop.touchInteraction()
-        _ = DockFloor.refreshRectCG()
+    private func clearInteractiveOverlays(in model: IslandModel) {
         model.isHovered = false
         model.hoverIconsShown = false
         model.hoveredAction = nil
@@ -2237,6 +2174,16 @@ public final class IslandController {
         forcedAgentHome = false
         model.bubblesVisible = false
         model.bubblesExiting = false
+    }
+
+    private func beginDrag(at point: CGPoint) {
+        guard let panel, let model else { return }
+        stopSpring()
+        stopFlight()
+        cancelTimers()
+        hoop.touchInteraction()
+        _ = DockFloor.refreshRectCG()
+        clearInteractiveOverlays(in: model)
         model.isPointerOver = true
         if model.travel != nil {
             settleTravel()
@@ -2299,7 +2246,7 @@ public final class IslandController {
     }
 
     private func endDrag(at point: CGPoint) {
-        guard let panel, let model, let state else { return }
+        guard panel != nil, model != nil, state != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let velocity = dragTracker.releaseVelocity(at: now)
         let speed = hypot(velocity.dx, velocity.dy)
@@ -2317,19 +2264,6 @@ public final class IslandController {
         if lockNotch {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
-
-        model.isDragging = false
-        model.isFlying = false
-        model.isPointerOver = false
-        model.travel = nil
-        model.flightVelocity = .zero
-        model.bounceSquash = 0
-        model.screen = targetScreen
-        model.placement = latched
-        model.canvasMode = desiredRestCanvasMode()
-        if persistPlacement {
-            Self.savePlacement(latched)
-        }
         if hoop.isActive {
             if hoop.geometry?.screenID != targetScreen.screenID {
                 hoop.hide(animated: true)
@@ -2337,14 +2271,7 @@ public final class IslandController {
                 hoop.scheduleAutoDismiss(after: 2.2)
             }
         }
-
-        let orbRect = CGRect(x: round(point.x - 22), y: round(point.y - 22), width: 44, height: 44)
-        panel.setFrame(orbRect, display: true)
-        panel.orderFrontRegardless()
-        updateVisibility()
-        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let targetFrame = computeFrame(layout: layout, placement: latched, screen: targetScreen)
-        animatePanel(panel, to: targetFrame)
+        landOrb(at: point, placement: latched, screen: targetScreen)
     }
 
     private func startFlight(from origin: CGPoint, velocity: CGVector, allowAutoDismiss: Bool = true) {
@@ -2354,18 +2281,7 @@ public final class IslandController {
         cancelTimers()
         hoop.touchInteraction()
 
-        model.isHovered = false
-        model.hoverIconsShown = false
-        model.hoveredAction = nil
-        model.visibleTooltipAction = nil
-        model.isComposing = false
-        model.composeShowsPrompt = false
-        model.composeContentShown = false
-        model.isAgentHome = false
-        model.agentHomeContentShown = false
-        forcedAgentHome = false
-        model.bubblesVisible = false
-        model.bubblesExiting = false
+        clearInteractiveOverlays(in: model)
         model.isDragging = false
         model.isFlying = true
         model.isPointerOver = false
@@ -2450,7 +2366,7 @@ public final class IslandController {
         allowAutoDismiss: Bool
     ) {
         stopFlight()
-        guard let panel, let model, let state else { return }
+        guard panel != nil, model != nil, state != nil else { return }
 
         if hoop.isActive {
             if !scored {
@@ -2464,7 +2380,11 @@ public final class IslandController {
         }
 
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        landOrb(at: landingCenter, placement: placement, screen: screen)
+    }
 
+    private func landOrb(at center: CGPoint, placement: DropPlacement, screen: ScreenMetrics) {
+        guard let panel, let model, let state else { return }
         model.isFlying = false
         model.isDragging = false
         model.isPointerOver = false
@@ -2478,7 +2398,7 @@ public final class IslandController {
             Self.savePlacement(placement)
         }
 
-        let orbRect = CGRect(x: round(landingCenter.x - 22), y: round(landingCenter.y - 22), width: 44, height: 44)
+        let orbRect = CGRect(x: round(center.x - 22), y: round(center.y - 22), width: 44, height: 44)
         panel.setFrame(orbRect, display: true)
         panel.orderFrontRegardless()
         updateVisibility()
@@ -2517,24 +2437,16 @@ public final class IslandController {
         let minDist = min(dLeft, dRight, dTop, dBottom)
 
         let edge: DropEdge
-        var fraction: CGFloat
-        if minDist == dLeft {
-            edge = .left
-            fraction = usable.height > 0 ? (usable.maxY - point.y) / usable.height : 0.5
-        } else if minDist == dRight {
-            edge = .right
-            fraction = usable.height > 0 ? (usable.maxY - point.y) / usable.height : 0.5
-        } else if minDist == dTop {
-            edge = .top
-            fraction = usable.width > 0 ? (point.x - usable.minX) / usable.width : 0.5
+        let rawFraction: CGFloat
+        if minDist == dLeft || minDist == dRight {
+            edge = minDist == dLeft ? .left : .right
+            rawFraction = usable.height > 0 ? (usable.maxY - point.y) / usable.height : 0.5
         } else {
-            edge = .bottom
-            fraction = usable.width > 0 ? (point.x - usable.minX) / usable.width : 0.5
+            edge = minDist == dTop ? .top : .bottom
+            rawFraction = usable.width > 0 ? (point.x - usable.minX) / usable.width : 0.5
         }
 
-        fraction = min(1, max(0, fraction))
-        if fraction < 0.08 { fraction = 0.08 }
-        else if fraction > 0.92 { fraction = 0.92 }
+        let fraction = min(0.92, max(0.08, rawFraction))
 
         let raw = DropPlacement(edge: edge, fraction: fraction, screenID: screen.screenID)
         return BallPhysics.normalizePlacement(raw, on: screen)
