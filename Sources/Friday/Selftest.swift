@@ -346,14 +346,32 @@ final class Selftest {
         }
         let channelsOthersGet = { let engine = AVAudioEngine(); return withExtendedLifetime(engine) { engine.inputNode.outputFormat(forBus: 0).channelCount } }
         let sharedChannels = channelsOthersGet()
+        guard let speech = synthesize("Here is a longer answer, so the echo canceller can learn this room. I keep talking for several seconds, and the microphone should not hear me at all.", voice: "Daniel", rate: 24000) else { return false }
         let io = AudioIO()
+        let raw = AudioIO(listenOnly: true)
         var chunks = 0
         var bytes = 0
         var finished = false
-        io.onMicrophone = { pcm, _ in
+        var measuring = false
+        var rawLoudest: Float = 0
+        var cleanedLoudest: Float = 0
+        var rawSpeech = 0
+        var cleanedSpeech = 0
+        io.onMicrophone = { pcm, level in
             DispatchQueue.main.async {
                 chunks += 1
                 bytes += pcm.count
+                if measuring {
+                    cleanedLoudest = max(cleanedLoudest, level)
+                    if level > AudioIO.speechLevel { cleanedSpeech += 1 }
+                }
+            }
+        }
+        raw.onMicrophone = { _, level in
+            DispatchQueue.main.async {
+                guard measuring else { return }
+                rawLoudest = max(rawLoudest, level)
+                if level > AudioIO.speechLevel { rawSpeech += 1 }
             }
         }
         io.onPlaybackFinished = { finished = true }
@@ -372,6 +390,19 @@ final class Selftest {
         io.simulateDeviceChange()
         try? await Task.sleep(nanoseconds: 4_000_000_000)
         let afterChange = chunks - beforeChange
+        do { try raw.start() } catch {
+            print("raw microphone start failed: \(error.localizedDescription)")
+            return false
+        }
+        for pass in 1...2 {
+            finished = false
+            io.play(speech)
+            measuring = pass == 2
+            let speechDeadline = Date().addingTimeInterval(20)
+            while !finished, Date() < speechDeadline { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        measuring = false
+        raw.stop()
         io.stop()
         let listener = AudioIO(listenOnly: true)
         do {
@@ -389,10 +420,13 @@ final class Selftest {
             channelsAfter = channelsOthersGet()
         }
         listener.stop()
-        print("echo cancellation: \(io.cancelsEcho), microphone chunks: \(chunks), bytes: \(bytes), playback finished: \(finished)")
+        print("microphone chunks: \(chunks), bytes: \(bytes), playback finished: \(finished)")
+        print("while Friday spoke a second time: raw microphone loudest \(String(format: "%.2f", rawLoudest)), after echo cancelling \(String(format: "%.2f", cleanedLoudest)); chunks loud enough to count as speech: \(rawSpeech) raw, \(cleanedSpeech) after echo cancelling")
+        if rawLoudest <= AudioIO.speechLevel { print("the speakers were too quiet for the raw microphone to hear Friday; turn the volume up") }
         print("after a device change: \(io.deviceChanges) change notice(s), \(afterChange) microphone chunks in 4 s")
         print("microphone channels other apps get: \(sharedChannels) before, \(channelsAfter) with the wake listener started right after stop")
         return chunks > 20 && bytes > 40000 && finished && io.deviceChanges <= 2 && afterChange > 30 && channelsAfter == sharedChannels
+            && rawSpeech >= 10 && cleanedSpeech * 10 <= rawSpeech
     }
 
     private func live() async -> Bool {
@@ -437,19 +471,19 @@ final class Selftest {
         return milliseconds > 0 && recorded?.user.lowercased().contains("fox") == true && reason == "you closed it"
     }
 
-    private func synthesize(_ text: String, voice: String? = nil) -> Data? {
+    private func synthesize(_ text: String, voice: String? = nil, rate: Int = 16000) -> Data? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-speech-\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let spoken = folder.appendingPathComponent("q.aiff").path
         let converted = folder.appendingPathComponent("q.wav").path
         let voiceArg = voice.map { "-v '\($0)' " } ?? ""
-        _ = Computer.shared.shell("say \(voiceArg)-o '\(spoken)' '\(text)' && afconvert -f WAVE -d LEI16@16000 -c 1 '\(spoken)' '\(converted)'")
+        _ = Computer.shared.shell("say \(voiceArg)-o '\(spoken)' '\(text)' && afconvert -f WAVE -d LEI16@\(rate) -c 1 '\(spoken)' '\(converted)'")
         guard let wave = FileManager.default.contents(atPath: converted), let marker = wave.range(of: Data("data".utf8)) else {
             print("could not synthesize speech: \(text)")
             return nil
         }
-        let leadingSilence = Data(count: 19200)
+        let leadingSilence = Data(count: rate * 2 * 6 / 10)
         return leadingSilence + wave.subdata(in: (marker.upperBound + 4)..<wave.count)
     }
 

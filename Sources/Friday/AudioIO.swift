@@ -1,26 +1,26 @@
 import AVFoundation
+import WebRTCAEC3
 
 final class AudioIO {
     var onMicrophone: (Data, Float) -> Void = { _, _ in }
     var onOutputLevel: (Float) -> Void = { _ in }
     var onPlaybackFinished: () -> Void = {}
-    private(set) var cancelsEcho = false
-    var echoCancelling = true
     let listenOnly: Bool
 
     init(listenOnly: Bool = false) {
         self.listenOnly = listenOnly
+        echo = listenOnly ? nil : EchoRemover()
     }
 
+    private let echo: EchoRemover?
     private var engine = AVAudioEngine()
     private var player = AVAudioPlayerNode()
     private let playbackFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
-    private let sendFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+    private let speechFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private var queued = 0
     private var generation = 0
     private var running = false
     private var configured = false
-    private var echoCancellationFailed = false
     private var configuredFormats = ""
     private var configurationWatch: NSObjectProtocol?
     private(set) var deviceChanges = 0
@@ -45,20 +45,7 @@ final class AudioIO {
 
     func prepare() throws {
         guard !configured else { return }
-        if listenOnly || !echoCancelling || echoCancellationFailed {
-            try configure(voiceProcessing: false)
-            cancelsEcho = false
-        } else {
-            do {
-                try configure(voiceProcessing: true)
-                cancelsEcho = true
-            } catch {
-            Log.write("audio: echo cancellation unavailable (\(error.localizedDescription)); muting the microphone while Friday speaks instead")
-                rebuild()
-                try configure(voiceProcessing: false)
-                cancelsEcho = false
-            }
-        }
+        try configure()
         configured = true
         configurationWatch = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
@@ -67,18 +54,12 @@ final class AudioIO {
 
     func start() throws {
         guard !running else { return }
-        do { try prepare() } catch {
-            rebuild()
-            throw error
-        }
         do {
-            try engine.start()
-        } catch {
-            Log.write("audio: start failed (\(error.localizedDescription)); setting up again without echo cancellation")
-            rebuild()
-            echoCancellationFailed = true
             try prepare()
             try engine.start()
+        } catch {
+            rebuild()
+            throw error
         }
         running = true
     }
@@ -113,24 +94,14 @@ final class AudioIO {
         Log.write("audio: audio device changed; \(formatsChanged ? "setting up again" : "same formats, restarting")")
         let wasRunning = running
         running = false
-        if formatsChanged {
-            rebuild()
-            echoCancellationFailed = false
-        }
+        if formatsChanged { rebuild() }
         guard wasRunning else { return }
         do { try start() } catch { Log.write("audio: restart after device change failed: \(error.localizedDescription)") }
     }
 
     private func rebuild() {
         engine.stop()
-        if configured {
-            engine.inputNode.removeTap(onBus: 0)
-            if engine.inputNode.isVoiceProcessingEnabled {
-                do { try engine.inputNode.setVoiceProcessingEnabled(false) } catch {
-                    Log.write("audio: could not turn echo cancellation off: \(error.localizedDescription)")
-                }
-            }
-        }
+        if configured { engine.inputNode.removeTap(onBus: 0) }
         if let configurationWatch { NotificationCenter.default.removeObserver(configurationWatch) }
         configurationWatch = nil
         engine = AVAudioEngine()
@@ -138,22 +109,18 @@ final class AudioIO {
         configured = false
     }
 
-    private func configure(voiceProcessing: Bool) throws {
+    private func configure() throws {
         let input = engine.inputNode
-        if voiceProcessing {
-            try input.setVoiceProcessingEnabled(true)
-            input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-        }
         let hardwareFormat = input.inputFormat(forBus: 0)
         let captureFormat = input.outputFormat(forBus: 0)
         let outputFormat = engine.outputNode.inputFormat(forBus: 0)
         let microphone = AVCaptureDevice.default(for: .audio)?.localizedName ?? "unknown"
-        Log.write("audio: voice processing \(voiceProcessing), microphone \(microphone) \(hardwareFormat.sampleRate) Hz x\(hardwareFormat.channelCount) (tap \(captureFormat.sampleRate) Hz x\(captureFormat.channelCount)), output \(outputFormat.sampleRate) Hz x\(outputFormat.channelCount)")
+        Log.write("audio: microphone \(microphone) \(hardwareFormat.sampleRate) Hz x\(hardwareFormat.channelCount) (tap \(captureFormat.sampleRate) Hz x\(captureFormat.channelCount)), output \(outputFormat.sampleRate) Hz x\(outputFormat.channelCount), echo cancelling \(echo != nil)")
         guard hardwareFormat.sampleRate > 0, hardwareFormat.channelCount > 0,
               captureFormat.sampleRate > 0, captureFormat.channelCount > 0 else {
             throw FridayError("Friday can't use the microphone \(microphone): it reports no usable audio format. Pick another input in System Settings > Sound.")
         }
-        guard AVAudioConverter(from: captureFormat, to: sendFormat) != nil else {
+        guard AVAudioConverter(from: captureFormat, to: speechFormat) != nil else {
             throw FridayError("Friday can't use the microphone \(microphone) at \(Int(captureFormat.sampleRate)) Hz x\(captureFormat.channelCount). Pick another input in System Settings > Sound.")
         }
 
@@ -168,46 +135,42 @@ final class AudioIO {
 
         // format nil: tap whatever the microphone delivers. A fixed format that disagrees with the
         // device (a 44.1 kHz USB mic next to 48 kHz speakers) raises an Objective-C exception Swift cannot catch.
-        var converter: AVAudioConverter?
-        input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
+        let toSpeech = Resampler(to: speechFormat)
+        input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, time in
             guard let self else { return }
-            if converter?.inputFormat != buffer.format {
-                converter = AVAudioConverter(from: buffer.format, to: self.sendFormat)
-                if buffer.format.channelCount > 1 { converter?.channelMap = [0] }
-            }
-            guard let converter, buffer.format.sampleRate > 0 else { return }
-            let ratio = self.sendFormat.sampleRate / buffer.format.sampleRate
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-            guard let converted = AVAudioPCMBuffer(pcmFormat: self.sendFormat, frameCapacity: capacity) else { return }
-            var supplied = false
-            converter.convert(to: converted, error: nil) { _, status in
-                if supplied {
-                    status.pointee = .noDataNow
-                    return nil
-                }
-                supplied = true
-                status.pointee = .haveData
-                return buffer
-            }
-            let count = Int(converted.frameLength)
-            guard count > 0, let samples = converted.int16ChannelData?[0] else { return }
-            let pcm = Data(bytes: samples, count: count * 2)
+            var samples = toSpeech(buffer)
+            if let echo = self.echo { samples = echo.clean(samples, at: time) }
+            guard !samples.isEmpty else { return }
+            let pcm = AudioIO.pcm16(samples)
             self.onMicrophone(pcm, AudioIO.level(of: pcm))
         }
 
         if !listenOnly {
-            player.installTap(onBus: 0, bufferSize: 1024, format: playbackFormat) { [weak self] buffer, _ in
+            let toReference = Resampler(to: speechFormat)
+            player.installTap(onBus: 0, bufferSize: 1024, format: playbackFormat) { [weak self] buffer, time in
                 guard let self, let samples = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
                 guard count > 0 else { return }
                 var energy: Float = 0
                 for index in 0..<count { energy += samples[index] * samples[index] }
                 self.onOutputLevel(min(1, (energy / Float(count)).squareRoot() * 5))
+                self.echo?.played(toReference(buffer), at: time)
             }
         }
 
         engine.prepare()
         configuredFormats = currentFormats
+    }
+
+    private static func pcm16(_ samples: [Float]) -> Data {
+        var pcm = Data(count: samples.count * 2)
+        pcm.withUnsafeMutableBytes { raw in
+            let target = raw.bindMemory(to: Int16.self)
+            for (index, sample) in samples.enumerated() {
+                target[index] = Int16(max(-1, min(1, sample)) * 32767).littleEndian
+            }
+        }
+        return pcm
     }
 
     func stop() {
@@ -246,5 +209,133 @@ final class AudioIO {
         generation += 1
         queued = 0
         player.stop()
+        echo?.forget()
+    }
+}
+
+private final class Resampler {
+    private let format: AVAudioFormat
+    private var converter: AVAudioConverter?
+
+    init(to format: AVAudioFormat) {
+        self.format = format
+    }
+
+    func callAsFunction(_ buffer: AVAudioPCMBuffer) -> [Float] {
+        if converter?.inputFormat != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: format)
+            if buffer.format.channelCount > 1 { converter?.channelMap = [0] }
+        }
+        guard let converter, buffer.format.sampleRate > 0 else { return [] }
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 64
+        guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return [] }
+        var supplied = false
+        converter.convert(to: converted, error: nil) { _, status in
+            if supplied {
+                status.pointee = .noDataNow
+                return nil
+            }
+            supplied = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard let samples = converted.floatChannelData?[0] else { return [] }
+        return Array(UnsafeBufferPointer(start: samples, count: Int(converted.frameLength)))
+    }
+}
+
+// Friday's own voice, as played, is the reference: the canceller removes it from the microphone.
+// Both taps share the host clock. Each stream is placed on it from its first timestamp and then by
+// counting samples (the resampler's chunk sizes jitter), re-placed only when it jumps, as after a
+// restart; each microphone chunk is paired with the reference from the same moment.
+private final class EchoRemover: @unchecked Sendable {
+    private struct Timeline {
+        var next: Int64?
+
+        mutating func place(_ count: Int, at stamp: Int64) -> Int64 {
+            if let next, abs(next - stamp) < 1600 {
+                self.next = next + Int64(count)
+                return next
+            }
+            next = stamp + Int64(count)
+            return stamp
+        }
+    }
+
+    private let canceller: EchoCanceller
+    private let lock = NSLock()
+    private var reference: [Float] = []
+    private var referenceStart: Int64 = 0
+    private var played = Timeline()
+    private var heard = Timeline()
+    private var failed = false
+    private var untimed = false
+    private static let rate = 16000.0
+    private static let referenceLimit = 16000
+
+    init?() {
+        do { canceller = try EchoCanceller(sampleRate: Int(Self.rate)) } catch {
+            Log.write("audio: echo cancelling unavailable: \(error)")
+            return nil
+        }
+    }
+
+    private func stamp(_ time: AVAudioTime) -> Int64? {
+        guard time.isHostTimeValid else {
+            if !untimed {
+                untimed = true
+                Log.write("audio: a tap gave no host time; echo cancelling is off")
+            }
+            return nil
+        }
+        return Int64((AVAudioTime.seconds(forHostTime: time.hostTime) * Self.rate).rounded())
+    }
+
+    func played(_ samples: [Float], at time: AVAudioTime) {
+        guard let stamp = stamp(time) else { return }
+        lock.withLock {
+            let start = played.place(samples.count, at: stamp)
+            if reference.isEmpty || start < referenceStart {
+                reference = []
+                referenceStart = start
+            }
+            let offset = Int(start - referenceStart)
+            if offset > reference.count {
+                reference.append(contentsOf: repeatElement(0, count: offset - reference.count))
+            } else {
+                reference.removeLast(reference.count - offset)
+            }
+            reference.append(contentsOf: samples)
+            if reference.count > Self.referenceLimit {
+                let dropped = reference.count - Self.referenceLimit
+                reference.removeFirst(dropped)
+                referenceStart += Int64(dropped)
+            }
+        }
+    }
+
+    func forget() {
+        lock.withLock { reference.removeAll() }
+    }
+
+    func clean(_ microphone: [Float], at time: AVAudioTime) -> [Float] {
+        guard let stamp = stamp(time) else { return microphone }
+        let start = heard.place(microphone.count, at: stamp)
+        let paired: [Float] = lock.withLock {
+            let first = Int(start - referenceStart)
+            return (0..<microphone.count).map { index in
+                let at = first + index
+                return at >= 0 && at < reference.count ? reference[at] : 0
+            }
+        }
+        do {
+            return try canceller.process(microphone: microphone, reference: paired)
+        } catch {
+            if !failed {
+                failed = true
+                Log.write("audio: echo cancelling failed (\(error)); passing the microphone through")
+            }
+            return microphone
+        }
     }
 }
