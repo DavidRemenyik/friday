@@ -1,4 +1,5 @@
 import type { Server, ServerWebSocket } from "bun";
+import { agentsRelay, type AgentsRelay } from "./agentsRelay";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { FirestoreInvites, FirestoreQuota, isPlanKey, MemoryInvites, MemoryQuota, planBudgetRatios, planBudgets } from "./quota";
 import type { Invites, Meter, PlanKey, Quota } from "./quota";
@@ -171,6 +172,7 @@ type Gateway = {
 };
 
 export function gateway(config: Gateway) {
+  const agents = agentsRelay();
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
   const budgets = config.budgets ?? planBudgets(config.budget);
   const upstream = config.upstream ?? fetch;
@@ -493,7 +495,7 @@ export function gateway(config: Gateway) {
     }), { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
   };
 
-  const handle = async (request: Request, server: Server<Relay>): Promise<Response | undefined> => {
+  const handle = async (request: Request, server: Server<Relay | AgentsRelay>): Promise<Response | undefined> => {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "GET" && path === "/health") return json({ ok: true });
@@ -506,6 +508,7 @@ export function gateway(config: Gateway) {
       if (request.method === "POST") return open(await invite(request));
     }
     const live = path === "/v1/live";
+    const agentsPath = path === "/v1/agents/relay";
     const starting = path === "/v1/turns";
     const turnID = turnPath.exec(path)?.[1];
     const previewing = path === "/v1/preview";
@@ -517,12 +520,12 @@ export function gateway(config: Gateway) {
     const discovering = path === "/v1/account/discovery";
     const cloudPath = path === "/v1/cloud";
     const usage = live || starting || turnID !== undefined || path === "/v1/generate";
-    const signedIn = usage || previewing || pushing || planning || adminPlan || discovering || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
+    const signedIn = agentsPath || usage || previewing || pushing || planning || adminPlan || discovering || cloudPath || ["/v1/access", "/v1/invites", "/v1/invites/send"].includes(path);
     const methodOk = pushRegister
       ? (request.method === "POST" || request.method === "DELETE")
       : planning
       ? (request.method === "GET" || request.method === "POST")
-      : request.method === (live || turnID || previewing ? "GET" : "POST");
+      : request.method === (agentsPath || live || turnID || previewing ? "GET" : "POST");
     if (!signedIn || !methodOk) return fail("Not found", 404);
     const caller = await verify(request);
     if (!caller) return fail("Invalid or missing Firebase ID token", 401);
@@ -556,6 +559,20 @@ export function gateway(config: Gateway) {
       return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
+    if (agentsPath) {
+      const room = url.searchParams.get("mac");
+      const role = url.searchParams.get("role");
+      if (!room || !/^[a-f0-9]{32}$/.test(room) || (role !== "phone" && role !== "mac")) return fail("Invalid relay address", 400);
+      try {
+        if (!await config.quota.take(caller.uid, "relay", config.limits.relay ?? 600)) {
+          return fail("Too many relay connections today", 429);
+        }
+      } catch {
+        return fail("Quota store unavailable", 503);
+      }
+      return server.upgrade(request, { data: { kind: "agents", uid: caller.uid, room, role } })
+        ? undefined : fail("Expected a WebSocket upgrade", 426);
+    }
     if (previewing) return preview(url, caller.uid);
     if (pushing) return handlePush(request, path, caller.uid);
     if (planning) return handlePlan(request, caller.uid);
@@ -635,12 +652,14 @@ export function gateway(config: Gateway) {
   const websocket = {
     maxPayloadLength: 32 * 1024 * 1024,
     idleTimeout: 960,
-    open(client: ServerWebSocket<Relay>) {
+    open(client: ServerWebSocket<Relay | AgentsRelay>) {
+      if ("kind" in client.data) return agents.open(client, client.data);
+      const data = client.data;
       const upstream = new WebSocket(`${config.liveURL ?? geminiLive}?key=${encodeURIComponent(config.apiKey ?? "")}`);
       upstream.binaryType = "arraybuffer";
       client.data.upstream = upstream;
       upstream.onopen = () => {
-        for (const message of client.data.pending.splice(0)) upstream.send(message);
+        for (const message of data.pending.splice(0)) upstream.send(message);
       };
       upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
         const message = text(event.data);
@@ -648,13 +667,14 @@ export function gateway(config: Gateway) {
         if (!message.includes("\"usageMetadata\"")) return;
         const reply = parseJSON(message);
         const amount = isObject(reply) ? cost(liveModel, reply.usageMetadata) : 0;
-        client.data.spent += amount;
-        void charge(client.data.uid, amount);
-        if (client.data.spent >= client.data.budget) client.close(1008, spentOut);
+        data.spent += amount;
+        void charge(data.uid, amount);
+        if (data.spent >= data.budget) client.close(1008, spentOut);
       };
       upstream.onclose = (event: CloseEvent) => client.close(closable(event.code), event.reason);
     },
-    message(client: ServerWebSocket<Relay>, raw: string | Buffer) {
+    message(client: ServerWebSocket<Relay | AgentsRelay>, raw: string | Buffer) {
+      if ("kind" in client.data) return agents.message(client, client.data, raw);
       let message = text(raw);
       if (!client.data.setup) {
         const first = parseJSON(message);
@@ -666,14 +686,15 @@ export function gateway(config: Gateway) {
       if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
       else client.data.pending.push(message);
     },
-    close(client: ServerWebSocket<Relay>) {
+    close(client: ServerWebSocket<Relay | AgentsRelay>) {
+      if ("kind" in client.data) return agents.close(client, client.data);
       client.data.upstream?.close();
     },
   };
 
   return {
     websocket,
-    async fetch(request: Request, server: Server<Relay>) {
+    async fetch(request: Request, server: Server<Relay | AgentsRelay>) {
       if (!sitePaths.has(new URL(request.url).pathname)) return handle(request, server);
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }), fromSite);
       const response = await handle(request, server);
@@ -737,6 +758,7 @@ if (import.meta.main) {
       email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),
       emailCaller: limit("EMAILS_PER_CALLER_PER_DAY", 20),
       preview: limit("PREVIEWS_PER_DAY", 300),
+      relay: limit("RELAYS_PER_DAY", 600),
     },
     apiKey: env.GEMINI_API_KEY?.trim(),
     mail: env.RESEND_API_KEY ? {

@@ -1,4 +1,4 @@
-export type Meter = "invite" | "email" | "emailCaller" | "preview";
+export type Meter = "invite" | "email" | "emailCaller" | "preview" | "relay";
 export type PlanKey = "free" | "mini" | "pro" | "max";
 export type PaidPlanKey = Exclude<PlanKey, "free">;
 

@@ -92,7 +92,7 @@ const web = async (url: string) => {
 const config = {
   firebase: { apiKey: "public-test-value", authDomain: "test.firebaseapp.com", projectId },
   jwksURL: new URL("/jwks", upstream.url),
-  limits: { invite: 2, email: 2, emailCaller: 10, preview: 6 },
+  limits: { invite: 2, email: 2, emailCaller: 10, preview: 6, relay: 20 },
   web,
   budget: 1000,
   liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
@@ -153,6 +153,56 @@ const post = (base: URL, path: string, token?: string, body?: unknown) => fetch(
   body: body ? JSON.stringify(body) : undefined,
 });
 const live = "/v1/live";
+test("Agents relay enforces auth, pairs same-user sockets, isolates users, and forwards binary frames", async () => {
+  const macId = "01".repeat(16);
+  const badUrl = new URL("/v1/agents/relay?mac=bad&role=mac", unkeyed.url);
+  const url = (role: "mac" | "phone") => new URL(`/v1/agents/relay?mac=${macId}&role=${role}`, unkeyed.url);
+  const aliceToken = await sign("alice");
+  const bobToken = await sign("bob");
+  expect((await fetch(url("mac"))).status).toBe(401);
+  expect((await fetch(url("mac"), { headers: { authorization: `Bearer ${await sign("outsider")}` } })).status).toBe(403);
+  expect((await fetch(badUrl, { headers: { authorization: `Bearer ${aliceToken}` } })).status).toBe(400);
+  expect((await fetch(url("mac"), { headers: { authorization: `Bearer ${aliceToken}` } })).status).toBe(426);
+
+  const openWs = (target: URL, token: string) => {
+    const ws = new WebSocket(target.href.replace(/^http/, "ws"), { headers: { authorization: `Bearer ${token}` } });
+    ws.binaryType = "arraybuffer";
+    const queue: Array<string | Uint8Array> = [];
+    let wake: (() => void) | undefined;
+    ws.onmessage = (event) => {
+      queue.push(typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer));
+      wake?.();
+      wake = undefined;
+    };
+    const next = () => new Promise<string | Uint8Array>((resolve, reject) => {
+      const immediate = queue.shift();
+      if (immediate !== undefined) return resolve(immediate);
+      const timer = setTimeout(() => reject(new Error("Timed out waiting for relay frame")), 3000);
+      wake = () => {
+        clearTimeout(timer);
+        resolve(queue.shift()!);
+      };
+    });
+    return { ws, next };
+  };
+
+  const mac = openWs(url("mac"), aliceToken);
+  const bobPhone = openWs(url("phone"), bobToken);
+  const alicePhone = openWs(url("phone"), aliceToken);
+  expect(await mac.next()).toBe("paired");
+  expect(await alicePhone.next()).toBe("paired");
+
+  const payload = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+  alicePhone.ws.send(payload);
+  expect(await mac.next()).toEqual(payload);
+  mac.ws.send(new Uint8Array([1, 2, 3]));
+  expect(await alicePhone.next()).toEqual(new Uint8Array([1, 2, 3]));
+
+  const closed = new Promise<number>((resolve) => { mac.ws.onclose = (event) => resolve(event.code); });
+  alicePhone.ws.close();
+  expect(await closed).toBe(1001);
+  bobPhone.ws.close();
+});
 const liveRequest = (base: URL, token: string) => fetch(new URL(live, base), { headers: { Authorization: `Bearer ${token}` } });
 const generate = "/v1/generate";
 let alice: string;
