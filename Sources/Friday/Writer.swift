@@ -224,8 +224,11 @@ private struct Clipboard {
             throw FridayError((reply["text"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Nothing here to write.")
         }
         guard let text = reply["text"] as? String,
-              op == "replace" || (op == "insert" && (r.scope == .draft || t.paste))
-        else { throw FridayError("Friday couldn’t prepare a replacement.") }
+              op == "replace" || (op == "insert" && (r.scope == .draft || r.scope == .edit || t.paste))
+        else {
+            Log.write("writer: model answered operation=\(op.isEmpty ? "missing" : op) for scope=\(r.scope.rawValue)")
+            throw FridayError("Friday couldn’t prepare a replacement.")
+        }
         if unfinished, op == "replace", text.hasPrefix(t.text), text.count > t.text.count {
             return .replace(Replacement(text: String(text.dropFirst(t.text.count)), insert: true))
         }
