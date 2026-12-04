@@ -224,9 +224,10 @@ struct Desk: Sendable {
         let status = thread["status"] as? String ?? ""
         let run = thread["latestRunId"] as? String ?? ""
         let replies = (json["messages"] as? [JSON] ?? []).filter { $0["role"] as? String == "assistant" }
-        var progress = Progress(run: run, output: replies.last?["text"] as? String ?? "")
+        let waitingOn = (thread["pendingBackgroundTasks"] as? [JSON] ?? []).compactMap { $0["description"] as? String ?? $0["kind"] as? String }
+        var progress = Progress(run: run, output: waitingOn.isEmpty ? replies.last?["text"] as? String ?? "" : "Waiting on " + waitingOn.joined(separator: ", "))
         let request = (json["pendingRequests"] as? [JSON])?.first
-        guard request != nil || Desk.ended.contains(status) else { return progress }
+        guard request != nil || (Desk.ended.contains(status) && waitingOn.isEmpty) else { return progress }
         let reply = status == "completed" ? replies.last { $0["runId"] as? String == run }?["text"] as? String ?? "" : ""
         var turn = Turn(status: request == nil ? status : "waiting", reply: reply, error: json["error"] as? String ?? "")
         turn.readRequest(request)
@@ -411,10 +412,11 @@ final class Subagents {
         return .success(folder)
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "") async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "", screenshot: Bool = false) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         var folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
-        let agent = casual ? "casual" : agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let named = agent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let agent = casual || named == "casual" ? "casual" : named == "complex" ? "" : named
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
@@ -459,11 +461,14 @@ final class Subagents {
         jobs.append(job)
         save()
         show(job)
-        let arguments = ["start", folder, goal, "--title", job.title, "--generate-title"] + choice
+        var arguments = ["start", folder, goal, "--title", job.title, "--generate-title"] + choice
         if cloud {
             run(job.id, arguments)
         } else {
+            let shot = screenshot ? await Self.screenshotFile(job.id) : nil
+            if let shot { arguments += ["--image", shot.path] }
             let launched = await desk.launch(arguments)
+            if let shot { try? FileManager.default.removeItem(at: shot) }
             guard adopt(job.id, launched) else {
                 dismiss(job.id)
                 return ["error": "Friday Agent Chat did not start the thread: \(launched.error)"]
@@ -473,6 +478,17 @@ final class Subagents {
         return ["started": true, "message": cloud
             ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
             : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
+    }
+
+    private static func screenshotFile(_ id: String) async -> URL? {
+        do {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("friday-handoff-\(id).jpg")
+            try await Screen.capture(maxWidth: 1920, quality: 0.8).write(to: file)
+            return file
+        } catch {
+            Log.write("subagents: screenshot for hand-off failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     private static func title(_ goal: String) -> String {
@@ -991,7 +1007,8 @@ final class Subagents {
             "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
             "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
             "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
-            "agent": ["type": "STRING", "description": "Leave empty for the default. Only when the user names one: its id, such as omo, pi, muse, grok, kiro or opencode"],
+            "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agent Chat"],
+            "screenshot": ["type": "BOOLEAN", "description": "Attach a screenshot of the screen to the job. Set it when the problem or what the user points at is on screen."],
             "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
         ],
         "required": ["goal"],

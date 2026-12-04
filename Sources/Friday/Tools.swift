@@ -113,7 +113,7 @@ enum Tools {
         case "run_shell": return await offMain { computer.shell(text("command")) }
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "animate": return await Manim.shared.animate(request: text("request"), speak: false)
-        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual", newProject: text("new_project"))
+        case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual", newProject: text("new_project"), screenshot: arguments["screenshot"] as? Bool ?? false)
         case "list_projects":
             let projects = await Subagents.shared.projects()
             guard !projects.isEmpty else { return ["projects": [JSON](), "message": "Friday Agent Chat has no projects, or is not installed."] }
