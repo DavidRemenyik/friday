@@ -59,7 +59,7 @@ export class LocalBox implements Box {
 
   constructor(id: string, opts?: { binPath?: string; home?: string; runner?: LocalBox["runner"] }) {
     this.id = id;
-    this.binPath = opts?.binPath ?? join(process.env.HOME ?? "", "projects/friday-desktop/apps/server/dist/bin.mjs");
+    this.binPath = opts?.binPath ?? join(process.env.HOME ?? "", "projects/friday-chat/apps/server/dist/bin.mjs");
     this.home = opts?.home ?? join(process.env.HOME ?? "", ".friday-desktop-dev");
     this.runner = opts?.runner ?? spawnThread;
   }

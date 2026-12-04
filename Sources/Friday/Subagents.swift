@@ -10,8 +10,8 @@ struct FridayAgents: Sendable {
     private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Friday Agents Chat.app").path
-        let candidates = [helper, "/Applications/Friday Agents Chat.app", "/Applications/Friday Agent Chat.app", "/Applications/Friday Complex.app"]
-        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? helper
+        let store = "/Applications/Friday Agents Chat.app"
+        return !FileManager.default.fileExists(atPath: helper) && FileManager.default.fileExists(atPath: store) ? store : helper
     }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }

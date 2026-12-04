@@ -4,7 +4,7 @@ import SwiftUI
 struct AgentSessionsPage: View {
     @ObservedObject private var agentBridge = AgentBridge.shared
     @ObservedObject private var omo = OmoInstaller.shared
-    @AppStorage("deskPath") private var deskPath = "~/projects/friday-desktop"
+    @AppStorage("deskPath") private var deskPath = "~/projects/friday-chat"
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
     @AppStorage("phoneFallbackSeconds") private var phoneFallback = 45.0
 
@@ -37,7 +37,7 @@ struct AgentSessionsPage: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    TextField("~/projects/friday-desktop", text: $deskPath)
+                    TextField("~/projects/friday-chat", text: $deskPath)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 260)
                 }

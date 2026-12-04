@@ -220,7 +220,7 @@ enum Config {
     }
 
     static var agentsPath: String {
-        get { UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-desktop" }
+        get { UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-chat" }
         set { UserDefaults.standard.set(newValue, forKey: "deskPath") }
     }
 

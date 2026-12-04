@@ -1009,7 +1009,7 @@ MainActor.assumeIsolated {
                 let root = FileManager.default.currentDirectoryPath
                 state.projects = [
                     DropProject(title: "FRIDAY", path: root, iconPath: root + "/Assets/AppIcon.png"),
-                    DropProject(title: "friday-desktop", path: NSHomeDirectory() + "/projects/friday-desktop", letters: "FD", color: "sky"),
+                    DropProject(title: "friday-chat", path: NSHomeDirectory() + "/projects/friday-chat", letters: "FC", color: "sky"),
                     DropProject(title: "Harry-website", path: NSHomeDirectory() + "/projects/Harry-website", emoji: "\u{1F332}"),
                     DropProject(title: "musicroom", path: NSHomeDirectory() + "/projects/musicroom", letters: "MM", color: "green"),
                 ]

@@ -83,22 +83,28 @@ cleanup_agent_chat() {
 trap cleanup_agent_chat EXIT
 
 if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
-    AGENTS_SOURCE="${FRIDAY_AGENTS_SOURCE:-../friday-desktop}"
-    if [ -f "$AGENTS_SOURCE/scripts/build-desktop-artifact.ts" ]; then
-        AGENTS_STAGE="$(mktemp -d)"
-        echo "Building Friday Agents Chat from $AGENTS_SOURCE"
-        (
-            cd "$AGENTS_SOURCE"
-            if ! command -v pnpm >/dev/null; then
-                mkdir -p "$AGENTS_STAGE/bin"
-                printf '#!/bin/sh\nexec corepack pnpm "$@"\n' > "$AGENTS_STAGE/bin/pnpm"
-                chmod +x "$AGENTS_STAGE/bin/pnpm"
-                PATH="$AGENTS_STAGE/bin:$PATH"
-            fi
-            CSC_NAME="${IDENTITY#*: }" PATH="$PWD/node_modules/.bin:$PATH" \
-                node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENTS_STAGE"
-        )
-        AGENTS_APP="$(find "$AGENTS_STAGE" -maxdepth 3 -name 'Friday Agents Chat.app' -type d | head -1 || true)"
+    AGENTS_SOURCE="${FRIDAY_AGENTS_SOURCE:-../friday-chat}"
+    if [ ! -f "$AGENTS_SOURCE/scripts/build-desktop-artifact.ts" ]; then
+        echo "Friday Agents Chat source not found at $AGENTS_SOURCE. Clone kristianvast/friday-chat there, set FRIDAY_AGENTS_SOURCE, or set FRIDAY_SKIP_AGENTS=1 to build Friday without it."
+        exit 1
+    fi
+    AGENTS_STAGE="$(mktemp -d)"
+    echo "Building Friday Agents Chat from $AGENTS_SOURCE at $(git -C "$AGENTS_SOURCE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    (
+        cd "$AGENTS_SOURCE"
+        if ! command -v pnpm >/dev/null; then
+            mkdir -p "$AGENTS_STAGE/bin"
+            printf '#!/bin/sh\nexec corepack pnpm "$@"\n' > "$AGENTS_STAGE/bin/pnpm"
+            chmod +x "$AGENTS_STAGE/bin/pnpm"
+            PATH="$AGENTS_STAGE/bin:$PATH"
+        fi
+        CSC_NAME="${IDENTITY#*: }" PATH="$PWD/node_modules/.bin:$PATH" \
+            node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENTS_STAGE"
+    )
+    AGENTS_APP="$(find "$AGENTS_STAGE" -maxdepth 3 -name 'Friday Agents Chat.app' -type d | head -1 || true)"
+    if [ -z "$AGENTS_APP" ]; then
+        echo "The Friday Agents Chat build in $AGENTS_SOURCE produced no 'Friday Agents Chat.app'."
+        exit 1
     fi
 fi
 
