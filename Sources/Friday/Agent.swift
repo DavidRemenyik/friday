@@ -398,8 +398,8 @@ final class Agent {
         let instruction = Persona.instruction() + recalled + coaching
         let declarations = Tools.declarations(live: true)
         let session: any VoiceSession
-        if Provider.shared.usesLocal {
-            session = LocalSession(instruction: instruction, declarations: declarations)
+        if Provider.shared.usesSpeechSession {
+            session = SpeechSession(instruction: instruction, declarations: declarations)
         } else if Provider.shared.usesOpenAIVoice {
             session = RealtimeSession(instruction: instruction, declarations: declarations)
         } else {
@@ -719,7 +719,7 @@ final class Agent {
         timedInputAt = input
         let total = Int(Date().timeIntervalSince(input) * 1000)
         Log.write("timing: Friday's first sound came \(total) ms after it last heard you (\(Int(toolTime * 1000)) ms of that in tools)")
-        if !Provider.shared.usesLocal {
+        if !(session is SpeechSession) {
             LatencyTracker.shared.record(.init(mode: "cloud", model: Provider.shared.liveModelName, totalMs: total, phases: [.init(kind: .cloud, startMs: 0, durationMs: total)]))
         }
         toolTime = 0

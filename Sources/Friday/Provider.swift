@@ -62,9 +62,9 @@ final class Provider: ObservableObject {
             case .cloud: return ""
             case .gemini: return "Google AI Studio key — supports voice, chat, screen control, and writing."
             case .openai: return "OpenAI API key — powers voice, chat, writing, memory, web search, and screen control."
-            case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Add a Gemini key below for voice."
-            case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Add a Gemini key below for voice."
-            case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Add a Gemini key below for voice."
+            case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Voice uses on-device speech."
+            case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Voice uses on-device speech."
+            case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Voice uses on-device speech."
             }
         }
     }
@@ -92,7 +92,7 @@ final class Provider: ObservableObject {
         let openaiBase: String
         let openrouterBase: String
         let anthropicBase: String
-        var isLocal: Bool = false
+        var endpoint: Endpoint?
     }
 
     @Published var settings: Settings {
@@ -104,7 +104,38 @@ final class Provider: ObservableObject {
 
     private let file: URL
     private let env: [String: String]
-    private var localWatch: Set<AnyCancellable> = []
+    struct Endpoint: Sendable {
+        let owner: String
+        let url: URL
+        let model: String
+        let visionURL: URL?
+        let visionModel: String?
+    }
+
+    @Published private(set) var endpoint: Endpoint?
+
+    func clearEndpoint(owner: String) {
+        if endpoint?.owner == owner { endpoint = nil }
+    }
+
+    func setEndpoint(_ input: JSON, owner: String) -> JSON {
+        guard endpoint == nil || endpoint?.owner == owner else { return ["error": "Another extension owns the model endpoint."] }
+        if Set(input.keys).isSubset(of: ["op", "lease"]) { clearEndpoint(owner: owner); return [:] }
+        func address(_ key: String) -> URL? {
+            guard let raw = input[key] as? String, let url = Self.normalizedChatURL(raw), url.scheme == "http",
+                  ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? ""), url.user == nil, url.password == nil,
+                  url.query == nil, url.fragment == nil else { return nil }
+            return url
+        }
+        let vision = address("visionURL"), visionModel = input["visionModel"] as? String
+        guard let url = address("url"), let model = input["model"] as? String, !model.isEmpty,
+              input["visionURL"] == nil || vision != nil,
+              input["visionModel"] == nil || (vision != nil && visionModel?.isEmpty == false) else {
+            return ["error": "Supply a model and HTTP loopback endpoint (and optionally a vision endpoint)."]
+        }
+        endpoint = Endpoint(owner: owner, url: url, model: model, visionURL: vision, visionModel: visionModel)
+        return [:]
+    }
     var geminiBase = "https://generativelanguage.googleapis.com"
     var geminiLiveBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     var openaiBase = "https://api.openai.com/v1"
@@ -121,15 +152,6 @@ final class Provider: ObservableObject {
         } else {
             self.settings = Self.defaultFromEnv(env)
         }
-        LocalServer.shared.$ready
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &localWatch)
-        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &localWatch)
     }
 
     private static func defaultFromEnv(_ env: [String: String]) -> Settings {
@@ -150,7 +172,8 @@ final class Provider: ObservableObject {
     }
 
     var backend: Backend { settings.backend }
-    var usesLocal: Bool { Config.localEnabled && LocalServer.shared.ready }
+    var usesLocal: Bool { endpoint != nil }
+    var usesSpeechSession: Bool { usesLocal || ([.custom, .openrouter, .anthropic].contains(settings.backend) && effectiveGeminiKey.isEmpty) }
     var usesCloud: Bool { !usesLocal && settings.backend == .cloud }
 
     var effectiveGeminiKey: String {
@@ -202,6 +225,7 @@ final class Provider: ObservableObject {
         if usesLocal { return true }
         if usesCloud { return Config.signedIn && !Account.shared.waitlisted }
         if usesOpenAIVoice { return true }
+        if usesSpeechSession { return usesOwnKeyReady }
         return !effectiveGeminiKey.isEmpty
     }
 
@@ -209,7 +233,7 @@ final class Provider: ObservableObject {
         !usesLocal && settings.backend == .openai && !effectiveTextKey.isEmpty && effectiveGeminiKey.isEmpty
     }
 
-    var canUseComputerUse: Bool { usesLocal ? false : canTalk }
+    var canUseComputerUse: Bool { !usesLocal && (usesCloud ? isReady : usesOpenAIDrive || !effectiveGeminiKey.isEmpty) }
 
     var usesOpenAIDrive: Bool { usesOpenAIVoice }
 
@@ -272,7 +296,7 @@ final class Provider: ObservableObject {
     }
 
     var statusSubtitle: String {
-        if usesLocal { return "\(Config.localModel) at \(Config.localURL.absoluteString)" }
+        if let endpoint { return "\(endpoint.model) at \(endpoint.url.absoluteString)" }
         switch settings.backend {
         case .cloud:
             if Config.signedIn {
@@ -286,25 +310,26 @@ final class Provider: ObservableObject {
             if !usesOwnKeyReady { return "Finish \(settings.backend.title) setup in Account." }
             let model = Self.resolveModel(Config.workerModel, snapshot: snapshot())
             if usesOpenAIVoice { return "\(model) · Voice via \(RealtimeSession.modelName(settings.liveModel))" }
+            if usesSpeechSession { return "\(model) · On-device speech" }
             return canTalk ? "\(model) · Voice via Gemini key" : "\(model) · Chat & writing (add Gemini key for voice)"
         }
     }
 
     func snapshot() -> Snapshot {
         Snapshot(
-            backend: settings.backend,
-            geminiKey: effectiveGeminiKey,
-            textKey: effectiveTextKey,
-            baseURL: settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            chatModel: settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines),
-            fastModel: settings.fastModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            backend: usesLocal ? .custom : settings.backend,
+            geminiKey: usesLocal ? "" : effectiveGeminiKey,
+            textKey: usesLocal ? "" : effectiveTextKey,
+            baseURL: endpoint?.url.absoluteString ?? settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            chatModel: endpoint?.model ?? settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines),
+            fastModel: endpoint?.model ?? settings.fastModel.trimmingCharacters(in: .whitespacesAndNewlines),
             liveModel: liveModelName,
             geminiBase: geminiBase,
             geminiLiveBase: geminiLiveBase,
             openaiBase: openaiBase,
             openrouterBase: openrouterBase,
             anthropicBase: anthropicBase,
-            isLocal: usesLocal
+            endpoint: endpoint
         )
     }
 
@@ -402,11 +427,8 @@ final class Provider: ObservableObject {
 
     nonisolated static func generate(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                      session: URLSession = .shared) async throws -> JSON {
-        if snapshot.isLocal {
-            if needsGeminiOnly(model, body: body) {
-                throw FridayError("This feature is not available in local mode.")
-            }
-            return try await LocalLLM.generate(body: body, timeout: timeout)
+        if snapshot.endpoint != nil, needsGeminiOnly(model, body: body) {
+            throw FridayError("This feature is not available in local mode.")
         }
         if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             guard !snapshot.geminiKey.isEmpty else {
@@ -430,11 +452,8 @@ final class Provider: ObservableObject {
 
     nonisolated static func streamEvents(snapshot: Snapshot, model: String, body: JSON, timeout: Double = 120,
                                          session: URLSession = .shared) -> AsyncThrowingStream<Data, Error> {
-        if snapshot.isLocal {
-            if needsGeminiOnly(model, body: body) {
-                return failingStream(FridayError("This feature is not available in local mode."))
-            }
-            return LocalLLM.streamEvents(body: body, timeout: timeout)
+        if snapshot.endpoint != nil, needsGeminiOnly(model, body: body) {
+            return failingStream(FridayError("This feature is not available in local mode."))
         }
         if needsGeminiOnly(model, body: body), snapshot.backend != .cloud, snapshot.backend != .gemini {
             if snapshot.geminiKey.isEmpty {
@@ -640,9 +659,10 @@ final class Provider: ObservableObject {
         if let reasoning = (message["reasoning_content"] as? String) ?? (message["reasoning"] as? String), !reasoning.isEmpty {
             parts.append(["text": reasoning, "thought": true])
         }
-        if let text = message["content"] as? String, !text.isEmpty {
-            parts.append(["text": text])
-        }
+        var filter = OpenAIContent()
+        let text = filter.push(message["content"] as? String ?? "") + filter.finish()
+        if !text.isEmpty { parts.append(["text": text]) }
+        if (message["tool_calls"] as? [JSON] ?? []).isEmpty { parts += OpenAIContent.calls(filter.markup) }
         for call in (message["tool_calls"] as? [JSON]) ?? [] {
             let fn = (call["function"] as? JSON) ?? [:]
             let name = (fn["name"] as? String) ?? ""
@@ -656,7 +676,13 @@ final class Provider: ObservableObject {
 
     private nonisolated static func openAIRequest(snapshot: Snapshot, model: String, body: JSON, stream: Bool,
                                                   timeout: Double) throws -> URLRequest {
-        let resolved = resolveModel(model, snapshot: snapshot)
+        var resolved = resolveModel(model, snapshot: snapshot)
+        var payload = openAIRequestBody(model: resolved, gemini: body, stream: stream)
+        let images = (payload["messages"] as? [JSON] ?? []).contains { message in
+            (message["content"] as? [JSON] ?? []).contains { $0["type"] as? String == "image_url" }
+        }
+        let vision = images ? snapshot.endpoint?.visionURL : nil
+        if vision != nil, let model = snapshot.endpoint?.visionModel { resolved = model; payload["model"] = model }
         guard !resolved.isEmpty else { throw FridayError("Set a model name in Account settings.") }
         let url: URL
         switch snapshot.backend {
@@ -667,7 +693,7 @@ final class Provider: ObservableObject {
             guard let u = normalizedChatURL(snapshot.openrouterBase) else { throw FridayError("Invalid OpenRouter URL") }
             url = u
         case .custom:
-            guard let u = normalizedChatURL(snapshot.baseURL) else { throw FridayError("Set a valid base URL in Account settings.") }
+            guard let u = vision ?? normalizedChatURL(snapshot.baseURL) else { throw FridayError("Set a valid base URL in Account settings.") }
             url = u
         default:
             throw FridayError("Unsupported OpenAI backend")
@@ -687,7 +713,7 @@ final class Provider: ObservableObject {
             request.setValue("https://friday.vastveit.dev", forHTTPHeaderField: "HTTP-Referer")
             request.setValue("Friday", forHTTPHeaderField: "X-Title")
         }
-        var payload = openAIRequestBody(model: resolved, gemini: body, stream: stream)
+        if snapshot.endpoint != nil { payload["chat_template_kwargs"] = ["enable_thinking": false] }
         if snapshot.backend == .openai, ((body["tools"] as? [JSON]) ?? []).contains(where: { $0["googleSearch"] != nil }) {
             let search: JSON = ["type": "function", "function": ["name": "web_search", "description": webSearchDeclaration["description"] ?? "",
                                                                   "parameters": normalizeSchema(webSearchDeclaration["parameters"] ?? JSON())]]
@@ -718,6 +744,7 @@ final class Provider: ObservableObject {
                         for try await byte in bytes { data.append(byte) }
                         try checkHTTP(response, data, service: snapshot.backend.title)
                     }
+                    var filter = OpenAIContent()
                     var toolBuffers: [Int: (id: String, name: String, args: String)] = [:]
                     for try await line in bytes.lines {
                         guard line.hasPrefix("data:") else { continue }
@@ -735,7 +762,8 @@ final class Provider: ObservableObject {
                             parts.append(["text": reasoning, "thought": true])
                         }
                         if let text = delta["content"] as? String, !text.isEmpty {
-                            parts.append(["text": text])
+                            let visible = filter.push(text)
+                            if !visible.isEmpty { parts.append(["text": visible]) }
                         }
                         for tc in (delta["tool_calls"] as? [JSON]) ?? [] {
                             let idx = (tc["index"] as? Int) ?? 0
@@ -751,6 +779,10 @@ final class Provider: ObservableObject {
                             continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": parts]]]]))
                         }
                     }
+                    let tail = filter.finish()
+                    var fallback: [JSON] = tail.isEmpty ? [] : [["text": tail]]
+                    if toolBuffers.isEmpty { fallback += OpenAIContent.calls(filter.markup) }
+                    if !fallback.isEmpty { continuation.yield(encodeJSON(["candidates": [["content": ["role": "model", "parts": fallback]]]])) }
                     if !toolBuffers.isEmpty {
                         let parts: [JSON] = toolBuffers.keys.sorted().compactMap { idx in
                             guard let entry = toolBuffers[idx], !entry.name.isEmpty else { return nil }

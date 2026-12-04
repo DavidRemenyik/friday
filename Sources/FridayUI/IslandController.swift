@@ -209,8 +209,7 @@ struct IslandSurfaceLayout: Equatable {
         let hasNudge = !state.nudge.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasErrorText = state.phase == .error && !state.errorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasActionText = state.phase == .acting && !state.actionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let isLocalLoading = state.isLocalLoading
-        let showsExtra = hasErrorText || hasNudge || hasActionText || isLocalLoading
+        let showsExtra = hasErrorText || hasNudge || hasActionText
         let hoverGrowsUp = isVerticalEdge && model.placement.fraction >= 0.22
 
         let stackUp: Bool
@@ -328,7 +327,7 @@ struct IslandSurfaceLayout: Equatable {
                     dropH = notchH + 26
                     outR = 16
                 } else {
-                    let extraW: CGFloat = isLocalLoading ? 92 : (state.phase == .acting ? 72 : 68)
+                    let extraW: CGFloat = state.phase == .acting ? 72 : 68
                     dropW = screen.notchWidth + extraW + ear * 2
                     dropH = notchH
                     outR = 14
@@ -338,9 +337,6 @@ struct IslandSurfaceLayout: Equatable {
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 220
                     dropH = 40 + ear * 2
-                } else if isLocalLoading && state.phase == .idle {
-                    dropW = 36
-                    dropH = 66 + ear * 2
                 } else {
                     dropW = 36
                     dropH = 46 + ear * 2
@@ -350,8 +346,6 @@ struct IslandSurfaceLayout: Equatable {
                 outR = 18
                 if state.phase == .error && model.showsBriefError && hasErrorText {
                     dropW = 224 + ear * 2
-                } else if isLocalLoading && state.phase == .idle {
-                    dropW = 86 + ear * 2
                 } else {
                     dropW = 46 + ear * 2
                 }
@@ -1516,8 +1510,6 @@ public final class IslandController {
             state.$chatReplying.map { _ in () }.eraseToAnyPublisher(),
             state.$projectPickerOpen.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             state.$chatAction.map { _ in () }.eraseToAnyPublisher(),
-            state.$localMode.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            state.$localLoadingSince.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredComposerHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredBubbleStackHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.$measuredAgentHomeHeight.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),

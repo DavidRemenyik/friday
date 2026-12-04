@@ -3,31 +3,27 @@ import SwiftUI
 private struct AddonRow: View {
     let addon: Addon
     @AppStorage private var stored: Bool
-    @AppStorage("localMode") private var localMode = false
 
     init(addon: Addon) {
         self.addon = addon
         _stored = AppStorage(wrappedValue: addon.defaultAdded, addon.key)
     }
 
-    private var incognitoOn: Bool { addon == .local && localMode }
 
     var body: some View {
-        let added = stored || incognitoOn
         HStack(spacing: FridayStyle.Space.md) {
-            StatusDot(color: added ? FridayStyle.statusOK : FridayStyle.statusMuted)
+            StatusDot(color: stored ? FridayStyle.statusOK : FridayStyle.statusMuted)
             VStack(alignment: .leading, spacing: 1) {
                 Text(addon.name).font(.body.weight(.medium))
-                Text(incognitoOn ? "Turn Incognito off on its page before removing it." : addon.summary)
+                Text(addon.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             Spacer()
-            Button(added ? "Remove" : "Add") { stored = !added }
+            Button(stored ? "Remove" : "Add") { stored.toggle() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(incognitoOn)
         }
         .padding(.vertical, 1)
     }
@@ -100,12 +96,12 @@ struct StorePage: View {
     }
 
     private func adds(_ listing: Plugins.Listing) -> String {
-        var lines = ["By \(listing.author), version \(listing.version). It runs as code inside Friday."]
+        var lines = [listing.summary, "By \(listing.author), version \(listing.version). It runs as code inside Friday."]
         if !listing.tools.isEmpty { lines.append("Tools: \(listing.tools.joined(separator: ", "))") }
         if let instructions = listing.instructions, !instructions.isEmpty { lines.append("Tells Friday: \(instructions)") }
         if listing.tick == true { lines.append("Runs in the background and can show notes.") }
         if let uses = listing.uses, !uses.isEmpty {
-            let plain = ["screen": "see your screen", "input": "use your mouse and keyboard", "model": "call Friday's model", "voice": "speak through Friday", "tasks": "read and run Friday's hand-offs", "account": "use your Friday Cloud sign-in"]
+            let plain = ["provider": "route Friday to a model on this Mac", "screen": "see your screen", "input": "use your mouse and keyboard", "model": "call Friday's model", "voice": "speak through Friday", "tasks": "read and run Friday's hand-offs", "account": "use your Friday Cloud sign-in"]
             lines.append("It can " + uses.map { plain[$0] ?? $0 }.joined(separator: ", ") + ".")
         }
         return lines.joined(separator: "\n\n")

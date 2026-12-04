@@ -88,14 +88,14 @@ final class Onboarding {
         coordinator.state.onModelPath = { [weak self] path in
             switch path {
             case .signIn: if !isSignedIn() { signIn() }
-            case .local: DashboardWindow.shared.show(page: .local)
+            case .local: DashboardWindow.shared.show(page: .store)
             case .ownKey: DashboardWindow.shared.show(page: .account)
             }
             self?.modelWait?.invalidate()
             self?.modelWait = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
                 Task { @MainActor in
                     guard coordinator.state.waitingForModel != nil else { return timer.invalidate() }
-                    guard isSignedIn() || Provider.shared.canTalk || Config.localEnabled else { return }
+                    guard isSignedIn() || Provider.shared.canTalk else { return }
                     timer.invalidate()
                     coordinator.state.completeLocalSignIn()
                 }
@@ -159,7 +159,7 @@ final class Onboarding {
             )])
             let picked = ((answer["answers"] as? JSON)?["model"] as? JSON)?["selected"] as? [String]
             if picked == ["Sign in"] { signIn() }
-            if picked == ["Local models"] { DashboardWindow.shared.show(page: .local) }
+            if picked == ["Local models"] { DashboardWindow.shared.show(page: .store) }
         }
     }
 

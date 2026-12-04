@@ -1,8 +1,9 @@
 import FluidAudio
 import Foundation
 
-actor LocalTTS {
-    static let shared = LocalTTS()
+actor SpeechTTS {
+    static let shared = SpeechTTS()
+    private static let voice = "af_heart"
     private var manager: KokoroAneManager?
     private var loading: Task<KokoroAneManager, Error>?
 
@@ -12,19 +13,19 @@ actor LocalTTS {
 
     func speak(_ text: String) async throws -> Data {
         let tts = try await ready()
-        let result = try await tts.synthesizeDetailed(text: text, voice: Config.localVoice)
-        return LocalTTS.pcm(result.samples)
+        let result = try await tts.synthesizeDetailed(text: text, voice: Self.voice)
+        return SpeechTTS.pcm(result.samples)
     }
 
     private func ready() async throws -> KokoroAneManager {
         if let manager { return manager }
         if let loading { return try await loading.value }
-        let voice = Config.localVoice
+        let voice = Self.voice
         let task = Task {
-            Log.write("local tts: loading Kokoro")
+            Log.write("speech tts: loading Kokoro")
             let tts = KokoroAneManager(version: .v3)
             try await tts.initialize(preloadVoices: [voice])
-            Log.write("local tts: ready")
+            Log.write("speech tts: ready")
             return tts
         }
         loading = task

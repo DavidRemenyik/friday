@@ -19,6 +19,12 @@ enum PluginHost {
     nonisolated(unsafe) private static var generating: Task<JSON, Error>?
     nonisolated(unsafe) private static var phaseBefore: AgentPhase?
 
+    @MainActor static var providerLeases = Set<String>()
+    @MainActor private static var statusLease: String?
+    @MainActor static func clearStatus(owner: String) {
+        if statusLease == owner { statusLease = nil; AppState.shared.nudge = "" }
+    }
+
     static var desk: Desk {
         get { lock.withLock { currentDesk } }
         set { lock.withLock { currentDesk = newValue } }
@@ -38,6 +44,8 @@ enum PluginHost {
         let reply = Reply()
         if input["op"] as? String == "cancel" {
             cancel()
+        } else if Thread.isMainThread, input["op"] as? String == "model" {
+            reply.value = MainActor.assumeIsolated { model(input) }
         } else if Thread.isMainThread {
             reply.value = ["error": "Call Friday from a background thread."]
         } else {
@@ -49,6 +57,11 @@ enum PluginHost {
             done.wait()
         }
         return strdup(String(decoding: encodeJSON(reply.value), as: UTF8.self))
+    }
+
+    @MainActor private static func model(_ input: JSON) -> JSON {
+        guard let lease = input["lease"] as? String, providerLeases.contains(lease) else { return ["error": "Inactive provider extension."] }
+        return Provider.shared.setEndpoint(input, owner: lease)
     }
 
     private static func serve(_ input: JSON) async -> JSON {
@@ -63,6 +76,7 @@ enum PluginHost {
             return [:]
         case "act":
             return await desk.act((input["name"] as? String) ?? "", (input["arguments"] as? JSON) ?? [:])
+        case "model": return await model(input)
         case "provider":
             return await MainActor.run {
                 ["available": Provider.shared.canUseComputerUse, "local": Provider.shared.usesLocal, "openAI": Provider.shared.usesOpenAIDrive]
@@ -84,6 +98,10 @@ enum PluginHost {
         case "status":
             await MainActor.run {
                 let state = AppState.shared
+                if let lease = input["lease"] as? String {
+                    if providerLeases.contains(lease) { statusLease = text.isEmpty ? nil : lease; state.nudge = text }
+                    return
+                }
                 if text.isEmpty {
                     state.actionText = ""
                     if let before = lock.withLock({ phaseBefore }) { state.phase = before }

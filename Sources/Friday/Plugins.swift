@@ -37,6 +37,8 @@ final class Plugins: ObservableObject {
     struct Loaded: @unchecked Sendable {
         let id: String
         let name: String
+        let version: String
+        let lease = UUID().uuidString
         let entry: Entry
         let tools: [JSON]
         let instructions: String
@@ -186,13 +188,25 @@ final class Plugins: ObservableObject {
     }
 
     private func reload() {
+        let previous = snapshot.get()
+        let enabled = installed.filter(\.enabled)
+        for plugin in previous where !enabled.contains(where: { $0.listing.id == plugin.id && $0.listing.version == plugin.version }) { unload(plugin) }
         var loaded: [Loaded] = []
         var problems: [String: String] = [:]
-        for item in installed where item.enabled {
+        for item in enabled {
+            if let existing = previous.first(where: { $0.id == item.listing.id && $0.version == item.listing.version }) {
+                loaded.append(existing); continue
+            }
             do { loaded.append(try Self.load(item.listing)) }
             catch { problems[item.listing.id] = Self.message(error) }
         }
         snapshot.set(loaded)
+        for plugin in loaded where plugin.uses.contains("provider") && !previous.contains(where: { $0.lease == plugin.lease }) {
+            PluginHost.providerLeases.insert(plugin.lease)
+            let reply = Self.call(plugin.entry, ["op": "load", "lease": plugin.lease])
+            if let note = reply["note"] as? String { deliver?(note) }
+            problems[plugin.id] = reply["error"] as? String
+        }
         self.problems = problems
         timers.forEach { $0.invalidate() }
         timers = loaded.filter { $0.tick > 0 }.map { plugin in
@@ -202,6 +216,20 @@ final class Plugins: ObservableObject {
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
+    }
+
+    private func unload(_ plugin: Loaded) {
+        PluginHost.providerLeases.remove(plugin.lease)
+        Provider.shared.clearEndpoint(owner: plugin.lease)
+        PluginHost.clearStatus(owner: plugin.lease)
+        _ = Self.call(plugin.entry, ["op": "unload"])
+    }
+
+    func shutdown() {
+        timers.forEach { $0.invalidate() }
+        timers.removeAll()
+        snapshot.get().forEach(unload)
+        snapshot.set([])
     }
 
     private func installApp(_ listing: Listing, _ name: String, _ data: Data, open: Bool) async throws {
@@ -223,7 +251,7 @@ final class Plugins: ObservableObject {
 
     private func tick(_ plugin: Loaded) async {
         let reply = await Self.offMain { Self.call(plugin.entry, ["op": "tick"]) }
-        if let note = reply["note"] as? String, !note.isEmpty { deliver?(note) }
+        if snapshot.get().contains(where: { $0.lease == plugin.lease }), let note = reply["note"] as? String, !note.isEmpty { deliver?(note) }
     }
 
     private nonisolated static func library(_ listing: Listing) -> URL {
@@ -265,7 +293,7 @@ final class Plugins: ObservableObject {
         }
         let tick = (described["tick"] as? NSNumber)?.doubleValue ?? 0
         guard tick == 0 || listing.tick == true else { throw FridayError("\(listing.name) runs in the background, which its store listing does not say.") }
-        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick, narrated: narrated, voiceOnly: voiceOnly, uses: uses)
+        return Loaded(id: listing.id, name: listing.name, version: listing.version, entry: entry, tools: tools, instructions: instructions, tick: tick, narrated: narrated, voiceOnly: voiceOnly, uses: uses)
     }
 
     private nonisolated static func call(_ entry: Entry, _ request: JSON) -> JSON {
@@ -407,6 +435,58 @@ final class Plugins: ObservableObject {
         check(plugins.declarations().isEmpty && off == nil, "disable removes tools")
         plugins.uninstall("echo")
         check(Plugins.readSaved().isEmpty && !FileManager.default.fileExists(atPath: library(good).path), "uninstall removes files")
+
+        let provSrc = work.appendingPathComponent("LocalProv.swift")
+        let provLib = work.appendingPathComponent("local-prov.dylib")
+        let provCode = """
+            import Foundation
+            public typealias Host = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+            nonisolated(unsafe) private var hostCB: Host?
+            @_cdecl("friday_plugin_host")
+            public func fridayPluginHost(_ cb: @escaping Host) { hostCB = cb }
+            private func callHost(_ req: [String: Any]) -> [String: Any] {
+                guard let hostCB, let data = try? JSONSerialization.data(withJSONObject: req),
+                      let raw = String(decoding: data, as: UTF8.self).withCString({ hostCB($0) }) else { return [:] }
+                defer { free(raw) }
+                return (try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8))) as? [String: Any] ?? [:]
+            }
+            @_cdecl("friday_plugin")
+            public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
+                let input = (try? JSONSerialization.jsonObject(with: Data(String(cString: request).utf8))) as? [String: Any] ?? [:]
+                var reply: [String: Any] = [:]
+                switch input["op"] as? String {
+                case "describe": reply = ["tools": [], "uses": ["provider"]]
+                case "load":
+                    if let lease = input["lease"] as? String {
+                        reply = callHost(["op": "model", "lease": lease, "url": "http://127.0.0.1:18080/v1", "model": "fixture"])
+                    }
+                case "unload": reply = [:]
+                default: reply = ["error": "unknown op"]
+                }
+                return strdup(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self))
+            }
+            """
+        do { try provCode.write(to: provSrc, atomically: true, encoding: .utf8) } catch { print("plugins: \(error)"); return false }
+        let provBuild = Process()
+        provBuild.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        provBuild.arguments = ["swiftc", "-emit-library", "-O", "-module-name", "LocalProv", "-Xlinker", "-install_name", "-Xlinker", "@rpath/local-prov-1.0.dylib", provSrc.path, "-o", provLib.path]
+        do { try provBuild.run(); provBuild.waitUntilExit() } catch { print("plugins: swiftc prov: \(error)"); return false }
+        guard provBuild.terminationStatus == 0, let provData = try? Data(contentsOf: provLib) else { print("plugins: prov build failed"); return false }
+        let provDigest = SHA256.hash(data: provData).map { String(format: "%02x", $0) }.joined()
+        let provEntry: JSON = ["id": "local-prov", "name": "LocalProv", "author": "Friday", "summary": "Provider fixture.", "version": "1.0",
+                               "url": provLib.absoluteString, "sha256": provDigest, "tools": [], "uses": ["provider"]]
+        guard publish(provEntry) else { return false }
+        await plugins.refreshStore()
+        guard let provListing = plugins.store.first else { return false }
+        await plugins.install(provListing)
+        check(Provider.shared.usesLocal && Provider.shared.endpoint?.model == "fixture", "provider plugin sets local endpoint on load")
+        plugins.setEnabled("local-prov", false)
+        check(!Provider.shared.usesLocal, "disable unloads plugin and clears endpoint")
+        plugins.setEnabled("local-prov", true)
+        check(Provider.shared.usesLocal, "re-enable restores endpoint")
+        plugins.shutdown()
+        check(!Provider.shared.usesLocal, "shutdown unloads plugin and clears endpoint")
+        plugins.uninstall("local-prov")
         return passed
     }
 }

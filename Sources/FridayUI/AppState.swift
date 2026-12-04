@@ -352,17 +352,6 @@ public final class AppState: ObservableObject {
     /// Reply text is arriving, so the drop hides its working pill.
     @Published public var chatStreaming: Bool = false
     @Published public var chatAction: String = ""
-    /// True when "Use local models" (incognito/local mode) is currently active.
-    @Published public var localMode: Bool = false
-    /// Non-nil while local servers or models are starting/warming into memory.
-    @Published public var localLoadingSince: Date? = nil
-    /// Short status label shown while local models are loading.
-    @Published public var localLoadingStatus: String = ""
-
-    public var isLocalLoading: Bool {
-        localMode && localLoadingSince != nil
-    }
-
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }
     public var refreshProjects: () -> Void = {}

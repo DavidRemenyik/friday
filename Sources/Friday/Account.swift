@@ -209,8 +209,10 @@ final class Account: ObservableObject {
 
     func contextRequest(_ path: String, method: String = "GET", body: Data? = nil, signed: Bool = true,
                         session: URLSession) async throws -> Data {
+        guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
         guard let base = Config.contextURL else { throw FridayError("Cloud context is not configured") }
         let token = signed ? try await idToken() : nil
+        guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
         return try await send(makeRequest(base, path, token, method, body, 60), session: session, service: "Cloud context")
     }
 

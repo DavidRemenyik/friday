@@ -1,7 +1,8 @@
-import Foundation
+import AppKit
+import ImageIO
 
 @MainActor
-final class LocalSession: VoiceSession {
+final class SpeechSession: VoiceSession {
     var onEvent: (LiveSession.Event) -> Void = { _ in }
     var holdsTurns: @MainActor () -> Bool = { false }
     private(set) var reconnects = 0
@@ -20,7 +21,7 @@ final class LocalSession: VoiceSession {
     private static let minSpeechBytes = 16000 * 2 * 3 / 10
     private static let maxSpeechBytes = 16000 * 2 * 30
     private static let prerollBytes = 16000 * 2 * 4 / 10
-    private static let note = "\n\nYou are running on this Mac with a small on-device model, and your replies are spoken aloud. Keep every reply to one or two short sentences. Never promise or narrate an action without calling the tool in the same turn—if you need to open an app, click, or type, call the tool right away instead of saying 'Let me do that'. After look_at_screen or a UI action, you receive a brief screen summary plus exact 0-1000 click coordinates for interactive UI elements from macOS Accessibility—use those exact coordinates with click(x, y) instead of guessing. Call look_at_screen first whenever your answer depends on the screen; never claim screen recording is disabled unless a tool returns an error."
+    private static let note = "\n\nYour replies are spoken aloud. Keep every reply to one or two short sentences. Never promise or narrate an action without calling the tool in the same turn—if you need to open an app, click, or type, call the tool right away instead of saying 'Let me do that'. After look_at_screen or a UI action, you receive a brief screen summary plus exact 0-1000 click coordinates for interactive UI elements from macOS Accessibility—use those exact coordinates with click(x, y) instead of guessing. Call look_at_screen first whenever your answer depends on the screen; never claim screen recording is disabled unless a tool returns an error."
 
     static func removingWakePhrase(_ text: String, phrase: String = Config.wakePhrase) -> String {
         let key = { (word: Substring) in word.lowercased().filter { $0.isLetter || $0.isNumber } }
@@ -51,7 +52,7 @@ final class LocalSession: VoiceSession {
     private var queue: [Input] = []
     private var busy = false
     private var turn: Task<Void, Never>?
-    private var primed: Task<Void, Never>?
+    private let route = Provider.shared.snapshot()
     private var toolWaiter: CheckedContinuation<(responses: [JSON], screenshot: Data?), Never>?
 
     private var preroll = Data()
@@ -74,24 +75,20 @@ final class LocalSession: VoiceSession {
     private var firstSentenceAt: Date?
 
     init(instruction: String, declarations: [JSON]) {
-        (system, context) = LocalSession.split(instruction)
-        tools = LocalLLM.tools(declarations: declarations)
-        Log.write("local: prompt \(system.count) characters, \(tools.count) tools (\(encodeJSON(tools).count) characters)")
+        (system, context) = SpeechSession.split(instruction)
+        tools = declarations
+        Log.write("speech: prompt \(system.count) characters, \(tools.count) tools (\(encodeJSON(tools).count) characters)")
     }
 
     func open() {
         wanted = true
         Task { [weak self] in
             do {
-                guard await LocalLLM.isUp() else {
-                    throw FridayError("The local model server is not running at \(Config.localURL.absoluteString). Start it in Friday > Local Models")
-                }
-                if let self { self.primed = Task { _ = try? await LocalLLM.prime(system: self.system, tools: self.tools, lead: self.context ?? "Hi.") } }
                 _ = try await Parakeet.shared.prepare()
-                try await LocalTTS.shared.prepare()
+                try await SpeechTTS.shared.prepare()
                 guard let self, self.wanted else { return }
                 self.isReady = true
-                Log.write("local: voice session ready (\(Config.localModel))")
+                Log.write("speech: voice session ready")
                 self.onEvent(.ready(resumed: false))
             } catch {
                 guard let self, self.wanted else { return }
@@ -115,10 +112,6 @@ final class LocalSession: VoiceSession {
         busy = false
         resetSpeech()
         history.removeAll()
-    }
-
-    static func prime() async throws {
-        try await LocalLLM.prime(system: split(Persona.instruction()).system, tools: LocalLLM.tools(declarations: Tools.declarations(live: true)))
     }
 
     func dropConnection() {}
@@ -165,16 +158,16 @@ final class LocalSession: VoiceSession {
             if level < startLevel { noiseFloor = noiseFloor * 0.95 + level * 0.05 }
             let voiced = level > startLevel
             preroll.append(pcm)
-            if preroll.count > LocalSession.prerollBytes { preroll.removeFirst(preroll.count - LocalSession.prerollBytes) }
+            if preroll.count > SpeechSession.prerollBytes { preroll.removeFirst(preroll.count - SpeechSession.prerollBytes) }
             voicedMs = voiced ? voicedMs + ms : 0
-            let needed = busy ? LocalSession.bargeInMs : LocalSession.startMs
+            let needed = busy ? SpeechSession.bargeInMs : SpeechSession.startMs
             guard voicedMs >= needed else { return }
             speaking = true
             silentMs = 0
             peakLevel = level
             utterance = preroll
             preroll = Data()
-            Log.write(String(format: "local: speech started (level=%.3f, floor=%.3f, threshold=%.3f)", level, noiseFloor, startLevel))
+            Log.write(String(format: "speech: speech started (level=%.3f, floor=%.3f, threshold=%.3f)", level, noiseFloor, startLevel))
             if busy || toolWaiter != nil { interrupt() }
             return
         }
@@ -182,7 +175,7 @@ final class LocalSession: VoiceSession {
         let voiced = level > holdLevel
         utterance.append(pcm)
         silentMs = voiced ? 0 : silentMs + ms
-        if utterance.count >= LocalSession.maxSpeechBytes || (!holdsTurns() && silentMs >= LocalSession.endSilenceMs) {
+        if utterance.count >= SpeechSession.maxSpeechBytes || (!holdsTurns() && silentMs >= SpeechSession.endSilenceMs) {
             finishUtterance()
         }
     }
@@ -213,8 +206,8 @@ final class LocalSession: VoiceSession {
             pcm = carried + pcm
             self.carried = nil
         }
-        guard pcm.count >= LocalSession.minSpeechBytes else { return }
-        Log.write(String(format: "local: speech ended (%d ms, peak=%.3f)", pcm.count / 32, peak))
+        guard pcm.count >= SpeechSession.minSpeechBytes else { return }
+        Log.write(String(format: "speech: speech ended (%d ms, peak=%.3f)", pcm.count / 32, peak))
         speechEndedAt = Date()
         onEvent(.userStoppedSpeaking)
         enqueue(.audio(pcm))
@@ -229,7 +222,7 @@ final class LocalSession: VoiceSession {
         queue.removeAll { if case .audio = $0 { return true } else { return false } }
         if outputStarted {
             let said = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !said.isEmpty { history.append(["role": "assistant", "content": said]) }
+            if !said.isEmpty { history.append(["role": "model", "parts": [["text": said]]]) }
         } else {
             if history.count > turnBase { history.removeSubrange(turnBase...) }
             carried = currentAudio
@@ -276,18 +269,18 @@ final class LocalSession: VoiceSession {
             text = value
         case .audio(let pcm):
             let started = Date()
-            let sttStartMs = LocalSession.ms(since: speechEndedAt)
+            let sttStartMs = SpeechSession.ms(since: speechEndedAt)
             let heard = (try? await Parakeet.shared.transcribe(Parakeet.samples(pcm))) ?? ""
             guard gen == generation else { return }
-            let sttMs = LocalSession.ms(since: started)
+            let sttMs = SpeechSession.ms(since: started)
             turnPhases.append(.init(kind: .stt, startMs: sttStartMs, durationMs: sttMs))
             let trimmed = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-            text = history.isEmpty && Config.wakeWord ? LocalSession.removingWakePhrase(trimmed) : trimmed
-            Log.write("local: heard \"\(trimmed)\" (speech to text \(sttMs) ms)")
+            text = history.isEmpty && Config.wakeWord ? SpeechSession.removingWakePhrase(trimmed) : trimmed
+            Log.write("speech: heard \"\(trimmed)\" (speech to text \(sttMs) ms)")
             guard text.count > 1 else { return finish(gen) }
             onEvent(.inputText(text))
         }
-        stripScreenshots()
+
         let recalled = pendingContext
         pendingContext.removeAll()
         let circled = pendingFrame
@@ -298,20 +291,20 @@ final class LocalSession: VoiceSession {
         }
         if let circled {
             let visStart = Date()
-            let visStartMs = LocalSession.ms(since: speechEndedAt)
+            let visStartMs = SpeechSession.ms(since: speechEndedAt)
             let ask = "The user drew a bright blue mark on the screen. " + text
-            let seen = (try? await LocalLLM.describe(screen: circled, about: ask)) ?? ""
+            let seen = (try? await describe(screen: circled, about: ask)) ?? ""
             guard gen == generation else { return }
-            let visMs = LocalSession.ms(since: visStart)
+            let visMs = SpeechSession.ms(since: visStart)
             turnPhases.append(.init(kind: .vision, startMs: visStartMs, durationMs: visMs))
-            Log.write("local: drawn screen described by \(Config.localVisionModel) in \(visMs) ms")
+            Log.write("speech: drawn screen described in \(visMs) ms")
             let ui = Computer.shared.uiSummary()
             var note = seen.isEmpty ? "The user drew on the screen, but the screen could not be read." : "The user drew a bright blue mark on screen. Screen: \(seen)"
             if !ui.isEmpty { note += "\n\n\(ui)" }
             prefixParts.append(note)
         }
         let userContent = prefixParts.isEmpty ? text : prefixParts.joined(separator: "\n\n") + "\n\nUser: " + text
-        history.append(["role": "user", "content": userContent])
+        history.append(["role": "user", "parts": [["text": userContent]]])
         trimHistory()
         do {
             var lastFailedTool = ""
@@ -320,38 +313,34 @@ final class LocalSession: VoiceSession {
                 let (said, calls) = try await respond(gen: gen)
                 guard gen == generation else { return }
                 if calls.isEmpty {
-                    if !said.isEmpty { history.append(["role": "assistant", "content": said]) }
+                    if !said.isEmpty { history.append(["role": "model", "parts": [["text": said]]]) }
                     break
                 }
                 let toolStart = Date()
-                let toolStartMs = LocalSession.ms(since: speechEndedAt)
+                let toolStartMs = SpeechSession.ms(since: speechEndedAt)
                 let result: (responses: [JSON], screenshot: Data?) = await withCheckedContinuation { continuation in
                     toolWaiter = continuation
-                    onEvent(.toolCalls(calls.map(\.asGemini)))
+                    onEvent(.toolCalls(calls))
                 }
                 guard gen == generation else { return }
-                turnPhases.append(.init(kind: .tools, startMs: toolStartMs, durationMs: LocalSession.ms(since: toolStart)))
-                history.append(["role": "assistant", "content": said, "tool_calls": calls.map { call in
-                    ["id": call.id, "type": "function",
-                     "function": ["name": call.name, "arguments": LocalSession.json(call.arguments)]] as [String: Any]
-                }])
-                let responses = result.responses
+                turnPhases.append(.init(kind: .tools, startMs: toolStartMs, durationMs: SpeechSession.ms(since: toolStart)))
+                let spokenParts: [JSON] = said.isEmpty ? [] : [["text": said]]
+                history.append(["role": "model", "parts": spokenParts + calls.map { ["functionCall": $0] }])
+                var replies: [JSON] = []
                 var stepFailedTool: String?
-                for (index, call) in calls.enumerated() {
-                    let match = responses.first { ($0["id"] as? String) == call.id } ?? (index < responses.count ? responses[index] : nil)
-                    let payload = match?["response"] ?? ["error": "no result"]
-                    if let dict = payload as? JSON, (dict["status"] as? String) == "error" || dict["error"] != nil {
-                        stepFailedTool = call.name
-                    }
-                    history.append(["role": "tool", "tool_call_id": call.id,
-                                    "content": LocalSession.json(payload)])
+                for call in calls {
+                    let id = call["id"] as? String ?? "", name = call["name"] as? String ?? ""
+                    let response = result.responses.first { $0["id"] as? String == id }?["response"] as? JSON ?? ["error": "no result"]
+                    if response["status"] as? String == "error" || response["error"] != nil { stepFailedTool = name }
+                    replies.append(["functionResponse": ["id": id, "name": name, "response": response]])
                 }
+                history.append(["role": "user", "parts": replies])
                 if let failed = stepFailedTool {
                     consecutiveToolErrors = (failed == lastFailedTool) ? consecutiveToolErrors + 1 : 1
                     lastFailedTool = failed
                     if consecutiveToolErrors >= 2 {
-                        Log.write("local: breaking repeated error loop on tool \(failed)")
-                        stripScreenshots()
+                        Log.write("speech: breaking repeated error loop on tool \(failed)")
+
                         break
                     }
                 } else {
@@ -359,33 +348,33 @@ final class LocalSession: VoiceSession {
                     consecutiveToolErrors = 0
                 }
                 if let screenshot = result.screenshot {
-                    stripScreenshots()
+
                     let visStart = Date()
-                    let visStartMs = LocalSession.ms(since: speechEndedAt)
+                    let visStartMs = SpeechSession.ms(since: speechEndedAt)
                     let width = Int(Config.visionMaxWidth(for: text))
-                    let seen = (try? await LocalLLM.describe(screen: screenshot, about: text)) ?? ""
+                    let seen = (try? await describe(screen: screenshot, about: text)) ?? ""
                     guard gen == generation else { return }
-                    let visMs = LocalSession.ms(since: visStart)
+                    let visMs = SpeechSession.ms(since: visStart)
                     turnPhases.append(.init(kind: .vision, startMs: visStartMs, durationMs: visMs))
-                    Log.write("local: screen described by \(Config.localVisionModel) at \(width)px in \(visMs) ms")
+                    Log.write("speech: screen described at \(width)px in \(visMs) ms")
                     let ui = Computer.shared.uiSummary()
                     var content = seen.isEmpty ? "(the screen could not be read)" : "Screen: \(seen)"
                     if !ui.isEmpty { content += "\n\n\(ui)" }
-                    history.append(["role": "user", "content": content])
+                    history.append(["role": "user", "parts": [["text": content]]])
                 }
             }
-            stripScreenshots()
+
             finish(gen)
         } catch is CancellationError {
         } catch {
             guard gen == generation else { return }
-            Log.write("local: turn failed: \(error.localizedDescription)")
+            Log.write("speech: turn failed: \(error.localizedDescription)")
             busy = false
             onEvent(.closed(error.localizedDescription))
         }
     }
 
-    private func respond(gen: Int) async throws -> (String, [LocalLLM.ToolCall]) {
+    private func respond(gen: Int) async throws -> (String, [JSON]) {
         let (sentences, feed) = AsyncStream<String>.makeStream()
         let speaker = Task { [weak self] in
             for await sentence in sentences {
@@ -395,44 +384,28 @@ final class LocalSession: VoiceSession {
         }
         var chunker = SpeechChunker()
         var text = ""
-        var calls: [LocalLLM.ToolCall] = []
+        var calls: [JSON] = []
         var firstToken = true
-        let primeStart = Date()
-        let primeStartMs = LocalSession.ms(since: speechEndedAt)
-        await primed?.value
-        let primeMs = LocalSession.ms(since: primeStart)
-        if primeMs >= 5 {
-            turnPhases.append(.init(kind: .prime, startMs: primeStartMs, durationMs: primeMs))
-        }
         let started = Date()
-        let reqStartMs = LocalSession.ms(since: speechEndedAt)
-        let lead: [[String: Any]] = context.map { [["role": "user", "content": $0]] } ?? []
-        let allHistory = lead + history
-        let phaseKind: LatencyTracker.PhaseKind = LocalLLM.containsImage(allHistory) ? .vision : .llm
+        let reqStartMs = SpeechSession.ms(since: speechEndedAt)
+        let lead: [JSON] = context.map { [["role": "user", "parts": [["text": $0]]]] } ?? []
+        var body: JSON = ["systemInstruction": ["parts": [["text": system]]], "contents": lead + history,
+                          "generationConfig": ["maxOutputTokens": 400]]
+        if !tools.isEmpty { body["tools"] = [["functionDeclarations": tools]] }
         do {
-            for try await delta in LocalLLM.stream(system: system, history: allHistory, tools: tools) {
-                guard gen == generation else { throw CancellationError() }
-                switch delta {
-                case .text(let piece):
-                    if firstToken {
-                        firstToken = false
-                        let ttft = LocalSession.ms(since: started)
-                        Log.write("local: first token \(ttft) ms after the request")
-                        turnPhases.append(.init(kind: phaseKind, startMs: reqStartMs, durationMs: ttft))
-                    }
-                    text += piece
-                    for sentence in chunker.push(piece) {
-                        if firstSentenceAt == nil { firstSentenceAt = Date() }
-                        feed.yield(sentence)
-                    }
-                case .calls(let found):
-                    if firstToken {
-                        firstToken = false
-                        turnPhases.append(.init(kind: phaseKind, startMs: reqStartMs, durationMs: LocalSession.ms(since: started)))
-                    }
-                    calls = found
+            let reply = try await Vertex.stream(model: Config.workerModel, body: body, snapshot: route) { piece in
+                guard gen == self.generation else { return }
+                if firstToken {
+                    firstToken = false
+                    self.turnPhases.append(.init(kind: .llm, startMs: reqStartMs, durationMs: Self.ms(since: started)))
+                }
+                text += piece
+                for sentence in chunker.push(piece) {
+                    if self.firstSentenceAt == nil { self.firstSentenceAt = Date() }
+                    feed.yield(sentence)
                 }
             }
+            calls = (reply["parts"] as? [JSON] ?? []).compactMap { $0["functionCall"] as? JSON }
             if let tail = chunker.flush() {
                 if firstSentenceAt == nil { firstSentenceAt = Date() }
                 feed.yield(tail)
@@ -451,18 +424,18 @@ final class LocalSession: VoiceSession {
         let clean = SpeechChunker.speakable(sentence)
         guard !clean.isEmpty, gen == generation else { return }
         let ttsStart = firstSentenceAt ?? Date()
-        let ttsStartMs = LocalSession.ms(since: speechEndedAt)
+        let ttsStartMs = SpeechSession.ms(since: speechEndedAt)
         do {
-            let pcm = try await LocalTTS.shared.speak(clean)
+            let pcm = try await SpeechTTS.shared.speak(clean)
             guard gen == generation else { return }
             if !firstAudioLogged {
                 firstAudioLogged = true
-                let totalMs = LocalSession.ms(since: speechEndedAt)
-                Log.write("local: first audio \(totalMs) ms after you stopped speaking")
-                turnPhases.append(.init(kind: .tts, startMs: min(ttsStartMs, totalMs), durationMs: LocalSession.ms(since: ttsStart)))
+                let totalMs = SpeechSession.ms(since: speechEndedAt)
+                Log.write("speech: first audio \(totalMs) ms after you stopped speaking")
+                turnPhases.append(.init(kind: .tts, startMs: min(ttsStartMs, totalMs), durationMs: SpeechSession.ms(since: ttsStart)))
                 if !turnRecorded {
                     turnRecorded = true
-                    LatencyTracker.shared.record(.init(mode: "local", model: Config.localModel, totalMs: totalMs, phases: turnPhases))
+                    LatencyTracker.shared.record(.init(mode: "speech", model: Provider.resolveModel(Config.workerModel, snapshot: route), totalMs: totalMs, phases: turnPhases))
                 }
             }
             outputStarted = true
@@ -475,27 +448,41 @@ final class LocalSession: VoiceSession {
                 offset = end
             }
         } catch {
-            Log.write("local: speech failed: \(error.localizedDescription)")
+            Log.write("speech: speech failed: \(error.localizedDescription)")
         }
     }
 
-    private func stripScreenshots() {
-        for index in history.indices.reversed() {
-            guard (history[index]["role"] as? String) == "user",
-                  LocalLLM.containsImage([history[index]]) else { continue }
-            history.remove(at: index)
-            if index < turnBase { turnBase -= 1 }
+    private func describe(screen: Data, about request: String) async throws -> String {
+        let image = Self.resizeJPEG(screen, maxWidth: Config.visionMaxWidth(for: request))
+        let body: JSON = ["contents": [["role": "user", "parts": [
+            ["text": "Briefly describe the Mac screenshot, focusing on what matters for: \(request)"],
+            ["inlineData": ["mimeType": "image/jpeg", "data": image.base64EncodedString()]],
+        ]]], "generationConfig": ["maxOutputTokens": 110]]
+        let reply = try await Provider.generate(snapshot: route, model: Config.workerModel, body: body, timeout: 60)
+        return Vertex.text(of: Vertex.content(of: reply))
+    }
+
+    private static func resizeJPEG(_ jpeg: Data, maxWidth: Double) -> Data {
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Double,
+              width > maxWidth else { return jpeg }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxWidth),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let out = NSBitmapImageRep(cgImage: thumb).representation(using: .jpeg, properties: [.compressionFactor: 0.65]) else {
+            return jpeg
         }
+        return out
     }
 
     private func trimHistory() {
         if history.count > 40 { history.removeFirst(history.count - 40) }
         while let first = history.first, (first["role"] as? String) != "user" { history.removeFirst() }
         turnBase = max(0, history.count - 1)
-    }
-
-    private static func json(_ value: Any) -> String {
-        String(data: encodeJSON(value), encoding: .utf8) ?? "{}"
     }
 
     private static func ms(since date: Date) -> Int {

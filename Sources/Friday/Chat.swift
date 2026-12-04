@@ -23,7 +23,7 @@ struct MacTurns: TurnTransport {
             let task = Task {
                 do {
                     let snapshot = await Provider.shared.snapshot()
-                    if snapshot.backend == .cloud && !snapshot.isLocal {
+                    if snapshot.backend == .cloud {
                         guard await Config.signedIn, let account = await MacAccount.current else {
                             throw FridayError("Sign in to Friday or add your own API key in Account.")
                         }

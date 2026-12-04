@@ -44,7 +44,6 @@ private struct DemoOptions {
     var zooHover = false
     var zooSelect: Int?
     var zooShot: String?
-    var localLoading = false
     var micClosed = false
     var cursor = false
     var ink: String?
@@ -72,7 +71,7 @@ private struct DemoOptions {
     var mood: FaceMood?
 
     var holdsStaticState: Bool {
-        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || zoo || localLoading || micClosed || cursor || ink != nil || demoThrow || demoHoop || fridayOnboarding
+        fixedPhase != nil || edge != nil || hover || compose || animateHoverDelay != nil || animateComposeDelay != nil || nudge || agentNotice || agentQuestion || agentLongQuestion || agentFinished || agentShortFinished || agents || agentHome || agentHomeEmpty || agentLaunch || agentLaunchNotify || agentOpen != nil || zoo || micClosed || cursor || ink != nil || demoThrow || demoHoop || fridayOnboarding
     }
 
     static func parse(arguments: [String]) -> DemoOptions {
@@ -190,8 +189,6 @@ private struct DemoOptions {
                     opts.zooShot = p
                     i += 1
                 }
-            case "--local-loading":
-                opts.localLoading = true
             case "--mic-closed":
                 opts.micClosed = true
             case "--cursor":
@@ -836,12 +833,6 @@ MainActor.assumeIsolated {
     } else if options.agentNotice {
         AgentEyesController.shared.setStaticMode(true)
         state.prompts = [sampleQuestionItem, sampleFinishedItem]
-    }
-
-    if options.localLoading {
-        state.localMode = true
-        state.localLoadingSince = Date().addingTimeInterval(-14)
-        state.localLoadingStatus = "Loading local models…"
     }
 
     if options.compose || options.animateComposeDelay != nil {
