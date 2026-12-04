@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import AVFoundation
 import Combine
 import FridayUI
@@ -8,10 +7,15 @@ import FridayUI
 final class Onboarding {
     static let shared = Onboarding(file: Config.home.appendingPathComponent("onboarding.json"))
 
-    private struct Progress: Codable, Equatable {
+    private struct Progress: Codable {
         var memorySeeded = false
         var completedAt: Date?
     }
+
+    private static let gestureForStep: [FridayTutorialStep: String] = [
+        .drawDemo: "draw", .drawHologram: "draw", .drawToAsk: "circle", .fridayDrive: "drive",
+        .emailDraft: "tap", .dictation: "dictate", .editText: "twice",
+    ]
 
     private let file: URL
     private let presents: Bool
@@ -20,6 +24,7 @@ final class Onboarding {
     private var seeding: Task<Void, Never>?
     private var previewPlayer: AVAudioPlayer?
     private var modelWait: Timer?
+    private var discovery: (channel: String, detail: String?)?
 
     init(file: URL, presents: Bool = true) {
         self.file = file
@@ -51,12 +56,8 @@ final class Onboarding {
 
     func noteGesture(_ id: String) {
         let tour = FridayOnboardingCoordinator.shared.state
-        guard case .tutorial(let step) = tour.stage else { return }
-        let completes: [FridayTutorialStep: Set<String>] = [
-            .drawDemo: ["draw"], .drawHologram: ["draw"], .drawToAsk: ["circle"], .fridayDrive: ["drive"],
-            .emailDraft: ["tap"], .dictation: ["dictate"], .editText: ["twice"],
-        ]
-        if completes[step]?.contains(id) == true { tour.completedTutorialSteps.insert(step) }
+        guard case .tutorial(let step) = tour.stage, Self.gestureForStep[step] == id else { return }
+        tour.completedTutorialSteps.insert(step)
     }
 
     func start(
@@ -74,12 +75,8 @@ final class Onboarding {
         coordinator.state.onPreviewVoice = { [weak self] voice in
             self?.previewVoice(voice)
         }
-        coordinator.state.onStartLiveVoice = { prompt in
-            startVoice(prompt)
-        }
-        coordinator.state.onStopLiveVoice = {
-            endConversation()
-        }
+        coordinator.state.onStartLiveVoice = startVoice
+        coordinator.state.onStopLiveVoice = endConversation
         coordinator.state.onInterviewSpeak = { answer in
             speakPrompt("[App] The user typed this answer instead of speaking, carry on with the interview: \(answer)")
         }
@@ -122,7 +119,6 @@ final class Onboarding {
         }
         coordinator.onComplete = { [weak self] in
             self?.sendDiscovery()
-            self?.stopVoicePreview()
             self?.markCompleted()
         }
         coordinator.state.onSkipOnboarding = { [weak self] in
@@ -143,8 +139,6 @@ final class Onboarding {
             coordinator.show(initialStep: stepArg, clean: forced && args.contains("--friday-clean"), jumper: forced)
         }
     }
-
-    private var discovery: (channel: String, detail: String?)?
 
     private func offerModel(signIn: @escaping () -> Void) {
         Task {
@@ -178,7 +172,6 @@ final class Onboarding {
     }
 
     static func saveInterviewToMemory(_ pairs: [(question: String, answer: String)], memory: Memory = .shared) {
-        guard !pairs.isEmpty else { return }
         for (idx, pair) in pairs.enumerated() {
             let answer = pair.answer.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !answer.isEmpty else { continue }
@@ -212,7 +205,15 @@ final class Onboarding {
             Log.write("voice preview: no sample for \(voice.id)")
             return
         }
-        playPreviewFile(url)
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.volume = 0.85
+            player.prepareToPlay()
+            player.play()
+            previewPlayer = player
+        } catch {
+            Log.write("voice preview: playback failed: \(error.localizedDescription)")
+        }
     }
 
     static func previewSelftest() -> Bool {
@@ -231,18 +232,6 @@ final class Onboarding {
     func stopVoicePreview() {
         previewPlayer?.stop()
         previewPlayer = nil
-    }
-
-    private func playPreviewFile(_ url: URL) {
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = 0.85
-            player.prepareToPlay()
-            player.play()
-            previewPlayer = player
-        } catch {
-            Log.write("voice preview: playback failed: \(error.localizedDescription)")
-        }
     }
 
     private func reset() {

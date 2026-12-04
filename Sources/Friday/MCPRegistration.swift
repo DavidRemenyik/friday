@@ -38,10 +38,7 @@ enum MCPRegistration {
                 if files.fileExists(atPath: plugin.path) { try files.removeItem(at: plugin) }
                 return
             }
-            func literal(_ text: String) throws -> String {
-                String(decoding: try JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
-            }
-            let config = "export const SOCKET = \(try literal(AgentBridge.socketPath))\nexport const RELAY = \(try literal(relay))\nexport const PROJECTS = \(try literal(claude.appendingPathComponent("projects").path))\n"
+            let config = "export const SOCKET = \(try jsonString(AgentBridge.socketPath))\nexport const RELAY = \(try jsonString(relay))\nexport const PROJECTS = \(try jsonString(claude.appendingPathComponent("projects").path))\n"
             let layout = [
                 (".claude-plugin/plugin.json", try Data(contentsOf: source.appendingPathComponent("plugin.json"))),
                 ("hooks/hooks.json", try Data(contentsOf: source.appendingPathComponent("hooks.json"))),
@@ -49,10 +46,7 @@ enum MCPRegistration {
                 ("hooks/config.js", Data(config.utf8)),
             ]
             for (path, data) in layout {
-                let url = plugin.appendingPathComponent(path)
-                guard (try? Data(contentsOf: url)) != data else { continue }
-                try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: url, options: .atomic)
+                try write(data, to: plugin.appendingPathComponent(path))
             }
         } catch {
             Log.write("claude connector: \(error.localizedDescription)")
@@ -106,7 +100,7 @@ enum MCPRegistration {
                     } ?? ""
                     let range = try fridayTable(in: text)
                     let newline = text.utf8.contains(13) ? "\r\n" : "\n"
-                    let replacement = "[mcp_servers.friday]\(newline)command = \(try tomlString(command))\(newline)args = [\"--mcp\"]\(newline)"
+                    let replacement = "[mcp_servers.friday]\(newline)command = \(try jsonString(command))\(newline)args = [\"--mcp\"]\(newline)"
                     try change(client.name, url: url, oldFile: range.map { Data(text[$0].utf8) },
                                replacement: register ? Data(replacement.utf8) : nil) { value in
                         var updated = text
@@ -180,7 +174,7 @@ enum MCPRegistration {
         } else { try files.removeItem(at: url) }
     }
 
-    private static func tomlString(_ value: String) throws -> String {
+    private static func jsonString(_ value: String) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
     }
 

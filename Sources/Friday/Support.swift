@@ -47,13 +47,11 @@ enum Config {
     }
 
     static var repoURL: String {
-        (Bundle.main.object(forInfoDictionaryKey: "FridayRepoURL") as? String)
-            .flatMap { $0.isEmpty ? nil : $0 } ?? defaultRepoURL
+        infoString("FridayRepoURL") ?? defaultRepoURL
     }
 
     static var expectedTeamID: String {
-        (Bundle.main.object(forInfoDictionaryKey: "FridayTeamID") as? String)
-            .flatMap { $0.isEmpty ? nil : $0 } ?? defaultTeamID
+        infoString("FridayTeamID") ?? defaultTeamID
     }
 
     static var customGatewayURL: String {
@@ -95,44 +93,46 @@ enum Config {
         ? UserDefaults.standard.string(forKey: "attestationJWKS").flatMap(URL.init(string:)) : nil)
 
     private static var sealedServices: [SealedService] {
-        func official(_ plist: String, _ fallback: String) -> URL? {
-            ((Bundle.main.object(forInfoDictionaryKey: plist) as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallback).flatMap(validServiceURL)
+        func services(_ name: String, plist: String, fallback: String, override: URL?) -> [SealedService] {
+            let urls = [validServiceURL(infoString(plist) ?? fallback)] + (contextTestOverrides ? [override] : [])
+            let digests = contextTestOverrides
+                ? UserDefaults.standard.stringArray(forKey: "\(name)Digests").map(Set.init) ?? SealedService.released(name)
+                : SealedService.released(name)
+            return urls.compactMap { $0 }.map { SealedService(base: $0, digests: digests) }
         }
-        func digests(_ name: String) -> Set<String> {
-            if contextTestOverrides, let list = UserDefaults.standard.stringArray(forKey: "\(name)Digests") { return Set(list) }
-            return SealedService.released(name)
-        }
-        let gateways = [official("FridayGatewayURL", defaultGatewayURL)] + (contextTestOverrides ? [gatewayURL] : [])
-        let contexts = [official("FridayContextURL", defaultContextURL)] + (contextTestOverrides ? [contextURL] : [])
-        return gateways.compactMap { $0.map { SealedService(base: $0, digests: digests("gateway")) } }
-            + contexts.compactMap { $0.map { SealedService(base: $0, digests: digests("context")) } }
+        return services("gateway", plist: "FridayGatewayURL", fallback: defaultGatewayURL, override: gatewayURL)
+            + services("context", plist: "FridayContextURL", fallback: defaultContextURL, override: contextURL)
     }
 
-    private static func serviceURL(_ key: String, plist: String, fallback: String? = nil) -> URL? {
+    private static func infoString(_ key: String) -> String? {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private static func serviceURL(_ key: String, plist: String, fallback: String) -> URL? {
         let candidate = UserDefaults.standard.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (Bundle.main.object(forInfoDictionaryKey: plist) as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? infoString(plist)
             ?? fallback
-        return candidate.flatMap(validServiceURL)
+        return validServiceURL(candidate)
     }
 
     static var firebaseAPIKey: String? {
-        let key = UserDefaults.standard.string(forKey: "firebaseAPIKey").flatMap { $0.isEmpty ? nil : $0 }
-            ?? (Bundle.main.object(forInfoDictionaryKey: "FirebaseAPIKey") as? String).flatMap { $0.isEmpty ? nil : $0 }
+        UserDefaults.standard.string(forKey: "firebaseAPIKey").flatMap { $0.isEmpty ? nil : $0 }
+            ?? infoString("FirebaseAPIKey")
             ?? defaultFirebaseAPIKey
-        return key.isEmpty ? nil : key
     }
 
     @MainActor static var signedIn: Bool { gatewayURL != nil && Account.shared.isSignedIn }
     @MainActor static var ready: Bool { Provider.shared.isReady }
 
+    private static let visionDetailKeywords = [
+        "read", "error", "code", "text", "line", "click", "button",
+        "small", "tiny", "number", "table", "email", "message",
+        "diff", "log", "terminal", "url", "link", "type", "spell",
+    ]
+
     static func visionMaxWidth(for request: String) -> Double {
         let lower = request.lowercased()
-        let detailKeywords = [
-            "read", "error", "code", "text", "line", "click", "button",
-            "small", "tiny", "number", "table", "email", "message",
-            "diff", "log", "terminal", "url", "link", "type", "spell",
-        ]
-        return detailKeywords.contains { lower.contains($0) } ? 1024 : 768
+        return visionDetailKeywords.contains { lower.contains($0) } ? 1024 : 768
     }
 
     static let home: URL = {
@@ -220,8 +220,7 @@ enum Config {
     }
 
     static var agentsPath: String {
-        get { UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-chat" }
-        set { UserDefaults.standard.set(newValue, forKey: "deskPath") }
+        UserDefaults.standard.string(forKey: "deskPath") ?? "~/projects/friday-chat"
     }
 
     static var agentsHome: String {
@@ -229,24 +228,17 @@ enum Config {
     }
 
     static var agentBridgeEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "agentBridgeEnabled") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "agentBridgeEnabled") }
+        UserDefaults.standard.object(forKey: "agentBridgeEnabled") as? Bool ?? true
     }
 
     static var agentIdleThresholdSeconds: TimeInterval {
-        get {
-            let stored = UserDefaults.standard.double(forKey: "agentIdleThresholdSeconds")
-            return stored > 0 ? stored : 120
-        }
-        set { UserDefaults.standard.set(max(15, newValue), forKey: "agentIdleThresholdSeconds") }
+        let stored = UserDefaults.standard.double(forKey: "agentIdleThresholdSeconds")
+        return stored > 0 ? stored : 120
     }
 
     static var phoneFallbackSeconds: TimeInterval {
-        get {
-            let stored = UserDefaults.standard.double(forKey: "phoneFallbackSeconds")
-            return stored > 0 ? stored : 45
-        }
-        set { UserDefaults.standard.set(max(5, newValue), forKey: "phoneFallbackSeconds") }
+        let stored = UserDefaults.standard.double(forKey: "phoneFallbackSeconds")
+        return stored > 0 ? stored : 45
     }
 
     static var wakePhrase: String {

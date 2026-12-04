@@ -109,7 +109,9 @@ struct MermaidBlockView: View {
     let source: String
     @State private var height: CGFloat = 180
     @State private var copied = false
+    #if os(iOS)
     @State private var expanded = false
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -245,11 +247,9 @@ final class WebRenderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessag
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "resize" else { return }
-        if let number = message.body as? NSNumber {
-            let value = CGFloat(truncating: number)
-            if value > 0 { DispatchQueue.main.async { self.onHeight(value) } }
-        }
+        guard message.name == "resize", let number = message.body as? NSNumber else { return }
+        let value = CGFloat(truncating: number)
+        if value > 0 { DispatchQueue.main.async { self.onHeight(value) } }
     }
 
     private func encodeJSString(_ value: String) -> String? {
@@ -261,17 +261,12 @@ final class WebRenderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessag
 }
 
 private func renderHTMLURL() -> (file: URL, folder: URL)? {
-    if let file = Bundle.module.url(forResource: "render", withExtension: "html", subdirectory: "WebAssets") {
-        return (file, file.deletingLastPathComponent())
-    }
-    if let file = Bundle.module.url(forResource: "render", withExtension: "html") {
-        return (file, file.deletingLastPathComponent())
-    }
-    return nil
+    guard let file = Bundle.module.url(forResource: "render", withExtension: "html", subdirectory: "WebAssets")
+        ?? Bundle.module.url(forResource: "render", withExtension: "html") else { return nil }
+    return (file, file.deletingLastPathComponent())
 }
 
-#if os(iOS)
-struct WebRenderBlock: UIViewRepresentable {
+struct WebRenderBlock {
     let kind: String
     let source: String
     @Binding var height: CGFloat
@@ -283,61 +278,43 @@ struct WebRenderBlock: UIViewRepresentable {
         }
     }
 
-    func makeUIView(context: Context) -> WKWebView {
+    private func makeWebView(coordinator: WebRenderCoordinator) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.userContentController.add(WeakScriptHandler(context.coordinator), name: "resize")
+        config.userContentController.add(WeakScriptHandler(coordinator), name: "resize")
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = context.coordinator
+        webView.navigationDelegate = coordinator
+        #if os(iOS)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
-        context.coordinator.webView = webView
+        #else
+        webView.setValue(false, forKey: "drawsBackground")
+        #endif
+        coordinator.webView = webView
         if let urls = renderHTMLURL() {
             webView.loadFileURL(urls.file, allowingReadAccessTo: urls.folder)
         }
         return webView
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.kind = kind
-        context.coordinator.source = source
-        context.coordinator.dark = colorScheme == .dark
-        context.coordinator.renderIfReady()
+    private func update(_ coordinator: WebRenderCoordinator) {
+        coordinator.kind = kind
+        coordinator.source = source
+        coordinator.dark = colorScheme == .dark
+        coordinator.renderIfReady()
     }
 }
+
+#if os(iOS)
+extension WebRenderBlock: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(coordinator: context.coordinator) }
+    func updateUIView(_ webView: WKWebView, context: Context) { update(context.coordinator) }
+}
 #else
-struct WebRenderBlock: NSViewRepresentable {
-    let kind: String
-    let source: String
-    @Binding var height: CGFloat
-    @Environment(\.colorScheme) private var colorScheme
-
-    func makeCoordinator() -> WebRenderCoordinator {
-        WebRenderCoordinator(kind: kind, source: source, dark: colorScheme == .dark) { value in
-            if abs(height - value) > 1 { height = value }
-        }
-    }
-
-    func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(WeakScriptHandler(context.coordinator), name: "resize")
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = context.coordinator
-        webView.setValue(false, forKey: "drawsBackground")
-        context.coordinator.webView = webView
-        if let urls = renderHTMLURL() {
-            webView.loadFileURL(urls.file, allowingReadAccessTo: urls.folder)
-        }
-        return webView
-    }
-
-    func updateNSView(_ webView: WKWebView, context: Context) {
-        context.coordinator.kind = kind
-        context.coordinator.source = source
-        context.coordinator.dark = colorScheme == .dark
-        context.coordinator.renderIfReady()
-    }
+extension WebRenderBlock: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(coordinator: context.coordinator) }
+    func updateNSView(_ webView: WKWebView, context: Context) { update(context.coordinator) }
 }
 #endif
