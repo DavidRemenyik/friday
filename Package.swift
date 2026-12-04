@@ -7,6 +7,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.4", traits: ["TTS"]),
         .package(path: "FridayChat"),
+        .package(path: "Vendor/WebRTCAEC3"),
     ],
     targets: [
         .target(
@@ -19,7 +20,7 @@ let package = Package(
         .executableTarget(name: "IslandDemo", dependencies: ["FridayUI"], path: "Sources/IslandDemo"),
         .executableTarget(
             name: "Friday",
-            dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "FridayChat", package: "FridayChat")],
+            dependencies: ["FridayUI", .product(name: "FluidAudio", package: "FluidAudio"), .product(name: "FridayChat", package: "FridayChat"), .product(name: "WebRTCAEC3", package: "WebRTCAEC3")],
             path: "Sources/Friday",
             exclude: ["AGENTS.md"],
             resources: [.copy("ClaudeConnector")],
