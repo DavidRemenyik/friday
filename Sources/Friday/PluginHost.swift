@@ -95,6 +95,8 @@ enum PluginHost {
                 }
             }
             return [:]
+        case "tasks", "read", "reply", "answer":
+            return await Subagents.shared.serve(input)
         case "log":
             Log.write("extension: \(text)")
             return [:]

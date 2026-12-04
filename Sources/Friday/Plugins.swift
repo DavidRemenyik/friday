@@ -21,6 +21,8 @@ final class Plugins: ObservableObject {
         let source: String?
         let app: String?
         let uses: [String]?
+        let plugin: String?
+        let pluginSha256: String?
     }
 
     struct Installed: Codable, Equatable {
@@ -40,6 +42,7 @@ final class Plugins: ObservableObject {
         let instructions: String
         let tick: Double
         let narrated: Set<String>
+        let voiceOnly: Set<String>
         let uses: [String]
     }
 
@@ -86,7 +89,9 @@ final class Plugins: ObservableObject {
         reload()
     }
 
-    nonisolated func declarations() -> [JSON] { snapshot.get().flatMap(\.tools) }
+    nonisolated func declarations(live: Bool = true) -> [JSON] {
+        snapshot.get().flatMap { plugin in plugin.tools.filter { live || !plugin.voiceOnly.contains($0["name"] as? String ?? "") } }
+    }
 
     nonisolated func instructionBlock() -> String {
         let lines = snapshot.get().filter { !$0.instructions.isEmpty }.map { "- \($0.name): \($0.instructions)" }
@@ -126,27 +131,38 @@ final class Plugins: ObservableObject {
         busy.insert(listing.id)
         defer { busy.remove(listing.id) }
         do {
-            guard let url = URL(string: listing.url) else { throw FridayError("The store listing has no valid download address.") }
-            let (data, response) = try await URLSession.shared.data(from: url)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw FridayError("The download answered \(http.statusCode).") }
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            guard digest == listing.sha256.lowercased() else { throw FridayError("The download does not match the store's checksum, so nothing was installed.") }
+            let data = try await Self.download(listing.url, listing.sha256)
             if let app = listing.app {
                 try await installApp(listing, app, data, open: open)
                 problems[listing.id] = nil
+                guard let plugin = listing.plugin else { return }
+                try saveLibrary(listing, try await Self.download(plugin, listing.pluginSha256 ?? ""))
                 return
             }
-            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-            try data.write(to: Self.library(listing), options: .atomic)
-            let old = installed.first { $0.listing.id == listing.id }
-            if let old, old.listing.version != listing.version { try? FileManager.default.removeItem(at: Self.library(old.listing)) }
-            installed.removeAll { $0.listing.id == listing.id }
-            installed.append(Installed(listing: listing, enabled: true))
-            save()
-            reload()
+            try saveLibrary(listing, data)
         } catch {
             problems[listing.id] = Self.message(error)
         }
+    }
+
+    private nonisolated static func download(_ address: String, _ sha256: String) async throws -> Data {
+        guard let url = URL(string: address) else { throw FridayError("The store listing has no valid download address.") }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw FridayError("The download answered \(http.statusCode).") }
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard digest == sha256.lowercased() else { throw FridayError("The download does not match the store's checksum, so nothing was installed.") }
+        return data
+    }
+
+    private func saveLibrary(_ listing: Listing, _ data: Data) throws {
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try data.write(to: Self.library(listing), options: .atomic)
+        let old = installed.first { $0.listing.id == listing.id }
+        if let old, old.listing.version != listing.version { try? FileManager.default.removeItem(at: Self.library(old.listing)) }
+        installed.removeAll { $0.listing.id == listing.id }
+        installed.append(Installed(listing: listing, enabled: true))
+        save()
+        reload()
     }
 
     func setEnabled(_ id: String, _ enabled: Bool) {
@@ -226,6 +242,7 @@ final class Plugins: ObservableObject {
         }
         var tools: [JSON] = []
         var narrated = Set<String>()
+        var voiceOnly = Set<String>()
         for tool in described["tools"] as? [JSON] ?? [] {
             guard let name = tool["name"] as? String, name.hasPrefix(prefix), listing.tools.contains(name) else {
                 throw FridayError("\(listing.name) declares a tool its store listing does not: \(tool["name"] as? String ?? "unnamed").")
@@ -235,6 +252,7 @@ final class Plugins: ObservableObject {
             if (schema["properties"] as? JSON)?.isEmpty == false { declaration["parameters"] = schema.merging(["type": "OBJECT"]) { $1 } }
             tools.append(declaration)
             if tool["narrates"] as? Bool == true { narrated.insert(name) }
+            if tool["voice"] as? Bool == true { voiceOnly.insert(name) }
         }
         let instructions = described["instructions"] as? String ?? ""
         guard instructions.isEmpty || instructions == listing.instructions else {
@@ -242,7 +260,7 @@ final class Plugins: ObservableObject {
         }
         let tick = (described["tick"] as? NSNumber)?.doubleValue ?? 0
         guard tick == 0 || listing.tick == true else { throw FridayError("\(listing.name) runs in the background, which its store listing does not say.") }
-        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick, narrated: narrated, uses: uses)
+        return Loaded(id: listing.id, name: listing.name, entry: entry, tools: tools, instructions: instructions, tick: tick, narrated: narrated, voiceOnly: voiceOnly, uses: uses)
     }
 
     private nonisolated static func call(_ entry: Entry, _ request: JSON) -> JSON {

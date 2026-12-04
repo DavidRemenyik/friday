@@ -605,6 +605,49 @@ final class Subagents {
         }
     }
 
+    func serve(_ input: JSON) async -> JSON {
+        let id = input["id"] as? String ?? ""
+        let job = jobs.first { $0.id == id }
+        let op = input["op"] as? String ?? ""
+        if op != "tasks", job == nil { return ["error": "No hand-off with id \(id)."] }
+        switch op {
+        case "tasks":
+            return ["tasks": jobs.map { job in
+                var row: JSON = ["id": job.id, "title": job.title, "agent": job.agent, "folder": job.folder, "stage": job.stage.rawValue, "asked": job.lastAsk, "summary": job.summary]
+                if job.stage == .question {
+                    row["questions"] = job.questions.map { ["id": $0.id, "question": $0.question, "options": $0.options.map(\.label), "multiSelect": $0.multiSelect] as JSON }
+                }
+                return row
+            }]
+        case "read":
+            let limit = max(2, min(20, (input["limit"] as? NSNumber)?.intValue ?? 6))
+            guard let job, !job.cloud, !job.threadID.isEmpty,
+                  let messages = await (desk ?? .configured).messages(job.threadID, limit: limit) else { return ["error": "Couldn't read this hand-off's thread."] }
+            return ["id": id, "messages": messages]
+        case "reply":
+            let text = (input["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let job, !text.isEmpty else { return ["error": "Nothing to send."] }
+            switch job.stage {
+            case .question: return ["error": "It is waiting on a question: answer it first."]
+            case .working: steer(id, text: text)
+            case .result, .problem: reply(id, answers: [:], text: text)
+            }
+            return ["sent": true]
+        case "answer":
+            guard let job, job.stage == .question else { return ["error": "This hand-off has no open question."] }
+            var answers: [String: PromptAnswer] = [:]
+            for item in input["answers"] as? [JSON] ?? [] {
+                let qid = (item["question_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? job.questions.first?.id ?? ""
+                answers[qid] = PromptAnswer(selected: item["selected"] as? [String] ?? [], text: item["text"] as? String ?? "")
+            }
+            guard !answers.isEmpty else { return ["error": "No answer given."] }
+            reply(id, answers: answers, text: "")
+            return ["answered": true]
+        default:
+            return ["error": "Friday has no op called \(op)."]
+        }
+    }
+
     private func syncZoo() {
         guard let zooState else { return }
         let existingStart = Dictionary(uniqueKeysWithValues: zooState.runningAgents.map { ($0.id, $0.startedAt) })
@@ -1370,6 +1413,14 @@ final class Subagents {
             return false
         }
 
+        let tasks = (await subagents.serve(["op": "tasks"]))["tasks"] as? [JSON] ?? []
+        let early = await subagents.serve(["op": "reply", "id": id, "text": "Go on"])
+        guard tasks.count == 1, tasks[0]["stage"] as? String == "question",
+              ((tasks[0]["questions"] as? [JSON])?.first?["options"] as? [String]) == ["Visible only", "Cache"], early["error"] != nil else {
+            print("subagents: the extension's task list or early reply is wrong: \(tasks) | \(early)")
+            return false
+        }
+
         head.submitPrompt(PromptSubmission(itemID: asked.id, mode: .direct, answers: ["q1": PromptAnswer(selected: ["Cache"])]))
         guard head.phase == .thinking, head.prompts.isEmpty else {
             print("subagents: the head does not look busy while the agent works")
@@ -1383,8 +1434,18 @@ final class Subagents {
             return false
         }
 
-        head.submitPrompt(PromptSubmission(itemID: asked.id, mode: .direct, text: "Now check the iPhone"))
+        let thread = (await subagents.serve(["op": "read", "id": id]))["messages"] as? [JSON] ?? []
+        guard thread.contains(where: { ($0["text"] as? String ?? "").contains("Fixed the scroll") }) else {
+            print("subagents: the extension could not read the thread: \(thread)")
+            return false
+        }
+
+        let sent = await subagents.serve(["op": "reply", "id": id, "text": "Now check the iPhone"])
         await subagents.idle()
+        guard sent["sent"] as? Bool == true else {
+            print("subagents: the extension's reply was refused: \(sent)")
+            return false
+        }
         guard log().contains("thread send t1 Now check the iPhone"), subagents.jobs.first?.stage == .problem,
               head.prompts.first?.summary == "S: Provider is signed out.",
               spoken.count == 1, spoken.first?.contains("failed: Provider is signed out.") == true else {

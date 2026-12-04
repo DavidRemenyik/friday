@@ -4,7 +4,7 @@ enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = !Addon.agents.added ? [] : live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
         let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration] : []
-        let list = shared.filter { Addon.animations.added || ($0["name"] as? String) != "animate" } + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations()
+        let list = shared.filter { Addon.animations.added || ($0["name"] as? String) != "animate" } + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw", "animate"])
         return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
