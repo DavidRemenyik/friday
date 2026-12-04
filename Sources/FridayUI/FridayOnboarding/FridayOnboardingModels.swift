@@ -108,22 +108,6 @@ public enum FridayPermissionStepKind: String, CaseIterable, Identifiable, Sendab
         case .accessibility: return "Grant Accessibility"
         }
     }
-
-    public var readyMessage: String {
-        switch self {
-        case .microphone: return "Microphone is ready."
-        case .screenRecording: return "Screen capture is ready."
-        case .accessibility: return "Accessibility is ready."
-        }
-    }
-
-    public var guideInstruction: String {
-        switch self {
-        case .microphone: return "I’m Friday — turn my toggle on above."
-        case .screenRecording: return "I’m Friday — drag me into the list above."
-        case .accessibility: return "Drag Friday into the Accessibility list."
-        }
-    }
 }
 
 public enum FridayModelPath: String, Sendable {
@@ -210,17 +194,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public static var screenshotMatrix: [FridayJumpStep] {
-        [
-            .whatIsFriday, .whereFridayLives, .fridayGetsLost, .whereHeardAbout,
-            .pickLanguage, .pickVoiceLanguage, .openFriday, .hatched,
-            .skillSelection, .subagents, .readyToStart, .notchPermissions,
-            .tourInvite, .micCheck, .speakerCheck, .voiceHello,
-            .fridayInterview, .drawDemo, .drawHologram, .drawToAsk,
-            .fridayDrive, .textMode, .emailDraft, .dictation,
-            .editText, .finale, .skipWinBack, .completed
-        ]
-    }
+    public static var screenshotMatrix: [FridayJumpStep] { allCases }
 }
 
 public enum FridayDiscoveryChannel: String, CaseIterable, Identifiable, Sendable {
@@ -636,7 +610,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var speakerConfirmed = false
 
     @Published public var voiceHelloState: String = "waiting"
-    @Published public var voiceHelloTyped = ""
     @Published public var voiceHelloUseTyping = false
     @Published public var voiceHelloReply = ""
 
@@ -648,10 +621,6 @@ public final class FridayOnboardingState: ObservableObject {
     private var liveInterviewLines: [Bool: UUID] = [:]
     @Published public var starterAgents: [FridayStarterAgent] = FridayOnboardingCatalog.defaultStarterAgents
 
-
-
-
-
     @Published public var emailDraftText = ""
 
     @Published public var dictationText = ""
@@ -661,7 +630,6 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var finaleDrawingShown = false
     @Published public var homeTourActive = false
     @Published public var homeTourBeatIndex = 0
-
 
     @Published public var cleanCaptureMode = false
     @Published public var showStepJumper = true
@@ -854,13 +822,14 @@ public final class FridayOnboardingState: ObservableObject {
                 grantedPermissions.insert(activePermissionStep)
                 onPlaySound?("ding-1.wav")
             }
-            if activePermissionStep == .microphone {
+            switch activePermissionStep {
+            case .microphone:
                 activePermissionStep = .screenRecording
                 showPermissionGuide = true
-            } else if activePermissionStep == .screenRecording {
+            case .screenRecording:
                 activePermissionStep = .accessibility
                 showPermissionGuide = true
-            } else {
+            case .accessibility:
                 showPermissionGuide = false
                 notchCardPhase = .ready
                 stage = .tourInvite
@@ -877,15 +846,6 @@ public final class FridayOnboardingState: ObservableObject {
         onPlaySound?("gel-pop-1.wav")
         if !tourMusicMuted { onToggleTourMusic?(true) }
         enterTutorial(.micCheck)
-    }
-
-    public func completeCurrentTutorialStep(andAdvance: Bool = true) {
-        guard case .tutorial(let current) = stage else { return }
-        completedTutorialSteps.insert(current)
-        onPlaySound?("ding-2.wav")
-        if andAdvance {
-            advanceTutorial()
-        }
     }
 
     public func advanceTutorial() {
@@ -946,7 +906,6 @@ public final class FridayOnboardingState: ObservableObject {
         }
         voiceHelloState = "thinking"
         if let typed {
-            voiceHelloTyped = typed
             onPlaySound?("friday-text-send.wav")
             onStartLiveVoice?("[App] The user typed this instead of speaking, answer it out loud: \(typed)")
         }
@@ -955,8 +914,6 @@ public final class FridayOnboardingState: ObservableObject {
     public func noteVoiceHello(heard: String, reply: String) {
         let reply = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty else { return }
-        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !heard.isEmpty { voiceHelloTyped = heard }
         voiceHelloReply = reply
         voiceHelloState = "done"
         completedTutorialSteps.insert(.voiceHello)
@@ -996,14 +953,7 @@ public final class FridayOnboardingState: ObservableObject {
         guard stage == .tutorial(.fridayInterview), !interviewDone else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.hasPrefix("[App]") else { return }
-        if let id = liveInterviewLines[fromFriday], let index = interviewTranscript.firstIndex(where: { $0.id == id }) {
-            interviewTranscript[index].text = text
-            return
-        }
-        let line = FridayInterviewLine(fromFriday: fromFriday, text: text)
-        liveInterviewLines[fromFriday] = line.id
-        interviewTranscript.append(line)
-        if fromFriday { onPlaySound?("friday-text-receive.wav") }
+        settleInterviewLine(fromFriday: fromFriday, text: text)
     }
 
     public func noteInterviewExchange(user: String, friday: String) {
@@ -1024,7 +974,9 @@ public final class FridayOnboardingState: ObservableObject {
             interviewTranscript[index].text = text
             return
         }
-        interviewTranscript.append(FridayInterviewLine(fromFriday: fromFriday, text: text))
+        let line = FridayInterviewLine(fromFriday: fromFriday, text: text)
+        liveInterviewLines[fromFriday] = line.id
+        interviewTranscript.append(line)
         if fromFriday { onPlaySound?("friday-text-receive.wav") }
     }
 

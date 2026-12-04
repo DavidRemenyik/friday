@@ -20,11 +20,11 @@ struct HomePage: View {
         DashboardScroll {
             DashboardSection("Status") {
                 HStack(spacing: FridayStyle.Space.md) {
-                    StatusDot(color: modeColor)
+                    StatusDot(color: provider.isReady ? FridayStyle.statusOK : FridayStyle.statusWarn)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(modeTitle)
+                        Text(provider.statusTitle)
                             .font(.body.weight(.medium))
-                        Text(modeSubtitle)
+                        Text(provider.statusSubtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -86,18 +86,6 @@ struct HomePage: View {
         } else {
             content.background(Capsule().fill(FridayStyle.subtleFill))
         }
-    }
-
-    private var modeTitle: String {
-        provider.statusTitle
-    }
-
-    private var modeSubtitle: String {
-        provider.statusSubtitle
-    }
-
-    private var modeColor: Color {
-        provider.isReady ? FridayStyle.statusOK : FridayStyle.statusWarn
     }
 }
 
@@ -306,7 +294,7 @@ struct VoicePage: View {
     }
 
     private func saveWakePhrase() {
-        guard wakePhrase.trimmingCharacters(in: .whitespacesAndNewlines) != Config.wakePhrase else { return }
+        guard phraseChanged else { return }
         Config.wakePhrase = wakePhrase
         wakePhrase = Config.wakePhrase
         phraseSaved = true
@@ -480,14 +468,15 @@ struct MemoryPage: View {
                         .padding(.vertical, FridayStyle.Space.xs)
                 } else {
                     ForEach(items, id: \.id) { item in
+                        let kindTint = kindColor(item.kind)
                         DashboardDivider()
                         HStack(alignment: .top, spacing: FridayStyle.Space.md) {
                             Text(item.kind.capitalized)
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(kindColor(item.kind))
+                                .foregroundStyle(kindTint)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(kindColor(item.kind).opacity(0.16)))
+                                .background(Capsule().fill(kindTint.opacity(0.16)))
                                 .frame(minWidth: 74, alignment: .center)
                             if editingID == item.id {
                                 VStack(alignment: .trailing, spacing: FridayStyle.Space.xs) {
@@ -1010,7 +999,6 @@ struct AccountPage: View {
         .font(.callout.weight(.medium))
     }
 
-    @ViewBuilder
     private var byokControls: some View {
         VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
             Text(provider.backend.keyHint)
@@ -1023,6 +1011,28 @@ struct AccountPage: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.body.monospaced())
                 }
+
+                DisclosureGroup("Model Overrides", isExpanded: $modelsExpanded) {
+                    VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
+                        labeledField("Chat / Worker Model") {
+                            TextField(Config.workerModel, text: $provider.settings.chatModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                        labeledField("Fast / Writer / Memory Model") {
+                            TextField(Config.memoryModel, text: $provider.settings.fastModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                        labeledField("Live Voice Model") {
+                            TextField(Config.liveModel, text: $provider.settings.liveModel)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.body.monospaced())
+                        }
+                    }
+                    .padding(.top, FridayStyle.Space.xs)
+                }
+                .font(.callout.weight(.medium))
             } else {
                 if provider.backend == .custom {
                     labeledField("Base URL") {
@@ -1060,30 +1070,6 @@ struct AccountPage: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.body.monospaced())
                 }
-            }
-
-            if provider.backend == .gemini {
-                DisclosureGroup("Model Overrides", isExpanded: $modelsExpanded) {
-                    VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-                        labeledField("Chat / Worker Model") {
-                            TextField(Config.workerModel, text: $provider.settings.chatModel)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.body.monospaced())
-                        }
-                        labeledField("Fast / Writer / Memory Model") {
-                            TextField(Config.memoryModel, text: $provider.settings.fastModel)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.body.monospaced())
-                        }
-                        labeledField("Live Voice Model") {
-                            TextField(Config.liveModel, text: $provider.settings.liveModel)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.body.monospaced())
-                        }
-                    }
-                    .padding(.top, FridayStyle.Space.xs)
-                }
-                .font(.callout.weight(.medium))
             }
         }
     }

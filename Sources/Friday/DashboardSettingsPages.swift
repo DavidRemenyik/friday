@@ -16,9 +16,13 @@ struct AppearancePage: View {
         EyeColor(rawValue: eyeColorRaw) ?? .white
     }
 
+    private var mood: FaceMood {
+        FaceMood(rawValue: moodRaw) ?? .happy
+    }
+
     private var moodBinding: Binding<FaceMood> {
         Binding(
-            get: { FaceMood(rawValue: moodRaw) ?? .happy },
+            get: { mood },
             set: {
                 moodRaw = $0.rawValue
                 FaceSettings.recordLocalChange(mood: $0)
@@ -191,7 +195,7 @@ private extension AppearancePage {
             CloudContext.shared.pushPreferencesSoon()
         } label: {
             VStack(spacing: 6) {
-                FridayFacePreview(avatar: avatar, color: eyeColor, mood: FaceMood(rawValue: moodRaw) ?? .happy)
+                FridayFacePreview(avatar: avatar, color: eyeColor, mood: mood)
                     .frame(width: 64, height: 48)
                     .background(shape.fill(Color.black.opacity(0.88)))
                     .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.12), lineWidth: selected ? 2 : 1))
@@ -554,24 +558,18 @@ struct ConnectionsPage: View {
 
                 HStack(spacing: FridayStyle.Space.sm) {
                     Button("Re-register") {
-                        do {
+                        runAction {
                             try MCPRegistration.registerAll()
-                            errorText = nil
                             loadRegistrations()
-                        } catch {
-                            errorText = error.localizedDescription
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
 
                     Button("Remove") {
-                        do {
+                        runAction {
                             try MCPRegistration.unregisterAll()
-                            errorText = nil
                             loadRegistrations()
-                        } catch {
-                            errorText = error.localizedDescription
                         }
                     }
                     .buttonStyle(.bordered)
@@ -661,12 +659,7 @@ struct ConnectionsPage: View {
             Toggle("", isOn: Binding(
                 get: { server.enabled },
                 set: { enabled in
-                    do {
-                        try Connections.shared.setEnabled(server.name, enabled)
-                        errorText = nil
-                    } catch {
-                        errorText = error.localizedDescription
-                    }
+                    runAction { try Connections.shared.setEnabled(server.name, enabled) }
                 }
             ))
             .labelsHidden()
@@ -674,12 +667,7 @@ struct ConnectionsPage: View {
             .controlSize(.small)
 
             Button {
-                do {
-                    try Connections.shared.remove(server.name)
-                    errorText = nil
-                } catch {
-                    errorText = error.localizedDescription
-                }
+                runAction { try Connections.shared.remove(server.name) }
             } label: {
                 Image(systemName: "trash")
                     .font(.caption)
@@ -689,6 +677,15 @@ struct ConnectionsPage: View {
             .help("Remove \(server.name)")
         }
         .padding(.vertical, 1)
+    }
+
+    private func runAction(_ work: () throws -> Void) {
+        do {
+            try work()
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     private func dotColor(for phase: Connections.Phase) -> Color {
@@ -1074,13 +1071,18 @@ struct PrivacyPage: View {
     private func permissionRow(_ kind: Permissions.Kind, _ detail: String) -> some View {
         let state = permissions[kind]
         let granted = state == .granted
+        let statusText: String = switch state {
+        case .granted: "Working"
+        case .restart: "Allowed, restart needed"
+        case .missing: "Not working"
+        }
         return HStack(spacing: FridayStyle.Space.md) {
             StatusDot(color: granted ? FridayStyle.statusOK : FridayStyle.statusWarn)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: FridayStyle.Space.sm) {
                     Text(kind.title)
                         .font(.body.weight(.medium))
-                    Text(granted ? "Working" : state == .restart ? "Allowed, restart needed" : "Not working")
+                    Text(statusText)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(granted ? FridayStyle.statusOK : FridayStyle.statusWarn)
                 }
@@ -1113,15 +1115,13 @@ struct PrivacyPage: View {
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
             try LaunchAtLogin.setEnabled(enabled)
-            launchAtLogin = LaunchAtLogin.isEnabled
-            launchRequiresApproval = LaunchAtLogin.requiresApproval
             loginError = nil
-            if enabled, launchRequiresApproval { LaunchAtLogin.openSystemSettings() }
         } catch {
-            launchAtLogin = LaunchAtLogin.isEnabled
-            launchRequiresApproval = LaunchAtLogin.requiresApproval
             loginError = error.localizedDescription
         }
+        launchAtLogin = LaunchAtLogin.isEnabled
+        launchRequiresApproval = LaunchAtLogin.requiresApproval
+        if enabled, loginError == nil, launchRequiresApproval { LaunchAtLogin.openSystemSettings() }
     }
 }
 

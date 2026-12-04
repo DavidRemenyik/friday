@@ -1,7 +1,6 @@
 import CryptoKit
 import AppKit
 import FridayUI
-import ApplicationServices
 import AVFoundation
 
 @MainActor
@@ -557,7 +556,7 @@ final class Selftest {
         let send = send ?? agent.sendAudio
         let chunk = 3200
         var offset = 0
-        while offset < pcm.count {
+        while offset < pcm.count, !Task.isCancelled {
             send(pcm.subdata(in: offset..<min(offset + chunk, pcm.count)))
             offset += chunk
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -686,8 +685,7 @@ final class Selftest {
             previous(notice)
         }
 
-        agent.start()
-        guard await wait(30, for: { if case .ready = $0 { return true } else { return false } }) != nil else { return false }
+        guard await connect() else { return false }
         await feed(first + pause)
         guard let one = await exchange(30) else {
             print("no answer in the open conversation")
@@ -814,15 +812,9 @@ final class Selftest {
         print("speech: \(pcm.count) bytes of 16 kHz audio")
         guard await connect() else { return false }
         let speaking = Task {
-            let chunk = 3200
-            var offset = 0
-            while offset < pcm.count, !Task.isCancelled {
-                agent.sendAudio(pcm.subdata(in: offset..<min(offset + chunk, pcm.count)))
-                offset += chunk
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
+            await feed(pcm)
             while !Task.isCancelled {
-                agent.sendAudio(Data(count: chunk))
+                agent.sendAudio(Data(count: 3200))
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
         }
@@ -842,14 +834,16 @@ final class Selftest {
         let deadline = Date().addingTimeInterval(75)
         while Date() < deadline {
             let lines = Lessons.shared.heard
-            if !lines.isEmpty, lines.allSatisfy({ plain(reply).contains(plain($0)) }) { break }
+            let plainReply = plain(reply)
+            if !lines.isEmpty, lines.allSatisfy({ plainReply.contains(plain($0)) }) { break }
             guard let exchange = await exchange(deadline.timeIntervalSinceNow) else { break }
             reply += " " + exchange.assistant
             print(String(format: "turn ended %.1f s after asking", Date().timeIntervalSince(asked)))
         }
         let lines = Lessons.shared.heard
-        let kept = lines.filter { plain(reply).contains(plain($0)) }.count
-        let extra = Double(plain(reply).count) / Double(max(1, lines.map(plain).joined().count)) - 1
+        let plainReply = plain(reply)
+        let kept = lines.filter { plainReply.contains(plain($0)) }.count
+        let extra = Double(plainReply.count) / Double(max(1, lines.map(plain).joined().count)) - 1
         print("drawing lines: \(lines)\nshe said: \(reply.trimmingCharacters(in: .whitespaces))\nsaid as written: \(kept) of \(lines.count), words of her own: \(Int((extra * 100).rounded())) percent")
         return !lines.isEmpty && kept == lines.count && extra <= 0.25
     }

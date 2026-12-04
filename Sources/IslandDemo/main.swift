@@ -77,28 +77,27 @@ private struct DemoOptions {
     static func parse(arguments: [String]) -> DemoOptions {
         var opts = DemoOptions()
         var i = 1
+        func parseEnum<T: RawRepresentable & CaseIterable>(
+            _ raw: String?,
+            label: String,
+            lowercase: Bool = true
+        ) -> T where T.RawValue == String {
+            if let raw, let value = T(rawValue: lowercase ? raw.lowercased() : raw) {
+                i += 1
+                return value
+            }
+            let valid = T.allCases.map(\.rawValue).joined(separator: ", ")
+            fputs("Unknown \(label). Valid values: \(valid)\n", stderr)
+            exit(2)
+        }
         while i < arguments.count {
             let arg = arguments[i]
             let next = i + 1 < arguments.count ? arguments[i + 1] : nil
             switch arg {
             case "--phase":
-                if let name = next, let phase = AgentPhase(rawValue: name.lowercased()) {
-                    opts.fixedPhase = phase
-                    i += 1
-                } else {
-                    let valid = AgentPhase.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown phase. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.fixedPhase = parseEnum(next, label: "phase")
             case "--edge":
-                if let name = next, let edge = DropEdge(rawValue: name.lowercased()) {
-                    opts.edge = edge
-                    i += 1
-                } else {
-                    let valid = DropEdge.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown edge. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.edge = parseEnum(next, label: "edge")
             case "--fraction":
                 if let num = next.flatMap(Double.init) {
                     opts.fraction = CGFloat(min(1, max(0, num)))
@@ -107,14 +106,7 @@ private struct DemoOptions {
             case "--hover":
                 opts.hover = true
             case "--hover-action":
-                if let name = next, let action = DropAction(rawValue: name.lowercased()) {
-                    opts.hoverAction = action
-                    i += 1
-                } else {
-                    let valid = DropAction.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown hover action. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.hoverAction = parseEnum(next, label: "hover action")
             case "--compose":
                 opts.compose = true
             case "--projects":
@@ -210,15 +202,8 @@ private struct DemoOptions {
             case "--friday-onboarding":
                 opts.fridayOnboarding = true
             case "--friday-step":
-                if let name = next, let step = FridayJumpStep(rawValue: name) {
-                    opts.fridayOnboarding = true
-                    opts.fridayStep = step
-                    i += 1
-                } else {
-                    let valid = FridayJumpStep.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown friday step. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.fridayOnboarding = true
+                opts.fridayStep = parseEnum(next, label: "friday step", lowercase: false)
             case "--friday-clean":
                 opts.fridayClean = true
             case "--friday-shot":
@@ -258,14 +243,7 @@ private struct DemoOptions {
                 opts.inkShotAfter = next.flatMap(Double.init)
                 i += 1
             case "--glass":
-                if let name = next, let style = GlassStyle(rawValue: name.lowercased()) {
-                    opts.glassStyle = style
-                    i += 1
-                } else {
-                    let valid = GlassStyle.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown glass style. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.glassStyle = parseEnum(next, label: "glass style")
             case "--clarity":
                 if let num = next.flatMap(Double.init) {
                     opts.clarity = min(1, max(0, num))
@@ -287,32 +265,11 @@ private struct DemoOptions {
                 }
                 i += 1
             case "--avatar":
-                if let name = next, let avatar = EyeAvatar(rawValue: name.lowercased()) {
-                    opts.avatar = avatar
-                    i += 1
-                } else {
-                    let valid = EyeAvatar.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown avatar. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.avatar = parseEnum(next, label: "avatar")
             case "--eye-color":
-                if let name = next, let color = EyeColor(rawValue: name.lowercased()) {
-                    opts.eyeColor = color
-                    i += 1
-                } else {
-                    let valid = EyeColor.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown eye color. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.eyeColor = parseEnum(next, label: "eye color")
             case "--mood":
-                if let name = next, let mood = FaceMood(rawValue: name.lowercased()) {
-                    opts.mood = mood
-                    i += 1
-                } else {
-                    let valid = FaceMood.allCases.map(\.rawValue).joined(separator: ", ")
-                    fputs("Unknown mood. Valid values: \(valid)\n", stderr)
-                    exit(2)
-                }
+                opts.mood = parseEnum(next, label: "mood")
             case "--caption":
                 if let val = next {
                     opts.captionOverride = val
@@ -337,17 +294,15 @@ private struct DemoOptions {
     }
 }
 
-private struct SpeechEnvelope {
-    static func level(at t: Double, seed: Double) -> Float {
-        let phraseGate = sin(t * 0.85 + seed) * 0.5 + 0.5
-        let pauseDamp = phraseGate < 0.14 ? (phraseGate / 0.14) * 0.25 : 1.0
-        let syllable1 = sin(t * 4.9 + seed) * 0.5 + 0.5
-        let syllable2 = sin(t * 7.6 + seed * 1.7) * 0.5 + 0.5
-        let cadence = sin(t * 2.1 + seed * 0.6) * 0.5 + 0.5
-        let combined = (syllable1 * 0.45 + syllable2 * 0.30 + cadence * 0.25) * pauseDamp
-        let shaped = pow(combined, 1.15)
-        return Float(min(0.95, max(0.06, 0.08 + shaped * 0.84)))
-    }
+private func speechLevel(at t: Double, seed: Double) -> Float {
+    let phraseGate = sin(t * 0.85 + seed) * 0.5 + 0.5
+    let pauseDamp = phraseGate < 0.14 ? (phraseGate / 0.14) * 0.25 : 1.0
+    let syllable1 = sin(t * 4.9 + seed) * 0.5 + 0.5
+    let syllable2 = sin(t * 7.6 + seed * 1.7) * 0.5 + 0.5
+    let cadence = sin(t * 2.1 + seed * 0.6) * 0.5 + 0.5
+    let combined = (syllable1 * 0.45 + syllable2 * 0.30 + cadence * 0.25) * pauseDamp
+    let shaped = pow(combined, 1.15)
+    return Float(min(0.95, max(0.06, 0.08 + shaped * 0.84)))
 }
 
 private struct DemoStage {
@@ -358,6 +313,7 @@ private struct DemoStage {
     let errorText: String
 }
 
+setbuf(stdout, nil)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
@@ -381,7 +337,6 @@ MainActor.assumeIsolated {
 
     state.perform = { action in
         print("DEMO_ACTION \(action.rawValue)")
-        fflush(stdout)
         if action == .chat && !state.nudge.isEmpty {
             state.nudge = ""
         }
@@ -389,7 +344,6 @@ MainActor.assumeIsolated {
 
     state.sendChat = { text in
         print("DEMO_CHAT_SEND \(text)")
-        fflush(stdout)
         state.chat.append(ChatLine(fromUser: true, text: text))
         state.chatReplying = true
         state.chatAction = "Checking open windows…"
@@ -404,7 +358,6 @@ MainActor.assumeIsolated {
 
     state.newChat = {
         print("DEMO_NEW_CHAT")
-        fflush(stdout)
         state.chat = []
         state.chatReplying = false
         state.chatAction = ""
@@ -412,22 +365,31 @@ MainActor.assumeIsolated {
 
     state.submitPrompt = { submission in
         print("DEMO_PROMPT_SUBMIT id=\(submission.itemID) mode=\(submission.mode.rawValue) answers=\(submission.answers.count) text=\(submission.text)")
-        fflush(stdout)
         state.prompts.removeAll { $0.id == submission.itemID }
     }
 
     state.dismissPrompt = { id in
         print("DEMO_PROMPT_DISMISS id=\(id)")
-        fflush(stdout)
         state.prompts.removeAll { $0.id == id }
     }
 
     state.markPromptInteracted = { id in
         print("DEMO_PROMPT_INTERACT id=\(id)")
-        fflush(stdout)
     }
 
     if options.fridayOnboarding {
+        @MainActor
+        func captureFridayScreen(to path: String, label: String) -> Never {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            proc.arguments = ["-x", path]
+            try? proc.run()
+            proc.waitUntilExit()
+            let ok = proc.terminationStatus == 0
+            print("FRIDAY_SCREEN_SHOT \(ok ? "PASS" : "FAIL") \(label) \(path)")
+            FridayOnboardingCoordinator.shared.close()
+            exit(ok ? 0 : 1)
+        }
         if !options.fridayClean {
             app.setActivationPolicy(.regular)
             IslandController.shared.install(state: state)
@@ -445,15 +407,7 @@ MainActor.assumeIsolated {
                 FridayOnboardingCoordinator.shared.flyMarkToIsland(pausedAt: flightAt)
                 if let screenShot = options.fridayScreenShot {
                     try? await Task.sleep(for: .milliseconds(350))
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    proc.arguments = ["-x", screenShot]
-                    try? proc.run()
-                    proc.waitUntilExit()
-                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") flight \(screenShot)")
-                    fflush(stdout)
-                    FridayOnboardingCoordinator.shared.close()
-                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                    captureFridayScreen(to: screenShot, label: "flight")
                 }
             }
         } else {
@@ -461,22 +415,13 @@ MainActor.assumeIsolated {
             if let screenShot = options.fridayScreenShot {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(900))
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    proc.arguments = ["-x", screenShot]
-                    try? proc.run()
-                    proc.waitUntilExit()
-                    print("FRIDAY_SCREEN_SHOT \(proc.terminationStatus == 0 ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(screenShot)")
-                    fflush(stdout)
-                    FridayOnboardingCoordinator.shared.close()
-                    exit(proc.terminationStatus == 0 ? 0 : 1)
+                    captureFridayScreen(to: screenShot, label: options.fridayStep?.rawValue ?? "default")
                 }
             } else if let shot = options.fridayShot {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(550))
                     let ok = await FridayOnboardingCoordinator.shared.captureCurrentWindow(to: URL(fileURLWithPath: shot))
                     print("FRIDAY_SHOT \(ok ? "PASS" : "FAIL") \(options.fridayStep?.rawValue ?? "default") \(shot)")
-                    fflush(stdout)
                     FridayOnboardingCoordinator.shared.close()
                     exit(ok ? 0 : 1)
                 }
@@ -892,6 +837,14 @@ MainActor.assumeIsolated {
         }
     }
 
+    @MainActor
+    func applyStage(_ stage: DemoStage) {
+        state.phase = stage.phase
+        state.caption = stage.caption
+        state.actionText = stage.actionText
+        state.errorText = stage.errorText
+    }
+
     var stageIndex = 0
     var elapsedInStage: TimeInterval = 0
     var simTime: Double = 0
@@ -909,7 +862,6 @@ MainActor.assumeIsolated {
                     MainActor.assumeIsolated {
                         overlay.snapshot(to: URL(fileURLWithPath: shot)) { saved in
                             print("INK_SHOT \(saved)")
-                            fflush(stdout)
                             exit(saved ? 0 : 1)
                         }
                     }
@@ -917,15 +869,12 @@ MainActor.assumeIsolated {
             }
             overlay.log = { text in
                 print("INK_LOG \(text)")
-                fflush(stdout)
             }
             overlay.dismissed = {
                 print("INK_DISMISSED")
-                fflush(stdout)
             }
             overlay.finished = { errors in
                 print("INK_DONE errors=\(errors)")
-                fflush(stdout)
                 if options.inkShotAfter == nil { shoot(0.5) }
             }
             if overlay.begin(on: screen) {
@@ -952,11 +901,9 @@ MainActor.assumeIsolated {
         if let delay = options.animateHoverDelay {
             IslandController.shared.triggerAnimatedHover(after: delay, action: options.hoverAction)
             print("DEMO_ARMED")
-            fflush(stdout)
         } else if let delay = options.animateComposeDelay {
             IslandController.shared.triggerAnimatedCompose(after: delay, draft: options.draftOverride ?? "")
             print("DEMO_ARMED")
-            fflush(stdout)
         } else if let openIndex = options.agentOpen {
             IslandController.shared.setForcedAgentPromptOpen(index: openIndex - 1)
         } else if options.agentHome || options.agentHomeEmpty {
@@ -965,7 +912,6 @@ MainActor.assumeIsolated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 MainActor.assumeIsolated {
                     print("DEMO_AGENT_LAUNCH_START")
-                    fflush(stdout)
                     AgentEyesController.shared.sendOff(id: "demo-agent-launch", name: "Research", duration: 1.0)
                 }
             }
@@ -982,14 +928,12 @@ MainActor.assumeIsolated {
                     )
                     state.upsertLocalAgentPrompt(item)
                     print("DEMO_AGENT_LAUNCH_DOCKED")
-                    fflush(stdout)
                 }
             }
         } else if options.agentLaunchNotify {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 MainActor.assumeIsolated {
                     print("DEMO_AGENT_NOTIFY_POST")
-                    fflush(stdout)
                     NotificationCenter.default.post(
                         name: Notification.Name("FridayAgentLaunch"),
                         object: nil,
@@ -1027,7 +971,6 @@ MainActor.assumeIsolated {
             let hoopEdge: DropEdge = options.edge == .left ? .left : .right
             IslandController.shared.showDemoHoop(edge: hoopEdge)
             print("DEMO_HOOP_READY")
-            fflush(stdout)
             let vis = IslandController.shared.visibleFrame
             let sf = IslandController.shared.screenFrame
             let centerY = min(max(vis.minY + vis.height * 0.58, vis.minY + 130), vis.maxY - 120)
@@ -1040,23 +983,19 @@ MainActor.assumeIsolated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 MainActor.assumeIsolated {
                     print("DEMO_HOOP_SHOT 1")
-                    fflush(stdout)
                     IslandController.shared.launchDemoThrow(from: shotOrigin, velocity: CGVector(dx: vx, dy: vy), autoDismissHoop: false)
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
                 MainActor.assumeIsolated {
                     print("DEMO_HOOP_STREAK \(IslandController.shared.hoopStreak)")
-                    fflush(stdout)
                     print("DEMO_HOOP_SHOT 2")
-                    fflush(stdout)
                     IslandController.shared.launchDemoThrow(from: shotOrigin, velocity: CGVector(dx: vx, dy: vy), autoDismissHoop: false)
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) {
                 MainActor.assumeIsolated {
                     print("DEMO_HOOP_STREAK \(IslandController.shared.hoopStreak)")
-                    fflush(stdout)
                 }
             }
         } else if options.demoThrow {
@@ -1065,7 +1004,6 @@ MainActor.assumeIsolated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 MainActor.assumeIsolated {
                     print("DEMO_THROW_LAUNCH 1")
-                    fflush(stdout)
                     IslandController.shared.launchDemoThrow(from: start, velocity: CGVector(dx: 760, dy: 420), autoDismissHoop: true)
                 }
             }
@@ -1075,7 +1013,6 @@ MainActor.assumeIsolated {
                     let wasFlying = IslandController.shared.isFlying
                     IslandController.shared.simulateCatch(at: catchPt)
                     print("DEMO_CATCH wasFlying=\(wasFlying) nowFlying=\(IslandController.shared.isFlying)")
-                    fflush(stdout)
                     IslandController.shared.launchDemoThrow(from: catchPt, velocity: CGVector(dx: 540, dy: 340), autoDismissHoop: true)
                 }
             }
@@ -1083,16 +1020,11 @@ MainActor.assumeIsolated {
                 MainActor.assumeIsolated {
                     let p = IslandController.shared.placement
                     print("DEMO_THROW_LANDED edge=\(p.edge.rawValue) fraction=\(String(format: "%.2f", p.fraction)) flying=\(IslandController.shared.isFlying)")
-                    fflush(stdout)
                 }
             }
         }
     } else {
-        let initial = stages[0]
-        state.phase = initial.phase
-        state.caption = initial.caption
-        state.actionText = initial.actionText
-        state.errorText = initial.errorText
+        applyStage(stages[0])
     }
 
     if let shotPath = options.shotPath {
@@ -1123,21 +1055,17 @@ MainActor.assumeIsolated {
                 if elapsedInStage >= stages[stageIndex].duration {
                     elapsedInStage = 0
                     stageIndex = (stageIndex + 1) % stages.count
-                    let next = stages[stageIndex]
-                    state.phase = next.phase
-                    state.caption = next.caption
-                    state.actionText = next.actionText
-                    state.errorText = next.errorText
+                    applyStage(stages[stageIndex])
                 }
             }
 
             switch state.phase {
             case .listening:
-                state.micLevel = state.micClosed ? 0 : SpeechEnvelope.level(at: simTime, seed: 0.4)
+                state.micLevel = state.micClosed ? 0 : speechLevel(at: simTime, seed: 0.4)
                 state.outLevel = 0
             case .speaking:
                 state.micLevel = 0
-                state.outLevel = SpeechEnvelope.level(at: simTime, seed: 2.1)
+                state.outLevel = speechLevel(at: simTime, seed: 2.1)
             default:
                 state.micLevel = 0
                 state.outLevel = 0
