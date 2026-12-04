@@ -1,0 +1,101 @@
+import AppKit
+import AVFoundation
+import Combine
+import FridayUI
+
+@MainActor
+extension Agent {
+    var speakingAloud: Bool { audio.isPlaying || (replying && !cutOff) }
+
+    func forgetSpokenAloud() {
+        spokenAloud = ""
+        talkOver = TalkOverListener()
+    }
+
+    // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
+    // is loud enough to be speech, Parakeet reads the last 3 s; only words that are not hers count, and
+    // only when two checks in a row agree (leftover echo is misheard in single bursts).
+
+    struct TalkOverListener {
+        private(set) var held = Data()
+        private var hop = Data()
+        private var lastTalkedOver = false
+
+        mutating func add(_ pcm: Data) -> [Float]? {
+            held.append(pcm)
+            if held.count > 16000 * 2 * 4 { held.removeFirst(held.count - 16000 * 2 * 4) }
+            hop.append(pcm)
+            guard hop.count >= 16000 else { return nil }
+            defer { hop = Data() }
+            guard AudioIO.level(of: hop) > AudioIO.speechLevel else {
+                lastTalkedOver = false
+                return nil
+            }
+            return Parakeet.samples(held.suffix(16000 * 2 * 3))
+        }
+
+        mutating func confirm(_ heard: String, spoken: String) -> Bool {
+            let now = Agent.talksOver(heard, spoken: spoken)
+            defer { lastTalkedOver = now }
+            return now && lastTalkedOver
+        }
+    }
+
+    func holdWhileSpeaking(_ pcm: Data) {
+        guard let window = talkOver.add(pcm), !checkingTalkOver else { return }
+        checkingTalkOver = true
+        let spoken = spokenAloud
+        Task { [weak self] in
+            var heard = ""
+            do { heard = try await Parakeet.shared.transcribe(window) } catch {
+                Log.write("agent: talk-over check failed: \(error.localizedDescription)")
+            }
+            guard let self else { return }
+            self.checkingTalkOver = false
+            if self.speakingAloud, self.talkOver.confirm(heard, spoken: spoken) { self.talkedOver(heard: heard) }
+        }
+    }
+
+    func talkedOver(heard: String) {
+        Log.write("agent: you talked over Friday; she stops (heard \"\(heard)\")")
+        logWhileSpeaking("you talked over her")
+        let streaming = replying
+        let held = talkOver.held
+        handle(.interrupted)
+        cutOff = streaming
+        forgetSpokenAloud()
+        for start in stride(from: 0, to: held.count, by: 3200) {
+            stream(held.subdata(in: start..<min(start + 3200, held.count)), level: 0)
+        }
+    }
+
+    func logWhileSpeaking(_ ending: String) {
+        Log.write("audio: while Friday spoke (\(ending)): microphone loudest \(String(format: "%.2f", whileSpeaking.raw)) raw, \(String(format: "%.2f", whileSpeaking.cleaned)) after echo cancelling, \(whileSpeaking.speech) chunks loud enough for speech")
+        whileSpeaking = WhileSpeaking()
+    }
+
+    nonisolated static func talksOver(_ heard: String, spoken: String) -> Bool {
+        let words = { (text: String) in text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let hers = Set(words(spoken))
+        guard words(heard).filter({ !hers.contains($0) }).count >= 2 else { return false }
+        return soundsLike(heard, spoken: String(spoken.suffix(1000))) < 0.55
+    }
+
+    // Share of the heard letters that match the closest stretch of what she said: echo she said
+    // but Parakeet misheard ("microphone" as "money up button") still lines up letter by letter.
+
+    nonisolated static func soundsLike(_ heard: String, spoken: String) -> Double {
+        let letters = { (text: String) in Array(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let a = letters(heard), b = letters(spoken)
+        guard !a.isEmpty else { return 1 }
+        var previous = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            var current = [Int](repeating: i, count: b.count + 1)
+            for j in stride(from: 1, through: b.count, by: 1) {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            previous = current
+        }
+        return 1 - Double(previous.min() ?? a.count) / Double(a.count)
+    }
+}
