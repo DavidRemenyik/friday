@@ -320,6 +320,9 @@ final class Subagents {
     var desk: FridayAgents?
     private var threadLinks: [String: String] = [:]
     var showsHeads = true
+    var fullScreenVideo = false {
+        didSet { for head in heads.values where head.state.fullScreenVideo != fullScreenVideo { head.state.fullScreenVideo = fullScreenVideo } }
+    }
     var zooState: AppState? = .shared
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
@@ -982,6 +985,7 @@ final class Subagents {
 
     private func makeHead(_ id: String, outside: Bool = false) -> (state: AppState, island: IslandController?, slot: Int) {
         let state = AppState()
+        state.fullScreenVideo = fullScreenVideo
         if outside {
             let bridge = AgentBridge.shared
             state.submitPrompt = { bridge.handleSubmission($0) }

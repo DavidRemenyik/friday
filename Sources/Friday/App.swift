@@ -297,7 +297,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
-    private var videoWatch: Timer?
+    private var videoWatch: [NSObjectProtocol] = []
+    private var videoRetry: Timer?
     private var routeWatch: AnyCancellable?
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
@@ -492,23 +493,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func watchVideo(_ on: Bool) {
-        videoWatch?.invalidate()
-        videoWatch = nil
+        let center = NSWorkspace.shared.notificationCenter
+        videoWatch.forEach(center.removeObserver)
+        videoWatch = []
+        videoRetry?.invalidate()
         guard on else {
-            agent.state.fullScreenVideo = false
+            showVideo(false)
             return
         }
-        videoWatch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkVideo() }
+        videoWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
+            center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkVideo() }
+            }
         }
+        checkVideo()
     }
 
     private func checkVideo() {
-        let state = agent.state
+        videoRetry?.invalidate()
+        if videoPlaying() { return showVideo(true) }
+        showVideo(false)
+        var tries = 0
+        videoRetry = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                tries += 1
+                guard let self else { return timer.invalidate() }
+                if self.videoPlaying() {
+                    timer.invalidate()
+                    self.showVideo(true)
+                } else if tries >= 12 {
+                    timer.invalidate()
+                }
+            }
+        }
+    }
+
+    private func videoPlaying() -> Bool {
         let frame = IslandController.shared.currentFrame
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
-        let playing = state.phase == .idle && screen.map(Screen.fullScreenVideo) == true
-        if state.fullScreenVideo != playing { state.fullScreenVideo = playing }
+        return screen.map(Screen.fullScreenVideo) == true
+    }
+
+    private func showVideo(_ playing: Bool) {
+        if agent.state.fullScreenVideo != playing { agent.state.fullScreenVideo = playing }
+        Subagents.shared.fullScreenVideo = playing
     }
 
     private static func eyes(awake: Bool) -> NSImage {

@@ -26,7 +26,8 @@ enum Screen {
 
         for (pidNum, list) in byPID {
             let hasDisplaySleep = list.contains {
-                ($0[kIOPMAssertionTypeKey as String] as? String) == (kIOPMAssertionTypePreventUserIdleDisplaySleep as String)
+                let type = $0[kIOPMAssertionTypeKey as String] as? String
+                return type == kIOPMAssertionTypePreventUserIdleDisplaySleep as String || type == kIOPMAssertionTypeNoDisplaySleep as String
             }
             guard hasDisplaySleep else { continue }
             let pid = pidNum.int32Value
@@ -48,19 +49,23 @@ enum Screen {
 
     static func fullScreenVideo(on screen: NSScreen) -> Bool {
         guard let front = NSWorkspace.shared.frontmostApplication,
-              front.processIdentifier != getpid(),
-              displayKeptAwake(by: front),
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON]
-        else { return false }
-        let top = (NSScreen.screens.first?.frame.maxY ?? 0) - screen.frame.maxY
-        return windows.contains { window in
-            guard window[kCGWindowOwnerPID as String] as? pid_t == front.processIdentifier,
-                  window[kCGWindowLayer as String] as? Int == 0,
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
-            return rect.minX <= screen.frame.minX && rect.maxX >= screen.frame.maxX
-                && rect.minY <= top + screen.safeAreaInsets.top && rect.maxY >= top + screen.frame.height
-        }
+              front.processIdentifier != getpid() else { return false }
+        let app = AXUIElementCreateApplication(front.processIdentifier)
+        var window: CFTypeRef?
+        var fullScreen: CFTypeRef?
+        var position: CFTypeRef?
+        var corner = CGPoint.zero
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return false }
+        let element = window as! AXUIElement
+        guard AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &fullScreen) == .success,
+              fullScreen as? Bool == true,
+              AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+              let position, CFGetTypeID(position) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &corner) else { return false }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        guard screen.frame.contains(CGPoint(x: corner.x + 1, y: top - corner.y - 1)) else { return false }
+        return displayKeptAwake(by: front)
     }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6, displayID: CGDirectDisplayID? = nil) async throws -> Data {

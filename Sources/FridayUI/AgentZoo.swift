@@ -432,6 +432,13 @@ public final class AgentZooController {
             }
             .store(in: &cancellables)
 
+        state.$fullScreenVideo
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] hidden in self?.tuck(hidden) }
+            .store(in: &cancellables)
+
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -477,6 +484,42 @@ public final class AgentZooController {
         }
 
         reconcile(animated: false)
+    }
+
+    private func tuck(_ hidden: Bool) {
+        guard let model, let zooPanel else { return }
+        guard !model.jobs.isEmpty, !model.isLifted else {
+            zooPanel.alphaValue = hidden ? 0 : 1
+            return
+        }
+        let home = restFrame(count: model.jobs.count, placement: model.placement)
+        let wall = IslandController.wallFrame(home, edge: AgentZooLayout.normalizedEdge(model.placement.edge))
+        if hidden { selectAgent(nil) }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            zooPanel.alphaValue = hidden ? 0 : 1
+            return
+        }
+        if hidden {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                zooPanel.animator().setFrame(wall, display: true)
+            }, completionHandler: { [weak self, weak zooPanel] in
+                MainActor.assumeIsolated {
+                    guard self?.state?.fullScreenVideo == true, let zooPanel else { return }
+                    zooPanel.alphaValue = 0
+                    zooPanel.setFrame(home, display: false)
+                }
+            })
+        } else {
+            zooPanel.setFrame(wall, display: false)
+            zooPanel.alphaValue = 1
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                zooPanel.animator().setFrame(home, display: true)
+            }
+        }
     }
 
     private func handleFollowSettingChange() {

@@ -525,6 +525,7 @@ public final class IslandController {
     private static let placementKey = "friday.drop.placement.v1"
 
     private var panel: DropPanel?
+    private var tucked = false
     var panelFrame: CGRect { panel?.frame ?? .zero }
     private var state: AppState?
     private var model: IslandModel?
@@ -2483,9 +2484,46 @@ public final class IslandController {
         guard let panel, let state, let model else { return }
         let hidden = state.fullScreenVideo && state.phase == .idle && desiredRestCanvasMode() == .compact
             && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isAgentHome && !model.isOrb
-        let alpha: CGFloat = hidden ? 0 : 1
-        guard panel.alphaValue != alpha else { return }
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.3; panel.animator().alphaValue = alpha }
+        guard hidden != tucked else { return }
+        tucked = hidden
+        let home = model.isOrb || model.travel != nil ? panel.frame
+            : computeFrame(layout: IslandSurfaceLayout.resolve(state: state, model: model), placement: model.placement, screen: model.screen)
+        let wall = Self.wallFrame(home, edge: model.placement.edge)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.alphaValue = hidden ? 0 : 1
+            return
+        }
+        stopSpring()
+        if hidden {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                panel.animator().setFrame(wall, display: true)
+            }, completionHandler: { [weak self, weak panel] in
+                MainActor.assumeIsolated {
+                    guard let self, self.tucked, let panel else { return }
+                    panel.alphaValue = 0
+                    panel.setFrame(home, display: false)
+                }
+            })
+        } else {
+            panel.setFrame(wall, display: false)
+            panel.alphaValue = 1
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(home, display: true)
+            }
+        }
+    }
+
+    static func wallFrame(_ frame: CGRect, edge: DropEdge) -> CGRect {
+        switch edge {
+        case .left: return frame.offsetBy(dx: -frame.width, dy: 0)
+        case .right: return frame.offsetBy(dx: frame.width, dy: 0)
+        case .bottom: return frame.offsetBy(dx: 0, dy: -frame.height)
+        case .top, .notch: return frame.offsetBy(dx: 0, dy: frame.height)
+        }
     }
 
     private func computeFrame(
