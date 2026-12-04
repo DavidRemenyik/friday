@@ -12,7 +12,7 @@ public struct SealedService: Sendable {
     }
 
     public static func released(_ name: String) -> Set<String> {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "txt", subdirectory: "Released"),
+        guard let url = Bundle.module.url(forResource: name, withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return Set(text.split(whereSeparator: \.isNewline).map(String.init).filter { $0.hasPrefix("sha256:") && $0.count == 71 })
     }
