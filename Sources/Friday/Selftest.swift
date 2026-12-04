@@ -176,7 +176,18 @@ final class Selftest {
         }
         interviewState.jump(to: .fridayInterview)
         interviewState.noteInterviewExchange(user: "", friday: "What are you working on these days?")
+        interviewState.streamInterview(fromFriday: false, text: "Building a Swift")
+        interviewState.streamInterview(fromFriday: false, text: "Building a Swift macOS voice")
+        interviewState.streamInterview(fromFriday: true, text: "Nice.")
+        guard interviewState.interviewTranscript.map(\.text) == ["What are you working on these days?", "Building a Swift macOS voice", "Nice."] else {
+            print("friday-onboarding: interview did not stream live: \(interviewState.interviewTranscript.map(\.text))")
+            return false
+        }
         interviewState.noteInterviewExchange(user: "Building a Swift macOS voice assistant", friday: "Nice. What eats your week?")
+        guard interviewState.interviewTranscript.count == 3 else {
+            print("friday-onboarding: streamed interview lines were duplicated: \(interviewState.interviewTranscript.map(\.text))")
+            return false
+        }
         interviewState.submitInterviewAnswer("Triaging email and PR reviews")
         interviewState.skipInterview()
         let recentNotes = Memory.shared.recent(limit: 10)

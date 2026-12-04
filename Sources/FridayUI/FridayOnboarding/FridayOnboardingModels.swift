@@ -329,7 +329,7 @@ public struct FridayStarterAgent: Identifiable, Equatable, Sendable {
 public struct FridayInterviewLine: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let fromFriday: Bool
-    public let text: String
+    public var text: String
 
     public init(id: UUID = UUID(), fromFriday: Bool, text: String) {
         self.id = id
@@ -645,6 +645,7 @@ public final class FridayOnboardingState: ObservableObject {
     @Published public var interviewUseTyping = true
     @Published public var interviewDone = false
     private var interviewSaved = false
+    private var liveInterviewLines: [Bool: UUID] = [:]
     @Published public var starterAgents: [FridayStarterAgent] = FridayOnboardingCatalog.defaultStarterAgents
 
 
@@ -991,17 +992,40 @@ public final class FridayOnboardingState: ObservableObject {
         onInterviewSpeak?(trimmed)
     }
 
+    public func streamInterview(fromFriday: Bool, text: String) {
+        guard stage == .tutorial(.fridayInterview), !interviewDone else { return }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.hasPrefix("[App]") else { return }
+        if let id = liveInterviewLines[fromFriday], let index = interviewTranscript.firstIndex(where: { $0.id == id }) {
+            interviewTranscript[index].text = text
+            return
+        }
+        let line = FridayInterviewLine(fromFriday: fromFriday, text: text)
+        liveInterviewLines[fromFriday] = line.id
+        interviewTranscript.append(line)
+        if fromFriday { onPlaySound?("friday-text-receive.wav") }
+    }
+
     public func noteInterviewExchange(user: String, friday: String) {
         guard !interviewDone else { return }
         let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
         let friday = friday.trimmingCharacters(in: .whitespacesAndNewlines)
         if !user.isEmpty, !user.hasPrefix("[App]") {
-            interviewTranscript.append(FridayInterviewLine(fromFriday: false, text: user))
+            settleInterviewLine(fromFriday: false, text: user)
         }
         if !friday.isEmpty {
-            interviewTranscript.append(FridayInterviewLine(fromFriday: true, text: friday))
-            onPlaySound?("friday-text-receive.wav")
+            settleInterviewLine(fromFriday: true, text: friday)
         }
+        liveInterviewLines = [:]
+    }
+
+    private func settleInterviewLine(fromFriday: Bool, text: String) {
+        if let id = liveInterviewLines[fromFriday], let index = interviewTranscript.firstIndex(where: { $0.id == id }) {
+            interviewTranscript[index].text = text
+            return
+        }
+        interviewTranscript.append(FridayInterviewLine(fromFriday: fromFriday, text: text))
+        if fromFriday { onPlaySound?("friday-text-receive.wav") }
     }
 
     public func finishInterview() {
@@ -1088,6 +1112,7 @@ public final class FridayOnboardingState: ObservableObject {
         voiceHelloState = "waiting"
         voiceHelloReply = ""
         interviewTranscript = []
+        liveInterviewLines = [:]
         micSpeechRun = 0
         interviewDone = false
         interviewSaved = false

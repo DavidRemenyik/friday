@@ -372,12 +372,14 @@ final class Agent {
             UserTurns.heard()
             lastActivityAt = Date()
             state.caption = String(heard.suffix(120))
+            FridayOnboardingCoordinator.shared.state.streamInterview(fromFriday: false, text: heard)
             if toolWork == nil && state.phase != .thinking { state.phase = .listening }
         case .outputText(let text):
             said += text
             spokenAloud += text
             if visualNarration.speaking { visualNarration.spoke = true }
             state.caption = String(said.suffix(120))
+            FridayOnboardingCoordinator.shared.state.streamInterview(fromFriday: true, text: said)
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
             let cue = heard.trimmingCharacters(in: .whitespacesAndNewlines)

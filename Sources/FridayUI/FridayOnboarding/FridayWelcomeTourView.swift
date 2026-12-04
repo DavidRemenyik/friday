@@ -747,7 +747,7 @@ public struct FridayWelcomeTourView: View {
                                 .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
                         )
                 )
-                .onChange(of: state.interviewTranscript.count) { _, _ in
+                .onChange(of: state.interviewTranscript) { _, _ in
                     if let lastID = state.interviewTranscript.last?.id {
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(lastID, anchor: .bottom)
