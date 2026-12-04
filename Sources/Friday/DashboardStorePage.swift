@@ -1,11 +1,51 @@
 import SwiftUI
 
+private struct AddonRow: View {
+    let addon: Addon
+    @AppStorage private var stored: Bool
+    @AppStorage("localMode") private var localMode = false
+
+    init(addon: Addon) {
+        self.addon = addon
+        _stored = AppStorage(wrappedValue: addon.defaultAdded, addon.key)
+    }
+
+    private var incognitoOn: Bool { addon == .local && localMode }
+
+    var body: some View {
+        let added = stored || incognitoOn
+        HStack(spacing: FridayStyle.Space.md) {
+            StatusDot(color: added ? FridayStyle.statusOK : FridayStyle.statusMuted)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(addon.name).font(.body.weight(.medium))
+                Text(incognitoOn ? "Turn Incognito off on its page before removing it." : addon.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            Button(added ? "Remove" : "Add") { stored = !added }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(incognitoOn)
+        }
+        .padding(.vertical, 1)
+    }
+}
+
 struct StorePage: View {
     @ObservedObject private var plugins = Plugins.shared
     @State private var confirming: Plugins.Listing?
 
     var body: some View {
         DashboardScroll {
+            DashboardSection("Built in") {
+                ForEach(Array(Addon.allCases.enumerated()), id: \.element) { idx, addon in
+                    if idx > 0 { DashboardDivider() }
+                    AddonRow(addon: addon)
+                }
+            }
+
             DashboardSection("Installed") {
                 if plugins.installed.isEmpty {
                     Text("No extensions yet. Install one from the community list below.")

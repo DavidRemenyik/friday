@@ -63,8 +63,17 @@ struct DashboardScroll<Content: View>: View {
 }
 
 struct DashboardSection<Header: View, Content: View>: View {
-    @ViewBuilder let header: Header
-    @ViewBuilder let content: Content
+    let collapseKey: String?
+    let header: Header
+    let content: Content
+    @State private var collapsed: Bool
+
+    init(collapseKey: String? = nil, @ViewBuilder header: () -> Header, @ViewBuilder content: () -> Content) {
+        self.collapseKey = collapseKey
+        self.header = header()
+        self.content = content()
+        _collapsed = State(initialValue: collapseKey.map { UserDefaults.standard.bool(forKey: $0) } ?? false)
+    }
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -82,53 +91,69 @@ struct DashboardSection<Header: View, Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: FridayStyle.Radius.lg, style: .continuous)
         VStack(alignment: .leading, spacing: FridayStyle.Space.sm) {
-            header
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .padding(.horizontal, FridayStyle.Space.xs)
-
-            VStack(alignment: .leading, spacing: FridayStyle.Space.md) {
-                content
-            }
-            .padding(FridayStyle.Space.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if #available(macOS 26, *), isGlassActive {
-                    let isDark = colorScheme == .dark
-                    let c = min(1, max(0, glassClarity))
-                    let cardTintAlpha: Double = {
-                        switch effectiveStyle {
-                        case .tinted:
-                            return isDark ? (0.58 - c * 0.24) : (0.76 - c * 0.24)
-                        case .clear:
-                            return isDark ? (0.42 - c * 0.14) : (0.62 - c * 0.18)
-                        case .solid:
-                            return 1.0
-                        }
-                    }()
-                    let baseTint = isDark
-                        ? Color(red: 0.08, green: 0.08, blue: 0.10)
-                        : Color(red: 0.98, green: 0.98, blue: 1.0)
-                    ZStack {
-                        Color.clear
-                            .glassEffect(.clear.tint(baseTint.opacity(cardTintAlpha)), in: shape)
-                        shape.fill(baseTint.opacity(cardTintAlpha * 0.72))
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(isDark ? 0.28 : 0.78),
-                                    isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.85
-                        )
+            HStack(spacing: FridayStyle.Space.sm) {
+                if let collapseKey {
+                    Button {
+                        collapsed.toggle()
+                        UserDefaults.standard.set(collapsed, forKey: collapseKey)
+                    } label: {
+                        Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 12)
                     }
-                } else {
-                    shape
-                        .fill(FridayStyle.cardFill)
-                        .overlay(shape.strokeBorder(FridayStyle.border, lineWidth: 1))
+                    .buttonStyle(.plain)
+                }
+                header
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, FridayStyle.Space.xs)
+
+            if !collapsed {
+                VStack(alignment: .leading, spacing: FridayStyle.Space.md) {
+                    content
+                }
+                .padding(FridayStyle.Space.lg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    if #available(macOS 26, *), isGlassActive {
+                        let isDark = colorScheme == .dark
+                        let c = min(1, max(0, glassClarity))
+                        let cardTintAlpha: Double = {
+                            switch effectiveStyle {
+                            case .tinted:
+                                return isDark ? (0.58 - c * 0.24) : (0.76 - c * 0.24)
+                            case .clear:
+                                return isDark ? (0.42 - c * 0.14) : (0.62 - c * 0.18)
+                            case .solid:
+                                return 1.0
+                            }
+                        }()
+                        let baseTint = isDark
+                            ? Color(red: 0.08, green: 0.08, blue: 0.10)
+                            : Color(red: 0.98, green: 0.98, blue: 1.0)
+                        ZStack {
+                            Color.clear
+                                .glassEffect(.clear.tint(baseTint.opacity(cardTintAlpha)), in: shape)
+                            shape.fill(baseTint.opacity(cardTintAlpha * 0.72))
+                            shape.strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(isDark ? 0.28 : 0.78),
+                                        isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.85
+                            )
+                        }
+                    } else {
+                        shape
+                            .fill(FridayStyle.cardFill)
+                            .overlay(shape.strokeBorder(FridayStyle.border, lineWidth: 1))
+                    }
                 }
             }
         }
@@ -136,16 +161,14 @@ struct DashboardSection<Header: View, Content: View>: View {
 }
 
 extension DashboardSection where Header == Text {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.header = Text(title)
-        self.content = content()
+    init(_ title: String, collapseKey: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(collapseKey: collapseKey, header: { Text(title) }, content: content)
     }
 }
 
 extension DashboardSection where Header == EmptyView {
     init(@ViewBuilder content: () -> Content) {
-        self.header = EmptyView()
-        self.content = content()
+        self.init(header: { EmptyView() }, content: content)
     }
 }
 
@@ -236,6 +259,8 @@ enum DashboardPage: String, CaseIterable, Identifiable {
     case connections
     case store
     case local
+    case agents
+    case animations
     case privacy
     case account
     case updates
@@ -254,6 +279,8 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .connections: return "Connections"
         case .store: return "Extensions"
         case .local: return "Local Models"
+        case .agents: return "Agent Sessions"
+        case .animations: return "Animations"
         case .privacy: return "Privacy & Permissions"
         case .account: return "Account"
         case .updates: return "Updates"
@@ -270,8 +297,10 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .timeline: return "Daily summaries and recent window activity."
         case .reminders: return "Upcoming reminders, daily briefs, nudges, and recent messages."
         case .connections: return "Connect Google Calendar and external MCP servers to Friday, and expose Friday to other apps."
-        case .store: return "Reviewed community extensions that add tools, instructions and background notes to Friday."
+        case .store: return "Add built-in features, apps and reviewed community extensions to Friday."
         case .local: return "Run Friday on models on this Mac instead of the cloud, step by step."
+        case .agents: return "Your open coding agents, hand-off settings and when their questions go to your iPhone."
+        case .animations: return "The Manim engine behind Friday's animated explanations."
         case .privacy: return "macOS permissions, memory capture, and login startup."
         case .account: return "Sign in to Friday Cloud, connect a custom gateway, or bring your own API key."
         case .updates: return "App updates, local checkout sync, pull requests, and contributor CLA."
@@ -290,6 +319,8 @@ enum DashboardPage: String, CaseIterable, Identifiable {
         case .connections: return "point.3.connected.trianglepath.dotted"
         case .store: return "puzzlepiece.extension"
         case .local: return "cpu"
+        case .agents: return "terminal"
+        case .animations: return "function"
         case .privacy: return "hand.raised"
         case .account: return "person.crop.circle"
         case .updates: return "arrow.triangle.2.circlepath"
@@ -438,35 +469,34 @@ private struct DashboardRootView: View {
         .tint(FridayStyle.accent)
     }
 
+    @AppStorage(Addon.animations.key) private var animationsAdded = Addon.animations.defaultAdded
+    @AppStorage(Addon.agents.key) private var agentsAdded = Addon.agents.defaultAdded
+    @AppStorage(Addon.local.key) private var localAdded = Addon.local.defaultAdded
+    @AppStorage("localMode") private var localMode = false
+
     private var sidebarPane: some View {
         let sidebarShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let listContent = ScrollView {
             VStack(alignment: .leading, spacing: FridayStyle.Space.xs) {
                 sidebarButton(.home)
 
-                Text("Memory")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.top, FridayStyle.Space.md)
-                    .padding(.bottom, 2)
-
+                sidebarTitle("Memory")
                 sidebarButton(.memory)
                 sidebarButton(.timeline)
                 sidebarButton(.reminders)
 
-                Text("Settings")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.top, FridayStyle.Space.md)
-                    .padding(.bottom, 2)
-
+                sidebarTitle("Friday")
                 sidebarButton(.voice)
                 sidebarButton(.appearance)
-                sidebarButton(.connections)
+
+                sidebarTitle("Extensions")
                 sidebarButton(.store)
-                sidebarButton(.local)
+                sidebarButton(.connections)
+                if localAdded || localMode { sidebarButton(.local) }
+                if agentsAdded { sidebarButton(.agents) }
+                if animationsAdded { sidebarButton(.animations) }
+
+                sidebarTitle("System")
                 sidebarButton(.privacy)
                 sidebarButton(.account)
                 sidebarButton(.updates)
@@ -523,6 +553,15 @@ private struct DashboardRootView: View {
                     .background(Color(nsColor: .underPageBackgroundColor))
             }
         }
+    }
+
+    private func sidebarTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.top, FridayStyle.Space.md)
+            .padding(.bottom, 2)
     }
 
     private func sidebarButton(_ page: DashboardPage) -> some View {
@@ -583,6 +622,10 @@ private struct DashboardRootView: View {
             StorePage()
         case .local:
             LocalPage()
+        case .agents:
+            AgentSessionsPage()
+        case .animations:
+            AnimationsPage()
         case .privacy:
             PrivacyPage()
         case .account:

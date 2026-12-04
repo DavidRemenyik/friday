@@ -381,3 +381,30 @@ enum Log {
         }
     }
 }
+
+enum Addon: String, CaseIterable, Identifiable {
+    case animations, agents, local
+
+    var id: String { rawValue }
+    var key: String { self == .agents ? "agentBridgeEnabled" : "addon.\(rawValue)" }
+    var defaultAdded: Bool { self != .local }
+    var added: Bool {
+        (UserDefaults.standard.object(forKey: key) as? Bool ?? defaultAdded) || (self == .local && Config.localEnabled)
+    }
+
+    var name: String {
+        switch self {
+        case .animations: return "Animations"
+        case .agents: return "Agent Sessions"
+        case .local: return "Local Models"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .animations: return "Manim animations for math, graphs and algorithms, played over your desktop."
+        case .agents: return "Your open coding agents by Friday's eyes: their questions, finishes and follow-ups."
+        case .local: return "Run Friday on models on this Mac instead of the cloud (Incognito)."
+        }
+    }
+}
