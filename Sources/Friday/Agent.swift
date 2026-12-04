@@ -30,9 +30,14 @@ final class Agent {
         var chunks = 0
         var silent = 0
         var loudest: Float = 0
-        var loudestWhileSpeaking: Float = 0
     }
     private var mic = MicStats()
+    private struct WhileSpeaking {
+        var raw: Float = 0
+        var cleaned: Float = 0
+        var speech = 0
+    }
+    private var whileSpeaking = WhileSpeaking()
     private var frames: Task<Void, Never>?
     private var toolWork: Task<Void, Never>?
     private var background: [Task<Void, Never>] = []
@@ -102,6 +107,12 @@ final class Agent {
         audio.onMicrophone = { [weak self] pcm, level in
             DispatchQueue.main.async { self?.countMicrophone(level) }
             microphone(pcm, level)
+        }
+        audio.onRawLevel = { [weak self] level in
+            DispatchQueue.main.async {
+                guard let self, self.audio.isPlaying else { return }
+                self.whileSpeaking.raw = max(self.whileSpeaking.raw, level)
+            }
         }
         listener.onMicrophone = microphone
         audio.onOutputLevel = { [weak self] level in
@@ -467,7 +478,7 @@ final class Agent {
         toolWork = nil
         Manim.shared.cancelActiveRender()
         if let since = mic.runningSince {
-            Log.write("audio: microphone gave \(mic.chunks) chunks in \(Int(Date().timeIntervalSince(since))) s, \(mic.silent) silent, loudest \(String(format: "%.2f", mic.loudest)), loudest while Friday spoke \(String(format: "%.2f", mic.loudestWhileSpeaking))")
+            Log.write("audio: microphone gave \(mic.chunks) chunks in \(Int(Date().timeIntervalSince(since))) s, \(mic.silent) silent, loudest \(String(format: "%.2f", mic.loudest))")
         }
         mic = MicStats()
         audio.stop()
@@ -512,7 +523,10 @@ final class Agent {
         guard mic.runningSince != nil else { return }
         mic.chunks += 1
         mic.loudest = max(mic.loudest, level)
-        if audio.isPlaying { mic.loudestWhileSpeaking = max(mic.loudestWhileSpeaking, level) }
+        if audio.isPlaying {
+            whileSpeaking.cleaned = max(whileSpeaking.cleaned, level)
+            if level > AudioIO.speechLevel { whileSpeaking.speech += 1 }
+        }
         if level == 0 { mic.silent += 1 }
     }
 
@@ -577,7 +591,10 @@ final class Agent {
         case .userStartedSpeaking:
             if audio.isPlaying {
                 Log.write("agent: you talked over Friday; she stops")
+                logWhileSpeaking("you talked over her")
+                let streaming = replying
                 handle(.interrupted)
+                cutOff = streaming
             }
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
@@ -728,7 +745,13 @@ final class Agent {
         observer(.exchange(user: user, assistant: assistant))
     }
 
+    private func logWhileSpeaking(_ ending: String) {
+        Log.write("audio: while Friday spoke (\(ending)): microphone loudest \(String(format: "%.2f", whileSpeaking.raw)) raw, \(String(format: "%.2f", whileSpeaking.cleaned)) after echo cancelling, \(whileSpeaking.speech) chunks loud enough for speech")
+        whileSpeaking = WhileSpeaking()
+    }
+
     private func playbackFinished() {
+        logWhileSpeaking("she finished")
         resumePlaybackWaiters()
         if endRequested {
             end(because: "Friday ended it (end_conversation)")

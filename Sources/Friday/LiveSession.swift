@@ -275,7 +275,10 @@ final class LiveSession {
             onEvent(.toolCallsCancelled(ids))
         }
         guard let content = message["serverContent"] as? JSON else { return }
-        if (content["interrupted"] as? Bool) == true { onEvent(.interrupted) }
+        if (content["interrupted"] as? Bool) == true {
+            Log.write("live: the cloud interrupted Friday's reply")
+            onEvent(.interrupted)
+        }
         if let heard = (content["inputTranscription"] as? JSON)?["text"] as? String { onEvent(.inputText(heard)) }
         if let said = (content["outputTranscription"] as? JSON)?["text"] as? String { onEvent(.outputText(said)) }
         if let meta = content["groundingMetadata"] as? JSON,

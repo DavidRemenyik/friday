@@ -3,6 +3,7 @@ import WebRTCAEC3
 
 final class AudioIO {
     var onMicrophone: (Data, Float) -> Void = { _, _ in }
+    var onRawLevel: (Float) -> Void = { _ in }
     var onOutputLevel: (Float) -> Void = { _ in }
     var onPlaybackFinished: () -> Void = {}
     let listenOnly: Bool
@@ -139,7 +140,13 @@ final class AudioIO {
         input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, time in
             guard let self else { return }
             var samples = toSpeech(buffer)
-            if let echo = self.echo { samples = echo.clean(samples, at: time) }
+            if let echo = self.echo {
+                if !samples.isEmpty {
+                    let energy = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+                    self.onRawLevel(min(1, energy.squareRoot() * 6))
+                }
+                samples = echo.clean(samples, at: time)
+            }
             guard !samples.isEmpty else { return }
             let pcm = AudioIO.pcm16(samples)
             self.onMicrophone(pcm, AudioIO.level(of: pcm))
