@@ -302,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var routeWatch: AnyCancellable?
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
+    private var quitConfirmed = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -326,8 +327,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitConfirmed, FridayAgents.runningApp != nil else { return .terminateNow }
+        Task { @MainActor in
+            let running = await Subagents.shared.runningAgentThreads()
+            NSApp.reply(toApplicationShouldTerminate: running == 0 || confirmStopping(running, action: "Quit"))
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Log.write("app: quitting")
+        FridayAgents.runningApp?.terminate()
         Chat.shared.consolidateCurrent()
         Memory.shared.flushGit()
         AgentBridge.shared.stop()
@@ -596,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let last = UserDefaults.standard.object(forKey: Self.autoRestartKey) as? Date
             if !agent.isActive, Self.shouldAutoRestart(lastRestart: last) {
                 UserDefaults.standard.set(Date(), forKey: Self.autoRestartKey)
-                restart()
+                restart(unattended: true)
             } else {
                 agent.state.nudge = Self.restartNote
             }
@@ -607,15 +618,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func restart() {
-        Log.write("app: restarting")
-        let relaunch = Process()
-        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done; sleep 0.3"
-        let launch = "open -n \"$0\" || { sleep 1; open -n \"$0\"; }"
-        relaunch.arguments = ["-c", "\(wait); \(launch)", Bundle.main.bundlePath]
-        do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
-        NSApp.terminate(nil)
+    private func restart(unattended: Bool = false) {
+        Task { @MainActor in
+            let running = await Subagents.shared.runningAgentThreads()
+            if running > 0 {
+                if unattended { agent.state.nudge = Self.restartNote; return }
+                guard confirmStopping(running, action: "Restart") else { return }
+            }
+            Log.write("app: restarting")
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            relaunch.environment = FridayAgents.environment
+            let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done; sleep 0.3"
+            var script = "\(wait); open -n \"$0\" || { sleep 1; open -n \"$0\"; }"
+            if let chat = FridayAgents.runningApp {
+                script += "; n=0; while kill -0 \(chat.processIdentifier) 2>/dev/null && [ $n -lt 50 ]; do n=$((n+1)); sleep 0.2; done; open -g -a \"$1\""
+            }
+            relaunch.arguments = ["-c", script, Bundle.main.bundlePath, FridayAgents.app]
+            do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
+            quitConfirmed = true
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func confirmStopping(_ running: Int, action: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = running == 1 ? "An agent is still working" : "\(running) agents are still working"
+        alert.informativeText = "Friday Agents Chat quits with Friday, which stops them. Their threads are kept."
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -653,6 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let updateItem = item(updater.menuTitle, symbol: updateSymbol, #selector(openUpdates))
         updateItem.isEnabled = !updater.isBusy
         menu.addItem(updateItem)
+        menu.addItem(item("Restart Friday", symbol: "arrow.clockwise", #selector(restartFromMenu)))
         menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command]))
     }
 
@@ -671,6 +705,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FaceSettings.hidesDuringVideo.toggle()
     }
     @objc private func stopEverything() { agent.stopEverything() }
+    @objc private func restartFromMenu() { restart() }
     @objc private func quit() {
         agent.stopEverything()
         NSApp.terminate(nil)

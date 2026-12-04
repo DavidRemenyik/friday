@@ -28,7 +28,7 @@ Executable target (38 files, ~14k lines): agent loop, tools, memory, capture, da
 | Animations | `extensions/animations` in the extension repo | Optional native extension; generates scenes with the host model, renders and plays them locally, and narrates over voice. Legacy animation lessons can still be opened as movies directly from their saved folders. |
 | Register Friday in Claude Code/Codex/VS Code | `MCPRegistration.swift` | runs at app launch on the real HOME |
 | Wake word | `WakeWord.swift` | macOS 26 gate |
-| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding**; settings live in the dashboard |
+| Menu bar menu | `App.swift` `menuNeedsUpdate` | SF Symbol outlines, no color; includes **Run Onboarding** and **Restart Friday**; settings live in the dashboard |
 | Dashboard style tokens | `Dashboard.swift` `enum FridayStyle` | mint accent (the site's tokens); chat blue lives in `FridayUI` |
 | Entry / CLI modes | `main.swift` (`--selftest`, `--friday-onboarding`), `MCPServer.swift` (`--mcp`) | |
 | Selftests | `Selftest.swift` `Selftest.run` switch | add a case; feature tests live as `static func selftest()` on their type |

@@ -7,10 +7,13 @@ struct FridayAgents: Sendable {
     var launch: [String]
 
     static let checkInterval = Duration.milliseconds(1500)
-    private static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
+    fileprivate static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
+    static var runningApp: NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first { $0.bundleURL?.path == app }
+    }
 
     // An inherited TMPDIR can be an agent's scratch folder that is deleted later; omo then cannot start.
     static var environment: [String: String] {
@@ -427,6 +430,15 @@ final class Subagents {
         }
         .sorted { ($0["updated"] as? String ?? "") > ($1["updated"] as? String ?? "") }
         return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agents Chat yet."] : ["threads": Array(threads.prefix(25))]
+    }
+
+    func runningAgentThreads() async -> Int {
+        guard FridayAgents.runningApp != nil else { return 0 }
+        let threads = await agentThreads(kind: "")["threads"] as? [JSON] ?? []
+        return threads.filter {
+            let status = $0["status"] as? String ?? ""
+            return !status.isEmpty && status != "idle" && !FridayAgents.ended.contains(status)
+        }.count
     }
 
     func openAgentThread(_ id: String) async -> JSON {
