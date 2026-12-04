@@ -24,7 +24,7 @@ enum CalendarEvent {
         guard draft["error"] == nil, let link = draft["url"] as? String, let account = draft["account"] as? String else { return draft }
         var result = Computer.shared.openInChrome(link, windowMentioning: account)
         guard result["error"] == nil else { return result }
-        if let start = draft["start"] as? Date { lastOpened = (((arguments["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines), start, account) }
+        if let start = draft["start"] as? Date, let title = draft["title"] as? String { lastOpened = (title, start, account) }
         try? await Task.sleep(for: .milliseconds(1500))
         for key in ["when", "account", "guests"] { result[key] = draft[key] }
         result["say"] = draft["say"]
@@ -71,7 +71,6 @@ enum CalendarEvent {
         return result
     }
 
-    /// Pure: turns the tool's arguments into the link and the read-back. Returns ["error": …] when something is off.
     static func build(_ arguments: JSON, now: Date = Date(), zone fallback: TimeZone = .current) -> JSON {
         let text = { (key: String) in ((arguments[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let title = text("title")
@@ -79,8 +78,9 @@ enum CalendarEvent {
         let account = text("account").lowercased()
         guard isEmail(account) else { return ["error": "account must be the full email of the Google account, for example name@example.com."] }
         var zone = fallback
-        if !text("time_zone").isEmpty {
-            guard let named = TimeZone(identifier: text("time_zone")) else { return ["error": "Unknown time_zone \(text("time_zone")). Use an IANA name such as Europe/London."] }
+        let zoneName = text("time_zone")
+        if !zoneName.isEmpty {
+            guard let named = TimeZone(identifier: zoneName) else { return ["error": "Unknown time_zone \(zoneName). Use an IANA name such as Europe/London."] }
             zone = named
         }
         guard let start = parse(text("start"), zone) else { return ["error": "start must be a local time like 2026-12-07T15:00."] }
@@ -99,21 +99,22 @@ enum CalendarEvent {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.timeZone = zone
         stamp.dateFormat = "yyyyMMdd'T'HHmmss"
+        let details = text("details")
+        let location = text("location")
         var query = [("authuser", account), ("text", title), ("dates", stamp.string(from: start) + "/" + stamp.string(from: end)), ("ctz", zone.identifier)]
         if !guests.isEmpty { query.append(("add", guests.map(encode).joined(separator: ","))) }
-        if !text("details").isEmpty { query.append(("details", text("details"))) }
-        if !text("location").isEmpty { query.append(("location", text("location"))) }
+        if !details.isEmpty { query.append(("details", details)) }
+        if !location.isEmpty { query.append(("location", location)) }
         let link = "https://calendar.google.com/calendar/r/eventedit?" + query.map { key, value in
             "\(key)=\(key == "add" ? value : encode(value))"
         }.joined(separator: "&")
         var draft: JSON = ["url": link, "when": spoken(start, end, zone), "account": account, "guests": guests, "start": start, "end": end,
                            "title": title, "zone": zone.identifier, "say": say(title, start, end, zone, sameAs: fallback, guests: guests)]
-        if !text("details").isEmpty { draft["details"] = text("details") }
-        if !text("location").isEmpty { draft["location"] = text("location") }
+        if !details.isEmpty { draft["details"] = details }
+        if !location.isEmpty { draft["location"] = location }
         return draft
     }
 
-    /// Read-back, title first: "Gym, Thursday 10 December, 8:30 to 9:00". The zone only when it isn't the Mac's.
     static func say(_ title: String, _ start: Date, _ end: Date, _ zone: TimeZone, sameAs home: TimeZone, guests: [String]) -> String {
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_GB")
@@ -162,8 +163,10 @@ enum CalendarEvent {
         value.range(of: #"^[^@\s,<>"]+@[^@\s,<>"]+\.[^@\s,<>"]+$"#, options: .regularExpression) != nil
     }
 
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
     private static func encode(_ value: String) -> String {
-        value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? value
+        value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? value
     }
 
     static func selftest() -> Bool {

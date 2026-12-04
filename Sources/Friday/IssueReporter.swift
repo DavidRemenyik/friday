@@ -24,7 +24,7 @@ final class IssueReporter {
 
     var repo: String = IssueReporter.parseRepo(Config.repoURL)
     var logFile: URL = Config.home.appendingPathComponent("friday.log")
-    var consent: @MainActor (String, String, String) async -> Bool = IssueReporter.consent(through: .shared)
+    var consent: @MainActor (String, String, String) async -> Bool = { await IssueReporter.defaultConsent($0, $1, $2) }
     var runGH: @Sendable ([String]) async -> ProcessResult = { await IssueReporter.defaultRunGH($0) }
 
     static func parseRepo(_ urlString: String) -> String {
@@ -35,22 +35,20 @@ final class IssueReporter {
         return "\(parts[0])/\(parts[1])"
     }
 
-    static func consent(through bridge: AgentBridge) -> @MainActor (String, String, String) async -> Bool {
-        { repo, title, description in
-            let preview = description.replacingOccurrences(of: "\n", with: " ")
-            let clipped = preview.count > 120 ? String(preview.prefix(117)) + "…" : preview
-            let answer = await bridge.askQuestion(questions: [PromptQuestion(
-                id: "file",
-                header: "GitHub Issue",
-                question: "Open this GitHub issue on \(repo)?\n\(title)",
-                options: [
-                    PromptOption(label: "Open issue", description: clipped),
-                    PromptOption(label: "Cancel"),
-                ]
-            )])
-            let picked = ((answer["answers"] as? JSON)?["file"] as? JSON)?["selected"] as? [String]
-            return picked == ["Open issue"]
-        }
+    private static func defaultConsent(_ repo: String, _ title: String, _ description: String) async -> Bool {
+        let preview = description.replacingOccurrences(of: "\n", with: " ")
+        let clipped = preview.count > 120 ? String(preview.prefix(117)) + "…" : preview
+        let answer = await AgentBridge.shared.askQuestion(questions: [PromptQuestion(
+            id: "file",
+            header: "GitHub Issue",
+            question: "Open this GitHub issue on \(repo)?\n\(title)",
+            options: [
+                PromptOption(label: "Open issue", description: clipped),
+                PromptOption(label: "Cancel"),
+            ]
+        )])
+        let picked = ((answer["answers"] as? JSON)?["file"] as? JSON)?["selected"] as? [String]
+        return picked == ["Open issue"]
     }
 
     nonisolated static func defaultRunGH(_ args: [String]) async -> ProcessResult {
@@ -78,8 +76,7 @@ final class IssueReporter {
             .filter { !$0.isEmpty }
 
         let baseArgs = ["issue", "create", "--repo", repo, "--title", title, "--body", body]
-        var args = baseArgs
-        for label in parsedLabels { args += ["--label", label] }
+        let args = baseArgs + parsedLabels.flatMap { ["--label", $0] }
 
         var result = await runGH(args)
         if !result.succeeded, !parsedLabels.isEmpty,
@@ -94,7 +91,8 @@ final class IssueReporter {
                 return ["error": "GitHub CLI (gh) is not installed. Install it with brew install gh and run gh auth login."]
             }
             let lower = output.lowercased()
-            if lower.contains("auth login") || lower.contains("not logged") || lower.contains("authentication") || lower.contains("401") || lower.contains("token") {
+            let authHints = ["auth login", "not logged", "authentication", "401", "token"]
+            if authHints.contains(where: { lower.contains($0) }) {
                 return ["error": "GitHub CLI is not signed in. Run gh auth login in Terminal, then try again."]
             }
             return ["error": output.isEmpty ? "Could not create the GitHub issue." : String(output.prefix(400))]
@@ -145,15 +143,11 @@ final class IssueReporter {
         return sections.joined(separator: "\n\n")
     }
 
-    private func readLogTail(maxLines: Int = 40, maxChars: Int = 4000) -> String {
+    private func readLogTail() -> String {
         guard let data = try? Data(contentsOf: logFile), !data.isEmpty else { return "" }
-        let slice = data.count > 32_768 ? data.suffix(32_768) : data
-        let text = String(decoding: slice, as: UTF8.self)
-        let lines = text.split(whereSeparator: \.isNewline).suffix(maxLines)
-        var joined = lines.joined(separator: "\n")
-        if joined.count > maxChars {
-            joined = String(joined.suffix(maxChars))
-        }
+        let text = String(decoding: data.suffix(32_768), as: UTF8.self)
+        let lines = text.split(whereSeparator: \.isNewline).suffix(40)
+        let joined = String(lines.joined(separator: "\n").suffix(4000))
         return joined.replacingOccurrences(
             of: #"Bearer\s+[A-Za-z0-9._~+/=-]+"#,
             with: "Bearer [REDACTED]",

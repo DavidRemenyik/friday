@@ -75,12 +75,7 @@ BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
 
 AGENTS_APP="${FRIDAY_AGENTS_APP:-}"
 AGENTS_STAGE=""
-cleanup_agent_chat() {
-    if [ -n "$AGENTS_STAGE" ]; then
-        rm -rf "$AGENTS_STAGE"
-    fi
-}
-trap cleanup_agent_chat EXIT
+trap 'if [ -n "$AGENTS_STAGE" ]; then rm -rf "$AGENTS_STAGE"; fi' EXIT
 
 if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
     AGENTS_SOURCE="${FRIDAY_AGENTS_SOURCE:-../friday-chat}"
@@ -186,7 +181,7 @@ rm -rf "$INSTALL"
 ditto "$APP" "$INSTALL"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
 echo "INSTALLED $INSTALL"
-if [ -n "$AGENTS_APP" ] && [ -d "$AGENTS_APP" ]; then
+if [ -d "$AGENTS_APP" ]; then
     AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
     rm -rf "$AGENTS_INSTALL"
     ditto "$AGENTS_APP" "$AGENTS_INSTALL"

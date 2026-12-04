@@ -31,9 +31,8 @@ enum MCPWire {
 @MainActor
 final class MCPServer {
     private var initialized = false
-    private let output: FileHandle
 
-    private init(output: FileHandle) { self.output = output }
+    private init() {}
 
     static func run() async -> Int32 {
         let fd = dup(STDOUT_FILENO)
@@ -42,10 +41,10 @@ final class MCPServer {
         guard fcntl(fd, F_SETFD, FD_CLOEXEC) != -1,
               dup2(STDERR_FILENO, STDOUT_FILENO) != -1 else { return 1 }
         signal(SIGPIPE, SIG_IGN)
-        let server = MCPServer(output: output)
+        let server = MCPServer()
         while let line = await nextLine() {
             do {
-                if let reply = await server.handle(line) {
+                if let reply = server.handle(line) {
                     try output.write(contentsOf: MCPWire.frame(reply))
                 }
             } catch {
@@ -62,7 +61,7 @@ final class MCPServer {
         }
     }
 
-    private func handle(_ line: String) async -> JSON? {
+    private func handle(_ line: String) -> JSON? {
         func failure(_ id: Any, _ code: Int, _ message: String) -> JSON {
             ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
         }
@@ -94,10 +93,10 @@ final class MCPServer {
             return ["jsonrpc": "2.0", "id": id, "result": result]
         }
         let capabilities: JSON = ["tools": JSON()]
-        if version != nil && version as? String != MCPWire.current {
+        if let version, version as? String != MCPWire.current {
             return ["jsonrpc": "2.0", "id": id, "error": [
                 "code": -32022, "message": "Unsupported protocol version",
-                "data": ["requested": version ?? null, "supported": [MCPWire.current]],
+                "data": ["requested": version, "supported": [MCPWire.current]],
             ] as JSON]
         }
         switch method {
@@ -132,7 +131,7 @@ final class MCPServer {
                 return failure(id, -32602, "Invalid arguments for \(name)")
             }
             do {
-                let result = try await call(name, args)
+                let result = try call(name, args)
                 let text = String(decoding: encodeJSON(result), as: UTF8.self)
                 var payload: JSON = ["content": [["type": "text", "text": text]]]
                 if modern { payload["structuredContent"] = result }
@@ -145,33 +144,38 @@ final class MCPServer {
         }
     }
 
-    private func call(_ name: String, _ args: JSON) async throws -> JSON {
+    private func call(_ name: String, _ args: JSON) throws -> JSON {
+        let result: JSON
         switch name {
         case "friday_core_memory":
             return ["core": Memory.shared.core]
         case "friday_recall":
             let query = (args["query"] as? String) ?? ""
+            let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let scope = (args["scope"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let days = (args["days"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 30
-            let effectiveScope = scope.isEmpty ? (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines) == "*" ? "memory" : "all") : scope
-            let result = Memory.shared.recall(query: query, scope: effectiveScope, days: days)
-            if let error = result["error"] as? String { throw FridayError(error) }
-            return result
+            let effectiveScope: String
+            if !scope.isEmpty {
+                effectiveScope = scope
+            } else if trimmedQuery.isEmpty || trimmedQuery == "*" {
+                effectiveScope = "memory"
+            } else {
+                effectiveScope = "all"
+            }
+            result = Memory.shared.recall(query: query, scope: effectiveScope, days: days)
         case "friday_remember":
             let kind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = (args["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return ["stored": Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: args["text"] as? String ?? "", title: title.isEmpty ? nil : title)]
         case "friday_snapshots":
-            let result = Chronicle.readSnapshots(ids: args["ids"] as? String ?? "")
-            if let error = result["error"] as? String { throw FridayError(error) }
-            return result
+            result = Chronicle.readSnapshots(ids: args["ids"] as? String ?? "")
         case "friday_chronicle":
-            let result = Chronicle.activitySummary(period: args["period"] as? String ?? "")
-            if let error = result["error"] as? String { throw FridayError(error) }
-            return result
+            result = Chronicle.activitySummary(period: args["period"] as? String ?? "")
         default:
             throw FridayError("Unknown tool \(name)")
         }
+        if let error = result["error"] as? String { throw FridayError(error) }
+        return result
     }
 
     private struct Tool {

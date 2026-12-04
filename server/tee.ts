@@ -8,7 +8,6 @@ export const attestationIssuer = "https://confidentialcomputing.googleapis.com";
 const encoder = new TextEncoder();
 export const b64url = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).toString("base64url");
 export const digest = (data: string | Uint8Array) => new Uint8Array(new Bun.CryptoHasher("sha256").update(data).digest());
-const pemBytes = (pem: string) => new Uint8Array(Buffer.from(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64"));
 const toPEM = (label: string, der: ArrayBuffer | Uint8Array) =>
   `-----BEGIN ${label}-----\n${Buffer.from(der instanceof ArrayBuffer ? new Uint8Array(der) : der).toString("base64").replace(/(.{64})/g, "$1\n").trimEnd()}\n-----END ${label}-----\n`;
 
@@ -29,12 +28,13 @@ export async function boxKey(): Promise<BoxKey> {
 }
 
 export function attestation(base: string, attest: Attest, tls: () => string, key?: BoxKey) {
+  const keyDigest = key ? b64url(digest(Buffer.from(key.publicKey.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""), "base64"))) : undefined;
   return async (url: URL) => {
     const nonce = url.searchParams.get("nonce") ?? "";
     if (!/^[A-Za-z0-9_-]{43}$/.test(nonce) || Buffer.from(nonce, "base64url").length !== 32) {
       return Response.json({ error: { message: "Expected nonce: base64url of 32 random bytes" } }, { status: 400, headers: { "cache-control": "no-store" } });
     }
-    const token = await attest(base, [nonce, tls(), ...(key ? [b64url(digest(pemBytes(key.publicKey)))] : [])]);
+    const token = await attest(base, keyDigest ? [nonce, tls(), keyDigest] : [nonce, tls()]);
     const claims = decodeJwt(token) as { submods?: { container?: { image_digest?: string } } };
     return Response.json({ token, ...(key ? { publicKey: key.publicKey } : {}), imageDigest: claims.submods?.container?.image_digest ?? "" },
       { headers: { "cache-control": "no-store" } });
@@ -115,17 +115,16 @@ export async function serveSealed<T>(host: string, handlers: Handlers<T>, tls: {
   await cycle();
 }
 
-const concat = (parts: readonly Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
 const der = (tag: number, ...parts: Uint8Array[]) => {
-  const body = concat(parts);
+  const body = Buffer.concat(parts);
   const size = body.length < 128 ? [body.length] : body.length < 256 ? [0x81, body.length] : [0x82, body.length >> 8, body.length & 255];
-  return concat([Uint8Array.of(tag, ...size), body]);
+  return Buffer.concat([Uint8Array.of(tag, ...size), body]);
 };
 const derInteger = (bytes: Uint8Array) => {
   let start = 0;
   while (start < bytes.length - 1 && bytes[start] === 0) start++;
   const trimmed = bytes.subarray(start);
-  return der(0x02, trimmed[0]! & 0x80 ? concat([Uint8Array.of(0), trimmed]) : trimmed);
+  return trimmed[0]! & 0x80 ? der(0x02, Uint8Array.of(0), trimmed) : der(0x02, trimmed);
 };
 
 async function certificateRequest(host: string, key: CryptoKey, spki: Uint8Array) {
@@ -140,7 +139,7 @@ async function certificateRequest(host: string, key: CryptoKey, spki: Uint8Array
   );
   const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, info));
   const signature = der(0x30, derInteger(raw.subarray(0, 32)), derInteger(raw.subarray(32)));
-  return der(0x30, info, der(0x30, oid(0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02)), der(0x03, concat([Uint8Array.of(0), signature])));
+  return der(0x30, info, der(0x30, oid(0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02)), der(0x03, Uint8Array.of(0), signature));
 }
 
 async function acmeCertificate(host: string, challenges: Map<string, string>, directoryURL: string, email?: string) {
