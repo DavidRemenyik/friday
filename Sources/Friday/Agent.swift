@@ -574,6 +574,11 @@ final class Agent {
             said += text
             if visualNarration.speaking { visualNarration.spoke = true }
             state.caption = String(said.suffix(120))
+        case .userStartedSpeaking:
+            if audio.isPlaying {
+                Log.write("agent: you talked over Friday; she stops")
+                handle(.interrupted)
+            }
         case .userStoppedSpeaking:
             if state.phase == .listening { state.phase = .thinking }
             let cue = heard.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -8,6 +8,7 @@ final class LiveSession {
         case audio(Data)
         case inputText(String)
         case outputText(String)
+        case userStartedSpeaking
         case userStoppedSpeaking
         case interrupted
         case turnComplete
@@ -259,6 +260,7 @@ final class LiveSession {
                     streamEndWaiting = false
                     send(["realtimeInput": ["audioStreamEnd": true]])
                 }
+                onEvent(.userStartedSpeaking)
             case "ACTIVITY_END":
                 userSpeaking = false
                 onEvent(.userStoppedSpeaking)
