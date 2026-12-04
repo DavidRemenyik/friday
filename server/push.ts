@@ -43,8 +43,6 @@ export type ApnsSendResult = {
 export type ApnsSender = (device: DeviceRegistration, payload: PushPayload) => Promise<ApnsSendResult>;
 export type PushSummary = { readonly sent: number; readonly failed: number; readonly removed: number; readonly configured: boolean };
 
-class PushStoreUnavailable extends Error {}
-
 const firestore = "https://firestore.googleapis.com/v1";
 const sha256 = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
 export const hashUser = (uid: string) => sha256(uid);
@@ -91,7 +89,7 @@ export class FirestoreDevices implements DeviceStore {
       signal: AbortSignal.timeout(5000),
       body: JSON.stringify({ writes }),
     });
-    if (!response.ok) throw new PushStoreUnavailable(message);
+    if (!response.ok) throw new Error(message);
   }
 
   async list(userHash: string): Promise<DeviceRegistration[]> {
@@ -106,7 +104,7 @@ export class FirestoreDevices implements DeviceStore {
         },
       }),
     });
-    if (!response.ok) throw new PushStoreUnavailable("Device list failed");
+    if (!response.ok) throw new Error("Device list failed");
     const rows = (await response.json()) as { document?: FirestoreDoc }[];
     const devices: DeviceRegistration[] = [];
     for (const row of rows) {
@@ -153,9 +151,10 @@ export function readApnsConfig(env: Readonly<Record<string, string | undefined>>
   const keyId = env.APNS_KEY_ID?.trim();
   const teamId = env.APNS_TEAM_ID?.trim();
   let keyP8 = env.APNS_KEY_P8?.trim();
-  if (!keyP8 && env.APNS_KEY_PATH?.trim()) {
+  const keyPath = env.APNS_KEY_PATH?.trim();
+  if (!keyP8 && keyPath) {
     try {
-      keyP8 = readFileSync(env.APNS_KEY_PATH.trim(), "utf8").trim();
+      keyP8 = readFileSync(keyPath, "utf8").trim();
     } catch (error) {
       if (error instanceof Error) return undefined;
       throw error;
@@ -257,7 +256,7 @@ export async function sendPushToUser(
       sent++;
     } else {
       failed++;
-      if (result.invalidToken === true) {
+      if (result.invalidToken) {
         await store.remove(userHash, device.token);
         removed++;
       }

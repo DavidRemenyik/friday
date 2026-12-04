@@ -202,8 +202,15 @@ final class LiveSession {
                 }
                 let reason = opened.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 self.wanted = false
-                self.onEvent(.closed(!reason.isEmpty ? reason : status == 429 && Provider.shared.usesCloud ? Account.usageSpent
-                    : "\(service) refused the Live connection (\(status))."))
+                let message: String
+                if !reason.isEmpty {
+                    message = reason
+                } else if status == 429 && Provider.shared.usesCloud {
+                    message = Account.usageSpent
+                } else {
+                    message = "\(service) refused the Live connection (\(status))."
+                }
+                self.onEvent(.closed(message))
             }
         }
     }

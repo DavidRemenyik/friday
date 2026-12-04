@@ -10,14 +10,13 @@ final class Lasso {
     private var tapSource: CFRunLoopSource?
     private var monitors: [Any] = []
     private var path: [CGPoint] = []
-    private var trail: (window: NSPanel, line: CAShapeLayer)?
-    private var edge: CAShapeLayer?
+    private var trail: (window: NSPanel, line: CAShapeLayer, edge: CAShapeLayer)?
     private var recent: (path: [CGPoint], frame: CGRect, displayID: CGDirectDisplayID, at: Date)?
     private static let recentTTL: TimeInterval = 15
 
     func begin() {
-        _ = end()
         clear()
+        path = []
         recent = nil
         guard let point = CGEvent(source: nil)?.location else { return }
         open(at: point)
@@ -106,11 +105,10 @@ final class Lasso {
         panel.contentView = content
         content.layer?.addSublayer(edge)
         content.layer?.addSublayer(line)
-        self.edge = edge
         panel.alphaValue = invisible ? 0 : 1
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
-        trail = (panel, line)
+        trail = (panel, line, edge)
         path = [point]
     }
 
@@ -154,7 +152,6 @@ final class Lasso {
         stopMonitoring()
         trail?.window.close()
         trail = nil
-        edge = nil
     }
 
     private func stroke() {
@@ -163,17 +160,13 @@ final class Lasso {
         let points = path.map { CGPoint(x: $0.x - frame.minX, y: top - $0.y - frame.minY) }
         let line = Self.smoothPath(points)
         trail.line.path = line
-        edge?.path = line
+        trail.edge.path = line
     }
 
     private static func smoothPath(_ points: [CGPoint]) -> CGPath {
         let line = CGMutablePath()
         guard let first = points.first else { return line }
         line.move(to: first)
-        if points.count == 2 {
-            line.addLine(to: points[1])
-            return line
-        }
         for (from, to) in zip(points.dropFirst(), points.dropFirst(2)) {
             line.addQuadCurve(to: CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), control: from)
         }
@@ -185,7 +178,8 @@ final class Lasso {
         var id: CGDirectDisplayID = 0
         var count: UInt32 = 0
         CGGetDisplaysWithPoint(point, 1, &id, &count)
-        return NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id && count > 0 }
+        guard count > 0 else { return NSScreen.screens.first }
+        return NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id }
             ?? NSScreen.screens.first
     }
 
@@ -257,13 +251,14 @@ final class Lasso {
 
         var screens: [String] = []
         var placed = true, live = true, kept = true, openOverlay = true, dropped = true
+        let top = NSScreen.screens.first?.frame.height ?? 0
         for display in Screen.displays() {
             let origin = display.frame.origin
             let global = { (points: [CGPoint]) in points.map { CGPoint(x: origin.x + $0.x, y: origin.y + $0.y) } }
+            let arc = global(openArc)
             shared.clear()
-            shared.open(at: global(openArc)[0])
-            global(openArc).dropFirst().forEach(shared.add)
-            let top = NSScreen.screens.first?.frame.height ?? 0
+            shared.open(at: arc[0])
+            arc.dropFirst().forEach(shared.add)
             let expected = CGRect(x: display.frame.minX, y: top - display.frame.maxY, width: display.frame.width, height: display.frame.height)
             let onScreen = shared.trail?.window.frame == expected && shared.trail?.window.isVisible == true
                 && shared.trail?.window.ignoresMouseEvents == true && shared.trail?.window.hidesOnDeactivate == false
@@ -273,9 +268,10 @@ final class Lasso {
             let stays = shared.end() != nil && shared.trail?.window.frame == expected && shared.trail?.window.isVisible == true
             let afterEnd = shared.picture()
             let stillOpen = (afterEnd?.colorAt(x: 600, y: 400)?.alphaComponent ?? 1) < 0.1
+            let tiny = global(jitter)
             shared.clear()
-            shared.open(at: global(jitter)[0])
-            global(jitter).dropFirst().forEach(shared.add)
+            shared.open(at: tiny[0])
+            tiny.dropFirst().forEach(shared.add)
             let gone = shared.end() == nil && shared.trail == nil
             placed = placed && onScreen; live = live && drawn; kept = kept && stays; openOverlay = openOverlay && stillOpen; dropped = dropped && gone
             screens.append("\(display.summary): window on it \(onScreen), trail drawn \(drawn), open arc stays after release \(stays), no closing line \(stillOpen), tiny jitter removed \(gone)")

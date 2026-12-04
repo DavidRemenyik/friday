@@ -24,7 +24,7 @@ export interface Box {
 
 export type BoxFactory = (sessionId: string) => Box;
 
-const parseTurn = (stdout: string, stderr: string): CloudTurn => {
+export const parseTurn = (stdout: string, stderr: string): CloudTurn => {
   let json: Record<string, unknown> | null = null;
   try {
     json = JSON.parse(stdout) as Record<string, unknown>;
@@ -130,10 +130,6 @@ const packTarGz = (dir: string): Promise<Uint8Array> =>
 
 type Session = { uid: string; box: Box; threadId: string; lastTurn: CloudTurn; changed?: Uint8Array };
 
-const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
-const unb64 = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
-const uuid = () => crypto.randomUUID();
-
 export type CloudNotify = (uid: string, sessionId: string, summary: string) => void | Promise<void>;
 
 export class CloudSessions {
@@ -154,10 +150,12 @@ export class CloudSessions {
   async start(uid: string, input: { goal: string; agent?: string; folderTarGz?: string; repo?: { url: string; branch?: string } }) {
     const goal = input.goal?.trim();
     if (!goal) return { error: "Say what the job is." };
-    const sessionId = uuid();
+    const sessionId = crypto.randomUUID();
     const box = this.factory(sessionId);
     await box.provision();
-    const source: BoxSource = input.repo?.url ? { repo: input.repo } : { tarGz: input.folderTarGz ? unb64(input.folderTarGz) : undefined };
+    let source: BoxSource = {};
+    if (input.repo?.url) source = { repo: input.repo };
+    else if (input.folderTarGz) source = { tarGz: new Uint8Array(Buffer.from(input.folderTarGz, "base64")) };
     const project = await box.seed(source);
     const choice = input.agent ? ["--provider", input.agent] : [];
     const turn = await box.thread(["start", project, goal, ...choice]);
@@ -170,26 +168,28 @@ export class CloudSessions {
   async send(uid: string, sessionId: string, message: string) {
     const session = this.owned(uid, sessionId);
     if (!session) return { error: "That session is no longer available." };
-    const turn = await session.box.thread(["send", session.threadId, message]);
-    const changed = await session.box.download();
-    session.lastTurn = turn;
-    session.changed = changed;
-    await this.announce(uid, sessionId, turn);
-    return this.view(sessionId, turn, changed);
+    return this.run(session, sessionId, ["send", session.threadId, message]);
   }
 
   async answer(uid: string, sessionId: string, requestId: string, opts: { answers?: unknown; decision?: string; feedback?: string }) {
     const session = this.owned(uid, sessionId);
     if (!session) return { error: "That session is no longer available." };
-    const base = ["answer", session.threadId, "--request", requestId];
-    const args = opts.decision
-      ? [...base, "--decision", opts.decision, ...(opts.feedback ? ["--feedback", opts.feedback] : [])]
-      : [...base, "--answers", JSON.stringify(opts.answers ?? {})];
+    const args = ["answer", session.threadId, "--request", requestId];
+    if (opts.decision) {
+      args.push("--decision", opts.decision);
+      if (opts.feedback) args.push("--feedback", opts.feedback);
+    } else {
+      args.push("--answers", JSON.stringify(opts.answers ?? {}));
+    }
+    return this.run(session, sessionId, args);
+  }
+
+  private async run(session: Session, sessionId: string, args: string[]) {
     const turn = await session.box.thread(args);
     const changed = await session.box.download();
     session.lastTurn = turn;
     session.changed = changed;
-    await this.announce(uid, sessionId, turn);
+    await this.announce(session.uid, sessionId, turn);
     return this.view(sessionId, turn, changed);
   }
 
@@ -213,7 +213,7 @@ export class CloudSessions {
   }
 
   private view(sessionId: string, turn: CloudTurn, changed?: Uint8Array) {
-    return { sessionId, turn, ...(changed && changed.byteLength > 0 ? { changedTarGz: b64(changed) } : {}) };
+    return { sessionId, turn, ...(changed && changed.byteLength > 0 ? { changedTarGz: Buffer.from(changed).toString("base64") } : {}) };
   }
 }
 
@@ -230,13 +230,14 @@ export async function handleCloud(request: Request, uid: string, sessions: Cloud
     input = null;
   }
   if (!input || typeof input.action !== "string") return bail("Expected an action", 400);
-  const str = (key: string) => (typeof input![key] === "string" ? (input![key] as string) : undefined);
+  const body = input;
+  const str = (key: string) => (typeof body[key] === "string" ? body[key] : undefined);
   try {
-    switch (input.action) {
+    switch (body.action) {
       case "start": {
-        const raw = input.action === "start" ? (input as Record<string, unknown>).repo : undefined;
-        const repo = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as Record<string, unknown>).url === "string"
-          ? { url: (raw as Record<string, unknown>).url as string, branch: typeof (raw as Record<string, unknown>).branch === "string" ? ((raw as Record<string, unknown>).branch as string) : undefined }
+        const raw = body.repo && typeof body.repo === "object" && !Array.isArray(body.repo) ? (body.repo as Record<string, unknown>) : undefined;
+        const repo = typeof raw?.url === "string"
+          ? { url: raw.url, branch: typeof raw.branch === "string" ? raw.branch : undefined }
           : undefined;
         return Response.json(await sessions.start(uid, { goal: str("goal") ?? "", agent: str("agent"), folderTarGz: str("folderTarGz"), repo }));
       }
@@ -250,7 +251,7 @@ export async function handleCloud(request: Request, uid: string, sessions: Cloud
         const sessionId = str("sessionId");
         const requestId = str("requestId");
         if (!sessionId || !requestId) return bail("Expected sessionId and requestId", 400);
-        return Response.json(await sessions.answer(uid, sessionId, requestId, { answers: input.answers, decision: str("decision"), feedback: str("feedback") }));
+        return Response.json(await sessions.answer(uid, sessionId, requestId, { answers: body.answers, decision: str("decision"), feedback: str("feedback") }));
       }
       case "poll": {
         const sessionId = str("sessionId");
@@ -270,5 +271,3 @@ export async function handleCloud(request: Request, uid: string, sessions: Cloud
     return bail("Cloud hand-off failed", 500);
   }
 }
-
-export { parseTurn };
