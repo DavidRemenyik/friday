@@ -24,6 +24,15 @@ final class Agent {
     private let audio = AudioIO()
     private let listener = AudioIO(listenOnly: true)
     private var audioStarted = false
+    private struct MicStats {
+        var runningSince: Date?
+        var lastSoundAt = Date()
+        var chunks = 0
+        var silent = 0
+        var loudest: Float = 0
+        var rescued = false
+    }
+    private var mic = MicStats()
     private var frames: Task<Void, Never>?
     private var toolWork: Task<Void, Never>?
     private var background: [Task<Void, Never>] = []
@@ -91,7 +100,7 @@ final class Agent {
             }
         }
         audio.onMicrophone = { [weak self] pcm, level in
-            DispatchQueue.main.async { if self?.session != nil { self?.listener.stop() } }
+            DispatchQueue.main.async { self?.countMicrophone(level) }
             microphone(pcm, level)
         }
         listener.onMicrophone = microphone
@@ -316,6 +325,7 @@ final class Agent {
         wakeTask?.cancel()
         wakeTask = nil
         wake.stop()
+        listener.stop()
         recentAudio = Data()
         noiseTurns = 0
         noiseEnd = false
@@ -323,7 +333,10 @@ final class Agent {
         toolsRun = []
         lastActivityAt = Date()
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkIdle() }
+            MainActor.assumeIsolated {
+                self?.checkIdle()
+                self?.checkMicrophone()
+            }
         }
         recalledIDs = []
         var recalled = ""
@@ -449,6 +462,10 @@ final class Agent {
         toolWork?.cancel()
         toolWork = nil
         Manim.shared.cancelActiveRender()
+        if let since = mic.runningSince {
+            Log.write("audio: microphone gave \(mic.chunks) chunks in \(Int(Date().timeIntervalSince(since))) s, \(mic.silent) silent, loudest \(String(format: "%.2f", mic.loudest))\(mic.rescued ? ", restarted without echo cancelling" : "")")
+        }
+        mic = MicStats()
         audio.stop()
         resumePlaybackWaiters()
         audioStarted = false
@@ -485,6 +502,26 @@ final class Agent {
         guard let idleTimeout, session != nil, state.phase == .listening, toolWork == nil, !audio.isPlaying, !keyHeld,
               Date().timeIntervalSince(lastActivityAt) > idleTimeout else { return }
         end(because: "nobody talked for \(Int(idleTimeout)) s")
+    }
+
+    private func countMicrophone(_ level: Float) {
+        guard mic.runningSince != nil else { return }
+        mic.chunks += 1
+        mic.loudest = max(mic.loudest, level)
+        if level > 0 { mic.lastSoundAt = Date() } else { mic.silent += 1 }
+    }
+
+    private func checkMicrophone() {
+        guard mic.runningSince != nil, audio.cancelsEcho, !mic.rescued else { return }
+        if audio.isPlaying { mic.lastSoundAt = Date() }
+        guard Date().timeIntervalSince(mic.lastSoundAt) > 2 else { return }
+        mic.rescued = true
+        Log.write("audio: no sound from the microphone for 2 s with echo cancelling; restarting it without")
+        audio.stop()
+        audio.echoCancelling = false
+        do { try audio.start() } catch {
+            fail((error as? FridayError)?.message ?? "Microphone could not start. Try another input in System Settings > Sound.")
+        }
     }
 
     func stopEverything() {
@@ -607,6 +644,8 @@ final class Agent {
                 guard let self, self.session != nil else { return }
                 do {
                     try self.audio.start()
+                    self.mic.runningSince = Date()
+                    self.mic.lastSoundAt = Date()
                     Log.write("audio: microphone running \(Int(Date().timeIntervalSince(requested) * 1000)) ms after the request")
                 } catch {
                     Log.write("agent: audio start failed: \(error)")
