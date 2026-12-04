@@ -492,6 +492,11 @@ final class AgentBridge: ObservableObject {
             socket?.send(fd: fd, payload: ["type": "hello_ack", "version": 1, "accepted": false, "reason": "missing_identity"])
             return
         }
+        let threadID = payload["thread_id"] as? String ?? ""
+        guard threadID.isEmpty || !Subagents.shared.jobs.contains(where: { $0.threadID == threadID }) else {
+            socket?.send(fd: fd, payload: ["type": "hello_ack", "version": 1, "accepted": false, "reason": "friday_handoff"])
+            return
+        }
 
         let session = ConnectedSession(
             connID: fd,

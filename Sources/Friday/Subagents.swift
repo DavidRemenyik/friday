@@ -427,7 +427,13 @@ final class Subagents {
             let agent = provider == "omo" ? "complex" : provider
             guard kind.isEmpty || agent == kind else { return nil }
             if let link = row["link"] as? String { threadLinks[id] = link }
-            return ["id": id, "agent": agent, "title": row["title"] ?? "", "project": row["project"] ?? "", "status": row["status"] ?? "", "updated": row["updatedAt"] ?? ""]
+            var thread: JSON = ["id": id, "agent": agent, "title": row["title"] ?? "", "project": row["project"] ?? "", "status": row["status"] ?? "", "updated": row["updatedAt"] ?? ""]
+            let waitingOn = (row["pendingBackgroundTasks"] as? [JSON] ?? []).compactMap { $0["description"] as? String ?? $0["kind"] as? String }
+            if !waitingOn.isEmpty {
+                thread["status"] = "working"
+                thread["waiting_on"] = waitingOn
+            }
+            return thread
         }
         .sorted { ($0["updated"] as? String ?? "") > ($1["updated"] as? String ?? "") }
         return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agents Chat yet."] : ["threads": Array(threads.prefix(25))]

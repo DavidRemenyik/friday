@@ -666,6 +666,7 @@ export default function fridayConnector(pi: any): void {
       cwd: meta.cwd,
       surface: meta.surface,
       interactive: true,
+      thread_id: process.env.T3CODE_THREAD_ID ?? "",
       pid: process.pid,
       tty: meta.tty ?? "",
       pane_id: meta.paneId ?? "",
