@@ -610,11 +610,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
             relaunch.environment = FridayAgents.environment
             let wait = "n=0; while kill -0 \(getpid()) 2>/dev/null; do n=$((n+1)); [ $n -gt 25 ] && kill -9 \(getpid()); sleep 0.2; done; sleep 0.3"
-            var script = "\(wait); open -n \"$0\" || { sleep 1; open -n \"$0\"; }"
+            var script = wait
+            // Friday's launch reads the project list, which takes the chat's data lock while no chat server runs, so the chat comes back first.
             if let chat = FridayAgents.runningApp {
-                script += "; n=0; while kill -0 \(chat.processIdentifier) 2>/dev/null && [ $n -lt 50 ]; do n=$((n+1)); sleep 0.2; done; open -g -a \"$1\""
+                script += "; n=0; while kill -0 \(chat.processIdentifier) 2>/dev/null && [ $n -lt 50 ]; do n=$((n+1)); sleep 0.2; done; open -g -a \"$1\"; n=0; until [ -f \"$2\" ] || [ $n -ge 100 ]; do n=$((n+1)); sleep 0.2; done"
             }
-            relaunch.arguments = ["-c", script, Bundle.main.bundlePath, FridayAgents.app]
+            script += "; open -n \"$0\" || { sleep 1; open -n \"$0\"; }"
+            let serverRecord = (Config.agentsHome as NSString).expandingTildeInPath + "/userdata/server-runtime.json"
+            relaunch.arguments = ["-c", script, Bundle.main.bundlePath, FridayAgents.app, serverRecord]
             do { try relaunch.run() } catch { Log.write("app: restart failed: \(error.localizedDescription)"); return }
             quitConfirmed = true
             NSApp.terminate(nil)

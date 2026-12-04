@@ -12,7 +12,7 @@ struct FridayAgents: Sendable {
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
     static var runningApp: NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first { $0.bundleURL?.path == app }
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.kristianvastveit.friday.complex" }
     }
 
     // An inherited TMPDIR can be an agent's scratch folder that is deleted later; omo then cannot start.
