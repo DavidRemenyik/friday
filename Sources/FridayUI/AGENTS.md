@@ -1,6 +1,6 @@
 # Sources/FridayUI - island, drop and shared glass
 
-Library target (26 Swift files, ~19k lines incl. `FridayOnboarding/`) with the public UI types imported by the app (29 files), `IslandDemo` and `Tests/FridayUITests`. Own file: separate module with a public API (`GlassSettings` ~50 app uses) and its own layout and motion rules. Also covers `Sources/IslandDemo` and `Tests/FridayUITests` (too small for their own files).
+Library target (46 Swift files, ~19k lines incl. `FridayOnboarding/`) with the public UI types imported by the app (29 files), `IslandDemo` and `Tests/FridayUITests`. Own file: separate module with a public API (`GlassSettings` ~50 app uses) and its own layout and motion rules. Also covers `Sources/IslandDemo` and `Tests/FridayUITests` (too small for their own files).
 
 ## WHERE TO LOOK
 | Task | Location | Notes |
@@ -8,13 +8,13 @@ Library target (26 Swift files, ~19k lines incl. `FridayOnboarding/`) with the p
 | Agent <-> UI contract | `AppState.swift` | `AgentPhase` (idle, connecting, listening, thinking, speaking, acting, error), published fields, callbacks (`perform`, `sendChat`, ...), `IslandPromptItem`/`PromptQuestion`/`PromptOption` cards, `RunningAgentJob`, `FridayWindows` (own windows kept in screenshots; every other Friday window is left out) |
 | Panel, frames, hover/compose/home/drag | `IslandController.swift` (2.6k lines) | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel`; secondary `IslandController()` per sub-agent task, torn down by `remove()` |
 | Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, agentHome, nudge, dragging |
-| Throw, dock, hoop | `IslandPhysics.swift`, `IslandHoop.swift` | `BallPhysics` (120 Hz, 2 substeps), `DragTracker`, `DockFloor`, `HoopGeometry` |
-| Agent surfaces | `AgentHome.swift`, `AgentZoo.swift`, `AgentEyes.swift`, `AgentEyesWall.swift` | Agent Home opens on face click (running, waiting, finished, quick actions); `AgentZooController` docked pill + output/steer card (`friday.agentZoo.placement.v1`); `AgentEyesController` pods and flights, anchored only to `IslandController.shared` |
-| Tokens | `IslandTheme.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`, `DropEdge`, `DropPlacement`, `ScreenMetrics` |
-| Glass shared with the dashboard | `IslandTheme.swift` | `GlassSettings` (`friday.glass.style`/`clarity`), `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface`; native glass behind `#available(macOS 26, *)`, solid/veil fallback on 14-15 and Reduce Transparency |
+| Throw, dock, hoop | `IslandPhysics.swift`, `IslandBallPhysics.swift`, `IslandHoop.swift` | `BallPhysics` (120 Hz, 2 substeps), `DragTracker`, `DockFloor`, `HoopGeometry` |
+| Agent surfaces | `AgentHome.swift`, `AgentZoo.swift` (+ `AgentZooLayout.swift`, `AgentZooViews.swift`), `AgentEyes.swift`, `AgentPodWindow.swift`, `AgentTooltipWindow.swift`, `AgentFlightWindow.swift` | Agent Home opens on face click (running, waiting, finished, quick actions); `AgentZooController` docked pill + output/steer card (`friday.agentZoo.placement.v1`); `AgentEyesController` pods and flights, anchored only to `IslandController.shared` |
+| Tokens | `IslandTheme.swift`, `ScreenMetrics.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`; `DropEdge`, `DropPlacement`, `ScreenMetrics` in `ScreenMetrics.swift` |
+| Glass shared with the dashboard | `GlassSurface.swift` | `GlassSettings` (`friday.glass.style`/`clarity`), `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface`; native glass behind `#available(macOS 26, *)`, solid/veil fallback on 14-15 and Reduce Transparency |
 | Chat blue (drop) | `IslandTheme.swift` `FridayChatColors` | dashboard mint is `FridayStyle` in the app target |
 | Face and eyes | `FridayFace.swift` | re-exports `FridayChat` `FaceMood`, `EyeAvatar`, `EyeColor`, `FaceSettings`; `FridayFacePreview`, `AgentEyeLook` |
-| Composer and bubbles | `DropComposerView.swift`, `MiniChatSupport.swift` | `DropComposerBar` (`Casual | Complex` switch), `DropProjectPicker`, `DropBubbleStackView`, `DropPromptBubbleRow` (Direct / Ask Friday), `MiniChatSizing` |
+| Composer and bubbles | `DropComposerBar.swift`, `DropProjectPicker.swift`, `DropBubbleStackView.swift`, `DropPromptBubbleRow.swift`, `MiniChatSupport.swift` | `DropComposerBar` (`Casual | Complex` switch), `DropProjectPicker`, `DropBubbleStackView`, `DropPromptBubbleRow` (Direct / Ask Friday), `MiniChatSizing` |
 | Drop outline, hover icons | `NotchShape.swift`, `DropIcons.swift` | `DockedDropShape`, `DockedDropContourShape` |
 | Ink overlay | `Ink.swift`, `InkEngine/` | `InkOverlay`: click-through full-screen `WKWebView` running a drawing program; `InkEngine` loads bundled `engine.js`, `pieces.js`, `solid*.js`, `hand.woff2` via `Bundle.module`, or `FRIDAY_INK_ENGINE=<dir>` |
 | Pointer halo | `CursorHalo.swift` | computer-use pointer trail and press halo |

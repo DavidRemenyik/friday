@@ -48,9 +48,9 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 |--------|------|----------|------|------|
 | `JSON` | typealias + helpers | `Sources/Friday/Support.swift` | ~770 | Gemini-shaped dictionaries everywhere |
 | `Config` | enum | `Sources/Friday/Support.swift` | ~390 | settings, `home`, `signedIn`, `sealed` |
-| `FridayStyle` | enum | `Sources/Friday/Dashboard.swift` | ~270 | dashboard tokens (mint accent) |
+| `FridayStyle` | enum | `Sources/Friday/DashboardComponents.swift` | ~270 | dashboard tokens (mint accent) |
 | `Log.write` | func | `Sources/Friday/Support.swift` | ~160 | `friday.log` |
-| `GlassSettings` | class | `Sources/FridayUI/IslandTheme.swift` | ~85 | glass style for every window |
+| `GlassSettings` | class | `Sources/FridayUI/GlassSurface.swift` | ~85 | glass style for every window |
 | `Memory.shared` | singleton | `Sources/Friday/Memory.swift` | ~50 | MemFS + BM25 recall + dream |
 | `AppState` | class | `Sources/FridayUI/AppState.swift` | ~45 | agent-to-UI contract |
 | `Vertex` | enum | `Sources/Friday/Google.swift` | ~35 | model calls through the gateway |

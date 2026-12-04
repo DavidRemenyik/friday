@@ -6,14 +6,14 @@ Standalone Swift package (macOS 14) holding the Mac app's chat, plus the face, t
 | Task | File | Notes |
 |------|------|-------|
 | Send, tool loop, streaming | `Sources/FridayChat/ChatEngine.swift` | `@MainActor`; up to 8 tool rounds; text/thought deltas flushed every 40 ms; `ask_question` waits on a continuation; `create_image`; regenerate/edit keep versions |
-| Gateway turns | `Sources/FridayChat/ChatNetwork.swift` `TurnStream` | `POST /v1/turns`, SSE; on a transient drop reattaches with `GET /v1/turns/<id>?after=<last id>` (5 tries) |
-| Context service | `Sources/FridayChat/ChatNetwork.swift` `ContextClient` | `/v1/context/chats`, `/v1/context/tool`, `/v1/context/task`, `/v1/context/events`, push registration |
-| Phone model's tools | `Sources/FridayChat/ChatNetwork.swift` `ContextTools` | bridges context tools plus `friday_mac_task`, `friday_agent_reply`; `cloudHandoff = false` |
+| Gateway turns | `Sources/FridayChat/TurnStream.swift` `TurnStream` | `POST /v1/turns`, SSE; on a transient drop reattaches with `GET /v1/turns/<id>?after=<last id>` (5 tries) |
+| Context service | `Sources/FridayChat/ContextClient.swift` `ContextClient` | `/v1/context/chats`, `/v1/context/tool`, `/v1/context/task`, `/v1/context/events`, push registration |
+| Phone model's tools | `Sources/FridayChat/ContextTools.swift` `ContextTools` | bridges context tools plus `friday_mac_task`, `friday_agent_reply`; `cloudHandoff = false` |
 | Local storage | `Sources/FridayChat/ChatStore.swift` | `<id>.json` + `index.json` in `chats/` (`summary`, `base`, `dirty`) |
 | Models, Codable | `Sources/FridayChat/ChatModel.swift` | `ChatMessage`, `Chat`, `ChatSummary`, `ChatQuestion`, `AgentEventItem`, `ChatAccount` |
-| Markdown | `Sources/FridayChat/Markdown.swift`, `Sources/FridayChat/RichBlocks.swift`, `Sources/FridayChat/WebAssets/render.html` | own block parser (mermaid, chart, math, tables); `NSCache` for blocks and inline text; mermaid/KaTeX render offline in a `WKWebView` |
-| Views | `Sources/FridayChat/ChatViews.swift` (`ThreadView`), `Sources/FridayChat/ComposerView.swift`, `Sources/FridayChat/ReplyView.swift`, `Sources/FridayChat/QuestionCardView.swift` | `ChatListView` is public but unused (iOS has `DrawerView`) |
-| Face, theme | `Sources/FridayChat/FridayFace.swift`, `Sources/FridayChat/ChatTheme.swift` | `FaceBrain`, `EyeAvatar`, `EyeColor`, `FaceSettings`; web port is `site/face.js`; `FridayUI` re-exports face types by typealias |
+| Markdown | `Sources/FridayChat/Markdown.swift` (parser), `Sources/FridayChat/MarkdownView.swift` (renderer), `Sources/FridayChat/RichBlocks.swift`, `Sources/FridayChat/WebAssets/render.html` | own block parser (mermaid, chart, math, tables); `NSCache` for blocks and inline text; mermaid/KaTeX render offline in a `WKWebView` |
+| Views | `Sources/FridayChat/ThreadView.swift`, `Sources/FridayChat/ChatListView.swift`, `Sources/FridayChat/ComposerView.swift`, `Sources/FridayChat/ReplyView.swift`, `Sources/FridayChat/QuestionCardView.swift` | `ChatListView` is public but unused (iOS has `DrawerView`) |
+| Face, theme | `Sources/FridayChat/FridayFace.swift`, `FridayFaceModels.swift`, `FaceBrain.swift`, `Sources/FridayChat/ChatTheme.swift`, `ChatChrome.swift` | `FaceBrain`, `EyeAvatar`, `EyeColor`, `FaceSettings`; web port is `site/face.js`; `FridayUI` re-exports face types by typealias |
 | Attestation | `Sources/FridayChat/Sealed.swift`, `Sources/FridayChat/Released/gateway.txt`, `Sources/FridayChat/Released/context.txt` | see below |
 
 ## SEALED CLOUD
