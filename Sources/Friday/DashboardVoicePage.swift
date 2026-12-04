@@ -4,6 +4,7 @@ import SwiftUI
 struct VoicePage: View {
     @State private var selectedVoice = Config.voice
     @State private var wakeWord = Config.wakeWord
+    @State private var meetingNotes = Config.meetingNotes
     @State private var wakePhrase = Config.wakePhrase
     @State private var speechEngine = Config.speechEngine
     @FocusState private var phraseFocused: Bool
@@ -138,6 +139,28 @@ struct VoicePage: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .disabled(!wakeWord || !phraseChanged)
+                }
+            }
+
+            DashboardSection("Meeting Notes") {
+                HStack(alignment: .center, spacing: FridayStyle.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Offer notes during calls")
+                            .font(.body.weight(.medium))
+                        Text("When a call app or browser starts using the microphone, Friday asks to take notes. She transcribes you and the call on this Mac, keeps the audio, and saves a summary to memory when the call ends.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { meetingNotes },
+                        set: { enabled in
+                            meetingNotes = enabled
+                            Config.meetingNotes = enabled
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
             }
 

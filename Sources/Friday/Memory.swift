@@ -48,7 +48,7 @@ final class Memory: @unchecked Sendable {
 
     private static let coreLimit = 2000
     private static let dreamInterval: TimeInterval = 24 * 3600
-    private static let validKinds: Set<String> = ["fact", "preference", "procedure", "person"]
+    private static let validKinds: Set<String> = ["fact", "preference", "procedure", "person", "meeting"]
 
     init(home: URL) {
         self.home = home
@@ -413,7 +413,7 @@ final class Memory: @unchecked Sendable {
     func consolidate(transcript: String) async {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > 20 else { return }
-        let existing = allNotes()
+        let existing = allNotes().filter { $0.kind != "meeting" }
         let stored = existing.prefix(120).map { "\($0.id) [\($0.kind)] \($0.title): \($0.text)" }.joined(separator: "\n")
         let prompt = """
             Core memory:
@@ -457,7 +457,7 @@ final class Memory: @unchecked Sendable {
         let line: (Item) -> String = { item in
             "\(item.id) [\(item.kind)] (\(item.title)): \(item.text)" + (item.links.isEmpty ? "" : " -> links: \(item.links.joined(separator: ", "))")
         }
-        let notes = existing.filter { !$0.id.hasPrefix("inbox/") }
+        let notes = existing.filter { !$0.id.hasPrefix("inbox/") && $0.kind != "meeting" }
         let inbox = Array(existing.filter { $0.id.hasPrefix("inbox/") }.prefix(60))
         let notesText = notes.prefix(200).map(line).joined(separator: "\n")
         let inboxText = inbox.map(line).joined(separator: "\n")
@@ -483,7 +483,7 @@ final class Memory: @unchecked Sendable {
             let reply = try await run(Self.dreamInstruction, prompt)
             let counts = ["archive", "delete", "rewrite", "promote", "links"].map { "\($0) \((reply[$0] as? [Any])?.count ?? 0)" }
             Log.write("memory: dream reply: \(counts.joined(separator: ", "))")
-            let changed = applyDream(reply, existing: existing, inbox: inbox.map(\.id))
+            let changed = applyDream(reply, existing: existing.filter { $0.kind != "meeting" }, inbox: inbox.map(\.id))
             lock.withLock {
                 writeDreamStateLocked(DreamState(lastDreamAt: Date().timeIntervalSince1970))
             }

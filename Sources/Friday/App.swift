@@ -117,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.fire()
         let state = agent.state
         Proactive.shared.start(deliver: { state.nudge = $0 })
+        Meeting.shared.start(state: state)
         Plugins.shared.start(deliver: { state.nudge = $0 })
         Updater.shared.start { [weak self] message in
             guard let self, !Onboarding.shared.isNeeded, !self.agent.isActive else { return }
@@ -362,6 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let wakeWord = item("Listen for “\(Config.wakePhrase)”", symbol: "ear", #selector(toggleWakeWord))
         wakeWord.state = Config.wakeWord ? .on : .off
         menu.addItem(wakeWord)
+        menu.addItem(item(Meeting.shared.isRecording ? "Stop Meeting Notes" : "Take Meeting Notes", symbol: "record.circle", #selector(toggleMeetingNotes)))
         let video = item("Hide Eyes During Full-Screen Video", symbol: "eye.slash", #selector(toggleHideDuringVideo))
         video.state = FaceSettings.hidesDuringVideo ? .on : .off
         menu.addItem(video)
@@ -396,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleConversation() { agent.toggle() }
     @objc private func toggleWakeWord() { Config.wakeWord.toggle() }
+    @objc private func toggleMeetingNotes() { Meeting.shared.toggle() }
     @objc private func toggleHideDuringVideo() {
         FaceSettings.hidesDuringVideo.toggle()
     }
@@ -403,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func restartFromMenu() { restart() }
     @objc private func quit() {
         agent.stopEverything()
+        Meeting.shared.stop()
         NSApp.terminate(nil)
     }
 

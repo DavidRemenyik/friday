@@ -393,9 +393,8 @@ final class AgentBridge: ObservableObject {
         syncPrompts()
     }
 
-    func askQuestion(questions: [PromptQuestion]) async -> JSON {
+    func askQuestion(questions: [PromptQuestion], id: String = "friday-q-\(UUID().uuidString.lowercased())") async -> JSON {
         guard !questions.isEmpty else { return ["error": "Provide at least one question."] }
-        let id = "friday-q-\(UUID().uuidString.lowercased())"
         return await withCheckedContinuation { continuation in
             fridayQuestionContinuations[id] = continuation
             enqueuePrompt(Self.questionCard(id, questions), connID: nil)

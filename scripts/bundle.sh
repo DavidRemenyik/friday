@@ -153,6 +153,7 @@ $SOURCE_REPO_LINE
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Friday listens for her name on this Mac and hears you while a conversation is open.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Friday takes meeting notes from your calls when you ask her to, transcribed on this Mac.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Friday recognizes her name on this Mac, without sending audio anywhere.</string>
     <key>NSAppleEventsUsageDescription</key><string>Friday controls apps on your behalf when you ask it to.</string>
 </dict>

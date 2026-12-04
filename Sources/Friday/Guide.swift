@@ -86,7 +86,11 @@ enum Guide {
             plus notes/, people/, sessions/, and ARCHIVE.md). Ask Friday to remember a fact, preference, procedure, or \
             person, or to recall what she knows. Relevant memories surface automatically on each turn, and a periodic \
             shrink pass deduplicates and archives stale notes. Edit core.md, browse notes, or view git history in \
-            Dashboard > Memory.
+            Dashboard > Memory. Meeting notes: when a call app or browser starts using the microphone, Friday asks \
+            "Take notes on this call?" (or use Take Meeting Notes in the menu). She records you and the call, \
+            transcribes both on this Mac, tells voices apart, and when the call ends saves a summary with decisions and \
+            action items as a meeting note, so you can ask "what did we agree with Anna?". Audio and transcript stay in \
+            meetings/. Turn the offer off in Dashboard > Voice.
             """,
         "activity": """
             Friday quietly keeps a local log of what you have on screen (app, window title, and visible window text) \

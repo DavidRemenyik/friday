@@ -58,6 +58,8 @@ final class Selftest {
         case "memory": passed = await Memory.selftest()
         case "memory-dream": passed = await Memory.dreamSelftest()
         case "reminders": passed = await Proactive.selftest()
+        case "meeting": passed = await Meeting.selftest()
+        case "meeting-tap": passed = await Meeting.tapSelftest()
         case "cloud-context": passed = await CloudContext.selftest()
         case "sealed": passed = await Account.sealedSelftest()
         case "agent-bridge": passed = await AgentBridge.selftest()

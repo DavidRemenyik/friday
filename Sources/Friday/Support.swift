@@ -214,6 +214,11 @@ enum Config {
         }
     }
 
+    static var meetingNotes: Bool {
+        get { UserDefaults.standard.object(forKey: "meetingNotes") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "meetingNotes") }
+    }
+
     static var relayAutomatic: Bool {
         get { UserDefaults.standard.bool(forKey: "relayAutomatic") }
         set { UserDefaults.standard.set(newValue, forKey: "relayAutomatic") }

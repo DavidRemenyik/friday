@@ -217,7 +217,7 @@ final class AudioIO {
     }
 }
 
-private final class Resampler {
+final class Resampler {
     private let format: AVAudioFormat
     private var converter: AVAudioConverter?
 
