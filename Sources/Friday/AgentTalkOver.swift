@@ -13,8 +13,9 @@ extension Agent {
     }
 
     // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
-    // is loud enough to be speech, Parakeet reads the last 3 s; only words that are not hers count, and
-    // only when two checks in a row agree (leftover echo is misheard in single bursts).
+    // is not silence, Parakeet reads the last 3 s; only words that are not hers count, and only when two
+    // checks in a row agree (leftover echo is misheard in single bursts). A voice talking over her comes
+    // through the canceller at about 0.2, so the check must not wait for speech-loud audio.
 
     struct TalkOverListener {
         private(set) var held = Data()
@@ -27,7 +28,7 @@ extension Agent {
             hop.append(pcm)
             guard hop.count >= 16000 else { return nil }
             defer { hop = Data() }
-            guard AudioIO.level(of: hop) > AudioIO.speechLevel else {
+            guard AudioIO.level(of: hop) > 0.06 else {
                 lastTalkedOver = false
                 return nil
             }
@@ -52,7 +53,10 @@ extension Agent {
             }
             guard let self else { return }
             self.checkingTalkOver = false
-            if self.speakingAloud, self.talkOver.confirm(heard, spoken: spoken) { self.talkedOver(heard: heard) }
+            guard self.speakingAloud else { return }
+            let confirmed = self.talkOver.confirm(heard, spoken: spoken)
+            Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(Agent.talksOver(heard, spoken: spoken)), stops her: \(confirmed))")
+            if confirmed { self.talkedOver(heard: heard) }
         }
     }
 
