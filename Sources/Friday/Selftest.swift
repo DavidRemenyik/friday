@@ -82,6 +82,7 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "cloud-handoff": passed = await test.cloudHandoff(arguments.dropFirst().first)
+        case "extension-call": passed = await test.extensionCall(Array(arguments.dropFirst()))
         case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
@@ -875,15 +876,41 @@ final class Selftest {
         return true
     }
 
-    private func cloudHandoff(_ repo: String?) async -> Bool {
-        guard storeListing("cloud-handoff", repo) else { return false }
-        defer { UserDefaults.standard.removeObject(forKey: "pluginIndexURL") }
+    private func installFromCheckout(_ id: String, _ repo: String?) async -> Bool {
+        guard storeListing(id, repo) else { return false }
         let plugins = Plugins.shared
         plugins.start(deliver: { _ in })
         await plugins.refreshStore()
-        guard let listing = plugins.store.first else { print("cloud-handoff: \(plugins.storeProblem ?? "empty store")"); return false }
+        guard let listing = plugins.store.first else { print("\(id): \(plugins.storeProblem ?? "empty store")"); return false }
         await plugins.install(listing)
-        defer { plugins.uninstall("cloud-handoff") }
+        if let problem = plugins.problems[id] { print("\(id): \(problem)") }
+        return plugins.problems[id] == nil
+    }
+
+    private func extensionCall(_ arguments: [String]) async -> Bool {
+        guard arguments.count >= 3, let input = decodeJSON(Data(arguments[2].utf8)) else {
+            print("extension-call <id> <tool> <json arguments> [friday-extensions checkout]")
+            return false
+        }
+        let id = arguments[0]
+        defer {
+            UserDefaults.standard.removeObject(forKey: "pluginIndexURL")
+            Plugins.shared.uninstall(id)
+        }
+        guard await installFromCheckout(id, arguments.dropFirst(3).first) else { return false }
+        let result = Tools.finished(await Plugins.shared.run(arguments[1], input) ?? ["error": "\(id) has no tool \(arguments[1])."])
+        print("result: \(String(data: encodeJSON(result), encoding: .utf8) ?? "")")
+        let passed = result["status"] as? String == "ok"
+        if passed { try? await Task.sleep(for: .seconds(12)) }
+        return passed
+    }
+
+    private func cloudHandoff(_ repo: String?) async -> Bool {
+        defer {
+            UserDefaults.standard.removeObject(forKey: "pluginIndexURL")
+            Plugins.shared.uninstall("cloud-handoff")
+        }
+        guard await installFromCheckout("cloud-handoff", repo) else { return false }
         let subagents = Subagents.shared
         subagents.showsHeads = false
         subagents.summarizer = { _ in "Selftest summary" }
