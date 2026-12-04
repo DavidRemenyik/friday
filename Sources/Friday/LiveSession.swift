@@ -173,7 +173,7 @@ final class LiveSession {
             do {
                 let request = try await Provider.shared.liveRequest()
                 guard mine == self.epoch, self.wanted else { return }
-                let socket = URLSession.shared.webSocketTask(with: request)
+                let socket = Config.sealed.session.webSocketTask(with: request)
                 socket.maximumMessageSize = 32 * 1024 * 1024
                 opened = socket
                 self.socket = socket

@@ -60,6 +60,7 @@ final class Selftest {
         case "memory-dream": passed = await Memory.dreamSelftest()
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()
+        case "sealed": passed = await Account.sealedSelftest()
         case "agent-bridge": passed = await AgentBridge.selftest()
         case "subagents": passed = await Subagents.selftest()
         case "subagents-live": passed = await Subagents.liveSelftest(folder: arguments.dropFirst().first)

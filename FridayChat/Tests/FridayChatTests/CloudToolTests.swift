@@ -37,6 +37,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 struct StubAccount: ChatAccount {
     let gatewayURL = URL(string: "https://stub.local")!
     let contextURL = URL(string: "https://stub.local")!
+    let session = URLSession.shared
     func idToken() async throws -> String { "test-token" }
 }
 

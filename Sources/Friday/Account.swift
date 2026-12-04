@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FridayChat
 import Security
 
 @MainActor
@@ -207,18 +208,17 @@ final class Account: ObservableObject {
         try await send(gatewayRequest(path, body, timeout, method: method))
     }
 
-    func contextRequest(_ path: String, method: String = "GET", body: Data? = nil, signed: Bool = true,
-                        session: URLSession) async throws -> Data {
+    func contextRequest(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
         guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
         guard let base = Config.contextURL else { throw FridayError("Cloud context is not configured") }
-        let token = signed ? try await idToken() : nil
+        let token = try await idToken()
         guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
-        return try await send(makeRequest(base, path, token, method, body, 60), session: session, service: "Cloud context")
+        return try await send(makeRequest(base, path, token, method, body, 60), service: "Cloud context")
     }
 
-    private func send(_ request: URLRequest, session: URLSession = .shared, service: String = "Friday gateway") async throws -> Data {
+    private func send(_ request: URLRequest, service: String = "Friday gateway") async throws -> Data {
         try Task.checkCancellation()
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Config.sealed.session.data(for: request)
         try check(response, data, service: service)
         return data
     }
@@ -237,7 +237,7 @@ final class Account: ObservableObject {
     }
 
     func stream(_ path: String, body: Data, timeout: Double = 120) async throws -> URLSession.AsyncBytes {
-        let (bytes, response) = try await URLSession.shared.bytes(for: gatewayRequest(path, body, timeout))
+        let (bytes, response) = try await Config.sealed.session.bytes(for: gatewayRequest(path, body, timeout))
         if (response as? HTTPURLResponse)?.statusCode != 200 {
             var data = Data()
             for try await byte in bytes { data.append(byte) }
@@ -314,6 +314,24 @@ final class Account: ObservableObject {
         guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw FridayError("Could not write \(file.lastPathComponent)")
         }
+    }
+
+    static func sealedSelftest() async -> Bool {
+        guard let gateway = URL(string: Config.defaultGatewayURL),
+              let unsealed = URL(string: "https://friday-gateway-620690384067.europe-west1.run.app") else { return false }
+        func reaches(_ base: URL, _ digests: Set<String>) async -> Bool {
+            let cloud = SealedCloud(services: [SealedService(base: base, digests: digests)])
+            let reply = try? await cloud.session.data(from: base.appendingPathComponent("health"))
+            return (reply?.1 as? HTTPURLResponse)?.statusCode == 200
+        }
+        let released = SealedService.released("gateway")
+        let cases: [(String, Bool, Bool)] = [
+            ("released gateway build is trusted", await reaches(gateway, released), true),
+            ("gateway with no released digests is refused", await reaches(gateway, []), false),
+            ("a server that does not attest is refused", await reaches(unsealed, released), false),
+        ]
+        for (name, got, want) in cases { print("Sealed selftest: \(name): \(got == want ? "ok" : "FAILED")") }
+        return cases.allSatisfy { $0.1 == $0.2 }
     }
 
     static func selftest() -> Bool {

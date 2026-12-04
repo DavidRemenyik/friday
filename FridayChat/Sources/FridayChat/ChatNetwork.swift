@@ -8,9 +8,9 @@ public struct TurnStream: TurnTransport {
     let account: ChatAccount
     let session: URLSession
 
-    public init(account: ChatAccount, session: URLSession = .shared) {
+    public init(account: ChatAccount, session: URLSession? = nil) {
         self.account = account
-        self.session = session
+        self.session = session ?? account.session
     }
 
     public func events(model: String, body: Data) -> AsyncThrowingStream<Data, Error> {
@@ -83,9 +83,9 @@ public struct ContextClient: Sendable {
         public let stored: Chat
     }
 
-    public init(account: ChatAccount, session: URLSession = .shared) {
+    public init(account: ChatAccount, session: URLSession? = nil) {
         self.account = account
-        self.session = session
+        self.session = session ?? account.session
     }
 
     private func send(_ path: String, method: String = "GET", body: Data? = nil) async throws -> (Data, URLResponse) {
@@ -265,9 +265,9 @@ public struct PreviewClient: Sendable {
         let image: String?
     }
 
-    public init(account: ChatAccount, session: URLSession = .shared) {
+    public init(account: ChatAccount, session: URLSession? = nil) {
         self.account = account
-        self.session = session
+        self.session = session ?? account.session
     }
 
     public func resolve(_ sources: [ChatSource]) async -> [ChatSource] {

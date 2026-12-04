@@ -1,4 +1,5 @@
 import Foundation
+import FridayChat
 
 typealias JSON = [String: Any]
 
@@ -21,7 +22,7 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
-    static let defaultGatewayURL = "https://friday-gateway-620690384067.europe-west1.run.app"
+    static let defaultGatewayURL = "https://gateway.friday.vastveit.dev"
     static let defaultContextURL = "https://context.friday.vastveit.dev"
     static let defaultTestFlightURL = "https://testflight.apple.com/join/wg38agYN"
     static let defaultUpdateURL = "https://friday.vastveit.dev/download/latest.json"
@@ -90,16 +91,21 @@ enum Config {
     static let contextTestOverrides = false
     #endif
 
-    static var contextAttestationJWKS: URL? {
-        guard contextTestOverrides else { return nil }
-        return UserDefaults.standard.string(forKey: "contextAttestationJWKS").flatMap(URL.init(string:))
-    }
+    static let sealed = SealedCloud(services: sealedServices, jwks: contextTestOverrides
+        ? UserDefaults.standard.string(forKey: "attestationJWKS").flatMap(URL.init(string:)) : nil)
 
-    static var contextDigests: Set<String> {
-        let override = contextTestOverrides ? UserDefaults.standard.object(forKey: "contextDigests") : nil
-        let value = override ?? Bundle.main.object(forInfoDictionaryKey: "FridayContextDigests")
-        if let list = value as? [String] { return Set(list) }
-        return Set((value as? String ?? "").split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init))
+    private static var sealedServices: [SealedService] {
+        func official(_ plist: String, _ fallback: String) -> URL? {
+            ((Bundle.main.object(forInfoDictionaryKey: plist) as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallback).flatMap(validServiceURL)
+        }
+        func digests(_ name: String) -> Set<String> {
+            if contextTestOverrides, let list = UserDefaults.standard.stringArray(forKey: "\(name)Digests") { return Set(list) }
+            return SealedService.released(name)
+        }
+        let gateways = [official("FridayGatewayURL", defaultGatewayURL)] + (contextTestOverrides ? [gatewayURL] : [])
+        let contexts = [official("FridayContextURL", defaultContextURL)] + (contextTestOverrides ? [contextURL] : [])
+        return gateways.compactMap { $0.map { SealedService(base: $0, digests: digests("gateway")) } }
+            + contexts.compactMap { $0.map { SealedService(base: $0, digests: digests("context")) } }
     }
 
     private static func serviceURL(_ key: String, plist: String, fallback: String? = nil) -> URL? {

@@ -1,5 +1,5 @@
 const firebase = "https://friday-voice-tvomt.firebaseapp.com";
-const gateway = "https://friday-gateway-620690384067.europe-west1.run.app";
+const gateway = "https://gateway.friday.vastveit.dev";
 const complex = "https://github.com/kristianvast/friday/releases/download/friday-complex/FridayComplex.dmg";
 
 export default {

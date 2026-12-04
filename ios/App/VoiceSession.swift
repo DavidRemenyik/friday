@@ -250,7 +250,7 @@ final class VoiceSession: ObservableObject {
         var request = URLRequest(url: address.url!)
         request.setValue("Bearer \(try await account.idToken())", forHTTPHeaderField: "Authorization")
         guard phase == .connecting else { return }
-        let socket = URLSession.shared.webSocketTask(with: request)
+        let socket = account.session.webSocketTask(with: request)
         socket.maximumMessageSize = 32 * 1024 * 1024
         self.socket = socket
         socket.resume()

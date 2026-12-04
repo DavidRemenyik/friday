@@ -6,6 +6,7 @@ import FridayUI
 struct MacAccount: ChatAccount {
     let gatewayURL: URL
     let contextURL: URL
+    var session: URLSession { Config.sealed.session }
 
     @MainActor static var current: MacAccount? {
         guard let gateway = Config.gatewayURL, let context = Config.contextURL, Account.shared.isSignedIn else { return nil }

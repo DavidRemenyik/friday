@@ -448,6 +448,7 @@ public struct ChatError: LocalizedError {
 public protocol ChatAccount: Sendable {
     var gatewayURL: URL { get }
     var contextURL: URL { get }
+    var session: URLSession { get }
     func idToken() async throws -> String
 }
 

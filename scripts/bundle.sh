@@ -121,7 +121,6 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
-CONTEXT_DIGESTS="$(awk '/^sha256:[[:xdigit:]]+$/ && length($0) == 71 { print "        <string>" $0 "</string>" }' scripts/context-digests.txt 2>/dev/null || true)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -140,7 +139,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
         <key>CFBundleURLName</key><string>com.kristianvastveit.friday.auth</string>
         <key>CFBundleURLSchemes</key><array><string>friday</string></array>
     </dict></array>
-    <key>FridayGatewayURL</key><string>https://friday-gateway-620690384067.europe-west1.run.app</string>
+    <key>FridayGatewayURL</key><string>https://gateway.friday.vastveit.dev</string>
     <key>FridayContextURL</key><string>https://context.friday.vastveit.dev</string>
     <key>FridayTestFlightURL</key><string>https://testflight.apple.com/join/wg38agYN</string>
     <key>FridayUpdateURL</key><string>https://friday.vastveit.dev/download/latest.json</string>
@@ -151,9 +150,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>FridayBuildBranch</key><string>$(xml_escape "$BRANCH")</string>
     <key>FridayBuildDirty</key>$DIRTY_TAG
 $SOURCE_REPO_LINE
-    <key>FridayContextDigests</key><array>
-$CONTEXT_DIGESTS
-    </array>
     <key>FirebaseAPIKey</key><string>AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>

@@ -76,7 +76,7 @@ final class Session: NSObject, ObservableObject, ASWebAuthenticationPresentation
             var request = URLRequest(url: tokens.gatewayURL.appendingPathComponent("v1/access"))
             request.httpMethod = "POST"
             request.setValue("Bearer \(try await tokens.idToken())", forHTTPHeaderField: "Authorization")
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, _) = try await tokens.session.data(for: request)
             let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             waitlisted = reply?["access"] as? String == "waitlist"
         } catch {

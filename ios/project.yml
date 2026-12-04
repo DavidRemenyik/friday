@@ -54,7 +54,7 @@ targets:
         NSSpeechRecognitionUsageDescription: Friday transcribes your speech into the message box.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app
+        FridayGatewayURL: https://gateway.friday.vastveit.dev
         FridayContextURL: https://context.friday.vastveit.dev
         FirebaseAPIKey: AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54
   Share:
@@ -121,7 +121,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        FridayGatewayURL: https://friday-gateway-620690384067.europe-west1.run.app
+        FridayGatewayURL: https://gateway.friday.vastveit.dev
         FridayContextURL: https://context.friday.vastveit.dev
         FirebaseAPIKey: AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54
   UITests:

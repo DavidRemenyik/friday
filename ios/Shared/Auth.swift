@@ -28,6 +28,11 @@ enum Settings {
     }
 
     static var testToken: String? { debug("idToken") }
+
+    static let sealed = SealedCloud(services: [
+        SealedService(base: url("gatewayURL", plist: "FridayGatewayURL"), digests: SealedService.released("gateway")),
+        SealedService(base: url("contextURL", plist: "FridayContextURL"), digests: SealedService.released("context")),
+    ])
 }
 
 enum Keychain {
@@ -57,6 +62,7 @@ enum Keychain {
 actor Tokens: ChatAccount {
     nonisolated let gatewayURL = Settings.url("gatewayURL", plist: "FridayGatewayURL")
     nonisolated let contextURL = Settings.url("contextURL", plist: "FridayContextURL")
+    nonisolated var session: URLSession { Settings.sealed.session }
     private var cached: (token: String, expires: Date)?
     private var refreshing: Task<Reply, Error>?
 
