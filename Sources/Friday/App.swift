@@ -514,35 +514,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         videoWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
             center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.checkVideo() }
+                MainActor.assumeIsolated {
+                    self?.checkVideo()
+                    self?.videoRetry?.invalidate()
+                    self?.videoRetry = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in
+                        MainActor.assumeIsolated { self?.checkVideo() }
+                    }
+                }
             }
         }
         checkVideo()
     }
 
     private func checkVideo() {
-        videoRetry?.invalidate()
-        if videoPlaying() { return showVideo(true) }
-        showVideo(false)
-        var tries = 0
-        videoRetry = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                tries += 1
-                guard let self else { return timer.invalidate() }
-                if self.videoPlaying() {
-                    timer.invalidate()
-                    self.showVideo(true)
-                } else if tries >= 12 {
-                    timer.invalidate()
-                }
-            }
-        }
-    }
-
-    private func videoPlaying() -> Bool {
         let frame = IslandController.shared.currentFrame
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
-        return screen.map(Screen.fullScreenVideo) == true
+        showVideo(screen.map(Screen.fullScreenVideo) == true)
     }
 
     private func showVideo(_ playing: Bool) {

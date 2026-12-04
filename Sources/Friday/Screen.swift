@@ -53,19 +53,48 @@ enum Screen {
         let app = AXUIElementCreateApplication(front.processIdentifier)
         var window: CFTypeRef?
         var fullScreen: CFTypeRef?
-        var position: CFTypeRef?
-        var corner = CGPoint.zero
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return false }
         let element = window as! AXUIElement
         guard AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &fullScreen) == .success,
               fullScreen as? Bool == true,
-              AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
-              let position, CFGetTypeID(position) == AXValueGetTypeID(),
-              AXValueGetValue(position as! AXValue, .cgPoint, &corner) else { return false }
+              let frame = axFrame(element) else { return false }
         let top = NSScreen.screens.first?.frame.maxY ?? 0
-        guard screen.frame.contains(CGPoint(x: corner.x + 1, y: top - corner.y - 1)) else { return false }
-        return displayKeptAwake(by: front)
+        guard screen.frame.contains(CGPoint(x: frame.minX + 1, y: top - frame.minY - 1)),
+              displayKeptAwake(by: front) else { return false }
+        guard let page = webArea(in: element) else { return true }
+        guard let area = axFrame(page) else { return false }
+        return area.width >= frame.width - 2 && area.height >= frame.height - 2
+    }
+
+    private static func webArea(in window: AXUIElement) -> AXUIElement? {
+        var queue = [window]
+        var index = 0
+        while index < queue.count, index < 300 {
+            let node = queue[index]
+            index += 1
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &role)
+            if role as? String == "AXWebArea" { return node }
+            var children: CFTypeRef?
+            AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &children)
+            if let children = children as? [AXUIElement] { queue.append(contentsOf: children.prefix(60)) }
+        }
+        return nil
+    }
+
+    private static func axFrame(_ element: AXUIElement) -> CGRect? {
+        var position: CFTypeRef?
+        var size: CFTypeRef?
+        var corner = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+              let position, let size,
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &corner),
+              AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+        return CGRect(origin: corner, size: extent)
     }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6, displayID: CGDirectDisplayID? = nil) async throws -> Data {
