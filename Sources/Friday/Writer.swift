@@ -455,12 +455,14 @@ extension Writer {
             return got == expected
         }
         let gestures = [
-            gesture("tap in field", [[], [], [], [.toggle]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.tick(0.34), $0.tick(0.36)] },
+            gesture("tap in field", [[], [], [], [.toggle]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.tick(0.49), $0.tick(0.51)] },
+            gesture("slow double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.42), $0.release(0.47)] },
+            gesture("double tap without field", [[], [], [], [], []]) { [$0.press(.voice, 0), $0.release(0.05), $0.press(.voice, 0.2), $0.release(0.25), $0.tick(1)] },
             gesture("double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.15), $0.release(0.2)] },
             gesture("hold in field", [[], [.press], [.release(true)]]) { [$0.press(.field(probe), 0), $0.tick(0.41), $0.release(1)] },
             gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },
-            gesture("tap without field", [[], [.toggle]]) { [$0.press(.voice, 0), $0.release(0.05)] },
+            gesture("tap without field", [[], [], [.toggle]]) { [$0.press(.voice, 0), $0.release(0.05), $0.tick(0.5)] },
             gesture("tap in conversation", [[], [.press, .release(false)]]) { [$0.press(.conversation, 0), $0.release(0.05)] },
             gesture("voice hold", [[], [.press], [.release(true)]]) { [$0.press(.voice, 0), $0.tick(0.41), $0.release(1)] },
             gesture("editor dictate", [[], [.record], [.submit]]) { [$0.press(.editor, 0), $0.tick(0.41), $0.release(1)] },

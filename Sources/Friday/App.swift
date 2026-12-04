@@ -11,7 +11,8 @@ import ServiceManagement
 
     struct Gesture {
         var down: (route: Route, time: Double)?
-        var first: (field: AXUIElement, deadline: Double)?
+        var first: (route: Route, deadline: Double)?
+        static let doubleTapGap = 0.45
         var second = false, chord = false, started = false
         var deadline: Double? {
             if let down, !started, !chord { return down.time + 0.4 }
@@ -28,7 +29,7 @@ import ServiceManagement
         }
         mutating func press(_ route: Route, _ time: Double) -> [Action] {
             let actions = tick(time)
-            second = first.map { route == .field($0.field) } ?? false
+            second = first?.route == route
             first = nil
             down = (route, time); started = false; chord = false
             return actions
@@ -47,11 +48,10 @@ import ServiceManagement
             if started { return actions + [down.route == .editor ? .submit : .release(true)] }
             switch down.route {
             case .conversation: return [.press, .release(false)]
-            case .voice: return [.toggle]
             case .editor: return [.send]
-            case .field(let field):
-                if second { return [.edit(field)] }
-                first = (field, time + 0.3)
+            case .voice, .field:
+                if second, case .field(let field) = down.route { return [.edit(field)] }
+                if !second { first = (down.route, time + Self.doubleTapGap) }
                 return []
             }
         }
