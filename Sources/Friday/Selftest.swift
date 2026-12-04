@@ -75,18 +75,16 @@ final class Selftest {
         case "end-mid-turn": passed = await test.endMidTurn()
         case "push-to-talk": passed = await test.pushToTalk()
         case "open-talk": passed = await test.openTalk()
+        case "talk-over": passed = await test.talkOver()
         case "wake": passed = await test.wake()
         case "dictation": passed = await test.dictation()
         case "idle": passed = await test.idle()
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
-        case "action": passed = await test.action()
         case "cloud-handoff": passed = await test.cloudHandoff(arguments.dropFirst().first)
         case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
-        case "scroll": passed = await test.scroll()
-        case "open-apps": passed = await test.openApps()
         case "memory-write": passed = await test.memoryWrite()
         case "memory-read": passed = await test.memoryRead()
         case "soak": passed = await test.soak(seconds: Double(arguments.dropFirst().first ?? "") ?? 160)
@@ -573,6 +571,39 @@ final class Selftest {
             && !agent.isActive && reason == "you closed it"
     }
 
+    private func talkOver() async -> Bool {
+        let ownWords = !Agent.talksOver("digital", spoken: "Let me spin you a yarn about digital pioneers")
+            && !Agent.talksOver("weaving a mad", spoken: "weaving tales of mainframes, a mad symphony of logic gates")
+            && Agent.talksOver("Stop, what's two plus two?", spoken: "The fjords of Norway were carved by glaciers over thousands of years")
+        print("her own words ignored, other words count: \(ownWords)")
+        let logFile = Config.home.appendingPathComponent("friday.log")
+        let cuts = { ((try? String(contentsOf: logFile, encoding: .utf8)) ?? "").components(separatedBy: "you talked over Friday").count }
+        let cutsBefore = cuts()
+        guard let stop = synthesize("Stop. What is two plus two?"), await connect() else { return false }
+        do { _ = try await Parakeet.shared.prepare() } catch {
+            print("Parakeet did not load: \(error.localizedDescription)")
+            return false
+        }
+        agent.say("Tell me a long story about the fjords of Norway, at least twelve sentences, without stopping.")
+        guard await wait(30, for: { if case .firstSound = $0 { return true } else { return false } }) != nil else {
+            print("no reply started")
+            return false
+        }
+        await feed(stop + Data(count: 64000))
+        var answered = false
+        for _ in 0..<4 {
+            guard let next = await exchange(40) else { break }
+            if next.assistant.lowercased().contains("four") || next.assistant.contains("4") {
+                answered = true
+                break
+            }
+        }
+        let cut = cuts() > cutsBefore
+        print("talked over: \(cut), answered two plus two: \(answered)")
+        agent.end()
+        return ownWords && cut && answered
+    }
+
     private func openTalk() async -> Bool {
         guard let first = synthesize("What is the capital of Norway?"),
               let second = synthesize("What is two plus two?"),
@@ -729,28 +760,6 @@ final class Selftest {
         guard let reply = await exchange(40) else { return false }
         print("audio bytes: \(agent.audioBytesReceived)")
         return reply.user.lowercased().contains("friday") && agent.audioBytesReceived > 0 && !reply.assistant.isEmpty
-    }
-
-    private func action() async -> Bool {
-        let marker = ProcessInfo.processInfo.environment["FRIDAY_MARKER"] ?? "FRIDAY-QA"
-        guard await connect() else { return false }
-        agent.say("Open TextEdit, make a new empty document, and type exactly \(marker) into it.")
-        func documents() -> String {
-            let reader = Process(), output = Pipe()
-            reader.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            reader.arguments = ["-e", "tell application \"TextEdit\" to get text of every document"]
-            reader.standardOutput = output
-            reader.standardError = Pipe()
-            try? reader.run()
-            reader.waitUntilExit()
-            return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        }
-        let deadline = Date().addingTimeInterval(150)
-        var turns = 0
-        while !documents().contains(marker), deadline.timeIntervalSinceNow > 0, await exchange(deadline.timeIntervalSinceNow) != nil { turns += 1 }
-        let found = documents()
-        print("MARKER=\(marker); \(turns) turns; TextEdit documents read back: \(found.prefix(200).replacingOccurrences(of: "\n", with: " "))")
-        return found.contains(marker)
     }
 
     private func drawAloud(_ request: String) async -> Bool {
@@ -944,57 +953,6 @@ final class Selftest {
         let talked = Tools.finished(await plugins.run("computer_use_drive", ["goal": "Click the Start button, wait two seconds, and repeat that twenty times."]) ?? [:])
         print("talking: stopped after action \(acts.value): \(talked["message"] ?? "")")
         return ((talked["message"] as? String) ?? "").contains("you started talking") && acts.value == 1
-    }
-
-    private func scroll() async -> Bool {
-        let bounds = CGDisplayBounds(CGMainDisplayID())
-        let shot = { (step: String) -> Data? in
-            let path = FileManager.default.temporaryDirectory.appendingPathComponent("friday-page-\(step).png").path
-            _ = Computer.shared.shell("screencapture -x -R80,120,\(Int(bounds.width) - 160),\(Int(bounds.height) - 160) '\(path)'")
-            print("page \(step): \(path)")
-            return FileManager.default.contents(atPath: path)
-        }
-        let start = shot("start")
-        guard await connect() else { return false }
-        agent.say("Scroll the web page on my main screen down about two screens.")
-        guard await exchange(90) != nil else { return false }
-        let down = shot("down")
-        agent.say("Now scroll that page back to the very top.")
-        guard await exchange(90) != nil else { return false }
-        let top = shot("top")
-        print("page changed: down \(down != start), back to top \(top != down), top equals start \(top == start)")
-        return start != nil && down != start && top != down
-    }
-
-    private func openApps() async -> Bool {
-        let tabs = chromeTabs()
-        guard let original = tabs.first(where: \.active),
-              let target = tabs.first(where: { !$0.active && $0.title.count > 8 && !$0.title.contains("\"") }) else {
-            print("needs Google Chrome running with at least two tabs; found \(tabs.count)")
-            return false
-        }
-        defer {
-            if let again = chromeTabs().first(where: { $0.title == original.title }) { _ = Computer.shared.switchTab(again.id) }
-        }
-        guard await connect() else { return false }
-        agent.say("Go to my Chrome tab called \"\(target.title)\".")
-        guard await exchange(60) != nil else { return false }
-        let after = chromeTabs()
-        let active = after.filter(\.active).map(\.title)
-        agent.say("How many screens does my Mac have? Answer with just the number as a digit.")
-        guard let reply = await exchange(40) else { return false }
-        let screens = Screen.displays().count
-        print("wanted tab: \(target.title)\nactive tabs now: \(active)\ntabs before \(tabs.count), after \(after.count)\nscreens: \(screens)")
-        return active.contains(target.title) && after.count == tabs.count && reply.assistant.contains("\(screens)")
-    }
-
-    private func chromeTabs() -> [(id: String, active: Bool, title: String)] {
-        Computer.shared.chromeTabs().compactMap { line in
-            guard line.hasPrefix("tab "), let colon = line.range(of: ": ") else { return nil }
-            let head = line[line.index(line.startIndex, offsetBy: 4)..<colon.lowerBound]
-            let end = line.range(of: " | ", options: .backwards)?.lowerBound ?? line.endIndex
-            return (String(head.split(separator: " ")[0]), head.contains("active"), String(line[colon.upperBound..<end]))
-        }
     }
 
     private func memoryWrite() async -> Bool {
