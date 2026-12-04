@@ -34,6 +34,7 @@ final class Agent {
     var spokenAloud = ""
     var talkOver = TalkOverListener()
     var checkingTalkOver = false
+    var talkedOverAt: (date: Date, dropped: Bool)?
     var actions: [String] = []
     var transcript: [String] = []
     var recalledIDs = Set<String>()
@@ -352,6 +353,16 @@ final class Agent {
             if !replying {
                 replying = true
                 logReplyTiming()
+            }
+            if let cut = talkedOverAt {
+                let ms = Int(Date().timeIntervalSince(cut.date) * 1000)
+                if !cutOff {
+                    Log.write("agent: her audio plays again \(ms) ms after you talked over her")
+                    talkedOverAt = nil
+                } else if !cut.dropped {
+                    Log.write("agent: her audio \(ms) ms after you talked over her is dropped")
+                    talkedOverAt?.dropped = true
+                }
             }
             guard !cutOff else { return }
             if !headless { audio.play(pcm) }

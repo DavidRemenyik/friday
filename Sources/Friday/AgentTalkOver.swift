@@ -61,6 +61,8 @@ extension Agent {
         Log.write("agent: you talked over Friday; she stops (heard \"\(heard)\")")
         logWhileSpeaking("you talked over her")
         let streaming = replying
+        Log.write("agent: at the cut, her reply was \(streaming ? "still arriving" : "all received"), \(audio.isPlaying ? "still playing" : "not playing")")
+        talkedOverAt = (Date(), false)
         let held = talkOver.held
         handle(.interrupted)
         cutOff = streaming
