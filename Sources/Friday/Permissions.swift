@@ -19,7 +19,11 @@ final class Permissions: ObservableObject {
         }
 
         var settings: URL {
-            let pane = ["microphone": "Microphone", "screen": "ScreenCapture", "accessibility": "Accessibility"][rawValue] ?? ""
+            let pane = switch self {
+            case .microphone: "Microphone"
+            case .screen: "ScreenCapture"
+            case .accessibility: "Accessibility"
+            }
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")!
         }
     }
@@ -37,23 +41,21 @@ final class Permissions: ObservableObject {
     private var polling: Task<Void, Never>?
     private var refreshing = false
     private var needsRefresh = false
-    private var observers: [NSObjectProtocol] = []
 
     init(watchActivation: Bool = true) {
         guard watchActivation else { return }
-        let appObs = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.keepPolling || !self.missing.isEmpty else { return }
-                await self.refresh()
+        let notifications: [(NotificationCenter, Notification.Name)] = [
+            (NotificationCenter.default, NSApplication.didBecomeActiveNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification),
+        ]
+        for (center, name) in notifications {
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.keepPolling || !self.missing.isEmpty else { return }
+                    await self.refresh()
+                }
             }
         }
-        let wsObs = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.keepPolling || !self.missing.isEmpty else { return }
-                await self.refresh()
-            }
-        }
-        observers = [appObs, wsObs]
     }
 
     subscript(kind: Kind) -> State { states[kind] ?? .missing }
@@ -188,9 +190,10 @@ final class Permissions: ObservableObject {
 
     // This process keeps the answer it got at launch; other apps' window titles show up as soon as the grant exists.
     private nonisolated static var grantedSinceLaunch: Bool {
+        let selfPID = getpid()
         let windows = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         return windows?.contains { window in
-            guard let owner = window[kCGWindowOwnerPID as String] as? Int32, owner != getpid(),
+            guard let owner = window[kCGWindowOwnerPID as String] as? Int32, owner != selfPID,
                   (window[kCGWindowLayer as String] as? Int) == 0,
                   let name = window[kCGWindowName as String] as? String else { return false }
             return !name.isEmpty

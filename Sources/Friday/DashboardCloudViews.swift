@@ -110,22 +110,17 @@ struct MobileAppSection: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
+                    let join = Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Label("Join TestFlight", systemImage: "arrow.up.right.square")
+                    }
+                    .controlSize(.small)
+
                     if account.isSignedIn && !account.waitlisted {
-                        Button {
-                            NSWorkspace.shared.open(url)
-                        } label: {
-                            Label("Join TestFlight", systemImage: "arrow.up.right.square")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        join.buttonStyle(.borderedProminent)
                     } else {
-                        Button {
-                            NSWorkspace.shared.open(url)
-                        } label: {
-                            Label("Join TestFlight", systemImage: "arrow.up.right.square")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        join.buttonStyle(.bordered)
                     }
                 }
             }

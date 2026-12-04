@@ -1,6 +1,4 @@
-import AppKit
-import AVFoundation
-import Combine
+import Foundation
 import FridayUI
 
 @MainActor
@@ -53,6 +51,7 @@ extension Agent {
             var showsScreen = false
             for call in calls {
                 guard let self, !Task.isCancelled else { return }
+                let id = (call["id"] as? String) ?? ""
                 let name = (call["name"] as? String) ?? ""
                 let arguments = (call["args"] as? JSON) ?? [:]
                 self.toolsRun.append(name)
@@ -63,18 +62,17 @@ extension Agent {
                 Log.write("tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
                 if name == "web_search", let query = arguments["query"] as? String { self.webSearchQueries.append(query) }
                 if name == "draw" {
-                    self.visualAloud(tool: name, id: (call["id"] as? String) ?? "", request: (arguments["request"] as? String) ?? "")
+                    self.visualAloud(tool: name, id: id, request: (arguments["request"] as? String) ?? "")
                     continue
                 }
                 if Plugins.shared.narrated.contains(name), self.session?.supportsDeferredToolReply ?? true {
-                    self.pluginAloud(tool: name, id: (call["id"] as? String) ?? "", arguments: arguments)
+                    self.pluginAloud(tool: name, id: id, arguments: arguments)
                     continue
                 }
                 let started = Date()
-                let drawing = self.visualNarration.active
                 let result: JSON
                 var silent = false
-                if let refusal = Agent.refusal(name, drawing: drawing) {
+                if let refusal = Agent.refusal(name, drawing: self.visualNarration.active) {
                     result = ["status": "error", "message": refusal]
                     silent = true
                 } else {
@@ -84,7 +82,7 @@ extension Agent {
                 let elapsed = Date().timeIntervalSince(started)
                 self.toolTime += elapsed
                 Log.write("tool result (\(Int(elapsed * 1000)) ms): \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
-                var response: JSON = ["id": (call["id"] as? String) ?? "", "name": name, "response": result]
+                var response: JSON = ["id": id, "name": name, "response": result]
                 if silent { response["scheduling"] = "SILENT" }
                 responses.append(response)
             }
@@ -109,7 +107,6 @@ extension Agent {
     func visualAloud(tool: String, id: String, request: String) {
         let began = Date()
         let deferred = session?.supportsDeferredToolReply ?? true
-        let streamingDraw = deferred
         visualNarration = VisualNarration(call: id, tool: tool)
         if deferred {
             let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Say nothing yet: the lines to speak arrive next. Do not call any tools."] as JSON]
@@ -123,7 +120,7 @@ extension Agent {
         let spoken = said.trimmingCharacters(in: .whitespacesAndNewlines)
         let asked = spoken.isEmpty ? request : "\(request)\n\nFriday already said: \"\(spoken)\""
         Task { [weak self] in
-            let raw = await Lessons.shared.draw(request: asked, speak: false, onLines: streamingDraw ? enqueue : nil)
+            let raw = await Lessons.shared.draw(request: asked, speak: false, onLines: deferred ? enqueue : nil)
             let drawn = Tools.finished(raw)
             guard let self, self.visualNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
@@ -132,11 +129,11 @@ extension Agent {
             if failed {
                 self.visualNarration = VisualNarration()
                 let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": drawn]
-                self.session?.sendToolResponses([reply], screenshot: nil)
+                self.session?.sendToolResponses([reply])
                 return
             }
             self.visualNarration.done = true
-            if streamingDraw {
+            if deferred {
                 if !self.visualNarration.speaking {
                     if !self.visualNarration.waiting.isEmpty {
                         self.flushVisualNarration()
@@ -149,10 +146,8 @@ extension Agent {
             let lines = (drawn["lines"] as? [String]) ?? []
             guard !lines.isEmpty else {
                 self.visualNarration = VisualNarration()
-                if !deferred {
-                    let reply: JSON = ["id": id, "name": tool, "response": ["status": "ok"] as JSON]
-                    self.session?.sendToolResponses([reply], screenshot: nil)
-                }
+                let reply: JSON = ["id": id, "name": tool, "response": ["status": "ok"] as JSON]
+                self.session?.sendToolResponses([reply])
                 return
             }
             self.visualNarration.waiting = lines
@@ -181,7 +176,7 @@ extension Agent {
                 return
             }
             self.visualNarration = VisualNarration()
-            self.session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": result]], screenshot: nil)
+            self.session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": result]])
         }
     }
 
@@ -196,7 +191,7 @@ extension Agent {
         Log.write("\(tool): script to Live: \(script)")
         let readyLine = tool == "draw" ? "The drawing is on screen now." : "The work is under way."
         let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added before or after it and without calling any tools.", "say": script] as JSON]
-        session?.sendToolResponses([reply], screenshot: nil)
+        session?.sendToolResponses([reply])
     }
 
     static func refusal(_ name: String, drawing: Bool) -> String? {

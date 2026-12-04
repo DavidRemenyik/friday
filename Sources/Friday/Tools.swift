@@ -2,7 +2,9 @@ import Foundation
 
 enum Tools {
     static func declarations(live: Bool) -> [JSON] {
-        let agentTools = !Addon.agents.added ? [] : live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
+        let agentTools: [JSON]
+        if !Addon.agents.added { agentTools = [] }
+        else { agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations }
         let handoff = FridayAgents.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration, Subagents.listThreadsDeclaration, Subagents.openThreadDeclaration] : []
         let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
@@ -138,7 +140,7 @@ enum Tools {
             return Chronicle.readSnapshots(ids: text("ids"))
         case "pause_capture":
             let minutes = arguments["minutes"] as? Int
-            if arguments["minutes"] != nil, minutes == nil || (minutes ?? 0) < 0 { return ["error": "Use nonnegative whole minutes."] }
+            if arguments["minutes"] != nil, (minutes ?? -1) < 0 { return ["error": "Use nonnegative whole minutes."] }
             Capture.shared.pause(minutes: minutes)
             return ["paused": Capture.shared.paused]
         case Guide.name: return Guide.run(arguments)
@@ -148,7 +150,7 @@ enum Tools {
         }
     }
 
-    private static func offMain(_ work: @escaping () -> JSON) async -> JSON {
+    private static func offMain<T>(_ work: @escaping () -> T) async -> T {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
         }
@@ -157,7 +159,7 @@ enum Tools {
     private static func input(_ work: @escaping () -> JSON) async -> JSON {
         var result = await offMain(work)
         await Screen.settle()
-        if result["error"] == nil { result["front"] = await offMain { ["front": Computer.shared.front()] }["front"] }
+        if result["error"] == nil { result["front"] = await offMain { Computer.shared.front() } }
         return result
     }
 
@@ -170,8 +172,6 @@ enum Tools {
     }
 
     private static func string(_ description: String) -> JSON { ["type": "STRING", "description": description] }
-    private static func coordinate(_ description: String) -> JSON { ["type": "NUMBER", "description": description] }
-    private static func boolean(_ description: String) -> JSON { ["type": "BOOLEAN", "description": description] }
 
     private static let shared: [JSON] = [
         declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
@@ -200,7 +200,7 @@ enum Tools {
                     ["path": string("Folder to search, absolute or starting with ~"), "query": string("Exact text to find")], required: ["path", "query"]),
         declaration("read_field", "Read the text field where the user's cursor is, in any app: its whole text, what is selected, and the app. Call it before editing text that is already there."),
         declaration("write_text", "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with Cmd+Z.",
-                    ["text": string("The exact text to put in the field"), "replace_all": boolean("Replace the field's whole text, for rewriting or editing what is there (read it first with read_field)")], required: ["text"]),
+                    ["text": string("The exact text to put in the field"), "replace_all": ["type": "BOOLEAN", "description": "Replace the field's whole text, for rewriting or editing what is there (read it first with read_field)"]], required: ["text"]),
         declaration("pause_capture", "Pause passive screen capture for a number of minutes, indefinitely if omitted, or resume with 0.",
                     ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
     ]
@@ -218,7 +218,7 @@ enum Tools {
         declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
         declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
         declaration("show_screen", "Choose which screen your screenshots show. By default they follow the screen the pointer is on; this switches back when the pointer moves to another screen.",
-                    ["screen": coordinate("Screen number from list_open, or 0 to follow the pointer again")], required: ["screen"]),
+                    ["screen": ["type": "NUMBER", "description": "Screen number from list_open, or 0 to follow the pointer again"]], required: ["screen"]),
         declaration("ignore_audio", "Call instead of replying when what you heard was not meant for you: background noise, music, a TV, or people talking to each other. Say nothing."),
     ]
 }
