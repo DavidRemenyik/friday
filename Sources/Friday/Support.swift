@@ -271,8 +271,6 @@ enum Config {
         set { UserDefaults.standard.set(newValue, forKey: "agentBridgeEnabled") }
     }
 
-    static let cloudHandoffEnabled = false
-
     static var agentIdleThresholdSeconds: TimeInterval {
         get {
             let stored = UserDefaults.standard.double(forKey: "agentIdleThresholdSeconds")

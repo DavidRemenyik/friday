@@ -100,10 +100,14 @@ struct Desk: Sendable {
 
         @MainActor init(_ result: ProcessResult) {
             guard let json = decodeJSON(Data(result.stdout.utf8)) else {
-                error = String((result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
-                if error.isEmpty { error = "Friday Complex gave no answer." }
+                let error = String((result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+                self.init(status: "failed", error: error.isEmpty ? "Friday Complex gave no answer." : error)
                 return
             }
+            self.init(json: json)
+        }
+
+        @MainActor init(json: JSON) {
             threadID = json["threadId"] as? String ?? ""
             status = json["status"] as? String ?? "failed"
             reply = json["reply"] as? String ?? ""
@@ -302,7 +306,7 @@ final class Subagents {
         var goal: String
         var folder: String
         var lastAsk: String
-        var cloud = false
+        var runner: String?
     }
 
     private(set) var jobs: [Job] = []
@@ -317,7 +321,6 @@ final class Subagents {
     private var work: [Task<Void, Never>] = []
     private let file: URL
     var desk: Desk?
-    var cloudDesk: CloudDesk?
     var showsHeads = true
     var zooState: AppState? = .shared
     var zooController: AgentZooController = .shared
@@ -344,7 +347,7 @@ final class Subagents {
     func start() {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Job].self, from: data) { jobs = saved }
         for index in jobs.indices where jobs[index].stage == .working {
-            if jobs[index].threadID.isEmpty || jobs[index].cloud {
+            if jobs[index].threadID.isEmpty || jobs[index].runner != nil {
                 jobs[index].stage = .problem
                 jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Agent Chat to see where it is, or tell it what to do next."
             } else {
@@ -412,7 +415,7 @@ final class Subagents {
         return .success(folder)
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, cloud: Bool = false, newProject: String = "", screenshot: Bool = false) async -> JSON {
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, runner: String? = nil, newProject: String = "", screenshot: Bool = false) async -> JSON {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         var folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let named = agent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -420,7 +423,7 @@ final class Subagents {
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
-            guard !cloud else { return ["error": "A new project can only be started on this Mac."] }
+            guard runner == nil else { return ["error": "A new project can only be started in Friday Agent Chat."] }
             switch await createProject(named: newProject) {
             case .success(let created): folder = created
             case .failure(let error): return ["error": error.message]
@@ -430,15 +433,12 @@ final class Subagents {
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return ["error": "No project folder at \(folder). Ask the user which project this is for."]
         }
-        guard cloud || desk != nil || (Desk.available && Desk.omoInstalled) else {
+        guard runner != nil || desk != nil || (Desk.available && Desk.omoInstalled) else {
             return ["error": "omo sub-agents are not installed. The user can install omo in the dashboard under Connections."]
         }
         var choice: [String] = []
         let desk = desk ?? .configured
-        if cloud {
-            guard Account.shared.isSignedIn, Config.gatewayURL != nil else {
-                return ["error": "Sign in to Friday Cloud to run a hand-off in the cloud."]
-            }
+        if runner != nil {
             if !agent.isEmpty { choice = ["--provider", agent] }
         } else {
             guard await desk.ready() else {
@@ -457,12 +457,12 @@ final class Subagents {
                 choice = ["--provider", "omo", "--model", "default"]
             }
         }
-        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (cloud ? "cloud" : "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, cloud: cloud)
+        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Complex") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
         jobs.append(job)
         save()
         show(job)
         var arguments = ["start", folder, goal, "--title", job.title, "--generate-title"] + choice
-        if cloud {
+        if runner != nil {
             run(job.id, arguments)
         } else {
             let shot = screenshot ? await Self.screenshotFile(job.id) : nil
@@ -475,8 +475,8 @@ final class Subagents {
             }
             work.append(Task { [weak self] in await self?.watch(job.id, desk) })
         }
-        return ["started": true, "message": cloud
-            ? "Running in the cloud. A second Friday on the screen edge brings its questions and results, and you can follow from your iPhone."
+        return ["started": true, "message": runner != nil
+            ? "Running. A second Friday on the screen edge brings its questions and results."
             : "Running in Friday Complex. A second Friday on the screen edge brings its questions and results."]
     }
 
@@ -637,7 +637,7 @@ final class Subagents {
             }]
         case "read":
             let limit = max(2, min(20, (input["limit"] as? NSNumber)?.intValue ?? 6))
-            guard let job, !job.cloud, !job.threadID.isEmpty,
+            guard let job, job.runner == nil, !job.threadID.isEmpty,
                   let messages = await (desk ?? .configured).messages(job.threadID, limit: limit) else { return ["error": "Couldn't read this hand-off's thread."] }
             return ["id": id, "messages": messages]
         case "reply":
@@ -770,10 +770,10 @@ final class Subagents {
 
     private func run(_ id: String, _ arguments: [String]) {
         guard let job = jobs.first(where: { $0.id == id }) else { return }
-        if job.cloud {
-            let cloudDesk = cloudDesk ?? CloudDesk()
+        if let runner = job.runner {
             work.append(Task { [weak self] in
-                let turn = await cloudDesk.turn(arguments, folder: job.folder)
+                let reply = await Plugins.shared.turn(runner, arguments, folder: job.folder)
+                let turn = (reply["turn"] as? JSON).map(Desk.Turn.init(json:)) ?? Desk.Turn(status: "failed", error: reply["error"] as? String ?? "The extension running this hand-off gave no answer.")
                 await self?.finish(id, turn)
             })
             return
@@ -805,7 +805,7 @@ final class Subagents {
 
     private func watch(_ id: String, _ desk: Desk) async {
         guard let first = jobs.first(where: { $0.id == id }),
-              first.stage == .working || (first.stage == .question && !first.cloud && !first.requestID.isEmpty) else { return }
+              first.stage == .working || (first.stage == .question && first.runner == nil && !first.requestID.isEmpty) else { return }
         var stage = first.stage
         let request = first.requestID
         while let job = jobs.first(where: { $0.id == id }), job.stage == stage, job.requestID == request, !job.threadID.isEmpty {
@@ -1023,12 +1023,6 @@ final class Subagents {
     nonisolated static var declaration: JSON { [
         "name": "hand_off_task",
         "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
-        "parameters": handOffParameters,
-    ] }
-
-    nonisolated static var cloudDeclaration: JSON { [
-        "name": "hand_off_task_cloud",
-        "description": "Like hand_off_task, but runs the job in a cloud sandbox instead of on this Mac, so it keeps going when the Mac is off and can be followed from the iPhone. Use ONLY when the user explicitly asks to run it in the cloud; otherwise use hand_off_task.",
         "parameters": handOffParameters,
     ] }
 

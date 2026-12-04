@@ -4,7 +4,7 @@ enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools = !Addon.agents.added ? [] : live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations
         let handoff = Desk.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration] : []
-        let list = shared.filter { Addon.animations.added || ($0["name"] as? String) != "animate" } + [Guide.declaration] + handoff + [IssueReporter.declaration] + (Config.cloudHandoffEnabled ? [Subagents.cloudDeclaration] : []) + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
+        let list = shared.filter { Addon.animations.added || ($0["name"] as? String) != "animate" } + [Guide.declaration] + handoff + [IssueReporter.declaration] + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw", "animate"])
         return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
@@ -59,7 +59,6 @@ enum Tools {
         case "agent_answer_question": return "Answering your agent"
         case "hand_off_task": return "Handing it off"
         case "list_projects": return "Checking your projects"
-        case "hand_off_task_cloud": return "Handing it to the cloud"
         case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
         }
@@ -118,7 +117,6 @@ enum Tools {
             let projects = await Subagents.shared.projects()
             guard !projects.isEmpty else { return ["projects": [JSON](), "message": "Friday Agent Chat has no projects, or is not installed."] }
             return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
-        case "hand_off_task_cloud": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), cloud: true)
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")

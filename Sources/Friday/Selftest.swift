@@ -82,6 +82,7 @@ final class Selftest {
         case "noise": passed = await test.noise()
         case "voice": passed = await test.voice()
         case "action": passed = await test.action()
+        case "cloud-handoff": passed = await test.cloudHandoff(arguments.dropFirst().first)
         case "takeover": passed = await test.takeOver(arguments.dropFirst().first) && Agent.refusalSelftest()
         case "refusal": passed = Agent.refusalSelftest()
         case "draw-aloud": passed = await test.drawAloud(arguments.dropFirst().first ?? "Draw a ring around the Save button on my screen.")
@@ -849,20 +850,55 @@ final class Selftest {
         return right && !wrong
     }
 
-    private func takeOver(_ repo: String?) async -> Bool {
+    private func storeListing(_ id: String, _ repo: String?) -> Bool {
         let root = URL(fileURLWithPath: ((repo ?? "~/projects/friday-extensions") as NSString).expandingTildeInPath)
-        guard let manifest = (try? Data(contentsOf: root.appendingPathComponent("extensions/computer-use/extension.json"))).flatMap({ decodeJSON($0) }),
+        guard let manifest = (try? Data(contentsOf: root.appendingPathComponent("extensions/\(id)/extension.json"))).flatMap({ decodeJSON($0) }),
               let version = manifest["version"] as? String,
-              let dylib = try? Data(contentsOf: root.appendingPathComponent("build/computer-use-\(version).dylib")) else {
-            print("takeover: pass the friday-extensions checkout and build it first with bun scripts/check.ts")
+              let dylib = try? Data(contentsOf: root.appendingPathComponent("build/\(id)-\(version).dylib")) else {
+            print("\(id): pass the friday-extensions checkout and build it first with bun scripts/check.ts")
             return false
         }
         var entry = manifest
-        entry["url"] = root.appendingPathComponent("build/computer-use-\(version).dylib").absoluteString
+        entry["url"] = root.appendingPathComponent("build/\(id)-\(version).dylib").absoluteString
         entry["sha256"] = SHA256.hash(data: dylib).map { String(format: "%02x", $0) }.joined()
-        let index = Config.home.appendingPathComponent("computer-use-index.json")
+        let index = Config.home.appendingPathComponent("\(id)-index.json")
         guard (try? encodeJSON(["extensions": [entry]]).write(to: index)) != nil else { return false }
         UserDefaults.standard.set(index.absoluteString, forKey: "pluginIndexURL")
+        return true
+    }
+
+    private func cloudHandoff(_ repo: String?) async -> Bool {
+        guard storeListing("cloud-handoff", repo) else { return false }
+        defer { UserDefaults.standard.removeObject(forKey: "pluginIndexURL") }
+        let plugins = Plugins.shared
+        plugins.start(deliver: { _ in })
+        await plugins.refreshStore()
+        guard let listing = plugins.store.first else { print("cloud-handoff: \(plugins.storeProblem ?? "empty store")"); return false }
+        await plugins.install(listing)
+        defer { plugins.uninstall("cloud-handoff") }
+        let subagents = Subagents.shared
+        subagents.showsHeads = false
+        subagents.summarizer = { _ in "Selftest summary" }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("friday-cloud-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? Data("hello".utf8).write(to: folder.appendingPathComponent("a.txt"))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let started = await Tools.run("cloud_handoff_start", ["goal": "Selftest: add b.txt", "folder": folder.path])
+        print("started: \(String(data: encodeJSON(started), encoding: .utf8) ?? "")")
+        let deadline = Date().addingTimeInterval(60)
+        var job = subagents.jobs.last { $0.runner == "cloud-handoff" }
+        while let current = job, current.stage == .working, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(200))
+            job = subagents.jobs.first { $0.id == current.id }
+        }
+        defer { if let job { subagents.dismiss(job.id) } }
+        let returned = FileManager.default.fileExists(atPath: folder.appendingPathComponent("b.txt").path)
+        print("job: \(job?.stage.rawValue ?? "none"), thread \(job?.threadID ?? ""), summary \(job?.summary ?? ""), changed file came back: \(returned)")
+        return started["status"] as? String == "ok" && job?.stage == .result && job?.threadID == "selftest-session" && returned
+    }
+
+    private func takeOver(_ repo: String?) async -> Bool {
+        guard storeListing("computer-use", repo) else { return false }
         defer { UserDefaults.standard.removeObject(forKey: "pluginIndexURL") }
         setenv("FRIDAY_PRACTICE_DESK", "1", 1)
 

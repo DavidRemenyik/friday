@@ -107,6 +107,11 @@ final class Plugins: ObservableObject {
         return await Self.offMain { Self.call(plugin.entry, ["op": "call", "tool": name, "arguments": arguments, "spoken": say != nil]) }
     }
 
+    nonisolated func turn(_ runner: String, _ arguments: [String], folder: String) async -> JSON {
+        guard let plugin = snapshot.get().first(where: { $0.id == runner }) else { return ["error": "The extension \(runner) that ran this hand-off is not installed."] }
+        return await Self.offMain { Self.call(plugin.entry, ["op": "turn", "arguments": arguments, "folder": folder]) }
+    }
+
     nonisolated func stop(_ reason: String) async {
         let users = snapshot.get().filter { !$0.uses.isEmpty }
         guard !users.isEmpty else { return }

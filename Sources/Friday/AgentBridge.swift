@@ -968,7 +968,7 @@ final class AgentBridge: ObservableObject {
                 "pane_id": s.paneID,
             ]
         }
-        let subagents: [JSON] = Subagents.shared.jobs.filter { !$0.threadID.isEmpty && !$0.cloud }.map { job in
+        let subagents: [JSON] = Subagents.shared.jobs.filter { !$0.threadID.isEmpty && $0.runner == nil }.map { job in
             ["agent": job.agent, "session_id": job.threadID, "title": job.title, "cwd": job.folder, "surface": "friday-subagent", "state": job.stage.rawValue]
         }
         return ["sessions": rows + subagents]

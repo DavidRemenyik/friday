@@ -97,6 +97,13 @@ enum PluginHost {
             return [:]
         case "tasks", "read", "reply", "answer":
             return await Subagents.shared.serve(input)
+        case "handoff":
+            let field = { (key: String) in input[key] as? String ?? "" }
+            guard !field("runner").isEmpty else { return ["error": "Name the extension that runs this hand-off in runner."] }
+            return await Subagents.shared.handOff(goal: field("goal"), folder: field("folder"), agent: field("agent"), runner: field("runner"))
+        case "account":
+            guard let gateway = Config.gatewayURL, let token = try? await Account.shared.idToken() else { return ["error": "Sign in to Friday Cloud first."] }
+            return ["gateway": gateway.absoluteString, "token": token]
         case "log":
             Log.write("extension: \(text)")
             return [:]
