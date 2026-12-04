@@ -44,10 +44,10 @@ final class PracticeDesk: @unchecked Sendable {
             buttons = row([fruit, "Hammer", "Window"])
             correct = fruit
         case 2:
-            let numbers = Array(Set((0..<4).map { _ in Int.random(in: 10...99) })).map(String.init)
+            let values = Set((0..<4).map { _ in Int.random(in: 10...99) })
             instruction = "Press the largest number."
-            buttons = row(numbers, width: 90)
-            correct = String(numbers.compactMap { Int($0) }.max() ?? 0)
+            buttons = row(values.map(String.init), width: 90)
+            correct = String(values.max() ?? 0)
         case 3:
             instruction = "Press the tiny key marked \(letter)."
             buttons = row(["A", "B", "C", "D", "E", "F"], width: 20, height: 16, small: true)
@@ -68,12 +68,10 @@ final class PracticeDesk: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let scale = min(2.4, maxWidth / size.width)
-        let stageNow = stage, buttons = buttons, instruction = instruction, field = field, typed = typed, focused = fieldFocused, size = size
         let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
         guard let pixels, let context = NSGraphicsContext(bitmapImageRep: pixels) else { return nil }
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
         context.cgContext.translateBy(x: 0, y: size.height * scale)
         context.cgContext.scaleBy(x: scale, y: -scale)
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context.cgContext, flipped: true)
@@ -85,7 +83,7 @@ final class PracticeDesk: @unchecked Sendable {
         func write(_ text: String, at point: CGPoint, size: CGFloat, color: NSColor = .black, bold: Bool = false) {
             NSAttributedString(string: text, attributes: [.font: bold ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size), .foregroundColor: color]).draw(at: point)
         }
-        write("Practice desk, step \(stageNow) of 5", at: CGPoint(x: window.minX + 24, y: window.minY + 18), size: 13, color: .gray)
+        write("Practice desk, step \(stage) of 5", at: CGPoint(x: window.minX + 24, y: window.minY + 18), size: 13, color: .gray)
         write(instruction, at: CGPoint(x: window.minX + 24, y: window.minY + 44), size: 20, bold: true)
         for button in buttons {
             (button.small ? NSColor(white: 0.25, alpha: 1) : NSColor.systemBlue).setFill()
@@ -97,9 +95,9 @@ final class PracticeDesk: @unchecked Sendable {
         if field != .zero {
             NSColor.white.setFill()
             field.fill()
-            (focused ? NSColor.systemBlue : NSColor.gray).setStroke()
+            (fieldFocused ? NSColor.systemBlue : NSColor.gray).setStroke()
             let outline = NSBezierPath(rect: field)
-            outline.lineWidth = focused ? 3 : 1
+            outline.lineWidth = fieldFocused ? 3 : 1
             outline.stroke()
             write(typed, at: CGPoint(x: field.minX + 10, y: field.minY + 9), size: 18)
         }

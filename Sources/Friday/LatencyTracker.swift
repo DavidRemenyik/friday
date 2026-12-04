@@ -1,11 +1,10 @@
 import Foundation
-import SwiftUI
 
 @MainActor
-final class LatencyTracker: ObservableObject {
+final class LatencyTracker {
     static let shared = LatencyTracker()
 
-    enum PhaseKind: String, Codable, CaseIterable {
+    enum PhaseKind: String, Codable {
         case stt
         case prime
         case llm
@@ -13,33 +12,9 @@ final class LatencyTracker: ObservableObject {
         case vision
         case tts
         case cloud
-
-        var label: String {
-            switch self {
-            case .stt: return "STT"
-            case .prime: return "Cache"
-            case .llm: return "LLM"
-            case .tools: return "Tools"
-            case .vision: return "Vision"
-            case .tts: return "TTS"
-            case .cloud: return "Cloud"
-            }
-        }
-
-        var color: Color {
-            switch self {
-            case .stt: return Color(red: 0.25, green: 0.62, blue: 0.98)
-            case .prime: return Color.gray
-            case .llm: return Color(red: 1.0, green: 0.55, blue: 0.14)
-            case .tools: return Color(red: 0.66, green: 0.44, blue: 0.96)
-            case .vision: return Color(red: 0.95, green: 0.36, blue: 0.60)
-            case .tts: return Color(red: 0.22, green: 0.80, blue: 0.48)
-            case .cloud: return Color(red: 0.16, green: 0.76, blue: 0.72)
-            }
-        }
     }
 
-    struct Phase: Codable, Identifiable {
+    struct Phase: Codable {
         let id: UUID
         let kind: PhaseKind
         let startMs: Int
@@ -53,7 +28,7 @@ final class LatencyTracker: ObservableObject {
         }
     }
 
-    struct Turn: Codable, Identifiable {
+    struct Turn: Codable {
         let id: UUID
         let timestamp: Date
         let mode: String
@@ -69,13 +44,9 @@ final class LatencyTracker: ObservableObject {
             self.totalMs = max(1, totalMs)
             self.phases = phases
         }
-
-        var shortModel: String {
-            model.split(separator: "/").last.map(String.init) ?? model
-        }
     }
 
-    @Published private(set) var turns: [Turn] = []
+    private var turns: [Turn] = []
     private static let limit = 20
 
     private var fileURL: URL {
@@ -90,11 +61,6 @@ final class LatencyTracker: ObservableObject {
         turns.insert(turn, at: 0)
         if turns.count > Self.limit { turns.removeLast(turns.count - Self.limit) }
         save()
-    }
-
-    func clear() {
-        turns.removeAll()
-        try? FileManager.default.removeItem(at: fileURL)
     }
 
     private func load() {

@@ -25,7 +25,7 @@ struct MacTurns: TurnTransport {
                 do {
                     let snapshot = await Provider.shared.snapshot()
                     if snapshot.backend == .cloud {
-                        guard await Config.signedIn, let account = await MacAccount.current else {
+                        guard let account = await MacAccount.current else {
                             throw FridayError("Sign in to Friday or add your own API key in Account.")
                         }
                         for try await event in TurnStream(account: account).events(model: model, body: body) { continuation.yield(event) }
@@ -99,8 +99,7 @@ final class Chat {
     func send(_ text: String, fromIsland: Bool = false) {
         UserTurns.heard()
         if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
-            consolidateCurrent()
-            engine.newChat()
+            newChat()
         }
         lastUsed = Date()
         engine.send(text)
