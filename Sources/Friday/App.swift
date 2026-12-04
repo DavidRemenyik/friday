@@ -99,7 +99,7 @@ import ServiceManagement
         }
     }
 
-    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, toggled: @escaping () -> Void, doubleTapControl: @escaping () -> Void = {}) {
+    static func install(ready: @escaping () -> Bool, active: @escaping () -> Bool, stop: @escaping () -> Void, pressed: @escaping () -> Void, released: @escaping (Bool) -> Void, cancelled: @escaping () -> Void, toggled: @escaping () -> Void, doubleTapControl: @escaping () -> Void) {
         let writer = Writer.shared
         var gesture = Gesture()
         var controlDoubleTap = ControlDoubleTap()
@@ -295,11 +295,9 @@ enum LaunchAtLogin {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agent = Agent(headless: false)
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var phaseWatch: AnyCancellable?
-    private var chatWatch: Set<AnyCancellable> = []
+    private var watches: Set<AnyCancellable> = []
     private var videoWatch: [NSObjectProtocol] = []
     private var videoRetry: Timer?
-    private var routeWatch: AnyCancellable?
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
     private var quitConfirmed = false
@@ -318,11 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == "friday", url.host == "restart" { restart() }
-            else if url.scheme == "friday", url.host == "updates" || url.host == "update" {
-                agent.state.nudge = ""
-                DashboardWindow.shared.show(page: .updates)
-                Task { await Updater.shared.checkNow(userInitiated: true) }
-            }
+            else if url.scheme == "friday", url.host == "updates" || url.host == "update" { openUpdates() }
             else if Account.shared.handle(url: url) { agent.stopEverything() }
         }
     }
@@ -352,16 +346,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AgentZooController.shared.install(state: agent.state)
         agent.state.steerRunningAgent = { id, text in Subagents.shared.steer(id, text: text) }
         DispatchQueue.main.async { InkOverlay.shared.prewarm() }
-        routeWatch = Provider.shared.$endpoint.map { $0?.owner }.removeDuplicates().dropFirst().sink { [weak self] _ in
+        Provider.shared.$endpoint.map { $0?.owner }.removeDuplicates().dropFirst().sink { [weak self] _ in
             if self?.agent.isActive == true { self?.agent.stopEverything() }
-        }
+        }.store(in: &watches)
 
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-        phaseWatch = agent.state.$phase.sink { [weak self] phase in
+        agent.state.$phase.sink { [weak self] phase in
             self?.statusItem.button?.image = Self.eyes(awake: phase != .idle)
-        }
+        }.store(in: &watches)
 
         TalkKey.install(ready: {
                             if !Computer.isTrusted { Task { await Permissions.shared.failed(.accessibility) } }
@@ -381,17 +375,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 }
                                 return
                             }
-                            self.agent.state.nudge = ""
-                            IslandController.shared.openCompose()
+                            self.perform(.chat)
                         })
-
 
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Skills.shared.$enabledIDs
             .map { $0.contains("claude-code") }
             .removeDuplicates()
             .sink { MCPRegistration.syncClaudeConnector(enabled: $0) }
-            .store(in: &chatWatch)
+            .store(in: &watches)
         Connections.shared.start()
         AgentBridge.shared.mirror = { Subagents.shared.mirror($0) }
         AgentBridge.shared.start(state: agent.state)
@@ -399,7 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AgentBridge.shared.$sessions
             .receive(on: RunLoop.main)
             .sink { Subagents.shared.syncWorkingSessions($0) }
-            .store(in: &chatWatch)
+            .store(in: &watches)
         Subagents.shared.onProblem = { [agent] in agent.notify($0) }
         FridayAgents.moveOldHome()
         Subagents.shared.start()
@@ -457,17 +449,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 }
             }
-            .store(in: &chatWatch)
+            .store(in: &watches)
         engine.objectWillChange.receive(on: RunLoop.main).sink {
-            let lines = engine.chat.messages.filter { !$0.text.isEmpty }.compactMap { message in
-                UUID(uuidString: message.id).map { ChatLine(id: $0, fromUser: message.role == .user, text: message.text) }
+            let lines: [ChatLine] = engine.chat.messages.compactMap { message in
+                guard !message.text.isEmpty, let id = UUID(uuidString: message.id) else { return nil }
+                return ChatLine(id: id, fromUser: message.role == .user, text: message.text)
             }
             if state.chat != lines { state.chat = lines }
             let writing = engine.chat.messages.last { $0.id == engine.replyID }?.text.isEmpty == false
             state.chatReplying = engine.replying
             state.chatStreaming = engine.replying && writing && engine.action.isEmpty
             state.chatAction = engine.action
-        }.store(in: &chatWatch)
+        }.store(in: &watches)
         Onboarding.shared.start(
             state: agent.state,
             signIn: { Account.shared.signIn() },
@@ -500,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { value in MainActor.assumeIsolated { apply(value) } }
-            .store(in: &chatWatch)
+            .store(in: &watches)
     }
 
     private func watchVideo(_ on: Bool) {

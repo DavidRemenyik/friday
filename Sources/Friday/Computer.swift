@@ -30,8 +30,15 @@ final class Computer: @unchecked Sendable {
         guard !wanted.isEmpty else { return ["error": "Name the app to open."] }
         let matches = Computer.installedApps().filter { Computer.squashed($0.deletingPathExtension().lastPathComponent).contains(wanted) }
         let exact = matches.filter { Computer.squashed($0.deletingPathExtension().lastPathComponent) == wanted }
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
-        let picked = exact.count == 1 ? exact : matches.count == 1 ? matches : matches.filter { running.contains($0.standardizedFileURL.path) }
+        let picked: [URL]
+        if exact.count == 1 {
+            picked = exact
+        } else if matches.count <= 1 {
+            picked = matches
+        } else {
+            let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
+            picked = matches.filter { running.contains($0.standardizedFileURL.path) }
+        }
         guard picked.count == 1 || matches.isEmpty else {
             return ["note": "Several installed apps match \"\(name)\"; nothing was opened. Call open_app again with the full name of the one meant.",
                     "matches": matches.map { $0.deletingPathExtension().lastPathComponent }]
@@ -111,10 +118,10 @@ final class Computer: @unchecked Sendable {
         ]
         var lines: [String] = []
         var queue: [AXUIElement] = [window]
-        var visited = 0
-        while !queue.isEmpty, visited < 450, lines.count < limit {
-            let node = queue.removeFirst()
-            visited += 1
+        var head = 0
+        while head < queue.count, head < 450, lines.count < limit {
+            let node = queue[head]
+            head += 1
             if let role = attribute(node, kAXRoleAttribute) as? String, wantedRoles.contains(role),
                let pt = center(of: node) {
                 let nx = Int(((pt.x - frame.minX) / frame.width * 1000).rounded())
@@ -122,8 +129,8 @@ final class Computer: @unchecked Sendable {
                 if nx >= 0, nx <= 1000, ny >= 0, ny <= 1000 {
                     let title = (attribute(node, kAXTitleAttribute) as? String) ?? ""
                     let desc = (attribute(node, kAXDescriptionAttribute) as? String) ?? ""
-                    let placeholder = (attribute(node, "AXPlaceholderValue") as? String) ?? ""
-                    let text = Computer.label(title: title, description: desc.isEmpty ? placeholder : desc)
+                    let secondary = desc.isEmpty ? ((attribute(node, kAXPlaceholderValueAttribute) as? String) ?? "") : desc
+                    let text = Computer.label(title: title, description: secondary)
                     if !text.isEmpty {
                         let shortRole = role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
                         lines.append("- \(shortRole) \"\(String(text.prefix(50)))\" at (\(nx), \(ny))")
@@ -374,10 +381,10 @@ final class Computer: @unchecked Sendable {
         var found: [String: AXUIElement] = [:]
         for window in windows(of: chrome) {
             var queue = [window]
-            var visited = 0
-            while !queue.isEmpty && visited < 3000 && found.count < 250 {
-                let element = queue.removeFirst()
-                visited += 1
+            var head = 0
+            while head < queue.count && head < 3000 && found.count < 250 {
+                let element = queue[head]
+                head += 1
                 let role = (attribute(element, kAXRoleAttribute) as? String) ?? ""
                 if role == "AXWebArea" { continue }
                 if role == "AXRadioButton" || role == "AXTab" {
@@ -470,10 +477,13 @@ final class Computer: @unchecked Sendable {
         usleep(80_000)
         var result = keyboardResult()
         let empty = " now ending \"\""
+        let hasVisibleText = text.contains { !$0.isNewline }
         var field = focusedField()
-        for _ in 0..<5 where field.hasSuffix(empty) && text.contains(where: { !$0.isNewline }) {
-            usleep(120_000)
-            field = focusedField()
+        if hasVisibleText {
+            for _ in 0..<5 where field.hasSuffix(empty) {
+                usleep(120_000)
+                field = focusedField()
+            }
         }
         result["typed_into"] = field.hasSuffix(empty) ? String(field.dropLast(empty.count)) + ", which does not report its text: look at the screen" : field
         return result

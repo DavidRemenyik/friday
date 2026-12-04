@@ -52,17 +52,16 @@ public enum Markdown {
         return result
     }
 
+    private static let inlineMathRegex = try? NSRegularExpression(pattern: #"\$([^$\n]{2,}?)\$"#)
+
     static func hasInlineMath(_ text: String) -> Bool {
         if text.contains("\\(") && text.contains("\\)") { return true }
-        let pattern = #"\$([^$\n]{2,}?)\$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        guard text.contains("$"), let regex = inlineMathRegex else { return false }
         let range = NSRange(text.startIndex..., in: text)
         for match in regex.matches(in: text, range: range) {
-            if let innerRange = Range(match.range(at: 1), in: text) {
-                let inner = text[innerRange]
-                if inner.contains("\\") || inner.contains("^") || inner.contains("_") || inner.contains("=") || inner.contains("+") || inner.contains("/") {
-                    return true
-                }
+            if let innerRange = Range(match.range(at: 1), in: text),
+               text[innerRange].contains(where: { "\\^_=+/".contains($0) }) {
+                return true
             }
         }
         return false
@@ -122,8 +121,7 @@ public enum Markdown {
         let clean = deduplicatedSourcesAndCitations(sources: sources, citations: citations)
         let plainTexts: [String?] = blocks.map { block in
             switch block {
-            case .paragraph(let s): stripInlineMarkdown(s)
-            case .quote(let s): stripInlineMarkdown(s)
+            case .paragraph(let s), .quote(let s): stripInlineMarkdown(s)
             case .list(let items): stripInlineMarkdown(items.map(\.text).joined(separator: " "))
             default: nil
             }
@@ -235,9 +233,10 @@ public enum Markdown {
                 } else {
                     blocks.append(.code(language: lang, text: content))
                 }
-            } else if trimmed.hasPrefix("$$") {
+            } else if trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
                 close()
-                if trimmed.count > 4 && trimmed.hasSuffix("$$") {
+                let closeDelim = trimmed.hasPrefix("$$") ? "$$" : "\\]"
+                if trimmed.count > 4 && trimmed.hasSuffix(closeDelim) {
                     let expr = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
                     if !expr.isEmpty { blocks.append(.math(expr)) }
                 } else {
@@ -247,30 +246,7 @@ public enum Markdown {
                     index += 1
                     while index < lines.count {
                         let cur = lines[index].trimmingCharacters(in: .whitespaces)
-                        if cur.hasSuffix("$$") {
-                            let before = String(cur.dropLast(2)).trimmingCharacters(in: .whitespaces)
-                            if !before.isEmpty { body.append(before) }
-                            break
-                        }
-                        body.append(String(lines[index]))
-                        index += 1
-                    }
-                    let expr = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !expr.isEmpty { blocks.append(.math(expr)) }
-                }
-            } else if trimmed.hasPrefix("\\[") {
-                close()
-                if trimmed.count > 4 && trimmed.hasSuffix("\\]") {
-                    let expr = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
-                    if !expr.isEmpty { blocks.append(.math(expr)) }
-                } else {
-                    var body: [String] = []
-                    let first = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                    if !first.isEmpty { body.append(first) }
-                    index += 1
-                    while index < lines.count {
-                        let cur = lines[index].trimmingCharacters(in: .whitespaces)
-                        if cur.hasSuffix("\\]") {
+                        if cur.hasSuffix(closeDelim) {
                             let before = String(cur.dropLast(2)).trimmingCharacters(in: .whitespaces)
                             if !before.isEmpty { body.append(before) }
                             break
@@ -286,14 +262,16 @@ public enum Markdown {
             } else if let level = Optional(trimmed.prefix { $0 == "#" }.count), (1...6).contains(level), trimmed.dropFirst(level).first == " " {
                 close()
                 blocks.append(.heading(level, String(trimmed.dropFirst(level + 1))))
-            } else if trimmed.count >= 3, Set(trimmed).count == 1, "-*_".contains(trimmed.first!) {
+            } else if let first = trimmed.first, "-*_".contains(first), trimmed.count >= 3, trimmed.allSatisfy({ $0 == first }) {
                 close()
                 blocks.append(.rule)
             } else if trimmed.hasPrefix(">") {
                 close()
                 var body: [String] = []
-                while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(">") {
-                    body.append(lines[index].trimmingCharacters(in: .whitespaces).dropFirst().trimmingCharacters(in: .whitespaces))
+                while index < lines.count {
+                    let cur = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard cur.hasPrefix(">") else { break }
+                    body.append(cur.dropFirst().trimmingCharacters(in: .whitespaces))
                     index += 1
                 }
                 blocks.append(.quote(body.joined(separator: "\n")))
@@ -459,17 +437,14 @@ private struct SectionSourceImages: View {
     @State private var failedImages: Set<String> = []
     @Environment(\.openURL) private var openURL
 
-    private var visible: [ChatSource] {
-        sources.filter { !failedImages.contains($0.image ?? "") }
-    }
-
     var body: some View {
+        let visible = sources.filter { !failedImages.contains($0.image ?? "") }
         if !visible.isEmpty {
+            let width: CGFloat = visible.count == 1 ? 210 : 172
+            let height: CGFloat = visible.count == 1 ? 124 : 108
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Array(visible.enumerated()), id: \.offset) { _, source in
-                        let width: CGFloat = visible.count == 1 ? 210 : 172
-                        let height: CGFloat = visible.count == 1 ? 124 : 108
                         Button {
                             if let url = URL(string: source.url) { openURL(url) }
                         } label: {

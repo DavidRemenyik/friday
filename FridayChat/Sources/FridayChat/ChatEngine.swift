@@ -458,9 +458,9 @@ public final class ChatEngine: ObservableObject {
     }
 
     private func ground(_ meta: [String: Any]) {
-        let offset = chat.messages.last(where: { $0.id == replyID })?.sources.count ?? 0
-        let found = Grounding(meta, offset: offset)
-        if !found.queries.isEmpty, chat.messages.last(where: { $0.id == replyID })?.actions.contains(Self.searching) != true {
+        let reply = chat.messages.last(where: { $0.id == replyID })
+        let found = Grounding(meta, offset: reply?.sources.count ?? 0)
+        if !found.queries.isEmpty, reply?.actions.contains(Self.searching) != true {
             note(Self.searching)
         }
         updateReply { message in
@@ -501,7 +501,7 @@ public final class ChatEngine: ObservableObject {
         let parsed: [ChatQuestion] = rawQuestions.enumerated().compactMap { index, item in
             let text = (item["question"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
-            let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let id = (item["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let header = item["header"] as? String ?? ""
             let multi = (item["multi_select"] as? Bool) ?? (item["multiSelect"] as? Bool) ?? false
             let rawOptions = item["options"] as? [[String: Any]] ?? []
@@ -511,7 +511,7 @@ public final class ChatEngine: ObservableObject {
                 return ChatQuestionOption(label: label, description: option["description"] as? String ?? "")
             }
             return ChatQuestion(
-                id: (id?.isEmpty == false) ? id! : "q\(index + 1)",
+                id: id.isEmpty ? "q\(index + 1)" : id,
                 header: header,
                 question: text,
                 options: options,
@@ -545,16 +545,9 @@ public final class ChatEngine: ObservableObject {
         case .cancelled:
             return ["status": "cancelled"]
         case .answered(let answers, let text):
-            var encodedAnswers: [String: [String: Any]] = [:]
-            for (key, value) in answers {
-                encodedAnswers[key] = [
-                    "selected": value.selected,
-                    "text": value.text,
-                ]
-            }
             return [
                 "status": "answered",
-                "answers": encodedAnswers,
+                "answers": answers.mapValues { ["selected": $0.selected, "text": $0.text] as [String: Any] },
                 "text": text,
             ]
         }
@@ -576,9 +569,7 @@ public final class ChatEngine: ObservableObject {
                     }
                     let candidate = (chunk["candidates"] as? [[String: Any]])?.first
                     if let meta = candidate?["groundingMetadata"] as? [String: Any], !meta.isEmpty {
-                        var merged = grounding ?? [:]
-                        for (key, value) in meta { merged[key] = value }
-                        grounding = merged
+                        grounding = (grounding ?? [:]).merging(meta) { _, new in new }
                         if !(meta["webSearchQueries"] as? [String] ?? []).isEmpty { note(Self.searching) }
                     }
                     let new = (candidate?["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
@@ -596,20 +587,16 @@ public final class ChatEngine: ObservableObject {
                     try Task.checkCancellation()
                     let name = call["name"] as? String ?? ""
                     let arguments = call["args"] as? [String: Any] ?? [:]
-                    let label = if name == "create_image" {
-                        Self.creatingImage
-                    } else if name == "ask_question" {
-                        Self.askingQuestion
-                    } else {
-                        tools.label(name, arguments)
-                    }
-                    note(label)
                     let result: [String: Any]
-                    if name == "create_image" {
+                    switch name {
+                    case "create_image":
+                        note(Self.creatingImage)
                         result = try await createImage(arguments["prompt"] as? String ?? "")
-                    } else if name == "ask_question" {
+                    case "ask_question":
+                        note(Self.askingQuestion)
                         result = await askQuestion(arguments)
-                    } else {
+                    default:
+                        note(tools.label(name, arguments))
                         result = await tools.run(name, arguments)
                     }
                     try Task.checkCancellation()

@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import AVFoundation
 import Carbon
 import FridayUI
 
@@ -305,8 +304,7 @@ private struct Clipboard {
                         messages.append(.init(fromUser: false, text: turn.question))
                         messages.append(.init(fromUser: true, text: turn.answer))
                     }
-                    let nextBase = clarifications
-                    overlay.clarify(at: t.rect, messages: messages, question: question, submit: { [weak self = self] answer, _ in
+                    overlay.clarify(at: t.rect, messages: messages, question: question, submit: { [weak self] answer, _ in
                         Task { @MainActor in
                             guard let self else { return }
                             guard let current = await self.restoreFocus(to: t.el, ownWindow: ownWindow, ownResponder: ownResponder, selection: t.selection) else {
@@ -314,10 +312,10 @@ private struct Clipboard {
                                 self.cancel(); self.status("The original field is no longer focused.", t.rect); return
                             }
                             self.start(current, instruction: instruction,
-                                       clarifications: nextBase + [ClarifyTurn(question: question, answer: answer)],
+                                       clarifications: clarifications + [ClarifyTurn(question: question, answer: answer)],
                                        gesture: gesture, ownWindow: ownWindow, ownResponder: ownResponder, generator: generator)
                         }
-                    }, close: { [weak self = self] in self?.cancel() })
+                    }, close: { [weak self] in self?.cancel() })
                 case .replace(let replacement):
                     guard !replacement.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw FridayError("Friday returned no text.")
@@ -571,7 +569,7 @@ extension Writer {
                 writer.overlay.dictateCancel()
                 writer.overlay.send()
                 _ = await until({ view.string == "On my way!" })
-                guessPanel = seen != nil && seen?.instruction == nil && seen?.scope == .reply && !writer.overlay.editing
+                guessPanel = seen?.instruction == nil && seen?.scope == .reply && !writer.overlay.editing
             }
             if !guessPanel { print("writer guessPanel: request=\(String(describing: seen?.instruction)) text=\(view.string.debugDescription) notice=\(writer.notice)") }
         }
