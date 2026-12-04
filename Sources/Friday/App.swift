@@ -139,19 +139,29 @@ import ServiceManagement
             }
             if event.type != .flagsChanged || event.keyCode != UInt16(kVK_RightOption) {
                 guard gesture.down != nil || gesture.first != nil else { return }
-                perform(gesture.shortcut())
+                let actions = gesture.shortcut()
+                Log.write("talk key: other key \(event.keyCode) t=\(event.timestamp) -> \(actions)")
+                perform(actions)
                 if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape), gesture.down != nil { stop() }
             } else if event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0 {
-                guard gesture.down == nil, ready() else { return }
+                guard gesture.down == nil, ready() else { Log.write("talk key: down ignored t=\(event.timestamp)"); return }
                 let route: Route = writer.overlay.editing ? .editor : active() ? .conversation : writer.focused().map(Route.field) ?? .voice
-                perform(gesture.press(route, event.timestamp))
+                let actions = gesture.press(route, event.timestamp)
+                Log.write("talk key: down t=\(event.timestamp) route=\(route) second=\(gesture.second) -> \(actions)")
+                perform(actions)
                 if !event.modifierFlags.intersection([.shift, .control, .command, .function]).isEmpty { perform(gesture.shortcut()) }
             } else {
-                perform(gesture.release(event.timestamp))
+                let actions = gesture.release(event.timestamp)
+                Log.write("talk key: up t=\(event.timestamp) -> \(actions)")
+                perform(actions)
             }
             timer?.cancel()
             if let deadline = gesture.deadline {
-                let work = DispatchWorkItem { perform(gesture.tick(deadline)) }
+                let work = DispatchWorkItem {
+                    let actions = gesture.tick(deadline)
+                    Log.write("talk key: wait ended deadline=\(deadline) -> \(actions)")
+                    perform(actions)
+                }
                 timer = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - event.timestamp), execute: work)
             }
