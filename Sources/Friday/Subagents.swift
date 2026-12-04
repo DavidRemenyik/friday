@@ -142,13 +142,14 @@ struct Desk: Sendable {
         await cli(["thread"] + arguments, timeout: timeout)
     }
 
-    func projects() async -> [DropProject] {
+    func projects() async -> Result<[DropProject], FridayError> {
         let result = await cli(["project", "list", "--json"], timeout: 30)
         guard result.succeeded, let rows = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [JSON] else {
-            Log.write("desk: project list failed: \((result.stderr.isEmpty ? result.stdout : result.stderr).prefix(300))")
-            return []
+            let output = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)
+            Log.write("desk: project list failed: \(output)")
+            return .failure(FridayError(output.isEmpty ? "t3 project list exited with status \(result.status)." : String(output)))
         }
-        return rows.compactMap { row in
+        return .success(rows.compactMap { row in
             guard let title = row["title"] as? String, let path = row["workspaceRoot"] as? String else { return nil }
             let icon = row["projectIcon"] as? JSON
             let monogram = row["monogram"] as? JSON
@@ -160,7 +161,7 @@ struct Desk: Sendable {
                 letters: monogram?["text"] as? String,
                 color: monogram?["color"] as? String
             )
-        }
+        })
     }
 
     private static func serverDown(_ result: ProcessResult) -> Bool {
@@ -383,8 +384,8 @@ final class Subagents {
         })
     }
 
-    func projects() async -> [DropProject] {
-        guard desk != nil || Desk.available else { return [] }
+    func projects() async -> Result<[DropProject], FridayError> {
+        guard desk != nil || Desk.available else { return .failure(FridayError("Friday Agent Chat is not installed.")) }
         return await (desk ?? .configured).projects()
     }
 
@@ -1524,9 +1525,17 @@ final class Subagents {
         Config.relayAutomatic = false
         allowed = false
         try? "".write(to: calls, atomically: true, encoding: .utf8)
-        let listed = await subagents.projects()
+        let listed = try? await subagents.projects().get()
         guard listed == [DropProject(title: "Picked", path: picked.path, letters: "PI", color: "teal")] else {
             print("subagents: project list not read: \(listed)")
+            return false
+        }
+        let working = subagents.desk
+        subagents.desk = Desk(command: ["/bin/sh", "-c", "echo 'Unknown subcommand \"list\" for \"t3 project\"' >&2; exit 1", "t3"], launch: ["/usr/bin/true"])
+        let broken = await subagents.projects()
+        subagents.desk = working
+        guard case .failure(let error) = broken, error.message.contains("Unknown subcommand") else {
+            print("subagents: a failing project list was not reported: \(broken)")
             return false
         }
         let dropState = AppState()

@@ -430,14 +430,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         state.refreshProjects = { [weak state] in
-            Task { @MainActor in state?.projects = await Subagents.shared.projects() }
+            Task { @MainActor in state?.projects = (try? await Subagents.shared.projects().get()) ?? [] }
         }
         state.refreshProjects()
         state.createProject = { [weak state] name in
             Task { @MainActor in
                 switch await Subagents.shared.createProject(named: name) {
                 case .success(let folder):
-                    state?.projects = await Subagents.shared.projects()
+                    state?.projects = (try? await Subagents.shared.projects().get()) ?? []
                     state?.pickProject(folder)
                 case .failure(let error):
                     state?.nudge = error.message

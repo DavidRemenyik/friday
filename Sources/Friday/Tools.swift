@@ -112,9 +112,14 @@ enum Tools {
         case "draw": return await Lessons.shared.draw(request: text("request"), speak: false)
         case "hand_off_task": return await Subagents.shared.handOff(goal: text("goal"), folder: text("folder"), agent: text("agent"), casual: text("kind") == "casual", newProject: text("new_project"), screenshot: arguments["screenshot"] as? Bool ?? false)
         case "list_projects":
-            let projects = await Subagents.shared.projects()
-            guard !projects.isEmpty else { return ["projects": [JSON](), "message": "Friday Agent Chat has no projects, or is not installed."] }
-            return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
+            switch await Subagents.shared.projects() {
+            case .failure(let error):
+                return ["error": "The project list could not be read: \(error.message) Tell the user the lookup failed; list_files on ~/projects still shows their folders."]
+            case .success(let projects) where projects.isEmpty:
+                return ["projects": [JSON](), "message": "Friday Agent Chat has no projects yet."]
+            case .success(let projects):
+                return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
+            }
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             let kind = text("kind")
