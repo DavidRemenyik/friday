@@ -1,6 +1,5 @@
 const firebase = "https://friday-voice-tvomt.firebaseapp.com";
 const gateway = "https://gateway.friday.vastveit.dev";
-const complex = "https://github.com/kristianvast/friday/releases/download/friday-complex/FridayComplex.dmg";
 
 export default {
   async fetch(request, env) {
@@ -10,9 +9,6 @@ export default {
     }
     if (url.pathname === "/account" || url.pathname === "/account/") {
       return fetch(gateway + "/signin" + url.search);
-    }
-    if (url.pathname === "/download/FridayComplex.dmg") {
-      return Response.redirect(complex, 302);
     }
     return env.ASSETS.fetch(request);
   },
