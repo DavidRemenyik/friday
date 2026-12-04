@@ -388,6 +388,7 @@ struct MemoryPage: View {
     @State private var showSaved = false
     @State private var searchQuery = ""
     @State private var items: [Memory.Item] = []
+    @State private var titles: [String: String] = [:]
     @State private var commits: [Memory.Commit] = []
     @State private var dreaming = false
     @State private var dreamMessage = ""
@@ -511,6 +512,12 @@ struct MemoryPage: View {
                                     Text(item.text)
                                         .font(.callout)
                                         .fixedSize(horizontal: false, vertical: true)
+                                    let related = item.links.compactMap { titles[$0] }
+                                    if !related.isEmpty {
+                                        Text("Related: " + related.joined(separator: ", "))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                     Text(item.id)
                                         .font(.caption2.monospaced())
                                         .foregroundStyle(.secondary)
@@ -580,6 +587,7 @@ struct MemoryPage: View {
 
     private func reloadMemories() {
         items = Memory.shared.search(searchQuery, limit: 100)
+        titles = Dictionary(uniqueKeysWithValues: Memory.shared.allNotes().map { ($0.id, $0.title) })
         commits = Memory.shared.recentCommits(limit: 8)
     }
 

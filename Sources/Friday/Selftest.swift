@@ -57,6 +57,7 @@ final class Selftest {
         case "lasso-live": passed = await test.lassoLive(saveMarked: arguments.dropFirst().first)
         case "screen": passed = await Screen.selftest()
         case "memory": passed = await Memory.selftest()
+        case "memory-dream": passed = await Memory.dreamSelftest()
         case "reminders": passed = await Proactive.selftest()
         case "cloud-context": passed = await CloudContext.selftest()
         case "agent-bridge": passed = await AgentBridge.selftest()
