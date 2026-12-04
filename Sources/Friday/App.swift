@@ -297,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var phaseWatch: AnyCancellable?
     private var chatWatch: Set<AnyCancellable> = []
+    private var videoWatch: Timer?
     private var localWatch: Set<AnyCancellable> = []
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
@@ -397,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Connections.shared.start()
         AgentBridge.shared.mirror = { Subagents.shared.mirror($0) }
         AgentBridge.shared.start(state: agent.state)
+        onDefault({ Config.agentBridgeEnabled }) { AgentBridge.shared.listen($0) }
         AgentBridge.shared.$sessions
             .receive(on: RunLoop.main)
             .sink { Subagents.shared.syncWorkingSessions($0) }
@@ -418,9 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !Onboarding.shared.isNeeded, !self.agent.isActive else { return }
             if state.nudge.isEmpty { state.nudge = message }
         }
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.watchVideo() }
-        }
+        onDefault({ FaceSettings.hidesDuringVideo }) { [weak self] in self?.watchVideo($0) }
         state.perform = { [weak self] action in self?.perform(action) }
         state.sendChat = { [weak state] text in
             if let kind = state?.dropChatKind {
@@ -495,11 +495,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func watchVideo() {
+    private func onDefault<Value: Equatable>(_ read: @escaping () -> Value, _ apply: @escaping @MainActor (Value) -> Void) {
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in read() }
+            .prepend(read())
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { value in MainActor.assumeIsolated { apply(value) } }
+            .store(in: &chatWatch)
+    }
+
+    private func watchVideo(_ on: Bool) {
+        videoWatch?.invalidate()
+        videoWatch = nil
+        guard on else {
+            agent.state.fullScreenVideo = false
+            return
+        }
+        videoWatch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkVideo() }
+        }
+    }
+
+    private func checkVideo() {
         let state = agent.state
         let frame = IslandController.shared.currentFrame
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
-        let playing = FaceSettings.hidesDuringVideo && state.phase == .idle && screen.map(Screen.fullScreenVideo) == true
+        let playing = state.phase == .idle && screen.map(Screen.fullScreenVideo) == true
         if state.fullScreenVideo != playing { state.fullScreenVideo = playing }
     }
 
@@ -665,7 +687,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func toggleHideDuringVideo() {
         FaceSettings.hidesDuringVideo.toggle()
-        watchVideo()
     }
     @objc private func stopEverything() { agent.stopEverything() }
     @objc private func quit() {

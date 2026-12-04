@@ -281,8 +281,15 @@ final class AgentBridge: ObservableObject {
             self?.markInteracted(id: id)
         }
 
-        if socket != nil { return }
-        let path = customSocketPath ?? Self.socketPath
+        if let customSocketPath { open(customSocketPath) }
+    }
+
+    func listen(_ on: Bool) {
+        guard on != (socket != nil) else { return }
+        if on { open(Self.socketPath) } else { stop() }
+    }
+
+    private func open(_ path: String) {
         let server = AgentBridgeSocket(path: path)
         server.onMessage = { [weak self] fd, payload in
             Task { @MainActor in self?.handleMessage(fd: fd, payload: payload) }
