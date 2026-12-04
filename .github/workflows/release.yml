@@ -36,6 +36,7 @@ jobs:
           ref: main
           path: friday-chat
           clean: false
+      - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: corepack pnpm install --frozen-lockfile
         working-directory: friday-chat
       - run: scripts/release.sh
