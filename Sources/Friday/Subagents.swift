@@ -70,7 +70,11 @@ struct Desk: Sendable {
             DashboardWindow.shared.show(page: .connections)
             return
         }
-        let launch = configured.launch
+        spawn(configured.launch)
+    }
+
+    @discardableResult
+    private static func spawn(_ launch: [String]) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launch[0])
         process.arguments = Array(launch.dropFirst())
@@ -79,8 +83,10 @@ struct Desk: Sendable {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch {
-            Log.write("subagents: open Friday Complex failed: \(error.localizedDescription)")
+            Log.write("subagents: starting Friday Complex failed: \(error.localizedDescription)")
+            return false
         }
+        return true
     }
 
     struct Turn: Sendable {
@@ -164,17 +170,7 @@ struct Desk: Sendable {
     func ready() async -> Bool {
         guard Desk.serverDown(await thread(["list", "--json"])) else { return true }
         Log.write("subagents: starting Friday Complex")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launch[0])
-        process.arguments = Array(launch.dropFirst())
-        process.environment = Desk.environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch {
-            Log.write("subagents: launch failed: \(error.localizedDescription)")
-            return false
-        }
+        guard Desk.spawn(launch) else { return false }
         for _ in 0..<180 {
             try? await Task.sleep(for: .milliseconds(500))
             if await providers().contains(where: { $0["ready"] as? Bool == true }) { return true }
@@ -311,7 +307,6 @@ final class Subagents {
 
     private(set) var jobs: [Job] = []
     private var heads: [String: (state: AppState, island: IslandController?, slot: Int)] = [:]
-    private var liveOutput: [String: String] = [:]
     private var liveProgress: [String: AgentBridge.LiveProgress] = [:]
     private var workingSessions: [AgentBridge.ConnectedSession] = []
     private var managedZooIDs: Set<String> = []
@@ -559,13 +554,8 @@ final class Subagents {
     func syncWorkingSessions(_ sessions: [AgentBridge.ConnectedSession]) {
         workingSessions = sessions.filter { $0.state == "working" }
         let activeIDs = Set(workingSessions.map(\.sessionID))
-        for session in workingSessions {
-            if !session.latestOutput.isEmpty {
-                liveOutput[session.sessionID] = session.latestOutput
-            }
-        }
-        for key in liveOutput.keys where !jobs.contains(where: { $0.id == key }) && !activeIDs.contains(key) {
-            liveOutput.removeValue(forKey: key)
+        for session in workingSessions where !session.latestOutput.isEmpty {
+            liveProgress[session.sessionID, default: AgentBridge.LiveProgress()].output = session.latestOutput
         }
         for key in liveProgress.keys where !jobs.contains(where: { $0.id == key }) && !activeIDs.contains(key) {
             liveProgress.removeValue(forKey: key)
@@ -581,31 +571,22 @@ final class Subagents {
         var progress = liveProgress[id] ?? AgentBridge.LiveProgress()
         progress.output = clipped
         if let parsed = AgentBridge.parseProgressCounts(in: clipped) {
-            progress.stepIndex = min(parsed.done, max(0, parsed.total - 1))
-            progress.totalSteps = parsed.total
-            progress.progress = Double(parsed.done) / Double(parsed.total)
-            if !parsed.now.isEmpty { progress.step = parsed.now }
+            progress.apply(done: parsed.done, total: parsed.total, now: parsed.now)
         } else if progress.totalSteps == 0 {
             let derived = AgentBridge.deriveStep(from: clipped)
             if !derived.isEmpty { progress.step = derived }
         }
-        guard liveOutput[id] != clipped || liveProgress[id] != progress else { return }
-        liveOutput[id] = clipped
+        guard liveProgress[id] != progress else { return }
         liveProgress[id] = progress
         syncZoo()
     }
 
     private func updateLiveProgress(id: String, progress: AgentBridge.LiveProgress) {
-        var changed = false
-        if !progress.output.isEmpty && liveOutput[id] != progress.output {
-            liveOutput[id] = progress.output
-            changed = true
-        }
-        if liveProgress[id] != progress {
-            liveProgress[id] = progress
-            changed = true
-        }
-        if changed { syncZoo() }
+        var next = progress
+        if next.output.isEmpty { next.output = liveProgress[id]?.output ?? "" }
+        guard liveProgress[id] != next else { return }
+        liveProgress[id] = next
+        syncZoo()
     }
 
     func steer(_ id: String, text: String) {
@@ -679,7 +660,7 @@ final class Subagents {
                 name: job.title,
                 agent: job.agent,
                 step: step,
-                latestOutput: liveOutput[job.id] ?? "",
+                latestOutput: prog?.output ?? "",
                 canSteer: !job.threadID.isEmpty,
                 stepIndex: prog?.stepIndex ?? 0,
                 totalSteps: prog?.totalSteps ?? 0,
@@ -700,7 +681,7 @@ final class Subagents {
                 name: name,
                 agent: session.agent,
                 step: step,
-                latestOutput: liveOutput[session.sessionID] ?? session.latestOutput,
+                latestOutput: prog?.output.isEmpty == false ? prog!.output : session.latestOutput,
                 canSteer: true,
                 stepIndex: stepIndex,
                 totalSteps: totalSteps,
@@ -753,7 +734,6 @@ final class Subagents {
 
     func dismiss(_ id: String) {
         jobs.removeAll { $0.id == id }
-        liveOutput.removeValue(forKey: id)
         liveProgress.removeValue(forKey: id)
         heads.removeValue(forKey: id)?.island?.remove()
         syncZoo()
@@ -941,7 +921,6 @@ final class Subagents {
             head.state.prompts = []
             return
         }
-        liveOutput.removeValue(forKey: job.id)
         liveProgress.removeValue(forKey: job.id)
         let line = job.stage == .question ? (job.questions.first?.question ?? job.summary) : job.summary
         head.state.prompts = [IslandPromptItem(
@@ -1001,29 +980,27 @@ final class Subagents {
         }
     }
 
-    nonisolated static var handOffParameters: JSON { [
-        "type": "OBJECT",
-        "properties": [
-            "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
-            "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
-            "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
-            "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agent Chat"],
-            "screenshot": ["type": "BOOLEAN", "description": "Attach a screenshot of the screen to the job. Set it when the problem or what the user points at is on screen."],
-            "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
-        ],
-        "required": ["goal"],
+    nonisolated static var declaration: JSON { [
+        "name": "hand_off_task",
+        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
+        "parameters": [
+            "type": "OBJECT",
+            "properties": [
+                "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
+                "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
+                "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
+                "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agent Chat"],
+                "screenshot": ["type": "BOOLEAN", "description": "Attach a screenshot of the screen to the job. Set it when the problem or what the user points at is on screen."],
+                "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
+            ],
+            "required": ["goal"],
+        ] as JSON,
     ] }
 
     nonisolated static var listProjectsDeclaration: JSON { [
         "name": "list_projects",
         "description": "The user's coding projects from Friday Agent Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
         "parameters": ["type": "OBJECT", "properties": [:] as JSON],
-    ] }
-
-    nonisolated static var declaration: JSON { [
-        "name": "hand_off_task",
-        "description": "Start a coding job in a project as a thread in Friday Agent Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
-        "parameters": handOffParameters,
     ] }
 
     static func headsSelftest() -> Bool {
@@ -1118,7 +1095,7 @@ final class Subagents {
         try? await Task.sleep(for: .milliseconds(120))
 
         let restFrame = zoo.currentFrame
-        let rawRead = AgentBridge.readLatestOutput(path: transcript.path)
+        let rawRead = AgentBridge.readLiveProgress(path: transcript.path).output
         let extJob = zooState.activeRunningAgents.first(where: { $0.id == "ext-term-1" })
         guard zooState.activeRunningAgents.count == 3, !restFrame.isEmpty,
               rawRead.contains("12/12 checks green so far"),

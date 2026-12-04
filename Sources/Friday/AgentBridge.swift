@@ -216,6 +216,13 @@ final class AgentBridge: ObservableObject {
         var stepIndex: Int = 0
         var totalSteps: Int = 0
         var progress: Double?
+
+        mutating func apply(done: Int, total: Int, now: String) {
+            stepIndex = min(done, max(0, total - 1))
+            totalSteps = total
+            progress = Double(done) / Double(total)
+            if !now.isEmpty && !now.lowercased().hasPrefix("none") { step = now }
+        }
     }
 
     struct ConnectedSession: Identifiable, Equatable {
@@ -329,21 +336,22 @@ final class AgentBridge: ObservableObject {
         fallbackTimers.removeValue(forKey: id)?.cancel()
     }
 
-    func dismiss(id: String) {
+    @discardableResult
+    private func forget(_ id: String, connection: Bool = true) -> IslandPromptItem? {
         fallbackTimers.removeValue(forKey: id)?.cancel()
         interactedIDs.remove(id)
-        let wasPhoneDispatched = phoneDispatchedIDs.remove(id) != nil
-        let item = pendingByID.removeValue(forKey: id)
-        itemToConn.removeValue(forKey: id)
-        syncPrompts()
+        if connection { itemToConn.removeValue(forKey: id) }
+        if phoneDispatchedIDs.remove(id) != nil { clearRemoteEvent(id) }
+        return pendingByID.removeValue(forKey: id)
+    }
 
+    func dismiss(id: String) {
+        let item = forget(id)
+        syncPrompts()
         if let cont = fridayQuestionContinuations.removeValue(forKey: id) {
             cont.resume(returning: ["status": "cancelled", "answers": [:]])
         } else if item?.kind == .fridayQuestion, Chat.shared.engine.pendingQuestion?.id == id {
             Chat.shared.engine.cancelQuestion()
-        }
-        if wasPhoneDispatched {
-            clearRemoteEvent(id)
         }
     }
 
@@ -352,15 +360,21 @@ final class AgentBridge: ObservableObject {
             .filter { $0.sessionID == sessionID && (!onlyFinished || $0.kind == .agentFinished) }
             .map(\.id)
         guard !matchingIDs.isEmpty else { return }
-        for id in matchingIDs {
-            fallbackTimers.removeValue(forKey: id)?.cancel()
-            interactedIDs.remove(id)
-            let wasRemote = phoneDispatchedIDs.remove(id) != nil
-            pendingByID.removeValue(forKey: id)
-            itemToConn.removeValue(forKey: id)
-            if wasRemote { clearRemoteEvent(id) }
-        }
+        matchingIDs.forEach { forget($0) }
         syncPrompts()
+    }
+
+    private static func questionCard(_ id: String, _ questions: [PromptQuestion]) -> IslandPromptItem {
+        IslandPromptItem(id: id, kind: .fridayQuestion, agent: "Friday", preview: questions[0].question,
+                         summary: questions.count > 1 ? "\(questions.count) questions" : "", questions: questions)
+    }
+
+    private func sendPrompt(_ fd: Int32, _ text: String, mode: String = "follow_up") {
+        socket?.send(fd: fd, payload: ["type": "send_prompt", "request_id": UUID().uuidString.lowercased(), "text": text, "mode": mode])
+    }
+
+    private func sendAnswer(_ fd: Int32, _ id: String, _ answers: [String: PromptAnswer], comment: String) {
+        socket?.send(fd: fd, payload: ["type": "answer_question", "request_id": id, "answers": encodePromptAnswers(answers), "comment": comment, "cancelled": false])
     }
 
     func mirrorChatQuestion(_ pending: PendingChatQuestion) {
@@ -373,58 +387,33 @@ final class AgentBridge: ObservableObject {
                 multiSelect: q.multiSelect
             )
         }
-        guard let first = questions.first else { return }
-        let item = IslandPromptItem(
-            id: pending.id,
-            kind: .fridayQuestion,
-            agent: "Friday",
-            preview: first.question,
-            summary: questions.count > 1 ? "\(questions.count) questions" : "",
-            questions: questions
-        )
-        enqueuePrompt(item, connID: nil)
+        guard !questions.isEmpty else { return }
+        enqueuePrompt(Self.questionCard(pending.id, questions), connID: nil)
     }
 
     func clearChatQuestion(id: String) {
         guard pendingByID[id]?.kind == .fridayQuestion, fridayQuestionContinuations[id] == nil else { return }
-        fallbackTimers.removeValue(forKey: id)?.cancel()
-        interactedIDs.remove(id)
-        let wasRemote = phoneDispatchedIDs.remove(id) != nil
-        pendingByID.removeValue(forKey: id)
+        forget(id)
         syncPrompts()
-        if wasRemote { clearRemoteEvent(id) }
     }
 
     func askQuestion(questions: [PromptQuestion]) async -> JSON {
         guard !questions.isEmpty else { return ["error": "Provide at least one question."] }
         let id = "friday-q-\(UUID().uuidString.lowercased())"
-        let first = questions[0]
-        let item = IslandPromptItem(
-            id: id,
-            kind: .fridayQuestion,
-            agent: "Friday",
-            preview: first.question,
-            summary: questions.count > 1 ? "\(questions.count) questions" : "",
-            questions: questions
-        )
         return await withCheckedContinuation { continuation in
             fridayQuestionContinuations[id] = continuation
-            enqueuePrompt(item, connID: nil)
+            enqueuePrompt(Self.questionCard(id, questions), connID: nil)
         }
     }
 
     func handleSubmission(_ submission: PromptSubmission) {
         let id = submission.itemID
-        fallbackTimers.removeValue(forKey: id)?.cancel()
-        interactedIDs.remove(id)
-        let wasPhoneDispatched = phoneDispatchedIDs.remove(id) != nil
-        guard let item = pendingByID.removeValue(forKey: id) else { return }
         let conn = itemToConn[id]
+        guard let item = forget(id, connection: false) else { return }
         syncPrompts()
-        if wasPhoneDispatched { clearRemoteEvent(id) }
+        if item.kind == .fridayQuestion || submission.mode != .askFriday { itemToConn.removeValue(forKey: id) }
 
         if item.kind == .fridayQuestion {
-            itemToConn.removeValue(forKey: id)
             if let cont = fridayQuestionContinuations.removeValue(forKey: id) {
                 cont.resume(returning: formatAnswersJSON(submission.answers, text: submission.text))
             } else if Chat.shared.engine.pendingQuestion?.id == id {
@@ -439,28 +428,12 @@ final class AgentBridge: ObservableObject {
             return
         }
 
-        itemToConn.removeValue(forKey: id)
         switch item.kind {
         case .agentQuestion:
-            if let conn {
-                socket?.send(fd: conn, payload: [
-                    "type": "answer_question",
-                    "request_id": id,
-                    "answers": encodePromptAnswers(submission.answers),
-                    "comment": submission.text,
-                    "cancelled": false,
-                ])
-            }
+            if let conn { sendAnswer(conn, id, submission.answers, comment: submission.text) }
         case .agentFinished:
             let trimmed = submission.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, let conn {
-                socket?.send(fd: conn, payload: [
-                    "type": "send_prompt",
-                    "request_id": UUID().uuidString.lowercased(),
-                    "text": trimmed,
-                    "mode": "follow_up",
-                ])
-            }
+            if !trimmed.isEmpty, let conn { sendPrompt(conn, trimmed) }
         case .fridayQuestion:
             break
         }
@@ -475,17 +448,8 @@ final class AgentBridge: ObservableObject {
         }
         let targetSession = sessionID.flatMap { sid in sessions.first { $0.sessionID == sid } }
             ?? sessions.first { $0.sessionID == eventID }
-        if let targetSession {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                socket?.send(fd: targetSession.connID, payload: [
-                    "type": "send_prompt",
-                    "request_id": UUID().uuidString.lowercased(),
-                    "text": trimmed,
-                    "mode": "follow_up",
-                ])
-            }
-        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let targetSession, !trimmed.isEmpty { sendPrompt(targetSession.connID, trimmed) }
     }
 
     private func handleMessage(fd connection: Int32, payload: JSON) {
@@ -583,12 +547,7 @@ final class AgentBridge: ObservableObject {
     func steer(sessionID: String, text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let session = sessions.first(where: { $0.sessionID == sessionID }) else { return false }
-        socket?.send(fd: session.connID, payload: [
-            "type": "send_prompt",
-            "request_id": UUID().uuidString.lowercased(),
-            "text": trimmed,
-            "mode": "steer",
-        ])
+        sendPrompt(session.connID, trimmed, mode: "steer")
         return true
     }
 
@@ -694,13 +653,8 @@ final class AgentBridge: ObservableObject {
 
     private func handleQuestionResolved(payload: JSON) {
         guard let requestID = payload["request_id"] as? String, !requestID.isEmpty else { return }
-        fallbackTimers.removeValue(forKey: requestID)?.cancel()
-        interactedIDs.remove(requestID)
-        let wasRemote = phoneDispatchedIDs.remove(requestID) != nil
-        pendingByID.removeValue(forKey: requestID)
-        itemToConn.removeValue(forKey: requestID)
+        forget(requestID)
         syncPrompts()
-        if wasRemote { clearRemoteEvent(requestID) }
     }
 
     private func handleDisconnect(fd: Int32) {
@@ -708,14 +662,7 @@ final class AgentBridge: ObservableObject {
         guard let sessionID = connToSession.removeValue(forKey: fd) else { return }
         sessions.removeAll { $0.connID == fd }
         let staleIDs = itemToConn.filter { $0.value == fd }.map(\.key)
-        for id in staleIDs {
-            fallbackTimers.removeValue(forKey: id)?.cancel()
-            interactedIDs.remove(id)
-            let wasRemote = phoneDispatchedIDs.remove(id) != nil
-            pendingByID.removeValue(forKey: id)
-            itemToConn.removeValue(forKey: id)
-            if wasRemote { clearRemoteEvent(id) }
-        }
+        staleIDs.forEach { forget($0) }
         if !staleIDs.isEmpty { syncPrompts() }
         Log.write("agent bridge: disconnected session=\(sessionID)")
     }
@@ -758,7 +705,7 @@ final class AgentBridge: ObservableObject {
         guard CloudContext.shared.enabled, let account = MacAccount.current else { return }
         let event = AgentEventItem(
             id: item.id,
-            kind: item.kind == .agentQuestion ? "agent_question" : (item.kind == .agentFinished ? "agent_finished" : "friday_question"),
+            kind: Self.eventKind(item),
             agent: item.agent,
             sessionId: item.sessionID,
             sessionTitle: item.sessionTitle,
@@ -788,18 +735,25 @@ final class AgentBridge: ObservableObject {
         guard let account = MacAccount.current else { return }
         let title = item.isQuestion ? "\(item.sourceLabel) has a question" : "\(item.sourceLabel) finished"
         let body = item.summary.isEmpty ? item.preview : String(item.summary.prefix(180))
-        let kind = item.kind == .agentQuestion ? "agent_question" : (item.kind == .agentFinished ? "agent_finished" : "friday_question")
         do {
             try await ContextClient(account: account).sendPush(
                 title: title,
                 body: body,
                 eventID: item.id,
-                kind: kind,
+                kind: Self.eventKind(item),
                 agent: item.agent,
                 sessionID: item.sessionID
             )
         } catch {
             Log.write("agent bridge: push failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func eventKind(_ item: IslandPromptItem) -> String {
+        switch item.kind {
+        case .agentQuestion: return "agent_question"
+        case .agentFinished: return "agent_finished"
+        case .fridayQuestion: return "friday_question"
         }
     }
 
@@ -1017,12 +971,7 @@ final class AgentBridge: ObservableObject {
         guard let session = sessions.first(where: { $0.sessionID == sid }) else {
             return ["error": "No live connected session with id \(sid)."]
         }
-        socket?.send(fd: session.connID, payload: [
-            "type": "send_prompt",
-            "request_id": UUID().uuidString.lowercased(),
-            "text": text,
-            "mode": mode,
-        ])
+        sendPrompt(session.connID, text, mode: mode)
         return ["sent": true, "session_id": sid]
     }
 
@@ -1038,18 +987,9 @@ final class AgentBridge: ObservableObject {
         if !selected.isEmpty || !text.isEmpty {
             answers[qid] = PromptAnswer(selected: selected, text: text)
         }
-        itemToConn.removeValue(forKey: reqID)
-        pendingByID.removeValue(forKey: reqID)
-        fallbackTimers.removeValue(forKey: reqID)?.cancel()
-        if phoneDispatchedIDs.remove(reqID) != nil { clearRemoteEvent(reqID) }
+        forget(reqID)
         syncPrompts()
-        socket?.send(fd: conn, payload: [
-            "type": "answer_question",
-            "request_id": reqID,
-            "answers": encodePromptAnswers(answers),
-            "comment": text,
-            "cancelled": false,
-        ])
+        sendAnswer(conn, reqID, answers, comment: text)
         return ["answered": true, "request_id": reqID]
     }
 
@@ -1126,15 +1066,7 @@ final class AgentBridge: ObservableObject {
             guard let obj = decodeJSON(Data(raw.utf8)) else { continue }
             let msg = (obj["message"] as? JSON) ?? obj
             guard (msg["role"] as? String) == "user" else { continue }
-            var body = ""
-            if let str = msg["content"] as? String {
-                body = str
-            } else if let parts = msg["content"] as? [JSON] {
-                body = parts.compactMap { ($0["type"] as? String) == "text" ? ($0["text"] as? String) : nil }.joined(separator: "\n")
-            } else if let str = msg["text"] as? String {
-                body = str
-            }
-            let cleaned = stripScaffolding(body)
+            let cleaned = stripScaffolding(messageBody(msg) { ($0["type"] as? String) == "text" ? ($0["text"] as? String) : nil })
             if !cleaned.isEmpty { return String(cleaned.prefix(1200)) }
         }
         return ""
@@ -1200,6 +1132,12 @@ final class AgentBridge: ObservableObject {
         return clipped.isEmpty ? prefix : clipped
     }
 
+    nonisolated private static func messageBody(_ msg: JSON, part: (JSON) -> String?) -> String {
+        if let text = msg["content"] as? String { return text }
+        if let parts = msg["content"] as? [JSON] { return parts.compactMap(part).joined(separator: "\n") }
+        return msg["text"] as? String ?? ""
+    }
+
     nonisolated static func trimmedTurn(role: String, text: String) -> JSON {
         ["role": role, "text": text.count > 500 ? String(text.prefix(499)) + "…" : text]
     }
@@ -1227,28 +1165,17 @@ final class AgentBridge: ObservableObject {
         guard let obj = decodeJSON(Data(raw.utf8)) else { return nil }
         let msg = (obj["message"] as? JSON) ?? obj
         guard let role = msg["role"] as? String, role == "user" || role == "assistant" else { return nil }
-        var body = ""
-        if let str = msg["content"] as? String {
-            body = str
-        } else if let parts = msg["content"] as? [JSON] {
-            body = parts.compactMap { part -> String? in
-                let type = part["type"] as? String ?? ""
-                if type == "text" { return part["text"] as? String }
-                guard type == "tool_use" || type == "toolCall",
-                      let args = (part["arguments"] as? JSON) ?? (part["input"] as? JSON),
-                      let questions = args["questions"] as? [JSON] else { return nil }
-                let asked = questions.compactMap { $0["question"] as? String }.joined(separator: " ")
-                return asked.isEmpty ? nil : "Asked: \(asked)"
-            }.joined(separator: "\n")
-        } else if let str = msg["text"] as? String {
-            body = str
+        let body = messageBody(msg) { part in
+            let type = part["type"] as? String ?? ""
+            if type == "text" { return part["text"] as? String }
+            guard type == "tool_use" || type == "toolCall",
+                  let args = (part["arguments"] as? JSON) ?? (part["input"] as? JSON),
+                  let questions = args["questions"] as? [JSON] else { return nil }
+            let asked = questions.compactMap { $0["question"] as? String }.joined(separator: " ")
+            return asked.isEmpty ? nil : "Asked: \(asked)"
         }
         let cleaned = stripScaffolding(body)
         return cleaned.isEmpty ? nil : trimmedTurn(role: role, text: cleaned)
-    }
-
-    nonisolated static func readLatestOutput(path: String) -> String {
-        readLiveProgress(path: path).output
     }
 
     nonisolated static func deriveStep(from text: String) -> String {
@@ -1326,6 +1253,10 @@ final class AgentBridge: ObservableObject {
 
         var result = LiveProgress()
         var foundTodo = false
+        func apply(done: Int, total: Int, now: String) {
+            result.apply(done: done, total: total, now: now)
+            foundTodo = true
+        }
         for raw in lines.reversed() {
             guard let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else { continue }
             let msg = (obj["message"] as? [String: Any]) ?? obj
@@ -1334,11 +1265,7 @@ final class AgentBridge: ObservableObject {
             if !foundTodo {
                 if let output = (msg["output"] as? String) ?? (obj["output"] as? String),
                    let parsed = parseProgressCounts(in: output) {
-                    result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
-                    result.totalSteps = parsed.total
-                    result.progress = Double(parsed.done) / Double(parsed.total)
-                    if !parsed.now.isEmpty && !parsed.now.lowercased().hasPrefix("none") { result.step = parsed.now }
-                    foundTodo = true
+                    apply(done: parsed.done, total: parsed.total, now: parsed.now)
                 } else if let parts = msg["content"] as? [[String: Any]] {
                     for part in parts.reversed() {
                         let type = part["type"] as? String ?? ""
@@ -1346,11 +1273,7 @@ final class AgentBridge: ObservableObject {
                             (type == "tool_result" ? (part["content"] as? String) : nil) ??
                             (role == "toolResult" && type == "text" ? (part["text"] as? String) : nil)
                         if let toolText, let parsed = parseProgressCounts(in: toolText) {
-                            result.stepIndex = min(parsed.done, max(0, parsed.total - 1))
-                            result.totalSteps = parsed.total
-                            result.progress = Double(parsed.done) / Double(parsed.total)
-                            if !parsed.now.isEmpty && !parsed.now.lowercased().hasPrefix("none") { result.step = parsed.now }
-                            foundTodo = true
+                            apply(done: parsed.done, total: parsed.total, now: parsed.now)
                             break
                         }
                         if (type == "tool_use" || type == "toolCall"),
@@ -1372,22 +1295,11 @@ final class AgentBridge: ObservableObject {
             }
 
             if result.output.isEmpty && role == "assistant" {
-                var body = ""
-                if let str = msg["content"] as? String {
-                    body = str
-                } else if let parts = msg["content"] as? [[String: Any]] {
-                    let texts = parts.compactMap { part -> String? in
-                        let type = part["type"] as? String ?? ""
-                        if type == "text" { return part["text"] as? String }
-                        if type == "tool_use" || type == "toolCall", let name = part["name"] as? String {
-                            let args = (part["arguments"] as? [String: Any]) ?? (part["input"] as? [String: Any])
-                            return describeToolCall(name: name, args: args)
-                        }
-                        return nil
-                    }
-                    body = texts.joined(separator: "\n")
-                } else if let str = msg["text"] as? String {
-                    body = str
+                let body = messageBody(msg) { part in
+                    let type = part["type"] as? String ?? ""
+                    if type == "text" { return part["text"] as? String }
+                    guard type == "tool_use" || type == "toolCall", let name = part["name"] as? String else { return nil }
+                    return describeToolCall(name: name, args: (part["arguments"] as? JSON) ?? (part["input"] as? JSON))
                 }
                 let cleaned = stripScaffolding(body)
                 if !cleaned.isEmpty {
