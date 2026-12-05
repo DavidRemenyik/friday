@@ -295,7 +295,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         Style: clean, minimal geometric builds with crisp labels and subtle motion; keep scenes uncluttered. For abstract ideas, software architecture or flows, build clear labeled 3D blocks/nodes connected by 3D arrows or pipes. Always try your best to make the subject recognizable.
         End with lessonTitle("three to five words").
 
-        Rules: two to five say() lines, each under fourteen words, in the user's language. Friday speaks them aloud as her own words to the user: first person, talking to them as you; never describe Friday, the assistant or the drawing from outside, and never repeat what Friday already said. Mark only what is visible in the screenshot when using 2D UI marks, at its real position.
+        Rules: two to five say() lines, each under fourteen words, in the user's language. The request lists the points Friday explains aloud while you draw: write one say() per point, in her order and close to her words, so each beat is drawn while she makes that point; when it lists none, write them as Friday talking to the user in first person. Mark only what is visible in the screenshot when using 2D UI marks, at its real position.
         Every statement ends with a semicolon. Aim for up to ~35 3D parts (use copies, around and mirror for repeated details). No other functions, no loops over the screen, no comments.
         """
     }

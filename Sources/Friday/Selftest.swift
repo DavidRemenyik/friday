@@ -832,23 +832,19 @@ final class Selftest {
         guard await connect() else { return false }
         let asked = Date()
         agent.say(request)
-        func plain(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
-        var reply = ""
+        var turns: [String] = []
         let deadline = Date().addingTimeInterval(75)
-        while Date() < deadline {
-            let lines = Lessons.shared.heard
-            let plainReply = plain(reply)
-            if !lines.isEmpty, lines.allSatisfy({ plainReply.contains(plain($0)) }) { break }
+        while Date() < deadline, turns.isEmpty || agent.visualNarration.active {
             guard let exchange = await exchange(deadline.timeIntervalSinceNow) else { break }
-            reply += " " + exchange.assistant
+            let text = exchange.assistant.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { turns.append(text) }
             print(String(format: "turn ended %.1f s after asking", Date().timeIntervalSince(asked)))
         }
+        let sentences = turns.joined(separator: " ").lowercased().split { ".!?".contains($0) }.map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
+        let repeated = sentences.count - Set(sentences).count
         let lines = Lessons.shared.heard
-        let plainReply = plain(reply)
-        let kept = lines.filter { plainReply.contains(plain($0)) }.count
-        let extra = Double(plainReply.count) / Double(max(1, lines.map(plain).joined().count)) - 1
-        print("drawing lines: \(lines)\nshe said: \(reply.trimmingCharacters(in: .whitespaces))\nsaid as written: \(kept) of \(lines.count), words of her own: \(Int((extra * 100).rounded())) percent")
-        return !lines.isEmpty && kept == lines.count && extra <= 0.25
+        print("drawing lines: \(lines)\nshe said in \(turns.count) turn(s): \(turns)\nrepeated sentences: \(repeated)")
+        return !lines.isEmpty && turns.count == 1 && repeated == 0
     }
 
     private func lassoLive(saveMarked: String? = nil) async -> Bool {

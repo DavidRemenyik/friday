@@ -6,7 +6,8 @@ extension Agent {
     struct VisualNarration {
         var call = ""
         var tool = ""
-        var waiting: [String] = []
+        var reply: JSON?
+        var cued = false
         var speaking = false
         var spoke = false
         var done = false
@@ -108,20 +109,17 @@ extension Agent {
         let began = Date()
         let deferred = session?.supportsDeferredToolReply ?? true
         visualNarration = VisualNarration(call: id, tool: tool)
+        let explain: JSON = ["status": "ok", "message": "The drawing is on screen now. Explain the points you planned in your own words, in one turn, without calling any tools."]
         if deferred {
-            let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Say nothing yet: the lines to speak arrive next. Do not call any tools."] as JSON]
+            let started: JSON = ["id": id, "name": tool, "scheduling": "SILENT", "response": ["status": "ok", "message": "Drawing now. Say nothing until you are told the drawing is on screen. Do not call any tools."] as JSON]
             session?.sendToolResponses([started])
         }
-        let enqueue: ([String]) -> Void = { [weak self] new in
-            guard let self, self.visualNarration.call == id, !new.isEmpty else { return }
-            self.visualNarration.waiting += new
-            self.flushVisualNarration()
+        let firstInk: ([String]) -> Void = { [weak self] _ in
+            guard let self, self.visualNarration.call == id, !self.visualNarration.cued else { return }
+            self.cue(explain)
         }
-        let spoken = said.trimmingCharacters(in: .whitespacesAndNewlines)
-        let asked = spoken.isEmpty ? request : "\(request)\n\nFriday already said: \"\(spoken)\""
         Task { [weak self] in
-            let raw = await Lessons.shared.draw(request: asked, speak: false, onLines: deferred ? enqueue : nil)
-            let drawn = Tools.finished(raw)
+            let drawn = Tools.finished(await Lessons.shared.draw(request: request, speak: false, onLines: deferred ? firstInk : nil))
             guard let self, self.visualNarration.call == id else { return }
             let failed = (drawn["status"] as? String) == "error"
             if !failed { Onboarding.shared.noteGesture("draw") }
@@ -133,46 +131,33 @@ extension Agent {
                 return
             }
             self.visualNarration.done = true
-            if deferred {
-                if !self.visualNarration.speaking {
-                    if !self.visualNarration.waiting.isEmpty {
-                        self.flushVisualNarration()
-                    } else {
-                        self.visualNarration = VisualNarration()
-                    }
-                }
-                return
-            }
-            let lines = (drawn["lines"] as? [String]) ?? []
-            guard !lines.isEmpty else {
+            if !self.visualNarration.cued {
+                self.cue(explain)
+            } else if !self.visualNarration.speaking, self.visualNarration.reply == nil {
                 self.visualNarration = VisualNarration()
-                let reply: JSON = ["id": id, "name": tool, "response": ["status": "ok"] as JSON]
-                self.session?.sendToolResponses([reply])
-                return
             }
-            self.visualNarration.waiting = lines
-            self.flushVisualNarration()
         }
     }
 
     func pluginAloud(tool: String, id: String, arguments: JSON) {
         visualNarration = VisualNarration(call: id, tool: tool)
-        session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "It is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; the progress lines to speak arrive next. Do not call any tools."] as JSON]])
+        session?.sendToolResponses([["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "It is starting. Say one brief 2 to 4 word intro like \"On it.\" and stop; its progress shows on screen and the result to speak arrives next. Do not call any tools."] as JSON]])
         Task { [weak self] in
             let result = Tools.finished(await Plugins.shared.run(tool, arguments) { line in
                 MainActor.assumeIsolated {
                     guard let self, self.visualNarration.call == id else { return }
-                    self.visualNarration.waiting.append(line)
-                    self.flushVisualNarration()
+                    Log.write("\(tool): progress: \(line)")
+                    self.state.phase = .acting
+                    self.state.actionText = line
                 }
             } ?? ["error": "That extension is no longer installed."])
             guard let self, self.visualNarration.call == id else { return }
             Log.write("tool result: \(tool) \(String(data: encodeJSON(result), encoding: .utf8)?.prefix(300) ?? "")")
+            self.state.actionText = ""
             if let summary = result["summary"] as? String, !summary.isEmpty {
                 Onboarding.shared.noteGesture("drive")
-                self.visualNarration.waiting.append(summary)
                 self.visualNarration.done = true
-                self.flushVisualNarration()
+                self.cue(["status": "ok", "message": "It is done. Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added before or after it and without calling any tools.", "say": summary])
                 return
             }
             self.visualNarration = VisualNarration()
@@ -180,18 +165,20 @@ extension Agent {
         }
     }
 
+    func cue(_ response: JSON) {
+        visualNarration.cued = true
+        visualNarration.reply = response
+        flushVisualNarration()
+    }
+
     func flushVisualNarration() {
-        guard visualNarration.active, !visualNarration.speaking, !replying, !visualNarration.waiting.isEmpty else { return }
-        let script = visualNarration.waiting.joined(separator: " ")
-        visualNarration.waiting = []
+        guard visualNarration.active, !visualNarration.speaking, !replying, let response = visualNarration.reply else { return }
+        visualNarration.reply = nil
         visualNarration.speaking = true
         visualNarration.spoke = false
         let tool = visualNarration.tool
-        let id = visualNarration.call
-        Log.write("\(tool): script to Live: \(script)")
-        let readyLine = tool == "draw" ? "The drawing is on screen now." : "The work is under way."
-        let reply: JSON = ["id": id, "name": tool, "scheduling": "WHEN_IDLE", "response": ["status": "ok", "message": "\(readyLine) Keep talking as yourself, in the same tone and pace as your last sentence, and say exactly this in one turn, with nothing added before or after it and without calling any tools.", "say": script] as JSON]
-        session?.sendToolResponses([reply])
+        Log.write("\(tool): cue to Live: \(response["say"] as? String ?? response["message"] as? String ?? "")")
+        session?.sendToolResponses([["id": visualNarration.call, "name": tool, "scheduling": "WHEN_IDLE", "response": response]])
     }
 
     static func refusal(_ name: String, drawing: Bool) -> String? {

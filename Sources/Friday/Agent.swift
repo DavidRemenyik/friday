@@ -398,12 +398,12 @@ final class Agent {
             if visualNarration.speaking, visualNarration.spoke {
                 visualNarration.speaking = false
                 visualNarration.spoke = false
-                if !visualNarration.waiting.isEmpty {
+                if visualNarration.reply != nil {
                     flushVisualNarration()
                 } else if visualNarration.done {
                     visualNarration = VisualNarration()
                 }
-            } else if visualNarration.active, !visualNarration.speaking, !visualNarration.waiting.isEmpty {
+            } else if visualNarration.active, !visualNarration.speaking, visualNarration.reply != nil {
                 flushVisualNarration()
             }
         case .toolCalls(let calls):
