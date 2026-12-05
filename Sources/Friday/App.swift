@@ -244,25 +244,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static func eyes(awake: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { rect in
-            let eyes = NSBezierPath()
-            let eye = [".###.", "##..#", "##..#", "#####", "#####", "#####", ".###."]
-            for (left, top) in [(4.3, 11.9), (10.5, 12.8)] {
-                for (row, line) in eye.enumerated() {
-                    for (col, dot) in line.enumerated() where dot == "#" {
-                        eyes.appendOval(in: NSRect(x: left + Double(col) * 1.1, y: top - Double(row) * 1.1, width: 0.95, height: 0.95))
-                    }
-                }
-            }
+        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: true) { rect in
             let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1.5), xRadius: 6.5, yRadius: 6.5)
             if awake {
-                pill.append(eyes)
+                let pupils = NSBezierPath()
+                for x in [7.25, 12.75] {
+                    pill.appendOval(in: NSRect(x: x - 1.9, y: 5.3, width: 3.8, height: 5.4))
+                    pupils.appendOval(in: NSRect(x: x - 0.7, y: 7.25, width: 2.1, height: 2.1))
+                }
                 pill.windingRule = .evenOdd
                 pill.fill()
+                pupils.fill()
             } else {
                 pill.lineWidth = 1.2
                 pill.stroke()
-                eyes.fill()
+                let lids = NSBezierPath()
+                for x in [7.25, 12.75] {
+                    lids.move(to: NSPoint(x: x - 1.6, y: 7.5))
+                    lids.curve(to: NSPoint(x: x + 1.6, y: 7.5), controlPoint1: NSPoint(x: x - 0.55, y: 8.9), controlPoint2: NSPoint(x: x + 0.55, y: 8.9))
+                }
+                lids.lineWidth = 1.3
+                lids.lineCapStyle = .round
+                lids.stroke()
             }
             return true
         }
