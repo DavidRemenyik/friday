@@ -308,7 +308,7 @@ final class Subagents {
     }
 
     private(set) var jobs: [Job] = []
-    private var heads: [String: (state: AppState, island: IslandController?, slot: Int)] = [:]
+    private var heads: [String: (state: AppState, island: IslandController?)] = [:]
     private var liveProgress: [String: AgentBridge.LiveProgress] = [:]
     private var workingSessions: [AgentBridge.ConnectedSession] = []
     private var managedZooIDs: Set<String> = []
@@ -370,10 +370,6 @@ final class Subagents {
 
     func state(for id: String) -> AppState? {
         heads[id]?.state
-    }
-
-    func slot(for id: String) -> Int? {
-        heads[id]?.slot
     }
 
     func direct(_ text: String, casual: Bool, folder: String?, fromPhone: Bool = false) {
@@ -547,16 +543,16 @@ final class Subagents {
         }
     }
 
+    private static func title(_ goal: String) -> String {
+        goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
+    }
+
     static func label(_ agent: String) -> String {
         switch agent {
         case "casual": "Casual"
         case "omo", "Friday Agents": "Complex"
         default: agent
         }
-    }
-
-    private static func title(_ goal: String) -> String {
-        goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
     }
 
     func mirror(_ cards: [IslandPromptItem]) {
@@ -853,11 +849,11 @@ final class Subagents {
     }
 
     private func watch(_ id: String, _ desk: FridayAgents) async {
-        var endedAt: ContinuousClock.Instant?
         guard let first = jobs.first(where: { $0.id == id }),
               first.stage == .working || (first.stage == .question && first.runner == nil && !first.requestID.isEmpty) else { return }
         var stage = first.stage
         let request = first.requestID
+        var endedAt: ContinuousClock.Instant?
         while let job = jobs.first(where: { $0.id == id }), job.stage == stage, job.requestID == request, !job.threadID.isEmpty {
             let progress = await desk.check(job.threadID)
             guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].stage == stage, jobs[index].requestID == request else { return }
@@ -1009,7 +1005,7 @@ final class Subagents {
         )]
     }
 
-    private func makeHead(_ id: String, outside: Bool = false) -> (state: AppState, island: IslandController?, slot: Int) {
+    private func makeHead(_ id: String, outside: Bool = false) -> (state: AppState, island: IslandController?) {
         let state = AppState()
         state.fullScreenVideo = fullScreenVideo
         if outside {
@@ -1026,9 +1022,7 @@ final class Subagents {
             state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
         }
-        let taken = Set(heads.values.map(\.slot))
-        let slot = (0...taken.count).first { !taken.contains($0) } ?? taken.count
-        return (state, nil, slot)
+        return (state, nil)
     }
 
     private func place(_ id: String) {
@@ -1038,15 +1032,8 @@ final class Subagents {
             head.island = nil
         } else if head.island == nil {
             let island = IslandController()
-            island.install(state: head.state)
-            let edge: DropEdge = IslandController.shared.placement.edge == .right ? .left : .right
-            let target = DropPlacement(edge: edge, fraction: min(0.9, 0.3 + 0.1 * CGFloat(head.slot)), screenID: zooController.homeScreenID)
             let zooID = id.hasPrefix("session:") ? String(id.dropFirst(8)) : id
-            if !restoring, let origin = zooController.takeDepartureOrigin(for: zooID) {
-                island.arrive(from: origin, to: target, persist: false)
-            } else {
-                island.setPlacement(target, persist: false)
-            }
+            island.installHead(state: head.state, screenID: zooController.homeScreenID, from: restoring ? nil : zooController.takeDepartureOrigin(for: zooID))
             head.island = island
         }
         heads[id] = head
@@ -1111,17 +1098,23 @@ final class Subagents {
             subagents.jobs.map(\.id).forEach(subagents.dismiss)
             try? FileManager.default.removeItem(at: subagents.file)
         }
-        for title in ["First", "Second"] {
+        for title in (1...12).map({ "Task \($0)" }) {
             let job = Job(title: title, agent: "omo", stage: .result, summary: "Done.", goal: title, folder: "/", lastAsk: title)
             subagents.jobs.append(job)
             subagents.show(job)
         }
         let islands = subagents.jobs.compactMap { subagents.heads[$0.id]?.island }
         let friday = IslandController.shared
-        let frames = islands.map(\.currentFrame) + [friday.currentFrame]
-        let apart = frames.indices.allSatisfy { a in frames.indices.allSatisfy { b in a == b || !frames[a].intersects(frames[b]) } }
+        var frames: [CGRect] = []
+        var apart = false
+        let deadline = Date().addingTimeInterval(3)
+        while !apart && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            frames = islands.map(\.currentFrame) + [friday.currentFrame]
+            apart = frames.indices.allSatisfy { a in frames.indices.allSatisfy { b in a == b || !frames[a].intersects(frames[b]) } }
+        }
         print("subagents-heads: friday \(friday.placement.edge) \(friday.currentFrame) heads \(islands.map { "\($0.placement.edge) \($0.currentFrame)" })")
-        return islands.count == 2 && apart && frames.allSatisfy { !$0.isEmpty } && islands.allSatisfy { $0.placement.edge != friday.placement.edge }
+        return islands.count == 12 && apart && frames.allSatisfy { !$0.isEmpty } && islands.allSatisfy { $0.placement.edge != friday.placement.edge }
     }
 
     static func zooSelftest() async -> Bool {
@@ -1614,8 +1607,8 @@ final class Subagents {
         if let first = subagents.jobs.first { subagents.dismiss(first.id) }
         _ = await subagents.handOff(goal: goal, folder: project.path, agent: "pi")
         await subagents.idle()
-        guard subagents.jobs.count == 2, Set(subagents.jobs.compactMap { subagents.slot(for: $0.id) }) == [0, 1] else {
-            print("subagents: two heads share a position: \(subagents.jobs.map { subagents.slot(for: $0.id) })")
+        guard subagents.jobs.count == 2 else {
+            print("subagents: expected two jobs after dismissing one, got \(subagents.jobs.count)")
             return false
         }
 

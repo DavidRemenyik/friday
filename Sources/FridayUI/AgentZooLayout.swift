@@ -11,6 +11,8 @@ public enum AgentZooLayout {
     public static let compactPitch: CGFloat = 20
     public static let expandedPitch: CGFloat = 40
     public static let dragPillHeight: CGFloat = 42
+    static let maxExpandedSpan: CGFloat = 360
+    static let crowdedMagnification: CGFloat = 0.45
     public static let cardWidth: CGFloat = 340
     public static let cardMaxHeight: CGFloat = 310
     public static let cardGap: CGFloat = 10
@@ -35,26 +37,55 @@ public enum AgentZooLayout {
             let w = 16 + compactSlotSize + CGFloat(n - 1) * compactPitch
             return CGSize(width: ceil(w), height: dragPillHeight)
         }
-        let pitch = expanded ? expandedPitch : compactPitch
-        let slot = expanded ? expandedSlotSize : compactSlotSize
+        let pitch = expanded ? expandedPitch(count: n) : compactPitch
+        let slot = expanded ? expandedSlot(count: n) : compactSlotSize
         let pad: CGFloat = expanded ? 14 : 10
-        let mainLen = ceil(earRadius * 2 + pad + slot + CGFloat(n - 1) * pitch)
+        let bulge = expanded ? 2 * magnification(count: n) * pitch : 0
+        let mainLen = ceil(earRadius * 2 + pad + slot + CGFloat(n - 1) * pitch + bulge)
         let cross = expanded ? expandedCross : compactCross
         return isVertical(edge)
             ? CGSize(width: cross, height: mainLen)
             : CGSize(width: mainLen, height: cross)
     }
 
-    public static func slotCenters(count: Int, edge: DropEdge, expanded: Bool, dragging: Bool, in size: CGSize) -> [CGPoint] {
+    static func expandedPitch(count: Int) -> CGFloat {
+        count > 1 ? max(compactPitch, min(expandedPitch, maxExpandedSpan / CGFloat(count - 1))) : expandedPitch
+    }
+
+    static func expandedSlot(count: Int) -> CGFloat {
+        min(expandedSlotSize, expandedPitch(count: count) + 6)
+    }
+
+    static func magnification(count: Int) -> CGFloat {
+        expandedPitch(count: count) < expandedPitch ? crowdedMagnification : 0
+    }
+
+    public static func slotCenters(count: Int, edge: DropEdge, expanded: Bool, dragging: Bool, in size: CGSize, pointer: CGFloat? = nil) -> [CGPoint] {
+        slotLayout(count: count, edge: edge, expanded: expanded, dragging: dragging, in: size, pointer: pointer).map(\.center)
+    }
+
+    static func slotLayout(count: Int, edge: DropEdge, expanded: Bool, dragging: Bool, in size: CGSize, pointer: CGFloat?) -> [(center: CGPoint, scale: CGFloat)] {
         guard count > 0 else { return [] }
-        let pitch = (expanded && !dragging) ? expandedPitch : compactPitch
-        let span = CGFloat(count - 1) * pitch
-        if !dragging && isVertical(edge) {
-            let startY = (size.height - span) * 0.5
-            return (0..<count).map { CGPoint(x: size.width * 0.5, y: startY + CGFloat($0) * pitch) }
+        let open = expanded && !dragging
+        let pitch = open ? expandedPitch(count: count) : compactPitch
+        let vertical = !dragging && isVertical(edge)
+        let length = vertical ? size.height : size.width
+        let mag = open ? magnification(count: count) : 0
+        let start = (length - CGFloat(count - 1) * pitch) * 0.5
+        let weights: [CGFloat] = (0..<count).map { i in
+            guard mag > 0, let pointer else { return 0 }
+            return max(0, 1 - abs(start + CGFloat(i) * pitch - pointer) / (2 * pitch))
         }
-        let startX = (size.width - span) * 0.5
-        return (0..<count).map { CGPoint(x: startX + CGFloat($0) * pitch, y: size.height * 0.5) }
+        var offsets: [CGFloat] = [0]
+        for i in 1..<max(1, count) {
+            offsets.append(offsets[i - 1] + pitch * (1 + mag * (weights[i - 1] + weights[i]) * 0.5))
+        }
+        let first = (length - (offsets.last ?? 0)) * 0.5
+        return (0..<count).map { i in
+            let along = first + offsets[i]
+            let center = vertical ? CGPoint(x: size.width * 0.5, y: along) : CGPoint(x: along, y: size.height * 0.5)
+            return (center, 1 + mag * weights[i])
+        }
     }
 
     static func panelFrame(size: CGSize, placement: DropPlacement, screen: ScreenMetrics) -> CGRect {
@@ -140,6 +171,7 @@ final class AgentZooModel: ObservableObject {
     @Published var placement: DropPlacement
     @Published var isHovered = false
     @Published var hoveredAgentID: String?
+    @Published var pointer: CGFloat?
     @Published var selectedAgentID: String?
     @Published var isLifted = false
     @Published var steerDraft = ""

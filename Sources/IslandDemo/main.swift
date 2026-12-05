@@ -359,7 +359,7 @@ MainActor.assumeIsolated {
     ]
 
     if options.zoo {
-        let zooAgents: [RunningAgentJob] = [
+        let baseZooAgents: [RunningAgentJob] = [
             RunningAgentJob(
                 id: "zoo-omo-scroll",
                 name: "Fix chat scroll",
@@ -388,11 +388,22 @@ MainActor.assumeIsolated {
                 startedAt: Date().addingTimeInterval(-8)
             ),
         ]
+        let zooAgents = (0..<(options.zooCount ?? baseZooAgents.count)).map { i in
+            let base = baseZooAgents[i % baseZooAgents.count]
+            guard i >= baseZooAgents.count else { return base }
+            return RunningAgentJob(
+                id: "\(base.id)-\(i)", name: base.name, agent: ["omo", "pi", "claude", "codex", "casual"][i % 5] + "\(i)",
+                step: base.step, latestOutput: base.latestOutput, canSteer: base.canSteer, startedAt: base.startedAt
+            )
+        }
         state.runningAgents = zooAgents
         AgentZooController.shared.install(state: state)
         AgentZooController.shared.setPlacement(DropPlacement(edge: options.edge ?? .right, fraction: options.fraction), animated: false, persist: false)
         if options.zooHover {
             AgentZooController.shared.setForcedHover(true)
+        }
+        if let pointer = options.zooPointer {
+            AgentZooController.shared.setForcedPointer(fraction: pointer)
         }
         if let idx = options.zooSelect, idx < zooAgents.count {
             AgentZooController.shared.setForcedHover(true)

@@ -112,7 +112,7 @@ public final class AgentZooController {
                 model: model,
                 panelFrameProvider: { [weak panel] in panel?.frame ?? .zero },
                 onHoverZoo: { [weak self] inside in self?.handleZooHover(inside) },
-                onHoverAgent: { [weak self] id in self?.handleAgentHover(id) }
+                onPointer: { [weak self] along in self?.handlePointer(along) }
             ),
             to: panel
         )
@@ -390,6 +390,12 @@ public final class AgentZooController {
         layoutCard(animated: false)
     }
 
+    public func setForcedPointer(fraction: CGFloat) {
+        guard let zooPanel else { return }
+        let size = zooPanel.frame.size
+        handlePointer((AgentZooLayout.isVertical(placement.edge) ? size.height : size.width) * fraction)
+    }
+
     public func selectAgent(_ id: String?) {
         guard let model else { return }
         if let id, !model.jobs.contains(where: { $0.id == id }) {
@@ -443,9 +449,10 @@ public final class AgentZooController {
             edge: model.placement.edge,
             expanded: model.isExpanded,
             dragging: model.isLifted,
-            in: size
+            in: size,
+            pointer: model.pointer
         )
-        let slot = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
+        let slot = model.isExpanded ? AgentZooLayout.expandedSlot(count: model.jobs.count) : AgentZooLayout.compactSlotSize
         var out: [String: CGRect] = [:]
         for (idx, job) in model.jobs.enumerated() where idx < centers.count {
             let c = centers[idx]
@@ -470,10 +477,11 @@ public final class AgentZooController {
             edge: model.placement.edge,
             expanded: model.isExpanded,
             dragging: model.isLifted,
-            in: size
+            in: size,
+            pointer: model.pointer
         )
         let swiftUIY = size.height - point.y
-        let slot = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
+        let slot = max(AgentZooLayout.compactPitch, model.isExpanded ? AgentZooLayout.expandedSlot(count: model.jobs.count) : AgentZooLayout.compactSlotSize)
         let maxDist = slot * 0.65
         var best: (id: String, dist: CGFloat)?
         for (idx, job) in model.jobs.enumerated() where idx < centers.count {
@@ -495,9 +503,11 @@ public final class AgentZooController {
                 model.isHovered = true
                 layoutZoo(animated: true)
                 layoutCard(animated: true)
+                handleAgentHover(model.hoveredAgentID)
             }
         } else if !forcedHover {
             model.hoveredAgentID = nil
+            model.pointer = nil
             tooltipWindow?.hide()
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.24, repeats: false) { [weak self] _ in
@@ -509,6 +519,21 @@ public final class AgentZooController {
                 }
             }
         }
+    }
+
+    private func handlePointer(_ along: CGFloat?) {
+        guard let model, let zooPanel, !model.isLifted else { return }
+        model.pointer = along
+        var id: String?
+        if let along {
+            let centers = AgentZooLayout.slotCenters(
+                count: model.jobs.count, edge: model.placement.edge, expanded: model.isExpanded,
+                dragging: false, in: zooPanel.frame.size, pointer: along
+            )
+            let vertical = AgentZooLayout.isVertical(model.placement.edge)
+            id = zip(model.jobs, centers).min { abs((vertical ? $0.1.y : $0.1.x) - along) < abs((vertical ? $1.1.y : $1.1.x) - along) }?.0.id
+        }
+        if id != model.hoveredAgentID { handleAgentHover(id) }
     }
 
     private func handleAgentHover(_ id: String?) {

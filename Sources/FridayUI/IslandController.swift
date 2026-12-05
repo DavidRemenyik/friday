@@ -562,8 +562,23 @@ public final class IslandController {
     private var forcedCompose = false
     private var forcedAgentHome = false
     private var persistPlacement = true
+    private var headHeight: CGFloat = 0
 
     public init() {}
+
+    var surfaceHeight: CGFloat {
+        guard let state, let model else { return 0 }
+        return IslandSurfaceLayout.resolve(state: state, model: model).dropHeight
+    }
+
+    var showsCard: Bool {
+        model?.isComposing == true
+    }
+
+    var cardPinned: Bool {
+        guard let model else { return false }
+        return !model.composeDraft.isEmpty || !model.promptNoteDraft.isEmpty || !model.promptAnswers.isEmpty
+    }
 
     public var isAgentHomeOpen: Bool {
         model?.isAgentHome == true
@@ -746,6 +761,7 @@ public final class IslandController {
         panel = nil
         model = nil
         state = nil
+        leaveHeads()
     }
 
     public func setPlacement(_ placement: DropPlacement, animated: Bool = false, persist: Bool = true) {
@@ -1142,7 +1158,7 @@ public final class IslandController {
     }
 
     public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil) {
-        guard let panel, let model, let state, !model.isOrb else { return }
+        guard let panel, let model, let state, !model.isOrb, claimHeadCard(explicit: focus) else { return }
         if !model.isComposing { restingHead = currentFrame }
         hoop.hide(animated: true)
         cancelTimers()
@@ -1964,7 +1980,7 @@ public final class IslandController {
             hoverCloseTimer = nil
             let opensPromptOnHover = self === Self.shared ? !state.fridayPrompts.isEmpty : !state.prompts.isEmpty
             if opensPromptOnHover && !model.isHovered {
-                if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil {
+                if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil && !anotherHeadPinned {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
                             guard let self else { return }
@@ -2465,6 +2481,10 @@ public final class IslandController {
         }
         updateVisibility()
         syncAgentWallAnchor(targetPanelFrame: target, layout: layout)
+        if layout.dropHeight != headHeight {
+            headHeight = layout.dropHeight
+            headSurfaceChanged()
+        }
     }
 
     private func syncAgentWallAnchor(targetPanelFrame: CGRect? = nil, layout: IslandSurfaceLayout? = nil) {

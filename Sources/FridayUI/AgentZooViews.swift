@@ -6,7 +6,7 @@ struct AgentZooPillView: View {
     @ObservedObject var model: AgentZooModel
     let panelFrameProvider: () -> CGRect
     let onHoverZoo: (Bool) -> Void
-    let onHoverAgent: (String?) -> Void
+    let onPointer: (CGFloat?) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,14 +24,17 @@ struct AgentZooPillView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let centers = AgentZooLayout.slotCenters(
+            let slots = AgentZooLayout.slotLayout(
                 count: model.jobs.count,
                 edge: edge,
                 expanded: model.isExpanded,
                 dragging: model.isLifted,
-                in: geo.size
+                in: geo.size,
+                pointer: model.pointer
             )
-            let slotSize = model.isExpanded ? AgentZooLayout.expandedSlotSize : AgentZooLayout.compactSlotSize
+            let crowded = AgentZooLayout.magnification(count: model.jobs.count) > 0
+            let slotSize = model.isExpanded ? AgentZooLayout.expandedSlot(count: model.jobs.count) : AgentZooLayout.compactSlotSize
+            let faceScale = slotSize / AgentZooLayout.expandedSlotSize
 
             ZStack {
                 if model.isLifted {
@@ -50,15 +53,15 @@ struct AgentZooPillView: View {
                 }
 
                 ForEach(Array(model.jobs.enumerated()), id: \.element.id) { idx, job in
-                    if idx < centers.count {
+                    if idx < slots.count {
                         let look = AgentEyeLook.derive(from: job.agentKey)
                         let isSelected = model.selectedAgentID == job.id
                         let isHovered = model.hoveredAgentID == job.id
-                        let center = centers[idx]
+                        let center = slots[idx].center
 
                         let fillOpacity: Double = if isSelected { 0.24 } else if isHovered { 0.16 } else { 0.06 }
                         let strokeOpacity: Double = if isSelected { 0.45 } else if isHovered { 0.35 } else { 0.2 }
-                        let slotZ: Double = if isSelected { 20 } else if isHovered { 15 } else { Double(idx) }
+                        let slotZ: Double = if isSelected { 40 } else if isHovered { 35 } else { Double(slots[idx].scale * 20) }
 
                         ZStack {
                             if model.isExpanded {
@@ -96,18 +99,10 @@ struct AgentZooPillView: View {
                                     IslandPointerGaze.vector(for: local, in: panelFrameProvider())
                                 }
                             )
-                            .frame(width: model.isExpanded ? 26 : 22, height: model.isExpanded ? 20 : 17)
+                            .frame(width: model.isExpanded ? 26 * faceScale : 22, height: model.isExpanded ? 20 * faceScale : 17)
                         }
                         .frame(width: slotSize, height: slotSize)
-                        .scaleEffect(isHovered ? 1.08 : 1.0)
-                        .contentShape(Circle())
-                        .onHover { inside in
-                            if inside {
-                                onHoverAgent(job.id)
-                            } else if model.hoveredAgentID == job.id {
-                                onHoverAgent(nil)
-                            }
-                        }
+                        .scaleEffect(slots[idx].scale * (isHovered && !crowded ? 1.08 : 1.0))
                         .position(center)
                         .zIndex(slotZ)
                     }
@@ -120,6 +115,12 @@ struct AgentZooPillView: View {
         .contentShape(Rectangle())
         .onHover { inside in
             onHoverZoo(inside)
+        }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point): onPointer(AgentZooLayout.isVertical(edge) && !model.isLifted ? point.y : point.x)
+            case .ended: onPointer(nil)
+            }
         }
     }
 }

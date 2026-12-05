@@ -1,15 +1,16 @@
 # Sources/FridayUI - island, drop and shared glass
 
-Library target (46 Swift files, ~19k lines incl. `FridayOnboarding/`) with the public UI types imported by the app (29 files), `IslandDemo` and `Tests/FridayUITests`. Own file: separate module with a public API (`GlassSettings` ~50 app uses) and its own layout and motion rules. Also covers `Sources/IslandDemo` and `Tests/FridayUITests` (too small for their own files).
+Library target (47 Swift files, ~19k lines incl. `FridayOnboarding/`) with the public UI types imported by the app (29 files), `IslandDemo` and `Tests/FridayUITests`. Own file: separate module with a public API (`GlassSettings` ~50 app uses) and its own layout and motion rules. Also covers `Sources/IslandDemo` and `Tests/FridayUITests` (too small for their own files).
 
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
 | Agent <-> UI contract | `AppState.swift` | `AgentPhase` (idle, connecting, listening, thinking, speaking, acting, error), published fields, callbacks (`perform`, `sendChat`, ...), `IslandPromptItem`/`PromptQuestion`/`PromptOption` cards, `RunningAgentJob`, `FridayWindows` (own windows kept in screenshots; every other Friday window is left out) |
-| Panel, frames, hover/compose/home/drag | `IslandController.swift` (2.6k lines) | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel`; secondary `IslandController()` per sub-agent task, torn down by `remove()` |
+| Panel, frames, hover/compose/home/drag | `IslandController.swift` (2.6k lines) | `DropPanel`, `IslandModel.canvasMode`, `IslandSurfaceLayout.resolve` (every surface size), `computeFrame`, `animatePanel`; secondary `IslandController()` per sub-agent task (`installHead`), torn down by `remove()` |
+| Sub-agent heads | `IslandHeads.swift` | heads stack in arrival order on the edge opposite Friday (8 pt gap, squeezed to fit); the head under the pointer or with an open card stays put while the rest pack around its real height; one card open at a time (`claimHeadCard`), and a card with a draft or answers is not taken over by hover |
 | Content per mode | `IslandView.swift` `IslandRootView` | compact, hover, compose, agentHome, nudge, dragging |
 | Throw, dock, hoop | `IslandPhysics.swift`, `IslandBallPhysics.swift`, `IslandHoop.swift` | `BallPhysics` (120 Hz, 2 substeps), `DragTracker`, `DockFloor`, `HoopGeometry` |
-| Agent surfaces | `AgentHome.swift`, `AgentZoo.swift` (+ `AgentZooLayout.swift`, `AgentZooViews.swift`), `AgentEyes.swift`, `AgentPodWindow.swift`, `AgentTooltipWindow.swift`, `AgentFlightWindow.swift` | Agent Home opens on face click (running, waiting, finished, quick actions); `AgentZooController` docked pill + output/steer card (`friday.agentZoo.placement.v1`); `AgentEyesController` pods and flights, anchored only to `IslandController.shared` |
+| Agent surfaces | `AgentHome.swift`, `AgentZoo.swift` (+ `AgentZooLayout.swift`, `AgentZooViews.swift`), `AgentEyes.swift`, `AgentPodWindow.swift`, `AgentTooltipWindow.swift`, `AgentFlightWindow.swift` | Agent Home opens on face click (running, waiting, finished, quick actions); `AgentZooController` docked pill + output/steer card (`friday.agentZoo.placement.v1`); hovered pill keeps up to 360 pt of spacing and, once crowded, magnifies faces near the pointer Dock-style (`AgentZooLayout.slotLayout`), hover picks the nearest face; `AgentEyesController` pods and flights, anchored only to `IslandController.shared` |
 | Tokens | `IslandTheme.swift`, `ScreenMetrics.swift` | `IslandTheme.Colors/Size/Spacing/Radius/Typography/Motion`, `IslandPalette`; `DropEdge`, `DropPlacement`, `ScreenMetrics` in `ScreenMetrics.swift` |
 | Glass shared with the dashboard | `GlassSurface.swift` | `GlassSettings` (`friday.glass.style`/`clarity`), `GlassStyle`, `GlassWindowHostView`, `FridayGlassSurface`; native glass behind `#available(macOS 26, *)`, solid/veil fallback on 14-15 and Reduce Transparency |
 | Chat blue (drop) | `IslandTheme.swift` `FridayChatColors` | dashboard mint is `FridayStyle` in the app target |
@@ -24,7 +25,7 @@ Library target (46 Swift files, ~19k lines incl. `FridayOnboarding/`) with the p
 ## ISLANDDEMO (`swift run IslandDemo ...`)
 - Island: `--phase <phase> [--edge left|right|top|bottom|notch] [--fraction f] [--hover] [--hover-action chat|dashboard] [--compose] [--projects] [--replying] [--draft t] [--nudge] [--mic-closed] [--hover-after s] [--compose-after s] [--shot out.png]`.
 - Look: `--appearance light|dark --glass tinted|clear|solid --clarity f --avatar a --eye-color c --mood m [--caption|--action|--error t]`.
-- Agents: `--agent-notice|--agent-question|--agent-long-question|--agent-finished|--agent-short-finished|--agents [--agent-open n]|--agent-home|--agent-home-empty|--agent-launch|--agent-launch-notify|--zoo [--zoo-hover] [--zoo-select n] [--zoo-shot out.png]`.
+- Agents: `--agent-notice|--agent-question|--agent-long-question|--agent-finished|--agent-short-finished|--agents [--agent-open n]|--agent-home|--agent-home-empty|--agent-launch|--agent-launch-notify|--zoo [--zoo-hover] [--zoo-select n] [--zoo-count n] [--zoo-pointer f] [--zoo-shot out.png]`.
 - Motion and overlays: `--throw`, `--hoop`, `--cursor`, `--ink [program.js] [--ink-shot out.png] [--ink-shot-after n] [--ink-hidden]`.
 - Onboarding: `--friday-onboarding [--friday-step s] [--friday-clean] [--friday-shot out.png] [--friday-shots-dir d] [--friday-flight [t]] [--friday-screen-shot out.png]` (`FRIDAY_RESOURCES_PATH=<dir>`). There is no `--onboarding`, `--lesson` or `--splash`.
 - Tests: `swift test` runs `FridayUITests` (`IslandPhysicsTests`, `MiniChatTests`, `InkOverlayTests`; `@testable import FridayUI`).

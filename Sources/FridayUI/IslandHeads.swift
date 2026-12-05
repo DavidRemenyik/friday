@@ -1,0 +1,85 @@
+import AppKit
+
+extension IslandController {
+    private static var heads: [IslandController] = []
+    private static let headGap: CGFloat = 8
+    private static let headMargin: CGFloat = 8
+
+    public func installHead(state: AppState, screenID: String, from origin: CGPoint?) {
+        install(state: state)
+        let edge = Self.heads.first?.placement.edge ?? (Self.shared.placement.edge == .right ? .left : .right)
+        setPlacement(DropPlacement(edge: edge, fraction: 0.5, screenID: screenID), persist: false)
+        Self.heads.append(self)
+        let target = Self.restackHeads(holding: self)
+        if let origin {
+            arrive(from: origin, to: target, persist: false)
+        } else {
+            setPlacement(target, persist: false)
+        }
+    }
+
+    func leaveHeads() {
+        guard let index = Self.heads.firstIndex(where: { $0 === self }) else { return }
+        Self.heads.remove(at: index)
+        Self.restackHeads()
+    }
+
+    func headSurfaceChanged() {
+        guard Self.heads.contains(where: { $0 === self }) else { return }
+        Self.restackHeads()
+    }
+
+    func claimHeadCard(explicit: Bool) -> Bool {
+        guard Self.heads.contains(where: { $0 === self }) else { return true }
+        let others = Self.heads.filter { $0 !== self && $0.showsCard }
+        if !explicit && others.contains(where: \.cardPinned) { return false }
+        others.forEach { $0.closeCompose(dismissViewedFinished: false) }
+        return true
+    }
+
+    var anotherHeadPinned: Bool {
+        Self.heads.contains { $0 !== self && $0.showsCard && $0.cardPinned }
+    }
+
+    @discardableResult
+    private static func restackHeads(holding held: IslandController? = nil) -> DropPlacement {
+        guard let first = heads.first else { return held?.placement ?? .init(edge: .right, fraction: 0.5, screenID: "") }
+        let screen = ScreenMetrics.resolve(screenID: first.placement.screenID)
+        let edge = first.placement.edge
+        let room = screen.visibleFrame.height
+        let mouse = NSEvent.mouseLocation
+        let anchor = heads.firstIndex { $0 !== held && $0.currentFrame.contains(mouse) } ?? heads.firstIndex(where: \.showsCard)
+
+        let heights = heads.map { max(1, $0.surfaceHeight) }
+        let sum = heights.reduce(0, +)
+        let usable = room - headMargin * 2
+        let gap = heads.count > 1 && sum + headGap * CGFloat(heads.count - 1) > usable
+            ? (usable - sum) / CGFloat(heads.count - 1)
+            : headGap
+        var tops: [CGFloat] = []
+        var top: CGFloat = 0
+        for h in heights {
+            tops.append(top)
+            top += h + gap
+        }
+        let used = top - gap
+        var shift = (room - used) / 2
+        if let anchor {
+            shift = heads[anchor].placement.fraction * room - tops[anchor] - heights[anchor] / 2
+        }
+        if used <= usable {
+            shift = min(max(shift, headMargin), room - headMargin - used)
+        }
+
+        var heldTarget = held?.placement ?? first.placement
+        for (i, head) in heads.enumerated() {
+            let target = DropPlacement(edge: edge, fraction: (shift + tops[i] + heights[i] / 2) / room, screenID: screen.screenID)
+            if head === held {
+                heldTarget = target
+            } else if i != anchor, head.placement.edge != edge || abs(head.placement.fraction - target.fraction) > 0.001 {
+                head.setPlacement(target, animated: true, persist: false)
+            }
+        }
+        return heldTarget
+    }
+}

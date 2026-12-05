@@ -43,6 +43,8 @@ struct DemoOptions {
     var zoo = false
     var zooHover = false
     var zooSelect: Int?
+    var zooCount: Int?
+    var zooPointer: CGFloat?
     var zooShot: String?
     var micClosed = false
     var cursor = false
@@ -174,6 +176,19 @@ struct DemoOptions {
                     i += 1
                 } else {
                     opts.zooSelect = 0
+                }
+            case "--zoo-count":
+                opts.zoo = true
+                if let raw = next, let n = Int(raw) {
+                    opts.zooCount = max(1, n)
+                    i += 1
+                }
+            case "--zoo-pointer":
+                opts.zoo = true
+                opts.zooHover = true
+                if let raw = next, let f = Double(raw) {
+                    opts.zooPointer = CGFloat(f)
+                    i += 1
                 }
             case "--zoo-shot":
                 opts.zoo = true
