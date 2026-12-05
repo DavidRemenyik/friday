@@ -17,6 +17,13 @@ import SwiftUI
     private var recorder: AVAudioRecorder?
     private var speech: Task<Void, Never>?
     var editing: Bool { editor != nil }
+    var busy: Bool { indicator != nil }
+    var editorFrame: CGRect? { editor?.isVisible == true ? editor?.frame : nil }
+    var micLevel: Float? {
+        guard let recorder else { return nil }
+        recorder.updateMeters()
+        return max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50))
+    }
     private(set) var clarifyQuestion: String?
 
     struct ChatMessage {
@@ -231,6 +238,7 @@ import SwiftUI
                 AVLinearPCMIsBigEndianKey: false,
                 AVLinearPCMIsFloatKey: false,
             ])
+            mic.isMeteringEnabled = true
             guard mic.record(forDuration: 60) else { throw FridayError("Microphone unavailable.") }
             recorder = mic
             hint.stringValue = "Listening · Tap Right Option (⌥) to send, say nothing to let me guess"

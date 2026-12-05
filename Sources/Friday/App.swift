@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         FridayAgents.moveOldHome()
         Subagents.shared.start()
         Capture.shared.start()
+        FieldFace.shared.start(state: agent.state)
         CloudContext.shared.start()
         Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in
             Task {

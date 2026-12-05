@@ -9,6 +9,7 @@ struct AppearancePage: View {
     @AppStorage(FaceSettings.colorKey) private var eyeColorRaw = EyeColor.white.rawValue
     @AppStorage(FaceSettings.moodKey) private var moodRaw = FaceMood.happy.rawValue
     @AppStorage(FaceSettings.hideDuringVideoKey) private var hideDuringVideo = true
+    @AppStorage(FieldFace.enabledKey) private var besideFields = true
     @AppStorage(AgentZooLayout.followsScreenKey) private var agentsFollowScreen = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -102,6 +103,20 @@ struct AppearancePage: View {
                     }
                     Spacer()
                     Toggle("", isOn: $hideDuringVideo).labelsHidden().toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Eyes beside text fields")
+                            .font(.body)
+                        Text("Friday watches from the left of the field you type in and reacts to typing, editing and talking.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $besideFields).labelsHidden().toggleStyle(.switch)
                 }
 
                 DashboardDivider()

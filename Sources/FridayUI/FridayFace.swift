@@ -9,7 +9,7 @@ public typealias FaceSettings = FridayChat.FaceSettings
 public typealias FridayFacePreview = FridayChat.FridayFacePreview
 
 extension AgentPhase {
-    var facePhase: FacePhase {
+    public var facePhase: FacePhase {
         switch self {
         case .idle: return .idle
         case .connecting: return .connecting
