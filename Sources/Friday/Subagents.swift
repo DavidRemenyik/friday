@@ -7,6 +7,7 @@ struct FridayAgents: Sendable {
     var launch: [String]
 
     static let checkInterval = Duration.milliseconds(1500)
+    static let doneDelay = Duration.seconds(1)
     fileprivate static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
 
@@ -546,6 +547,14 @@ final class Subagents {
         }
     }
 
+    static func label(_ agent: String) -> String {
+        switch agent {
+        case "casual": "Casual"
+        case "omo", "Friday Agents": "Complex"
+        default: agent
+        }
+    }
+
     private static func title(_ goal: String) -> String {
         goal.count > 60 ? String(goal.prefix(57)) + "…" : goal
     }
@@ -718,7 +727,7 @@ final class Subagents {
             active.append(RunningAgentJob(
                 id: job.id,
                 name: job.title,
-                agent: job.agent,
+                agent: Self.label(job.agent),
                 step: step,
                 latestOutput: prog?.output ?? "",
                 canSteer: !job.threadID.isEmpty,
@@ -844,6 +853,7 @@ final class Subagents {
     }
 
     private func watch(_ id: String, _ desk: FridayAgents) async {
+        var endedAt: ContinuousClock.Instant?
         guard let first = jobs.first(where: { $0.id == id }),
               first.stage == .working || (first.stage == .question && first.runner == nil && !first.requestID.isEmpty) else { return }
         var stage = first.stage
@@ -869,7 +879,15 @@ final class Subagents {
                 if jobs[index].runID == progress.run { jobs[index].runID = nil }
                 if jobs[index].runID == nil {
                     if !progress.output.isEmpty { updateLiveOutput(id: id, text: progress.output) }
-                    if let next = progress.turn, next.requestID.isEmpty || next.requestID != request { turn = next }
+                    if let next = progress.turn, next.requestID.isEmpty || next.requestID != request {
+                        if next.status == "waiting" || endedAt.map({ ContinuousClock.now - $0 >= FridayAgents.doneDelay }) == true {
+                            turn = next
+                        } else if endedAt == nil {
+                            endedAt = .now
+                        }
+                    } else {
+                        endedAt = nil
+                    }
                 }
             }
             if let turn {
@@ -985,7 +1003,7 @@ final class Subagents {
         liveProgress.removeValue(forKey: job.id)
         let line = job.stage == .question ? (job.questions.first?.question ?? job.summary) : job.summary
         head.state.prompts = [IslandPromptItem(
-            id: job.id, kind: job.stage == .question ? .agentQuestion : .agentFinished, agent: job.agent,
+            id: job.id, kind: job.stage == .question ? .agentQuestion : .agentFinished, agent: Self.label(job.agent),
             sessionID: job.threadID, sessionTitle: job.title, cwd: job.folder, surface: "desktop",
             preview: String(line.prefix(140)), summary: job.summary, questions: job.questions
         )]
@@ -1478,7 +1496,7 @@ final class Subagents {
               subagents.jobs.count == 1, let id = subagents.jobs.first?.id, let head = subagents.state(for: id),
               let asked = head.prompts.first, head.prompts.count == 1, asked.kind == .agentQuestion, head.phase == .idle,
               asked.questions.first?.options.map(\.label) == ["Visible only", "Cache"], asked.summary.isEmpty,
-              asked.sourceLabel == "Friday Agents · \(goal) · \(project.lastPathComponent)" else {
+              asked.sourceLabel == "Complex · \(goal) · \(project.lastPathComponent)" else {
             print("subagents: start or question card wrong: \(started) | \(afterStart) | \(subagents.jobs)")
             return false
         }

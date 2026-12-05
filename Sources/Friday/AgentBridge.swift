@@ -260,6 +260,7 @@ final class AgentBridge: ObservableObject {
     private var phoneDispatchedIDs: Set<String> = []
     private var fridayQuestionContinuations: [String: CheckedContinuation<JSON, Never>] = [:]
     private var lastContextBySession: [String: (user: String, assistant: String)] = [:]
+    private var heldFinishes: [String: (payloads: [JSON], task: Task<Void, Never>)] = [:]
 
     nonisolated static var socketPath: String {
         let preferred = Config.home.appendingPathComponent("agent-bridge.sock").path
@@ -319,6 +320,8 @@ final class AgentBridge: ObservableObject {
             pendingByID.removeValue(forKey: id)
         }
         fridayQuestionContinuations.removeAll()
+        heldFinishes.values.forEach { $0.task.cancel() }
+        heldFinishes.removeAll()
         sessions.removeAll()
         connToSession.removeAll()
         itemToConn.removeAll()
@@ -456,9 +459,9 @@ final class AgentBridge: ObservableObject {
         case "hello":
             handleHello(fd: fd, payload: payload)
         case "session_update":
-            handleSessionUpdate(fd: fd, payload: payload)
+            if !holdsFinish(fd: fd, payload: payload) { handleSessionUpdate(fd: fd, payload: payload) }
         case "turn_finished":
-            handleTurnFinished(fd: fd, payload: payload)
+            if !holdsFinish(fd: fd, payload: payload) { handleTurnFinished(fd: fd, payload: payload) }
         case "question_opened":
             handleQuestionOpened(fd: fd, payload: payload)
         case "question_resolved":
@@ -495,7 +498,7 @@ final class AgentBridge: ObservableObject {
 
         let session = ConnectedSession(
             connID: fd,
-            agent: agent,
+            agent: threadID.isEmpty ? agent : Subagents.label(agent),
             sessionID: sessionID,
             title: payload["title"] as? String ?? "",
             cwd: payload["cwd"] as? String ?? "",
@@ -541,6 +544,35 @@ final class AgentBridge: ObservableObject {
         if let stepIndex = payload["step_index"] as? Int { sessions[idx].stepIndex = max(0, stepIndex) }
         if let totalSteps = payload["total_steps"] as? Int { sessions[idx].totalSteps = max(0, totalSteps) }
         if let progress = payload["progress"] as? Double { sessions[idx].progress = min(1, max(0, progress)) }
+    }
+
+    // Between turns omo reports idle and finished, then working again: show it as done only if it stays done.
+    private func holdsFinish(fd: Int32, payload: JSON) -> Bool {
+        guard let sessionID = connToSession[fd] else { return false }
+        let state = payload["state"] as? String
+        if state == "working" {
+            heldFinishes.removeValue(forKey: sessionID)?.task.cancel()
+            return false
+        }
+        if heldFinishes[sessionID] != nil {
+            heldFinishes[sessionID]?.payloads.append(payload)
+            return true
+        }
+        let wasWorking = sessions.first { $0.sessionID == sessionID }?.state == "working"
+        guard payload["type"] as? String == "turn_finished" || (state == "idle" && wasWorking) else { return false }
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: FridayAgents.doneDelay)
+            guard !Task.isCancelled, let self, let held = self.heldFinishes.removeValue(forKey: sessionID) else { return }
+            for payload in held.payloads {
+                if payload["type"] as? String == "turn_finished" {
+                    self.handleTurnFinished(fd: fd, payload: payload)
+                } else {
+                    self.handleSessionUpdate(fd: fd, payload: payload)
+                }
+            }
+        }
+        heldFinishes[sessionID] = ([payload], task)
+        return true
     }
 
     @discardableResult
@@ -661,6 +693,7 @@ final class AgentBridge: ObservableObject {
     private func handleDisconnect(fd: Int32) {
         greetedConns.remove(fd)
         guard let sessionID = connToSession.removeValue(forKey: fd) else { return }
+        heldFinishes.removeValue(forKey: sessionID)?.task.cancel()
         sessions.removeAll { $0.connID == fd }
         let staleIDs = itemToConn.filter { $0.value == fd }.map(\.key)
         staleIDs.forEach { forget($0) }
@@ -1464,7 +1497,7 @@ final class AgentBridge: ObservableObject {
             "last_user_message": "<system-reminder>y</system-reminder>Build it",
             "last_assistant_message": "All builds pass.",
         ])
-        for _ in 0..<20 where !pushedIDs.contains("fin-1") || capturedSummarize == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+        for _ in 0..<40 where !pushedIDs.contains("fin-1") || capturedSummarize == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         guard pushedIDs.contains("fin-1") else { print("agent-bridge: locked Mac did not dispatch to phone"); return false }
         guard capturedSummarize?.sessionPrompt == "Build the release",
               capturedSummarize?.lastUser == "Build it",
@@ -1502,7 +1535,7 @@ final class AgentBridge: ObservableObject {
             "type": "turn_finished", "event_id": "fin-terminal-resumed", "session_id": "tui-1",
             "last_user_message": "Check", "last_assistant_message": "Done.",
         ])
-        for _ in 0..<20 where !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) {
+        for _ in 0..<40 where !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         guard state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) else {
@@ -1517,6 +1550,16 @@ final class AgentBridge: ObservableObject {
         }
         guard !state.prompts.contains(where: { $0.id == "fin-terminal-resumed" }) else {
             print("agent-bridge: working state did not clear stale prompt")
+            return false
+        }
+        sendLine(tuiFD, [
+            "type": "turn_finished", "event_id": "fin-between-turns", "session_id": "tui-1",
+            "last_user_message": "Go on", "last_assistant_message": "Next step.",
+        ])
+        sendLine(tuiFD, ["type": "session_update", "session_id": "tui-1", "state": "working"])
+        try? await Task.sleep(for: FridayAgents.doneDelay + .milliseconds(300))
+        guard !state.prompts.contains(where: { $0.id == "fin-between-turns" }) else {
+            print("agent-bridge: a finish followed at once by working still showed as done")
             return false
         }
 
