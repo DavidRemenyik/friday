@@ -107,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Subagents.shared.onProblem = { [agent] in agent.notify($0) }
         FridayAgents.moveOldHome()
         Subagents.shared.start()
+        Task { await Subagents.shared.watchReads() }
         Capture.shared.start()
         FieldFace.shared.start(state: agent.state)
         CloudContext.shared.start()

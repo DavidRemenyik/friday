@@ -722,7 +722,10 @@ public final class IslandController {
             },
             onPromptDismiss: { [weak self] id in
                 self?.dismissPrompt(id: id)
-            }
+            },
+            onPromptLeaveUnread: state.canLeavePromptUnread ? { [weak self] in
+                self?.closeCompose(dismissViewedFinished: false)
+            } : nil
         )
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.sizingOptions = []

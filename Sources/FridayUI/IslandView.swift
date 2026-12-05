@@ -35,6 +35,7 @@ struct IslandRootView: View {
     let onPromptStepNext: () -> Void
     let onPromptSubmit: () -> Void
     let onPromptDismiss: (String) -> Void
+    let onPromptLeaveUnread: (() -> Void)?
 
     @AppStorage(GlassSettings.styleKey) private var glassStyleRaw = GlassSettings.defaultStyle.rawValue
     @AppStorage(GlassSettings.clarityKey) private var glassClarity = GlassSettings.defaultClarity
@@ -604,6 +605,7 @@ struct IslandRootView: View {
                     },
                     onSelectPromptIndex: onPromptSelectIndex,
                     onDismissPrompt: onPromptDismiss,
+                    onLeavePromptUnread: onPromptLeaveUnread,
                     onPromptFocus: onPromptFocus,
                     onMeasuredHeight: handleMeasuredHeight
                 )

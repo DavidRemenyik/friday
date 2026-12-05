@@ -14,6 +14,7 @@ struct DropPromptBubbleRow: View {
     let reduceMotion: Bool
     let onSelectIndex: (Int) -> Void
     let onDismiss: () -> Void
+    let onLeaveUnread: (() -> Void)?
     let onFocus: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -153,6 +154,11 @@ struct DropPromptBubbleRow: View {
                 .padding(.horizontal, 3)
                 .padding(.vertical, 1.5)
                 .background(Capsule(style: .continuous).fill(palette.surfaceRow))
+            }
+
+            if let onLeaveUnread {
+                miniHeaderButton(id: "unread", systemName: "envelope.badge", disabled: false, action: onLeaveUnread)
+                    .help("Leave as unread")
             }
 
             Button(action: onDismiss) {

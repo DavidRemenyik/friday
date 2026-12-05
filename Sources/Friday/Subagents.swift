@@ -237,6 +237,12 @@ struct FridayAgents: Sendable {
         return progress
     }
 
+    func readState(_ threadID: String) async -> (unread: Bool, archived: Bool)? {
+        let result = await thread(["show", threadID, "--messages", "0", "--json"], timeout: 15)
+        guard let thread = decodeJSON(Data(result.stdout.utf8))?["thread"] as? JSON, let unread = thread["unread"] as? Bool else { return nil }
+        return (unread, thread["archived"] as? Bool ?? false)
+    }
+
     func messages(_ threadID: String, limit: Int) async -> [JSON]? {
         let result = await thread(["show", threadID, "--messages", "\(limit)", "--json"], timeout: 15)
         guard let json = decodeJSON(Data(result.stdout.utf8)), let messages = json["messages"] as? [JSON] else { return nil }
@@ -305,6 +311,7 @@ final class Subagents {
         var folder: String
         var lastAsk: String
         var runner: String?
+        var read: Bool?
     }
 
     private(set) var jobs: [Job] = []
@@ -314,6 +321,7 @@ final class Subagents {
     private var managedZooIDs: Set<String> = []
     private var livePollTimer: Timer?
     private var livePollInFlight = false
+    private var marking: Set<String> = []
     private var restoring = false
     private var work: [Task<Void, Never>] = []
     private let file: URL
@@ -797,6 +805,44 @@ final class Subagents {
 
     }
 
+    func markRead(_ id: String) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].stage == .result,
+              jobs[index].runner == nil, !jobs[index].threadID.isEmpty else { return dismiss(id) }
+        jobs[index].read = true
+        save()
+        show(jobs[index])
+        let threadID = jobs[index].threadID
+        let desk = desk ?? .configured
+        marking.insert(id)
+        work.append(Task { [weak self] in
+            _ = await desk.thread(["read", threadID], timeout: 15)
+            self?.marking.remove(id)
+        })
+    }
+
+    func watchReads() async {
+        while true {
+            try? await Task.sleep(for: .seconds(10))
+            await syncReads()
+        }
+    }
+
+    func syncReads() async {
+        let desk = desk ?? .configured
+        for job in jobs where job.stage == .result && job.runner == nil && !job.threadID.isEmpty && !marking.contains(job.id) {
+            guard let chat = await desk.readState(job.threadID),
+                  let index = jobs.firstIndex(where: { $0.id == job.id }), jobs[index].stage == .result,
+                  jobs[index].read == job.read, !marking.contains(job.id) else { continue }
+            if chat.archived, job.read == true {
+                dismiss(job.id)
+            } else if chat.unread == (job.read == true) {
+                jobs[index].read = !chat.unread
+                save()
+                show(jobs[index])
+            }
+        }
+    }
+
     func dismiss(_ id: String) {
         jobs.removeAll { $0.id == id }
         liveProgress.removeValue(forKey: id)
@@ -919,6 +965,7 @@ final class Subagents {
         jobs[index].stage = stage
         jobs[index].questions = turn.questions
         jobs[index].summary = plain
+        jobs[index].read = nil
         save()
         show(jobs[index])
         if stage == .problem { onProblem?("The hand-off \"\(job.title)\" failed: \(plain)") }
@@ -992,7 +1039,7 @@ final class Subagents {
             syncZoo()
             updateLivePollTimer()
         }
-        guard job.stage != .working else {
+        guard job.stage != .working, job.read != true else {
             head.state.prompts = []
             return
         }
@@ -1020,7 +1067,8 @@ final class Subagents {
         } else {
             state.submitPrompt = { [weak self] in self?.reply(id, answers: $0.answers, text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
             state.sendChat = { [weak self] in self?.reply(id, answers: [:], text: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            state.dismissPrompt = { [weak self] _ in self?.dismiss(id) }
+            state.dismissPrompt = { [weak self] _ in self?.markRead(id) }
+            state.canLeavePromptUnread = true
         }
         return (state, nil)
     }
@@ -1414,6 +1462,7 @@ final class Subagents {
               asked|answering) print '{"thread":{"threadId":"t1","status":"waiting","latestRunId":"r1","pendingRequestCount":1},"messages":[],"error":null,"pendingRequests":[{"requestId":"req-1","kind":"user_input","questions":[{"id":"q1","header":"Fix","question":"Which fix?","multiSelect":false,"options":[{"label":"Visible only","description":"a"},{"label":"Cache","description":"b"}]}]}]}' ;;
               answered) print '{"thread":{"threadId":"t1","status":"completed","latestRunId":"r2","pendingRequestCount":0},"messages":[{"role":"user","runId":"r2","text":"Cache"},{"role":"assistant","runId":"r2","text":"Fixed the scroll. Tests pass."}],"error":null,"pendingRequests":[]}' ;;
               running) print '{"thread":{"threadId":"t1","status":"running","latestRunId":"r2","pendingRequestCount":0},"messages":[],"error":null,"pendingRequests":[]}' ;;
+              unread) print '{"thread":{"threadId":"t1","status":"completed","latestRunId":"r2","pendingRequestCount":0,"unread":true,"archived":false},"messages":[],"error":null,"pendingRequests":[]}' ;;
               failed) print '{"thread":{"threadId":"t1","status":"failed","latestRunId":"r3","pendingRequestCount":0},"messages":[],"error":"Provider is signed out.","pendingRequests":[]}' ;;
             esac ;;
         esac
@@ -1556,6 +1605,19 @@ final class Subagents {
         await reattached.idle()
         guard reattached.jobs.map(\.stage) == [.result, .problem], reattached.jobs.first?.summary == "S: Fixed the scroll. Tests pass." else {
             print("subagents: a running task was not picked up again after a restart: \(reattached.jobs)")
+            return false
+        }
+        let finished = reattached.jobs[0].id
+        reattached.state(for: finished)?.dismissPrompt(finished)
+        await reattached.idle()
+        guard reattached.jobs.first?.read == true, reattached.state(for: finished)?.prompts.isEmpty == true, log().contains("thread read t1") else {
+            print("subagents: closing a result card did not mark its thread read: \(reattached.jobs) | \(log())")
+            return false
+        }
+        try? "unread".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)
+        await reattached.syncReads()
+        guard reattached.jobs.first?.read == false, reattached.state(for: finished)?.prompts.isEmpty == false else {
+            print("subagents: a thread marked unread in Friday Agents Chat did not bring the card back: \(reattached.jobs)")
             return false
         }
         try? "running".write(to: folder.appendingPathComponent("state"), atomically: true, encoding: .utf8)

@@ -359,6 +359,7 @@ public final class AppState: ObservableObject {
     public var submitPrompt: (PromptSubmission) -> Void = { _ in }
     public var dismissPrompt: (String) -> Void = { _ in }
     public var markPromptInteracted: (String) -> Void = { _ in }
+    public var canLeavePromptUnread = false
     public var steerRunningAgent: (String, String) -> Void = { _, _ in }
 
     public func upsertLocalAgentPrompt(_ item: IslandPromptItem) {

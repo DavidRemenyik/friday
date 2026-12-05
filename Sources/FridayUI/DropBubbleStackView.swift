@@ -27,6 +27,7 @@ struct DropBubbleStackView: View {
     let onDismissNudge: (() -> Void)?
     let onSelectPromptIndex: (Int) -> Void
     let onDismissPrompt: (String) -> Void
+    let onLeavePromptUnread: (() -> Void)?
     let onPromptFocus: () -> Void
     let onMeasuredHeight: (CGFloat) -> Void
 
@@ -57,6 +58,7 @@ struct DropBubbleStackView: View {
                             reduceMotion: reduceMotion,
                             onSelectIndex: onSelectPromptIndex,
                             onDismiss: { onDismissPrompt(prompt.id) },
+                            onLeaveUnread: prompt.kind == .agentFinished ? onLeavePromptUnread : nil,
                             onFocus: onPromptFocus
                         )
                         .id("prompt-\(prompt.id)")
