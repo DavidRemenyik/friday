@@ -41,6 +41,7 @@ pub enum AudioError {
 pub struct DevicePair {
     input: cpal::Device,
     output: cpal::Device,
+    loopback: bool,
 }
 
 impl DevicePair {
@@ -56,7 +57,27 @@ impl DevicePair {
         let output = host
             .default_output_device()
             .ok_or(AudioError::Missing("output"))?;
-        Ok(Self { input, output })
+        Ok(Self {
+            input,
+            output,
+            loopback: false,
+        })
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn default_loopback() -> Result<Self, AudioError> {
+        let host = cpal::default_host();
+        let input = host
+            .default_output_device()
+            .ok_or(AudioError::Missing("output"))?;
+        let output = host
+            .default_output_device()
+            .ok_or(AudioError::Missing("output"))?;
+        Ok(Self {
+            input,
+            output,
+            loopback: true,
+        })
     }
 
     pub fn require_ids(self, input: &str, output: &str) -> Result<Self, AudioError> {
@@ -90,7 +111,11 @@ impl std::fmt::Debug for Audio {
 
 impl Audio {
     pub fn open(devices: &DevicePair) -> Result<Self, AudioError> {
-        let input = devices.input.default_input_config()?;
+        let input = if devices.loopback {
+            devices.input.default_output_config()?
+        } else {
+            devices.input.default_input_config()?
+        };
         let output = devices.output.default_output_config()?;
         let epoch = Instant::now();
         let reference = Arc::new(Mutex::new(Reference::new()));

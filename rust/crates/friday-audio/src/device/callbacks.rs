@@ -19,6 +19,12 @@ pub(super) fn offer<T>(sender: &mpsc::SyncSender<T>, value: T) {
     }
 }
 
+fn report_stream_error(failure: &mpsc::SyncSender<AudioError>, error: cpal::Error) {
+    if error.kind() != cpal::ErrorKind::Xrun {
+        offer(failure, error.into());
+    }
+}
+
 macro_rules! formats {
     ($format:expr, $build:ident, $($arg:expr),+) => {
         match $format {
@@ -129,7 +135,7 @@ where
     Ok(device.build_input_stream(
         config,
         move |data: &[T], info| state.samples(data, info, &mut format),
-        move |error| offer(&failure, error.into()),
+        move |error| report_stream_error(&failure, error),
         Some(TIMEOUT),
     )?)
 }
@@ -228,7 +234,7 @@ fn build_output<T: SizedSample + FromSample<f32>>(
     Ok(device.build_output_stream(
         config,
         move |data: &mut [T], info| state.render(data, info, &mut format),
-        move |error| offer(&failure, error.into()),
+        move |error| report_stream_error(&failure, error),
         Some(TIMEOUT),
     )?)
 }

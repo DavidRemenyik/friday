@@ -26,7 +26,7 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | Screenshot | PASS | PASS | PASS | Windows: GDI capture, proven inside a remote-desktop session. Hyprland: screencopy through `grim`. KDE: KWin's screenshot interface, granted by the installed desktop entry and refused without it. |
 | Read and write the focused text field | PASS | PASS | PASS | Windows: UI Automation. Linux: AT-SPI. Password fields are never read. |
 | Clicks and typing | PASS | PASS | PASS | Windows: SendInput. Hyprland: virtual pointer and keyboard protocols. KDE: KWin's input interface for trusted apps, granted by the same desktop entry. Unicode typing on all three. |
-| Microphone, speaker, echo removal | WIP | PASS | PASS | Echo removal: 46.7 dB on both systems (the Mac measures 25 to 44). Device input and output proven on Linux through PipeWire with virtual devices; the Windows VM has no sound device, so WASAPI input and output are unproven. |
+| Microphone, speaker, echo removal | PASS | PASS | PASS | Echo removal: 46.7 dB offline on both systems (the Mac measures 25 to 44) and 44.16 dB live through the Windows virtual cable. Device input and output proven on Linux through PipeWire with virtual devices, and on Windows (Server 2022) through a virtual audio cable (VB-CABLE) on a VM with no sound hardware, not a real microphone and speaker. |
 | On-device speech (Parakeet, Kokoro) | PASS | PASS | PASS | Kokoro speaks, Parakeet transcribes it back exactly (English). Parakeet's multilingual model has no Norwegian, as on the Mac. About 1 GB of models, downloaded on first use with a checksum. |
 
 ## Selftests

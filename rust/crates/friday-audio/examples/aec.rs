@@ -1,6 +1,13 @@
-use std::{error::Error, process::ExitCode};
+use std::{
+    error::Error,
+    num::NonZeroU32,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
-use friday_audio::{CAPTURE_RATE, CaptureFrame, EchoCanceller};
+use friday_audio::{
+    Audio, CAPTURE_RATE, CaptureFrame, DevicePair, EchoCanceller, PLAYBACK_RATE, Resampler,
+};
 
 const RATE: usize = CAPTURE_RATE as usize;
 const DELAY: usize = RATE * 60 / 1_000;
@@ -96,7 +103,77 @@ fn probe() -> Result<String, Box<dyn Error>> {
     }
 }
 
+fn live_probe(input: &str, output: &str) -> Result<String, Box<dyn Error>> {
+    let devices = DevicePair::defaults()?.require_ids(input, output)?;
+    let audio = Audio::open(&devices)?;
+    let far = samples(FAR);
+    let capture_rate = NonZeroU32::new(CAPTURE_RATE).ok_or("capture rate")?;
+    let playback_rate = NonZeroU32::new(PLAYBACK_RATE).ok_or("playback rate")?;
+    let mut upsample = Resampler::new(capture_rate, playback_rate);
+    let mut playback = Vec::with_capacity(PLAYBACK_RATE as usize * 8);
+    for i in 0..RATE * 8 {
+        let sample = far.get(i % far.len()).copied().unwrap_or_default() * 0.5;
+        upsample.push(sample, |s| playback.push(s));
+    }
+
+    let mut sent = 0usize;
+    let warmup_frames = 500usize;
+    let measure_frames = 200usize;
+    let total_frames = warmup_frames + measure_frames;
+    let mut seen = 0usize;
+    let mut raw = 0.0_f64;
+    let mut residual = 0.0_f64;
+    let deadline = Instant::now() + Duration::from_secs(15);
+
+    while seen < total_frames && Instant::now() < deadline {
+        if let Some(remaining) = playback.get(sent..)
+            && !remaining.is_empty()
+        {
+            sent += audio.play(remaining)?;
+        }
+        if let Some(frame) = audio.capture(Duration::from_millis(50))? {
+            if seen >= warmup_frames {
+                raw += dot(&frame.microphone, &frame.microphone);
+                residual += dot(&frame.cleaned, &frame.cleaned);
+            }
+            seen += 1;
+        }
+    }
+
+    if seen < total_frames {
+        return Err(format!("timed out after {seen}/{total_frames} frames").into());
+    }
+    if raw <= 1e-6 {
+        return Err("no playback signal observed on capture device".into());
+    }
+    let echo_db = 10.0 * (raw / residual.max(1e-12)).log10();
+    let total_samples = f64::from(u32::try_from(measure_frames)?) * 160.0;
+    let raw_rms = (raw / total_samples).sqrt();
+    let residual_rms = (residual / total_samples).sqrt();
+    Ok(format!(
+        "echo_db={echo_db:.2} warmup_s=5 measure_s=2 frames={measure_frames} raw_rms={raw_rms:.4} residual_rms={residual_rms:.4}"
+    ))
+}
+
 fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--live") {
+        let result = (|| -> Result<String, Box<dyn Error>> {
+            let input = args.next().ok_or("missing virtual input device ID")?;
+            let output = args.next().ok_or("missing virtual output device ID")?;
+            live_probe(&input, &output)
+        })();
+        return match result {
+            Ok(values) => {
+                println!("PROBE PASS aec-live {values}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                println!("PROBE FAIL aec-live {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match probe() {
         Ok(values) => {
             println!("PROBE PASS aec {values}");
