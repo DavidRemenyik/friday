@@ -29,6 +29,15 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | Microphone, speaker, echo removal | PASS | PASS | PASS | Echo removal: 46.7 dB offline on both systems (the Mac measures 25 to 44) and 44.16 dB live through the Windows virtual cable. Device input and output proven on Linux through PipeWire with virtual devices, and on Windows (Server 2022) through a virtual audio cable (VB-CABLE) on a VM with no sound hardware, not a real microphone and speaker. |
 | On-device speech (Parakeet, Kokoro) | PASS | PASS | PASS | Kokoro speaks, Parakeet transcribes it back exactly (English). Parakeet's multilingual model has no Norwegian, as on the Mac. About 1 GB of models, downloaded on first use with a checksum. |
 
+### Decision (milestone 0, 2026-12-07): go on all seven parts
+
+Every part above passed on Windows, Hyprland and KDE, so building continues on all of them. Limits that stay open until the parity audit:
+- Windows was Windows Server 2022 over remote desktop, not Windows 11 on hardware.
+- Windows sound went through a virtual audio cable (VB-CABLE) on a VM without sound hardware: the audio path and echo canceller alignment are proven, a real microphone, speaker and room are not.
+- Linux parts ran in private nested sessions on one Arch PC with NVIDIA; only the island has run on the live Hyprland screen, and no real Plasma login yet.
+
+Evidence in `.omo/evidence/rust-port/`: overlay `m0-overlay/`; talk key `m0-talk/`; screenshot `m0-windows/`, `m0-linux/`, `m0-kde/`, `m0-kdepix/`; text field and input `m0-windows/`, `m0-linux/`, `m0-kde/`; audio and speech `m0-audio/`, `m0-winaudio/`.
+
 ## Selftests
 
 | Selftest | Milestone | Windows | Hyprland | KDE | Notes |
