@@ -11,7 +11,8 @@ pub struct Display {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaptureRequest {
-    /// `None` captures the display under the pointer.
+    /// `None` captures the display under the pointer, or the first display
+    /// where the system does not tell apps where the pointer is.
     pub display: Option<DisplayId>,
     pub cursor: bool,
 }

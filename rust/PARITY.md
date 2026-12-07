@@ -21,8 +21,8 @@ Windows is Windows Server 2022 in a remote-desktop session; nothing has run on W
 | Screenshot | PASS | - | - | Windows: GDI capture, proven inside a remote-desktop session. |
 | Read and write the focused text field | PASS | - | - | Windows: UI Automation; password fields are never read. |
 | Clicks and typing | PASS | - | - | Windows: SendInput, Unicode typing. |
-| Microphone, speaker, echo removal | - | - | - | |
-| On-device speech (Parakeet, Kokoro) | - | - | - | |
+| Microphone, speaker, echo removal | WIP | PASS | PASS | Echo removal: 46.7 dB on both systems (the Mac measures 25 to 44). Device input and output proven on Linux through PipeWire with virtual devices; the Windows VM has no sound device, so WASAPI input and output are unproven. |
+| On-device speech (Parakeet, Kokoro) | PASS | PASS | PASS | Kokoro speaks, Parakeet transcribes it back exactly (English). Parakeet's multilingual model has no Norwegian, as on the Mac. About 1 GB of models, downloaded on first use with a checksum. |
 
 ## Selftests
 
@@ -33,9 +33,9 @@ Windows is Windows Server 2022 in a remote-desktop session; nothing has run on W
 | secrets | Skeleton | - | - | - | |
 | sealed | Skeleton | - | - | - | |
 | onboarding | Skeleton | - | - | - | |
-| guide | Skeleton | - | - | - | |
+| guide | Skeleton | PASS | PASS | PASS | |
 | issue | Skeleton | - | - | - | |
-| files | Skeleton | - | - | - | |
+| files | Skeleton | PASS | PASS | PASS | |
 | audio | Voice | - | - | - | |
 | live | Voice | - | - | - | |
 | voice | Voice | - | - | - | |
