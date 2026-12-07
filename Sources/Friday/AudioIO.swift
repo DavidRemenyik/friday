@@ -19,6 +19,9 @@ final class AudioIO {
     private let playbackFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
     private let speechFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private var queued = 0
+    private(set) var paused = false
+    private(set) var scheduledFrames = 0
+    private(set) var playedFrames = 0
     private var generation = 0
     private var running = false
     private var configured = false
@@ -198,20 +201,34 @@ final class AudioIO {
             for index in 0..<count { target[index] = Float(Int16(littleEndian: source[index])) / 32768 }
         }
         queued += 1
+        scheduledFrames += count
         let scheduledIn = generation
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, scheduledIn == self.generation else { return }
                 self.queued -= 1
+                self.playedFrames += count
                 if self.queued == 0 { self.onPlaybackFinished() }
             }
         }
-        if !player.isPlaying { player.play() }
+        if !paused, !player.isPlaying { player.play() }
+    }
+
+    func pause() {
+        paused = true
+        player.pause()
+    }
+
+    func resume() {
+        paused = false
+        if queued > 0, !player.isPlaying { player.play() }
     }
 
     func flush() {
         generation += 1
         queued = 0
+        paused = false
+        playedFrames = scheduledFrames
         player.stop()
         echo?.forget()
     }

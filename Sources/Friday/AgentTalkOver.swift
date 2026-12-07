@@ -7,6 +7,8 @@ extension Agent {
     func forgetSpokenAloud() {
         spokenAloud = ""
         talkOver = TalkOverListener()
+        pausedForTalkOverAt = nil
+        spokenFrom = (audio.scheduledFrames, audio.playedFrames)
     }
 
     // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
@@ -50,8 +52,36 @@ extension Agent {
             guard self.speakingAloud else { return }
             let confirmed = self.talkOver.confirm(heard, spoken: spoken)
             Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(self.talkOver.lastTalkedOver), stops her: \(confirmed))")
-            if confirmed { self.talkedOver(heard: heard) }
+            if confirmed {
+                self.talkedOver(heard: heard)
+            } else if self.talkOver.lastTalkedOver {
+                self.pauseForTalkOver()
+            } else {
+                self.resumeAfterTalkOver()
+            }
         }
+    }
+
+    // One check that hears you pauses her; the next check stops her or lets her go on, and so does 1.5 s without one.
+
+    func pauseForTalkOver() {
+        guard !audio.paused else { return }
+        let at = Date()
+        pausedForTalkOverAt = at
+        audio.pause()
+        Log.write("agent: she pauses until the next check")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.pausedForTalkOverAt == at else { return }
+            self.resumeAfterTalkOver()
+        }
+    }
+
+    func resumeAfterTalkOver() {
+        guard pausedForTalkOverAt != nil else { return }
+        pausedForTalkOverAt = nil
+        audio.resume()
+        Log.write("agent: she goes on")
     }
 
     func talkedOver(heard: String) {
@@ -61,6 +91,8 @@ extension Agent {
         Log.write("agent: at the cut, her reply was \(streaming ? "still arriving" : "all received"), \(audio.isPlaying ? "still playing" : "not playing")")
         talkedOverAt = (Date(), false)
         let held = talkOver.held
+        let spoken = spokenAloud
+        let heardOfHers = Agent.heardPart(of: spoken, played: audio.playedFrames - spokenFrom.played, of: audio.scheduledFrames - spokenFrom.scheduled)
         handle(.interrupted)
         if toolWork != nil {
             Log.write("agent: talking over her cancels the running tool calls")
@@ -68,14 +100,24 @@ extension Agent {
         }
         cutOff = streaming
         forgetSpokenAloud()
-        for start in stride(from: 0, to: held.count, by: 3200) {
-            stream(held.subdata(in: start..<min(start + 3200, held.count)), level: 0)
+        if !spoken.isEmpty {
+            Log.write("agent: you heard her up to \"\(heardOfHers.suffix(80))\"")
+            session?.sendContext(Prompts.talkedOver(heard: heardOfHers))
+        }
+        for start in stride(from: held.startIndex, to: held.endIndex, by: 3200) {
+            stream(held.subdata(in: start..<min(start + 3200, held.endIndex)), level: 0)
         }
     }
 
     func logWhileSpeaking(_ ending: String) {
         Log.write("audio: while Friday spoke (\(ending)): microphone loudest \(String(format: "%.2f", whileSpeaking.raw)) raw, \(String(format: "%.2f", whileSpeaking.cleaned)) after echo cancelling, \(whileSpeaking.speech) chunks loud enough for speech")
         whileSpeaking = WhileSpeaking()
+    }
+
+    nonisolated static func heardPart(of spoken: String, played: Int, of scheduled: Int) -> String {
+        guard scheduled > 0 else { return "" }
+        let words = spoken.split(whereSeparator: \.isWhitespace)
+        return words.prefix(words.count * min(played, scheduled) / scheduled).joined(separator: " ")
     }
 
     nonisolated static func talksOver(_ heard: String, spoken: String) -> Bool {

@@ -34,6 +34,8 @@ final class Agent {
     var talkOver = TalkOverListener()
     var checkingTalkOver = false
     var talkedOverAt: (date: Date, dropped: Bool)?
+    var pausedForTalkOverAt: Date?
+    var spokenFrom = (scheduled: 0, played: 0)
     var actions: [String] = []
     var transcript: [String] = []
     var recalledIDs = Set<String>()

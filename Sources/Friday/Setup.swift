@@ -64,6 +64,10 @@ enum Env {
 // MARK: - Prompts
 
 enum Prompts {
+    static func talkedOver(heard: String) -> String {
+        let part = heard.isEmpty ? "none of your last reply" : "your last reply only up to \"\(heard)\""
+        return "[talked over] The user talked over you and heard \(part); the rest was never heard. Answer what they say now, and don't go back to the unheard part unless they ask for it."
+    }
     static let subscriptionCheck = "Reply with the single word OK."
     static let subscriptionInstructions = "You are a helpful assistant."
     static let structuredText = "Respond with valid JSON only, with no markdown code fences or extra text."
