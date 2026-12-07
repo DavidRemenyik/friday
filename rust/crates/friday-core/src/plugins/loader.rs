@@ -123,12 +123,12 @@ impl LoadedLibrary {
         if let Some(free_fn) = self.free_fn {
             // SAFETY: [Free] `ptr` came from `self.entry` and is freed once by its paired `friday_plugin_free`.
             unsafe { free_fn(ptr) };
-            return;
-        }
-        #[cfg(unix)]
-        {
-            // SAFETY: [Free] Legacy Unix extension without `friday_plugin_free` allocates via `strdup`.
-            unsafe { libc::free(ptr.cast::<c_void>()) };
+        } else {
+            #[cfg(unix)]
+            {
+                // SAFETY: [Free] Legacy Unix extension without `friday_plugin_free` allocates via `strdup`.
+                unsafe { libc::free(ptr.cast::<c_void>()) };
+            }
         }
     }
 }

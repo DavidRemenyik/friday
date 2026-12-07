@@ -60,37 +60,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn friday_prompt(mac: Platform, chat: bool) -> String {
+    prompts::friday(&FridayContext {
+        platform: mac,
+        chat,
+        language: LanguageConfig {
+            app_language_code: "en",
+            app_language_name: Some("English"),
+            spoken_language_name: None,
+        },
+        core: "__CORE__",
+        recent_sessions: &["__SESSION__"],
+        procedures: &["__PROCEDURE__"],
+        date: "__DATE__",
+        screens: "__SCREENS__",
+        skill_blocks: &["__SKILLS__"],
+    })
+}
+
 fn prompts_json(mac: Platform) -> Value {
-    let friday_voice = prompts::friday(&FridayContext {
-        platform: mac,
-        chat: false,
-        language: LanguageConfig {
-            app_language_code: "en",
-            app_language_name: Some("English"),
-            spoken_language_name: None,
-        },
-        core: "__CORE__",
-        recent_sessions: &["__SESSION__"],
-        procedures: &["__PROCEDURE__"],
-        date: "__DATE__",
-        screens: "__SCREENS__",
-        skill_blocks: &["__SKILLS__"],
-    });
-    let friday_chat = prompts::friday(&FridayContext {
-        platform: mac,
-        chat: true,
-        language: LanguageConfig {
-            app_language_code: "en",
-            app_language_name: Some("English"),
-            spoken_language_name: None,
-        },
-        core: "__CORE__",
-        recent_sessions: &["__SESSION__"],
-        procedures: &["__PROCEDURE__"],
-        date: "__DATE__",
-        screens: "__SCREENS__",
-        skill_blocks: &["__SKILLS__"],
-    });
+    let friday_voice = friday_prompt(mac, false);
+    let friday_chat = friday_prompt(mac, true);
 
     json!({
         "subscriptionCheck": prompts::SUBSCRIPTION_CHECK,
@@ -152,6 +142,7 @@ fn prompts_json(mac: Platform) -> Value {
         "memoryLearn": prompts::memory_learn(mac),
         "memoryConsolidate": prompts::memory_consolidate(mac),
         "memoryDream": prompts::memory_dream(),
+        "saveItem": prompts::SAVE_ITEM,
         "writer": prompts::writer("__EDIT_RULES__", "__TAP_RULES__"),
         "daySummary": prompts::DAY_SUMMARY,
         "scheduledRequest": prompts::SCHEDULED_REQUEST,

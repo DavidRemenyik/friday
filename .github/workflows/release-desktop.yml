@@ -1,0 +1,340 @@
+name: Release Desktop
+
+on:
+  push:
+    branches: [rust-ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Checks (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libgtk-layer-shell-dev \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libpulse-dev \
+            libdbus-1-dev \
+            openssl
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: desktop-bun-${{ runner.os }}-${{ hashFiles('rust/ui/bun.lock') }}
+          restore-keys: |
+            desktop-bun-${{ runner.os }}-
+
+      - name: UI install, typecheck, build, and test
+        working-directory: rust/ui
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+          bun test
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          prefix-key: v1-rust
+          shared-key: checks
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        id: sherpa-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/crates/friday-speech/Cargo.toml') }}
+
+      - name: Reset sherpa-onnx-sys when prebuilt cache misses
+        if: steps.sherpa-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf rust/target/sherpa-onnx-prebuilt
+          cargo clean --manifest-path rust/Cargo.toml -p sherpa-onnx-sys
+
+      - name: Cargo fmt check
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+
+      - name: Setup parity check
+        run: bash rust/scripts/check-setup-parity.sh
+
+      - name: Cargo clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+  windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: desktop-bun-${{ runner.os }}-${{ hashFiles('rust/ui/bun.lock') }}
+          restore-keys: |
+            desktop-bun-${{ runner.os }}-
+
+      - name: Build UI
+        working-directory: rust/ui
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          prefix-key: v1-rust
+          shared-key: windows
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        id: sherpa-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/crates/friday-speech/Cargo.toml') }}
+
+      - name: Reset sherpa-onnx-sys when prebuilt cache misses
+        if: steps.sherpa-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "rust/target/sherpa-onnx-prebuilt"
+          cargo clean --manifest-path rust/Cargo.toml -p sherpa-onnx-sys
+          cargo clean --manifest-path rust/Cargo.toml --release -p sherpa-onnx-sys
+
+      - name: Cargo clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+      - name: Build release friday.exe
+        run: cargo build --manifest-path rust/Cargo.toml --release -p friday-app
+
+      - name: Run selftests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "rust/target/release/friday.exe").Path
+          foreach ($name in @("files", "memory", "sealed")) {
+            $homeDir = Join-Path $env:RUNNER_TEMP "friday-selftest-$name"
+            New-Item -ItemType Directory -Force -Path $homeDir | Out-Null
+            $env:FRIDAY_HOME = $homeDir
+            $output = & $exe --selftest $name 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Host "=== selftest $name (exit $code) ==="
+            Write-Host $output
+            Remove-Item -Recurse -Force $homeDir -ErrorAction SilentlyContinue
+            if ($code -ne 0) {
+              throw "Selftest $name failed with exit code $code"
+            }
+            if ($output -notmatch "SELFTEST PASS $name") {
+              throw "Selftest $name did not print SELFTEST PASS $name"
+            }
+          }
+
+      - name: Build release FridaySetup.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $payload = (Resolve-Path "rust/target/release/friday.exe").Path
+          $versionLine = Select-String -Path "rust/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $env:FRIDAY_PAYLOAD_EXE = $payload
+          $env:FRIDAY_PAYLOAD_VERSION = $version
+          Write-Host "Embedding $payload (version $version) into FridaySetup.exe"
+          cargo build --manifest-path rust/Cargo.toml --release -p friday-setup-windows
+          Get-Item "rust/target/release/friday.exe", "rust/target/release/FridaySetup.exe" | Format-Table Name, Length
+
+      - name: Upload unsigned Windows artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: friday-windows-x86_64-unsigned
+          path: |
+            rust/target/release/friday.exe
+            rust/target/release/FridaySetup.exe
+          if-no-files-found: error
+
+  linux:
+    name: Build Linux (x86_64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libgtk-layer-shell-dev \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libpulse-dev \
+            libdbus-1-dev \
+            openssl
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: desktop-bun-${{ runner.os }}-${{ hashFiles('rust/ui/bun.lock') }}
+          restore-keys: |
+            desktop-bun-${{ runner.os }}-
+
+      - name: Build UI
+        working-directory: rust/ui
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          prefix-key: v1-rust
+          shared-key: linux-release
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        id: sherpa-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/crates/friday-speech/Cargo.toml') }}
+
+      - name: Reset sherpa-onnx-sys when prebuilt cache misses
+        if: steps.sherpa-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf rust/target/sherpa-onnx-prebuilt
+          cargo clean --manifest-path rust/Cargo.toml --release -p sherpa-onnx-sys
+
+      - name: Build release friday
+        run: cargo build --manifest-path rust/Cargo.toml --release -p friday-app
+
+      - name: Verify glibc symbol ceiling
+        run: |
+          set -euo pipefail
+          base_glibc="$(ldd --version | head -n1 | grep -oE '[0-9]+\.[0-9]+$')"
+          max_glibc="$(readelf --dyn-syms --wide rust/target/release/friday | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -uV | tail -n1)"
+          echo "Base runner glibc: $base_glibc"
+          echo "Highest binary GLIBC symbol: ${max_glibc:-none}"
+          if [ -z "${max_glibc:-}" ]; then
+            echo "::error::Failed to read GLIBC symbols from binary"
+            exit 1
+          fi
+          highest="$(printf '%s\n%s\n' "$base_glibc" "$max_glibc" | sort -V | tail -n1)"
+          if [ "$highest" != "$base_glibc" ]; then
+            echo "::error::Binary requires GLIBC_$max_glibc, which exceeds base glibc $base_glibc"
+            exit 1
+          fi
+
+      - name: Run selftests
+        run: |
+          set -euo pipefail
+          for name in files memory sealed; do
+            scratch="$(mktemp -d)"
+            set +e
+            out="$(FRIDAY_HOME="$scratch" rust/target/release/friday --selftest "$name" 2>&1)"
+            status=$?
+            set -e
+            printf '=== selftest %s (exit %d) ===\n%s\n' "$name" "$status" "$out"
+            rm -rf "$scratch"
+            if [ "$status" -ne 0 ] || ! printf '%s\n' "$out" | grep -q "SELFTEST PASS $name"; then
+              echo "::error::Selftest $name failed"
+              exit 1
+            fi
+          done
+
+      - name: Package tarball with throwaway Ed25519 key
+        run: |
+          set -euo pipefail
+          version="$(awk -F'"' '/^version = / { print $2; exit }' rust/Cargo.toml)"
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$key_file"
+          chmod 0600 "$key_file"
+          rust/installer/linux/build-tarball.sh \
+            --binary rust/target/release/friday \
+            --version "$version" \
+            --out dist/linux \
+            --key "$key_file" \
+            --arch x86_64
+          ls -lh dist/linux
+
+      - name: Upload Linux tarball (unsigned, throwaway key)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: friday-linux-x86_64-unsigned-throwaway-key
+          path: dist/linux
+          if-no-files-found: error

@@ -43,7 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .define("NDEBUG", None)
         .define("WEBRTC_APM_DEBUG_DUMP", "0");
     if os == "windows" {
-        c.define("WEBRTC_WIN", None)
+        // Match sherpa-onnx-sys's prebuilt Windows static-MT-Release libraries.
+        c.static_crt(true)
+            .define("WEBRTC_WIN", None)
             .define("NOMINMAX", None)
             .define("_USE_MATH_DEFINES", None);
     } else {

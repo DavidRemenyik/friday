@@ -106,14 +106,39 @@ pub fn shared(platform: Platform) -> Vec<Value> {
         ),
         declaration(
             "remember",
-            "Save a lasting fact, preference, procedure, or person note to Friday's memory, or pass kind 'core' to add a standing line to core.md.",
+            "Save a lasting fact, preference, procedure, or person note to Friday's memory, or pass kind 'core' to add a standing line to core.md. Also keeps things the user wants to find again: pass url for a link, page or file (list_tabs gives the page they are on) and Friday reads and files it; in text chat pass attachment true to keep the image or file they just sent, with your own summary as text. Save links, images and files the user sends unless it is only a quick question about a screenshot.",
             props(&[
-                ("text", string("One self-contained sentence")),
+                (
+                    "text",
+                    string(
+                        "One self-contained sentence; for a saved item, what it is and what is worth finding later",
+                    ),
+                ),
                 (
                     "kind",
                     string("fact, preference, procedure, person, or core"),
                 ),
                 ("title", string("Optional short 2-5 word title")),
+                (
+                    "url",
+                    string(
+                        "Link or file path to read and save, e.g. https://... or ~/Downloads/menu.pdf",
+                    ),
+                ),
+                (
+                    "attachment",
+                    typed(
+                        "Text chat only: keep the image or file in the user's latest message",
+                        "BOOLEAN",
+                    ),
+                ),
+                ("source", string("Where it came from, when known")),
+                (
+                    "collection",
+                    string(
+                        "Short plural label for saved items, e.g. Recipes, Ideas, Reads, Places",
+                    ),
+                ),
             ]),
             &["text"],
         ),
@@ -514,6 +539,20 @@ pub fn agent_sessions(platform: Platform) -> Vec<Value> {
                     }
                 },
                 "required": ["session_id", "text"]
+            }
+        }),
+        json!({
+            "name": "agent_stop",
+            "description": "Stop a coding agent's running work, as its Stop button does: one of Friday's sub-agents or a Friday Agents Chat thread.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "session_id": {
+                        "type": "STRING",
+                        "description": "Session id from agent_list_sessions"
+                    }
+                },
+                "required": ["session_id"]
             }
         }),
         json!({
