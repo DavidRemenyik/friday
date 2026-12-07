@@ -328,3 +328,14 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
   *, *::before, *::after { animation: none !important; transition-duration: .01s !important; transition-delay: 0s !important; }
   @view-transition { navigation: none; }
 }
+
+.intro-tag small { display: block; margin-top: .7rem; font-size: .78rem; font-weight: 500; line-height: 1.25; letter-spacing: 0; color: #fff; text-shadow: 0 0 .5rem rgb(0 0 0 / .9); }
+
+.project-sound { position: fixed; right: var(--edge); bottom: 1.4rem; padding: .6rem 1rem; border-radius: 99px; font-size: .85rem; font-weight: 800; color: #000; background: var(--ok); pointer-events: auto; }
+.project-sound[hidden] { display: none; }
+.film-player { width: min(92vw, 70rem); padding: 2.8rem 0 0; border: 0; overflow: visible; background: transparent; color: #fff; }
+.film-player::backdrop { background: rgb(0 0 0 / .85); }
+.film-player video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 1rem; background: #000; }
+.film-close { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: flex; gap: .6rem; font-size: .875rem; font-weight: 900; letter-spacing: -.02em; color: #fff; }
+.film-close::before { content: ">"; }
+.film-close::after { content: "<"; }

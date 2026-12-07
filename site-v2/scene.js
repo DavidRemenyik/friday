@@ -17,7 +17,7 @@ const TERMINAL_LINES = [
   "talk_key  right_option  tap -> zero-input draft",
   "capture  Messages  \"Still on for 2pm?\"",
   "memory.sqlite  local  query: maya usual cafe",
-  "today  3 items  09:40 Mail  11:15 Calendar  13:05 Messages",
+  "brief  morning  3 items  09:40 Mail  11:15 Calendar  13:05 Messages",
   "frame 16.6 ms  dpr 1.5  webgl2  60 fps",
   "writer  draft ready  zero typing  zero voice",
   "wake_word  on-device  phrase: Hey Friday",

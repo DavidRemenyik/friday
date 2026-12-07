@@ -13,8 +13,8 @@ A second Friday website, built 2026-11-27 as a recreation of the structure and f
 - `fonts/Doto-latin.woff2` (SIL Open Font License, text in `fonts/Doto-OFL.txt`) is the only typeface.
 
 ## Rules
-- The company one-liner is "Your context, every device, every agent." It is the home hero tagline and the home page title; say it once per page.
-- Home `#work` holds five showcase clips (`teach`, `talk`, `write`, `memory`, `today`) rendered from `../clips-v2/`.
+- The company one-liner is "A second pair of hands for any app." It is the home hero tagline (`#tagline`, with `#subline` under it); say it once per page. Developer copy (MCP, Context API) lives on `tools/` only.
+- Home `#work` holds five screens: `film` first, then four showcase clips (`teach`, `talk`, `write`, `memory`) rendered from `../clips-v2/`. `film` is `../sizzle/` (silent 1280x800 copy padded from 16:9 in `media/work/film.mp4`, stills `film-1..4.jpg`); its open view shows a Watch with sound button (`data-sound` on the article) that plays `media/friday-sizzle.mp4` (1280x720, 30 fps, with music) in a `<dialog>`. The music is CC BY 4.0 and is credited on `credits/`.
 - The home page has no document scroll. Wheel, touch and keys move a 0..1 position that `PATH` in `app.js` maps to the scene's progress; `sceneName` decides which overlay shows.
 - Show and hide interactive overlays with opacity plus `inert`, never with `visibility` under a transition: focus calls fail on an element that is still hidden.
 - Getting Friday is direct download (`download/Friday.dmg`, no website login needed) from the home page, `contact/`, `about/`, and menu; users sign in once inside Friday (or bring their own model key). `worker.js` serves `/account` from the gateway's `/signin` page (Friday Cloud access, invites, download, sign out; it calls the gateway across origins) and passes `/__/auth/*` to `friday-voice-tvomt.firebaseapp.com`, so Firebase's auth domain, and the domain Google's account screen names, is friday.vastveit.dev. Everything else is a static asset. The DMG is not in git: `scripts/release.sh` builds it from `main`, copies it to `download/Friday.dmg` and deploys.

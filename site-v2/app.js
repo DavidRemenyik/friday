@@ -105,7 +105,7 @@ window.FridayFace?.init();
 hello();
 
 addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
   if (html.hasAttribute("data-menu-open")) setMenu(false);
   else home?.close();
 });
@@ -133,13 +133,14 @@ function buildHome() {
     uses: article.dataset.uses.split(", "),
     images: [1, 2, 3, 4].map((n) => `${root}/media/work/${article.dataset.id}-${n}.jpg`),
     video: `${root}/media/work/${article.dataset.id}.mp4`,
+    sound: article.dataset.sound ? `${root}/${article.dataset.sound}` : "",
   }));
   const blocks = $$("#about [data-block]");
 
   const intro = el(`
     <div class="ov intro" aria-hidden="true">
-      <div class="intro-name"><strong>Friday</strong><p><span>// Open-source context</span><span>©2026</span></p></div>
-      <p class="intro-tag">${$("#tagline").textContent}</p>
+      <div class="intro-name"><strong>Friday</strong><p><span>// Open source</span><span>©2026</span></p></div>
+      <p class="intro-tag">${$("#tagline").textContent}<small>${$("#subline").textContent}</small></p>
       <div class="scroll-cue"><span>Scroll</span><i></i><small>0${items.length} features below</small></div>
     </div>`);
   const work = el(`
@@ -172,6 +173,7 @@ function buildHome() {
         <div><small>Info</small><p></p></div>
         <div><small>Uses</small><ul></ul></div>
         <div class="thumbs"></div>
+        <button class="project-sound" type="button" hidden>Sound on</button>
       </div>
     </section>`);
   const scenes = [intro, work, ...stories, last];
@@ -192,6 +194,13 @@ function buildHome() {
 
   let target = 0, current = 0, active = -1, open = null, running = false;
   const buttons = $$("button", work);
+  const player = el(`<dialog class="film-player" aria-label="Friday in a minute"><video controls playsinline></video><button type="button" class="film-close">Close</button></dialog>`);
+  const playerVideo = $("video", player);
+  document.body.append(player);
+  const closePlayer = () => { player.close(); playerVideo.pause(); playerVideo.removeAttribute("src"); playerVideo.load(); };
+  $(".film-close", player).addEventListener("click", closePlayer);
+  player.addEventListener("click", (event) => { if (event.target === player) closePlayer(); });
+  player.addEventListener("cancel", (event) => { event.preventDefault(); closePlayer(); });
 
   const syncInert = (name) => {
     const locked = open !== null;
@@ -257,6 +266,9 @@ function buildHome() {
     $("h3", project).textContent = item.title;
     $("p", project).textContent = item.info;
     $("ul", project).innerHTML = item.uses.map((use) => `<li>${use}</li>`).join("");
+    const soundButton = $(".project-sound", project);
+    soundButton.hidden = !item.sound;
+    soundButton.dataset.src = item.sound;
     $(".thumbs", project).innerHTML = item.images.map((src, n) => `<button type="button" aria-label="Image ${n + 1} of ${item.images.length}" aria-current="${n === 0}"><img src="${src}" alt=""></button>`).join("");
     html.dataset.open = "";
     scenes.forEach((overlay) => { overlay.inert = true; });
@@ -278,6 +290,18 @@ function buildHome() {
 
   buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
   $(".project-close", project).addEventListener("click", close);
+  const playFilm = () => {
+    const src = $(".project-sound", project).dataset.src;
+    if (!src || player.open) return;
+    playerVideo.src = src;
+    player.showModal();
+    playerVideo.play().catch(() => {});
+  };
+  $(".project-sound", project).addEventListener("click", playFilm);
+  addEventListener("click", (event) => {
+    if (open === null || !items[open].sound || event.target.closest("button, a, dialog")) return;
+    playFilm();
+  });
   $(".thumbs", project).addEventListener("click", (event) => {
     const thumb = event.target.closest("button");
     if (!thumb) return;
