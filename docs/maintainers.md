@@ -32,6 +32,7 @@ Release, signing and deploy notes for the people who ship FRIDAY. These steps ne
   2. `-exportArchive` with method `app-store-connect` and those profiles
   3. `xcrun altool --upload-app -t ios --apiKey 9Q5DLBF9P9 --apiIssuer 19b90ce7-6c90-4d8e-8c57-c2c7eff6c309` (key file in `API_PRIVATE_KEYS_DIR`)
 - Build numbers must grow. `CURRENT_PROJECT_VERSION` on the command line only reaches the share extension: prebuild writes the number as a literal into `ios/Friday/Info.plist` and `ios/ExpoWidgetsTarget/Info.plist`, so set `CFBundleVersion` there (`plutil -replace CFBundleVersion -string <n>`) when archiving without a fresh prebuild, and check the archived app's `Info.plist` before exporting.
+- The prebuilt `hermesvm.framework` ships without `MinimumOSVersion`, and App Store Connect rejects the upload (90360, 90530). After archiving, add it to the archived framework's `Info.plist` from the binary's own `minos` (`otool -l .../hermesvm | grep -A4 LC_BUILD_VERSION`, 15.1 today) with `plutil -insert MinimumOSVersion -string <minos>`; `-exportArchive` re-signs it.
 - Simulator QA of anything that touches saved environments or the Mac link needs a signed build: `CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES`. With `CODE_SIGNING_ALLOWED=NO` the app has no entitlements, keychain calls fail with -34018, and the connection layer never loads. The app writes each step of linking the Mac to `Documents/mac-link.json` in its data container.
 
 ## Friday Cloud boxes deploy
