@@ -176,7 +176,7 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     #expect(reply.images == ["aW1hZ2U="])
     #expect(reply.actions == ["Creating image"])
     #expect(reply.text == "Here is your fox.")
-    #expect(turns.calls.map(\.model) == ["gemini-3.8-flash", "gemini-3.1-flash-image", "gemini-3.8-flash"])
+    #expect(turns.calls.map(\.model) == ["gemini-4-hydrogen", "gemini-3.1-flash-image", "gemini-4-hydrogen"])
 }
 
 @MainActor

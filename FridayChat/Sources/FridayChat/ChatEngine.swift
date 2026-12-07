@@ -8,7 +8,7 @@ public protocol ChatTools {
 }
 
 extension ChatMode {
-    public var model: String { self == .fast ? "gemini-3.8-flash" : "gemini-4-hydrogen" }
+    public var model: String { "gemini-4-hydrogen" }
 }
 
 extension ChatMessage {
