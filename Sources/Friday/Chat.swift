@@ -22,16 +22,24 @@ struct MacTurns: TurnTransport {
     func events(model: String, body: Data) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
+                let started = Date()
+                var first: TimeInterval?
+                let ms = { (seconds: TimeInterval?) in seconds.map { "\(Int($0 * 1000)) ms" } ?? "none" }
+                defer { Log.write("chat timing: \(model) first event \(ms(first)), done \(ms(Date().timeIntervalSince(started))), request \(body.count / 1024) KB") }
                 do {
                     let snapshot = await Provider.shared.snapshot()
                     if snapshot.backend == .cloud {
                         guard let account = await MacAccount.current else {
                             throw FridayError("Sign in to Friday or add your own API key in Account.")
                         }
-                        for try await event in TurnStream(account: account).events(model: model, body: body) { continuation.yield(event) }
+                        for try await event in TurnStream(account: account).events(model: model, body: body) {
+                            first = first ?? Date().timeIntervalSince(started)
+                            continuation.yield(event)
+                        }
                     } else {
                         guard let parsed = decodeJSON(body) else { throw FridayError("Invalid chat request") }
                         for try await event in Provider.streamEvents(snapshot: snapshot, model: model, body: parsed) {
+                            first = first ?? Date().timeIntervalSince(started)
                             continuation.yield(event)
                         }
                     }
@@ -57,7 +65,16 @@ final class MacTools: ChatTools {
 
     func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
         Log.write("chat tool: \(name) \(String(data: encodeJSON(arguments), encoding: .utf8) ?? "")")
-        return await Tools.run(name, arguments)
+        if name == "look_at_screen" {
+            guard let jpeg = await Chat.screenshot() else { return ["status": "error", "message": Agent.noScreen] }
+            return ["status": "ok", "image": jpeg.base64EncodedString()]
+        }
+        var result = await Tools.run(name, arguments)
+        if Tools.showsScreen.contains(name), result["status"] as? String == "ok" {
+            await Screen.settle()
+            if let jpeg = await Chat.screenshot() { result["image"] = jpeg.base64EncodedString() }
+        }
+        return result
     }
 }
 
@@ -71,19 +88,34 @@ final class Chat {
     private var consolidatedChatID: String?
     private var recalledByChat: [String: Set<String>] = [:]
     private var watch: AnyCancellable?
+    private var failures: AnyCancellable?
     private static let freshAfter: TimeInterval = 30 * 60
 
     private init(folder: URL = Config.home.appendingPathComponent("chats")) {
         weak var box: Chat?
         engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
                             context: { CloudContext.shared.enabled && !Provider.shared.usesLocal ? MacAccount.current.map { ContextClient(account: $0) } : nil },
+                            screen: { Screen.hasPermission ? await Chat.screenshot(maxWidth: 1280) : nil },
                             persona: { box?.instructionWithRecall() ?? Prompts.friday(chat: true) })
         box = self
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.learn() }
+        failures = engine.$failure.compactMap { $0 }.sink { Log.write("chat: failed: \($0)") }
+    }
+
+    static func screenshot(maxWidth: Double = 1440) async -> Data? {
+        do {
+            return try await Screen.capture(maxWidth: maxWidth)
+        } catch {
+            Log.write("chat: no screenshot: \((error as? FridayError)?.message ?? error.localizedDescription)")
+            await Permissions.shared.failed(.screen)
+            return nil
+        }
     }
 
     private func instructionWithRecall() -> String {
+        let started = Date()
+        defer { Log.write("chat timing: prompt \(Int(Date().timeIntervalSince(started) * 1000)) ms") }
         var base = Prompts.friday(chat: true)
         if let project = AppState.shared.dropProject {
             base += "\n\nProject picked in the chat: \(project.title) at \(project.path). Use it as the folder for hand_off_task unless the user names another project."

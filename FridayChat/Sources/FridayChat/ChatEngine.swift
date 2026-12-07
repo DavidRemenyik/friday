@@ -143,6 +143,7 @@ public final class ChatEngine: ObservableObject {
     private let remote: () -> ContextClient?
     private let tools: ChatTools
     private let persona: () -> String
+    private let screen: (() async -> Data?)?
     private let model: String?
     private let previews: PreviewClient?
     private var store: ChatStore
@@ -158,11 +159,12 @@ public final class ChatEngine: ObservableObject {
     private var context: ContextClient? { remote() }
 
     public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String? = nil, previews: PreviewClient? = nil,
-                context: @escaping () -> ContextClient?, persona: @escaping () -> String) {
+                context: @escaping () -> ContextClient?, screen: (() async -> Data?)? = nil, persona: @escaping () -> String) {
         self.turns = turns
         remote = context
         self.tools = tools
         self.persona = persona
+        self.screen = screen
         self.model = model
         self.previews = previews
         store = ChatStore(folder: folder)
@@ -399,11 +401,11 @@ public final class ChatEngine: ObservableObject {
         return ["role": message.role == .user ? "user" : "model", "parts": parts]
     }
 
-    private func request(_ contents: [[String: Any]], _ declarations: [[String: Any]], _ mode: ChatMode) -> [String: Any] {
+    private func request(_ instruction: String, _ contents: [[String: Any]], _ declarations: [[String: Any]], _ mode: ChatMode) -> [String: Any] {
         var thinking: [String: Any] = ["thinkingLevel": mode == .fast ? "low" : "high"]
         if mode == .thinking { thinking["includeThoughts"] = true }
         return [
-            "systemInstruction": ["parts": [["text": persona() + "\n\n" + Self.formats]]],
+            "systemInstruction": ["parts": [["text": instruction]]],
             "contents": contents,
             "generationConfig": ["thinkingConfig": thinking],
             "tools": [["googleSearch": [String: Any]()], ["functionDeclarations": declarations]],
@@ -558,8 +560,15 @@ public final class ChatEngine: ObservableObject {
         thinkingSince = nil
         do {
             let declarations = await tools.declarations() + [Self.createImage, Self.askQuestion]
+            let instruction = persona() + "\n\n" + Self.formats
+            if let screen, let last = contents.indices.last, contents[last]["role"] as? String == "user", let jpeg = await screen() {
+                contents[last]["parts"] = (contents[last]["parts"] as? [[String: Any]] ?? []) + [
+                    ["text": "[the user's screen when they sent this]"],
+                    ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]],
+                ]
+            }
             for _ in 0..<8 {
-                let body = try JSONSerialization.data(withJSONObject: request(contents, declarations, mode))
+                let body = try JSONSerialization.data(withJSONObject: request(instruction, contents, declarations, mode))
                 var parts: [[String: Any]] = []
                 var grounding: [String: Any]?
                 for try await event in turns.events(model: model ?? mode.model, body: body) {
@@ -583,11 +592,12 @@ public final class ChatEngine: ObservableObject {
                 let calls = parts.compactMap { $0["functionCall"] as? [String: Any] }
                 if calls.isEmpty { break }
                 var responses: [[String: Any]] = []
+                var images: [[String: Any]] = []
                 for call in calls {
                     try Task.checkCancellation()
                     let name = call["name"] as? String ?? ""
                     let arguments = call["args"] as? [String: Any] ?? [:]
-                    let result: [String: Any]
+                    var result: [String: Any]
                     switch name {
                     case "create_image":
                         note(Self.creatingImage)
@@ -600,14 +610,19 @@ public final class ChatEngine: ObservableObject {
                         result = await tools.run(name, arguments)
                     }
                     try Task.checkCancellation()
+                    if let image = result.removeValue(forKey: "image") as? String {
+                        images.append(["inlineData": ["mimeType": "image/jpeg", "data": image]])
+                    }
                     var response: [String: Any] = ["name": name, "response": result]
                     if let id = call["id"] { response["id"] = id }
                     responses.append(["functionResponse": response])
                 }
-                contents.append(["role": "user", "parts": responses])
+                contents.append(["role": "user", "parts": responses + images])
                 action = ""
                 if chat.messages.last(where: { $0.id == replyID })?.text.isEmpty == false { write("\n\n") }
             }
+            flush()
+            if chat.messages.last(where: { $0.id == replyID })?.answered != true { throw ChatError("Friday returned no answer") }
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {

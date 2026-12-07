@@ -6,7 +6,7 @@ enum Tools {
         if !Addon.agents.added { agentTools = [] }
         else { agentTools = live ? agentSessions : agentSessionsChat }
         let handoff = FridayAgents.omoInstalled ? [listProjects, handOff, listThreads, openThread] : []
-        let list = shared + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
+        let list = shared + seeing + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
         return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }

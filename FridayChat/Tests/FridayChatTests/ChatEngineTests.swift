@@ -469,3 +469,44 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     #expect(FaceSettings.current(defaults: defaults) == newer)
 }
 
+@MainActor
+final class ScreenTools: ChatTools {
+    func declarations() async -> [[String: Any]] { [["name": "look_at_screen", "description": "Look"]] }
+    func label(_ name: String, _ arguments: [String: Any]) -> String { "Looking" }
+    func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] { ["status": "ok", "image": "c2hvdA=="] }
+}
+
+@MainActor
+@Test func screenshotsGoAsUserImagesAndThePromptIsBuiltOncePerTurn() async throws {
+    let turns = ScriptedTurns([[chunk([["functionCall": ["name": "look_at_screen", "args": [String: Any]()]]])], [chunk([["text": "I see it."]])]])
+    var built = 0
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fridaychat-\(UUID().uuidString)")
+    let engine = ChatEngine(folder: folder, turns: turns, tools: ScreenTools(), context: { nil }, screen: { Data("glance".utf8) },
+                            persona: { built += 1; return "You are Friday." })
+    engine.send("What is this?")
+    try await settle(engine)
+
+    #expect(engine.chat.messages.last?.text == "I see it.")
+    #expect(built == 1)
+    let asked = try #require((turns.calls.first?.body["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]])
+    #expect(asked.first?["text"] as? String == "What is this?")
+    #expect((asked.last?["inlineData"] as? [String: Any])?["data"] as? String == Data("glance".utf8).base64EncodedString())
+    let answered = try #require((turns.calls.last?.body["contents"] as? [[String: Any]])?.last)
+    let parts = answered["parts"] as? [[String: Any]] ?? []
+    #expect(answered["role"] as? String == "user")
+    let response = (parts.first?["functionResponse"] as? [String: Any])?["response"] as? [String: Any]
+    #expect(response?["status"] as? String == "ok")
+    #expect(response?["image"] == nil)
+    #expect((parts.last?["inlineData"] as? [String: Any])?["data"] as? String == "c2hvdA==")
+    #expect(engine.chat.messages.first?.images.isEmpty == true)
+}
+
+@MainActor
+@Test func aReplyWithoutTextFailsVisibly() async throws {
+    let turns = ScriptedTurns([[chunk([["text": "Hmm.", "thought": true]])]])
+    let engine = engine(turns)
+    engine.send("Hello?")
+    try await settle(engine)
+    #expect(engine.failure == "Friday returned no answer")
+    #expect(engine.chat.messages.map(\.role) == [.user])
+}
