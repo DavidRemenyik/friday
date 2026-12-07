@@ -549,6 +549,7 @@ public final class IslandController {
     private var canvasShrinkTimer: Timer?
     private var composeRevealTimer: Timer?
     private var composeClosedAt: Date?
+    private(set) var composeOpenedAt: Date?
     private static let freshChatAfter: TimeInterval = 60
     private var agentHomeRevealTimer: Timer?
     private var springTimer: Timer?
@@ -1163,7 +1164,10 @@ public final class IslandController {
 
     public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil) {
         guard let panel, let model, let state, !model.isOrb, claimHeadCard(explicit: focus) else { return }
-        if !model.isComposing { restingHead = currentFrame }
+        if !model.isComposing {
+            restingHead = currentFrame
+            composeOpenedAt = Date()
+        }
         hoop.hide(animated: true)
         cancelTimers()
         forcedAgentHome = false

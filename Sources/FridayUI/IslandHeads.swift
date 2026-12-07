@@ -4,6 +4,7 @@ extension IslandController {
     private static var heads: [IslandController] = []
     private static let headGap: CGFloat = 8
     private static let headMargin: CGFloat = 8
+    private static let readAfter: TimeInterval = 5
 
     public func installHead(state: AppState, screenID: String, from origin: CGPoint?) {
         install(state: state)
@@ -33,7 +34,7 @@ extension IslandController {
         guard Self.heads.contains(where: { $0 === self }) else { return true }
         let others = Self.heads.filter { $0 !== self && $0.showsCard }
         if !explicit && others.contains(where: \.cardPinned) { return false }
-        others.forEach { $0.closeCompose(dismissViewedFinished: false) }
+        others.forEach { $0.closeCompose(dismissViewedFinished: $0.composeOpenedAt.map { Date().timeIntervalSince($0) >= Self.readAfter } ?? false) }
         return true
     }
 
