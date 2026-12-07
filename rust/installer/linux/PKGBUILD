@@ -1,0 +1,58 @@
+# Maintainer: Kristian Vastveit <kristian@agrointel.no>
+pkgname=friday-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Voice and screen companion for Linux (Wayland)'
+arch=('x86_64' 'aarch64')
+url='https://friday.vastveit.dev'
+license=('AGPL-3.0-only')
+depends=(
+    'webkit2gtk-4.1'
+    'gtk3'
+    'gtk-layer-shell'
+)
+optdepends=(
+    'grim: screenshots on Hyprland'
+    'wtype: synthetic typing on Hyprland'
+    'kservice: refresh KDE desktop entry cache (kbuildsycoca6)'
+)
+provides=('friday')
+conflicts=('friday')
+options=('!strip' '!debug')
+source_x86_64=("https://github.com/kristianvast/friday/releases/download/v${pkgver}/friday-${pkgver}-linux-x86_64.tar.gz")
+source_aarch64=("https://github.com/kristianvast/friday/releases/download/v${pkgver}/friday-${pkgver}-linux-aarch64.tar.gz")
+# Release CI replaces SKIP with the matching .tar.gz.sha256 digest on publish.
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+    local root="${srcdir}/friday-${pkgver}-linux-${CARCH}"
+
+    install -Dm755 "${root}/bin/friday" "${pkgdir}/usr/bin/friday"
+
+    local size
+    for size in 32x32 128x128 256x256 512x512; do
+        install -Dm644 \
+            "${root}/share/icons/hicolor/${size}/apps/friday.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${size}/apps/friday.png"
+    done
+
+    install -Dm644 \
+        "${root}/share/applications/friday.desktop" \
+        "${pkgdir}/usr/share/applications/friday.desktop"
+
+    install -dm755 "${pkgdir}/etc/xdg/autostart"
+    cat <<'EOF' > "${pkgdir}/etc/xdg/autostart/friday.desktop"
+[Desktop Entry]
+Type=Application
+Name=Friday
+Comment=Voice and screen companion
+Exec=/usr/bin/friday
+Icon=friday
+Terminal=false
+Categories=Utility;AudioVideo;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+EOF
+    chmod 644 "${pkgdir}/etc/xdg/autostart/friday.desktop"
+}

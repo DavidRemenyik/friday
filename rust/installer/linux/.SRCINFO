@@ -1,0 +1,24 @@
+pkgbase = friday-bin
+	pkgdesc = Voice and screen companion for Linux (Wayland)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://friday.vastveit.dev
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-only
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = gtk-layer-shell
+	optdepends = grim: screenshots on Hyprland
+	optdepends = wtype: synthetic typing on Hyprland
+	optdepends = kservice: refresh KDE desktop entry cache (kbuildsycoca6)
+	provides = friday
+	conflicts = friday
+	options = !strip
+	options = !debug
+	source_x86_64 = https://github.com/kristianvast/friday/releases/download/v0.1.0/friday-0.1.0-linux-x86_64.tar.gz
+	sha256sums_x86_64 = SKIP
+	source_aarch64 = https://github.com/kristianvast/friday/releases/download/v0.1.0/friday-0.1.0-linux-aarch64.tar.gz
+	sha256sums_aarch64 = SKIP
+
+pkgname = friday-bin

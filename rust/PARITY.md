@@ -107,5 +107,5 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | Check | Windows | Hyprland | KDE | Notes |
 |---|---|---|---|---|
 | FridaySetup.exe installs per user and is signed | - | N/A | N/A | |
-| One-line install from a clean home | N/A | - | - | |
+| One-line install from a clean home | N/A | WIP | WIP | `rust/installer/linux/install.sh`, proven in a sandboxed throwaway home on Arch from a local copy of a release: install, upgrade, uninstall, purge, and refusal of a tampered download, a wrong signature and a hostile version string. Still to do: the real release key, the site address, a release build, and a run on Debian, Ubuntu, Fedora and openSUSE. |
 | Tool names and parameters match `Setup.swift` | PASS | PASS | PASS | `rust/scripts/check-setup-parity.sh`: one check, any machine. It also compares descriptions, the voice and chat tool sets, model names, service addresses, switches and every prompt. |
