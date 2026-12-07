@@ -337,6 +337,22 @@ test("a device hands the Mac a task through the sealed inbox", async () => {
   expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [items[0].id] })).status).toBe(200);
 });
 
+test("the Mac's link key reaches a signed-in device only, sealed at rest and hidden from agent tokens", async () => {
+  expect((await call("GET", "/v1/context/relay", users.alice.id)).status).toBe(404);
+  const link = { mac: "a".repeat(32), secret: "5e".repeat(32) };
+  expect((await alice.sync({ relay: link })).status).toBe(200);
+  const read = await call("GET", "/v1/context/relay", users.alice.id);
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual(link);
+  expect((await call("GET", "/v1/context/relay", users.bob.id)).status).toBe(404);
+  expect(vault.dump()).not.toContain(link.secret);
+  const { token } = await alice.token();
+  expect((await call("GET", "/v1/context/relay", token)).status).toBe(401);
+  for (const scope of ["all", "memory", "activity"]) {
+    expect(JSON.stringify((await tool(token, "friday_recall", { query: "*", scope })).body)).not.toContain(link.secret);
+  }
+});
+
 test("the fake store holds only ciphertext", () => {
   const stored = vault.dump();
   for (const plain of ["Zed", "Finnøy", "Kristian", "zebra", "Revenue", "dark mode", "Sara", "Europe/Oslo", "Ship cloud context"]) {

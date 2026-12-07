@@ -400,6 +400,10 @@ export function contextService(config: ContextConfig) {
       await deliverInbox(current, { tool: "friday_task", text });
       return json({ ok: true });
     }
+    if (method === "GET" && path === "/v1/context/relay") {
+      const stored = recordOf(db, "relay");
+      return isObject(stored) ? json(stored) : fail("No Mac link stored", 404);
+    }
     if (path === "/v1/context/preferences") {
       const stored = recordOf(db, "preferences");
       if (method === "GET") return isObject(stored) ? json(stored) : fail("No preferences stored", 404);
@@ -516,7 +520,7 @@ export function contextService(config: ContextConfig) {
     const user = hex(caller.uid);
     const route = `${request.method} ${path}`;
     if (path.startsWith("/v1/context/tokens")) return tokenRoutes(request, path, { ...caller, email });
-    if (["/v1/context/tool", "/v1/context/task", "/v1/context/preferences"].includes(path) ||
+    if (["/v1/context/tool", "/v1/context/task", "/v1/context/preferences", "/v1/context/relay"].includes(path) ||
         path.startsWith("/v1/context/chats") || path.startsWith("/v1/context/events")) return device(request, path, caller);
     if (["POST /v1/context/sync", "GET /v1/context/ids", "GET /v1/context/inbox", "POST /v1/context/inbox/ack"].includes(route) &&
         !keys.has(caller.uid)) {

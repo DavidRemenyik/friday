@@ -19,6 +19,7 @@ Friday Cloud runs only inside sealed servers: Google Cloud Confidential Space VM
 - **Google runs the models.** Your requests go from the sealed gateway to Google's Gemini API on a paid plan, where Google does not use them for training. Google's API settings for the project, such as request logging, are not visible in code; we keep logging off.
 - **Notifications** to your iPhone carry a short summary through Apple's push service.
 - **Link previews** are fetched from the gateway, so the linked site sees the request.
+- **The phone's link to Friday Agents Chat** is encrypted end to end with a key your Mac makes, so the gateway that carries it cannot read it. With cloud context on, the Mac syncs that key like the rest of your context and the sealed context server hands it to your signed-in iPhone (`GET /v1/context/relay`), so the phone connects without a QR code. The key is then only as private as the sealed context server. With cloud context off, pair by QR and the key never leaves your devices.
 - **Account details** are visible to the operator: your email, plan, daily usage and invites.
 - **The hardware and Google's attestation service** have to be trusted, as with any confidential computing.
 - Nothing leaves your Mac at all with **Local Models**, or with your own model key and no cloud context.

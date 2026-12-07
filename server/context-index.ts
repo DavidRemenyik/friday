@@ -288,7 +288,7 @@ export async function unseal(key: CryptoKey, uid: string, id: string, data: stri
   return JSON.parse(decoder.decode(plain));
 }
 
-export const recordShape = /^(meta|core|today|preferences|(note|snapshot|chronicle|chat|event):[^\x00-\x1f]{1,200})$/;
+export const recordShape = /^(meta|core|today|preferences|relay|(note|snapshot|chronicle|chat|event):[^\x00-\x1f]{1,200})$/;
 export const chatPath = /^\/v1\/context\/chats\/([0-9a-f-]{36})$/;
 export const eventIdShape = /^[A-Za-z0-9._:-]{1,128}$/;
 export const eventPath = /^\/v1\/context\/events\/([A-Za-z0-9._:-]{1,128})$/;

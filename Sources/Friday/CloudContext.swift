@@ -414,6 +414,7 @@ final class CloudContext: ObservableObject {
             ("meta", ["timeZone": TimeZone.current.identifier, "weekStart": Chronicle.firstWeekday, "synced": Int(now)], nil),
             ("core", ["text": Memory.shared.core], nil),
         ]
+        if let link = agentsLink() { items.append(("relay", link, nil)) }
         for note in Memory.shared.allNotes() {
             let opaque = SHA256.hash(data: Data(note.id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
             items.append(("note:\(opaque)", ["id": note.id, "kind": note.kind, "title": note.title,
@@ -436,6 +437,14 @@ final class CloudContext: ObservableObject {
             return Record(id: id, plain: plain, hash: SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined(),
                           deleteAfter: deleteAfter)
         }
+    }
+
+    private nonisolated static func agentsLink() -> JSON? {
+        let file = (Config.agentsHome as NSString).expandingTildeInPath + "/userdata/friday-cloud-relay.json"
+        guard let stored = FileManager.default.contents(atPath: file).flatMap(decodeJSON),
+              stored["enabled"] as? Bool == true,
+              let mac = stored["mac"] as? String, let secret = stored["secret"] as? String else { return nil }
+        return ["mac": mac, "secret": secret]
     }
 
     private nonisolated static func seal(_ plain: Data, _ key: SymmetricKey, _ aad: String) throws -> String {
