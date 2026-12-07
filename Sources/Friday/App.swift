@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
     private var quitConfirmed = false
+    private var menuPublisher: Timer?
+    private var publishedMenu = Data()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
@@ -29,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in urls {
             if url.scheme == "friday", url.host == "restart" { restart() }
             else if url.scheme == "friday", url.host == "updates" || url.host == "update" { openUpdates() }
+            else if url.scheme == "friday", url.host == "menu",
+                    let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "item" })?.value {
+                performMenuItem(id)
+            }
             else if Account.shared.handle(url: url) { agent.stopEverything() }
         }
     }
@@ -45,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Log.write("app: quitting")
         FridayAgents.runningApp?.terminate()
+        try? FileManager.default.removeItem(at: FridayAgents.menuFile)
         Chat.shared.consolidateCurrent()
         Memory.shared.flushGit()
         AgentBridge.shared.stop()
@@ -64,6 +71,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        for (name, open) in [(NSWorkspace.didLaunchApplicationNotification, true), (NSWorkspace.didTerminateApplicationNotification, false)] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == FridayAgents.bundleID else { return }
+                MainActor.assumeIsolated { self?.chatChanged(open: open) }
+            }
+        }
+        chatChanged(open: FridayAgents.runningApp != nil)
         agent.state.$phase.sink { [weak self] phase in
             self?.statusItem.button?.image = Self.eyes(awake: phase != .idle)
         }.store(in: &watches)
@@ -351,7 +365,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
+    private func chatChanged(open: Bool) {
+        NSApp.setActivationPolicy(FridayAgents.dockPolicy(chatOpen: open))
+        menuPublisher?.invalidate()
+        menuPublisher = nil
+        publishedMenu = Data()
+        guard open else {
+            try? FileManager.default.removeItem(at: FridayAgents.menuFile)
+            return
+        }
+        menuPublisher = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.publishMenu() }
+        }
+        menuPublisher?.fire()
+    }
+
+    private func publishMenu() {
+        let menu = NSMenu()
+        fill(menu, dock: true)
+        let items: [JSON] = menu.items.map { item in
+            item.isSeparatorItem ? ["separator": true] : [
+                "id": item.identifier?.rawValue ?? "",
+                "title": item.title,
+                "checked": item.state == .on,
+                "enabled": item.isEnabled && item.action != nil,
+            ]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: items, options: .sortedKeys), data != publishedMenu else { return }
+        do {
+            try data.write(to: FridayAgents.menuFile, options: .atomic)
+            publishedMenu = data
+        } catch {
+            Log.write("dock menu: writing \(FridayAgents.menuFile.path) failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func performMenuItem(_ id: String) {
+        let menu = NSMenu()
+        fill(menu, dock: true)
+        guard let item = menu.items.first(where: { $0.identifier?.rawValue == id }), item.isEnabled, let action = item.action else { return }
+        NSApp.sendAction(action, to: item.target, from: item)
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        Task { await Permissions.shared.refresh() }
+        let menu = NSMenu()
+        fill(menu, dock: true)
+        return menu
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        Task { await Permissions.shared.refresh() }
+        fill(menu, dock: false)
+    }
+
+    private func fill(_ menu: NSMenu, dock: Bool) {
         menu.removeAllItems()
         if agent.state.phase == .error {
             let error = item(agent.state.errorText, symbol: "exclamationmark.triangle", nil)
@@ -374,11 +442,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Stop Everything", symbol: "stop.circle", #selector(stopEverything), key: "\u{1b}", modifiers: [.control, .option]))
 
         let missing = Permissions.shared.missing
-        Task { await Permissions.shared.refresh() }
         if !missing.isEmpty { menu.addItem(.separator()) }
         for kind in missing {
             let allow = item("Allow \(kind.title)…", symbol: "exclamationmark.circle", #selector(allowPermission(_:)))
             allow.representedObject = kind.rawValue
+            allow.identifier = NSUserInterfaceItemIdentifier("allowPermission:\(kind.rawValue)")
             menu.addItem(allow)
         }
         menu.addItem(.separator())
@@ -388,13 +456,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateItem.isEnabled = !updater.isBusy
         menu.addItem(updateItem)
         menu.addItem(item("Restart Friday", symbol: "arrow.clockwise", #selector(restartFromMenu)))
-        menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command]))
+        if !dock { menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command])) }
     }
 
     private func item(_ title: String, symbol: String, _ action: Selector?, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         item.target = self
+        if let action { item.identifier = NSUserInterfaceItemIdentifier(NSStringFromSelector(action)) }
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
         return item

@@ -100,7 +100,7 @@ final class Onboarding {
         }
         coordinator.state.onDockChosen = { inDock in
             Config.showInDock = inDock
-            NSApp.setActivationPolicy(inDock ? .regular : .accessory)
+            NSApp.setActivationPolicy(FridayAgents.dockPolicy(chatOpen: FridayAgents.runningApp != nil))
         }
         coordinator.state.onInterviewFinished = { pairs in
             Self.saveInterviewToMemory(pairs)

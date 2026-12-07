@@ -12,8 +12,16 @@ struct FridayAgents: Sendable {
     static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
+    static let bundleID = "com.kristianvastveit.friday.complex"
     static var runningApp: NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.kristianvastveit.friday.complex" }
+        NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == bundleID }
+    }
+    // The chat mirrors this file as its Dock menu, so its icon stands in for Friday's while it runs.
+    static var menuFile: URL {
+        URL(fileURLWithPath: (Config.agentsHome as NSString).expandingTildeInPath).appendingPathComponent("friday-menu.json")
+    }
+    static func dockPolicy(chatOpen: Bool) -> NSApplication.ActivationPolicy {
+        Config.showInDock && !chatOpen ? .regular : .accessory
     }
 
     // An inherited TMPDIR can be an agent's scratch folder that is deleted later; omo then cannot start.

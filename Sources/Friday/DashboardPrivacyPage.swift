@@ -144,7 +144,7 @@ struct PrivacyPage: View {
                         set: {
                             showInDock = $0
                             Config.showInDock = $0
-                            NSApp.setActivationPolicy($0 ? .regular : .accessory)
+                            NSApp.setActivationPolicy(FridayAgents.dockPolicy(chatOpen: FridayAgents.runningApp != nil))
                         }
                     ))
                     .labelsHidden()
