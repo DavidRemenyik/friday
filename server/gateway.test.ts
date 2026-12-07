@@ -731,3 +731,33 @@ test("discovery attribution validates channels and detail cap, enforces first-wr
     expect((await quota.account(uid)).discovery).toMatchObject({ channel, detail: "a".repeat(200) });
   }
 });
+
+test("texting Friday: a signed-in user gets a one-time code, only the relay claims it, and relay calls are charged to that user", async () => {
+  invites.approvals.add("text-user@example.com");
+  const textQuota = new MemoryQuota();
+  const texting = Bun.serve({ hostname: "127.0.0.1", port: 0, ...gateway({ ...config, quota: textQuota, invites, owners: new Set(),
+    allowance: 2, apiKey: "test-value", imessage: { secret: "relay-secret", address: "friday@example.com" } }) });
+  const token = await sign("text-user");
+  expect((await post(unkeyed.url, "/v1/imessage/link", token, {})).status).toBe(503);
+  expect((await post(texting.url, "/v1/imessage/link", undefined, {})).status).toBe(401);
+  expect((await post(texting.url, "/v1/imessage/link", await sign("stranger"), {})).status).toBe(403);
+  expect((await post(texting.url, "/v1/imessage/link", token, { context: "bad token with spaces" })).status).toBe(400);
+  const linked = await (await post(texting.url, "/v1/imessage/link", token, { context: "fri_abc" })).json();
+  expect(linked.address).toBe("friday@example.com");
+  expect(linked.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  expect((await post(texting.url, "/v1/imessage/claim", token, { code: linked.code })).status).toBe(401);
+  expect((await post(texting.url, "/v1/imessage/claim", "wrong", { code: linked.code })).status).toBe(401);
+  const claimed = await post(texting.url, "/v1/imessage/claim", "relay-secret", { code: linked.code.toLowerCase() });
+  expect(await claimed.json()).toEqual({ uid: "text-user", email: "text-user@example.com", context: "fri_abc" });
+  expect((await post(texting.url, "/v1/imessage/claim", "relay-secret", { code: linked.code })).status).toBe(404);
+  const body = { contents: ["test prompt"] };
+  const call = { uid: "text-user", email: "text-user@example.com", model: "gemini-3.8-flash", body };
+  expect((await post(texting.url, "/v1/imessage/generate", token, call)).status).toBe(401);
+  expect((await post(texting.url, "/v1/imessage/generate", "relay-secret", { ...call, model: "gemini-4-live" })).status).toBe(400);
+  expect((await post(texting.url, "/v1/imessage/generate", "relay-secret", { ...call, email: "stranger@example.com" })).status).toBe(403);
+  const reply = await post(texting.url, "/v1/imessage/generate", "relay-secret", call);
+  expect((await reply.json()).candidates).toEqual([{ content: { parts: [{ text: "answer" }] } }]);
+  expect(await textQuota.spent("text-user")).toBe(1125);
+  expect((await post(texting.url, "/v1/imessage/generate", "relay-secret", call)).status).toBe(429);
+  texting.stop(true);
+});

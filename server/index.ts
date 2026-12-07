@@ -14,6 +14,8 @@ import type { ApnsConfig, ApnsSender, DeviceStore, PushPayload } from "./push";
 import { CloudSessions, handleCloud } from "./cloud";
 import type { BoxFactory } from "./cloud";
 import { E2BBox } from "./provider";
+import { imessageRoutes } from "./imessage";
+import type { IMessageConfig } from "./imessage";
 import { attestation, launcherToken, secret, serveSealed } from "./tee";
 import type { Attest } from "./tee";
 
@@ -133,6 +135,7 @@ const signedInMethods = new Map<string, readonly string[]>([
   ["/v1/access", ["POST"]],
   ["/v1/invites", ["POST"]],
   ["/v1/invites/send", ["POST"]],
+  ["/v1/imessage/link", ["POST"]],
 ]);
 const open = (response: Response, headers: Record<string, string> = cors) => {
   for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
@@ -186,6 +189,7 @@ type Gateway = {
   readonly apns?: ApnsConfig;
   readonly apnsSender?: ApnsSender;
   readonly boxFactory?: BoxFactory;
+  readonly imessage?: IMessageConfig;
   readonly mail?: {
     link(email: string, continueUrl: string): Promise<string>;
     send(to: string, message: Mail, replyTo?: string): Promise<void>;
@@ -450,6 +454,27 @@ export function gateway(config: Gateway) {
       console.error(`usage: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+  const imessage = config.imessage && imessageRoutes(config.imessage, {
+    allowed,
+    models: generateModels,
+    generate: async (uid, model, body) => {
+      if (!config.apiKey) return fail("Gemini API key is not configured", 503);
+      try {
+        const [used, account] = await Promise.all([config.quota.spent(uid), config.quota.account(uid)]);
+        if (used >= budgets[account.plan]) return fail(spentOut, 429);
+      } catch {
+        return fail("Quota store unavailable", 503);
+      }
+      try {
+        const reply = await send(`v1beta/models/${model}:generateContent`, body);
+        const result: unknown = await reply.json();
+        if (isObject(result)) await charge(uid, cost(model, result.usageMetadata));
+        return json(result, reply.status);
+      } catch {
+        return fail("Gemini request failed", 502);
+      }
+    },
+  });
   const metered = (uid: string, model: string, body: ReadableStream<Uint8Array>, pot: Pot) => {
     const decoder = new TextDecoder();
     let buffer = "";
@@ -534,6 +559,7 @@ export function gateway(config: Gateway) {
       if (request.method === "OPTIONS") return open(new Response(null, { status: 204 }));
       if (request.method === "POST") return open(await invite(request));
     }
+    if (imessage?.relayPaths.has(path)) return imessage.relay(request, path);
     const turnID = turnPath.exec(path)?.[1];
     const methods = turnID ? ["GET"] : signedInMethods.get(path);
     if (!methods?.includes(request.method)) return fail("Not found", 404);
@@ -569,6 +595,7 @@ export function gateway(config: Gateway) {
       return json({ email, access: "waitlist" });
     }
     if (!access) return fail(waitlisted, 403);
+    if (path === "/v1/imessage/link") return imessage ? imessage.link(request, caller.uid, email) : fail("Texting Friday is not available", 503);
     if (path === "/v1/agents/relay") {
       const room = url.searchParams.get("mac");
       const role = url.searchParams.get("role");
@@ -739,6 +766,12 @@ if (import.meta.main) {
     const secrets = { GEMINI_API_KEY: "friday-gemini-api-key", FIREBASE_API_KEY: "friday-firebase-web-api-key",
       RESEND_API_KEY: "friday-resend-api-key", APNS_KEY_P8: "friday-apns-key" };
     for (const [name, id] of Object.entries(secrets)) env[name] ??= await secret(projectId, id);
+    try {
+      env.IMESSAGE_RELAY_SECRET ??= await secret(projectId, "friday-imessage-relay-secret");
+      env.IMESSAGE_ADDRESS ??= await secret(projectId, "friday-imessage-address");
+    } catch {
+      console.log("Texting Friday is off: no iMessage relay secrets");
+    }
   }
   const dailyUSD = Number(env.DAILY_BUDGET_USD ?? 3);
   if (!Number.isFinite(dailyUSD) || dailyUSD < 0) throw new Error("Invalid DAILY_BUDGET_USD");
@@ -780,6 +813,8 @@ if (import.meta.main) {
       relay: limit("RELAYS_PER_DAY", 600),
     },
     apiKey: env.GEMINI_API_KEY?.trim(),
+    imessage: env.IMESSAGE_RELAY_SECRET?.trim() && env.IMESSAGE_ADDRESS?.trim()
+      ? { secret: env.IMESSAGE_RELAY_SECRET.trim(), address: env.IMESSAGE_ADDRESS.trim() } : undefined,
     mail: env.RESEND_API_KEY ? {
       link: (email, continueUrl) => signInLink(projectId, email, continueUrl),
       send: (to, message, replyTo) => sendMail(env.RESEND_API_KEY!.trim(), to, message, replyTo),

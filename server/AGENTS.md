@@ -14,6 +14,7 @@ Bun/TypeScript package (deps: `jose`, `e2b` only; Firestore, Secret Manager, Res
 | Push | `push.ts` | APNs ES256 over `node:http2`, `fridayDevices`; prunes 410 / `BadDeviceToken` / `Unregistered` |
 | Link previews | `preview.ts` | `allowedURL`, `linkPreviews`, `parsePreview` |
 | Mac-phone relay | `agentsRelay.ts` | binary frames only, <=4 MB frame, 1013 on backpressure |
+| Texting Friday (iMessage) | `imessage.ts` | off unless Secret Manager holds `friday-imessage-relay-secret` and `friday-imessage-address`; signed-in `POST /v1/imessage/link` -> `{code, address}` (6 chars, 10 min, RAM only); relay-secret `POST /v1/imessage/claim` and `/v1/imessage/generate` (generateContent charged to the claimed uid's daily budget). Relay and its own SECURITY.md: `../friday-extensions/extensions/text-friday` |
 | Parked cloud hand-off | `cloud.ts`, `provider.ts` | 503 unless `E2B_API_KEY`; keep the code |
 | Tests | `*.test.ts` (4 suites) | hermetic on `127.0.0.1:0`: local JWKS, fake upstream, injected `web`/`mail`/`apnsSender`/`attest`/`now` |
 | Images | `Dockerfile`, `Dockerfile.context` | explicit `COPY` file lists + `tee.launch_policy` labels |
