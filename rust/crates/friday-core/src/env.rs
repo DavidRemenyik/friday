@@ -18,12 +18,18 @@ pub const CODING_PORT: u16 = 47219;
 pub const DEFAULT_WAKE_PHRASE: &str = "Hey Friday";
 
 pub const DEFAULT_WRITER_EDIT_RULES: &str = "\
+- You write text into the user's field; never answer a question or chat back in place of writing it.
 - scope selection (text is highlighted, from a tap or the edit bar): replace; text is the rewritten highlight only,
-  following the instruction if one is given.
-- scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction asks
-  for when the field is empty. When the field is blank and the instruction reads as the user's own message to
-  whoever reads this field (a prompt for an agent, a chat message, an email), not a request to Friday, text is
-  that message in the user's own words, cleaned up; in an agent's or a chat's input, \"you\" means that recipient.
+  following input if one is given.
+- scope edit when field_empty is true (or the field is blank): default to writing what the user said in input — even
+  if it is a question, a prompt for an agent, or mentions Friday. Remove fillers (\"uh\", \"um\"), stutters and false
+  starts, and fix punctuation, capitalization and obvious transcription slips, while keeping all of the user's
+  words, tone and details intact (never rephrase, summarize, shorten or answer it). Only draft new text instead when input
+  explicitly asks to write, draft, reply to, or translate something (e.g. \"write a polite decline\", \"reply saying
+  yes\", \"translate to Norwegian: ...\").
+- scope edit when the field already has text: if input is an edit request (e.g. \"make it shorter\", \"fix grammar\",
+  \"change 3pm to 4pm\"), replace with the updated draft; if input is clearly new speech to continue the message,
+  insert it cleanly (starting with a space if needed).
 - Write the way the user would type it: plain, simple words in their own tone, never more formal, longer or more
   polished than asked.";
 

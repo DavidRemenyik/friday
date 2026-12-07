@@ -62,12 +62,18 @@ import FridayUI
         return Target(el: el, pid: pid, text: "", selection: NSRange(location: 0, length: 0), rect: rect, paste: true)
     }
 
+    nonisolated private static let blankScalars = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "\u{200B}\u{200C}\u{200D}\u{FEFF}"))
+    nonisolated private static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { blankScalars.contains($0) }
+    }
+
     private enum Scope: String { case reply, selection, ask, edit, draft }
     private struct ClarifyTurn: Equatable { let question: String; let answer: String }
     private struct Request {
-        let target: Target, instruction: String?, scope: Scope, range: NSRange, clarifications: [ClarifyTurn]
-        init(_ t: Target, instruction: String?, clarifications: [ClarifyTurn] = []) {
-            target = t; self.instruction = instruction; self.clarifications = clarifications
+        let target: Target, instruction: String?, dictated: Bool, scope: Scope, range: NSRange, clarifications: [ClarifyTurn]
+        init(_ t: Target, instruction: String?, dictated: Bool = false, clarifications: [ClarifyTurn] = []) {
+            target = t; self.instruction = instruction; self.dictated = dictated; self.clarifications = clarifications
             let s = t.text as NSString
             var start = 0, end = 0
             s.getLineStart(&start, end: nil, contentsEnd: &end, for: NSRange(location: t.selection.location, length: 0))
@@ -77,7 +83,7 @@ import FridayUI
             else if s.substring(with: line).range(of: #"^\s*/f(?:\s|$)"#, options: .regularExpression) != nil {
                 scope = .ask; range = line
             } else {
-                scope = t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .reply : .draft
+                scope = Writer.isBlank(t.text) ? .reply : .draft
                 range = NSRange(location: 0, length: s.length)
             }
         }
@@ -90,12 +96,14 @@ import FridayUI
 
     private func generate(_ r: Request) async throws -> Generation {
         let t = r.target, s = t.text as NSString
+        let fieldEmpty = !t.paste && Self.isBlank(t.text)
         let before = s.substring(to: t.selection.location)
         let selected = s.substring(with: t.selection)
         let after = s.substring(from: NSMaxRange(t.selection))
         let parts = [before, selected, after].map(Capture.maskSecrets)
         let splitSafe = parts.joined() == Capture.maskSecrets(t.text)
         let practice = !fixture && t.pid == getpid()
+        let app = NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? ""
         let terminal = NSRunningApplication(processIdentifier: t.pid)?.bundleIdentifier.map { Capture.terminalApps.contains($0.lowercased()) } ?? false
         let reading = fixture || practice || terminal ? nil : await Task.detached { Capture.front() }.value
         try Task.checkCancellation()
@@ -115,11 +123,16 @@ import FridayUI
             ["question": Capture.maskSecrets($0.question), "answer": Capture.maskSecrets($0.answer)]
         }
         let data: JSON = [
-            "scope": r.scope.rawValue, "field_unreadable": t.paste, "instruction": Capture.maskSecrets(r.instruction ?? ""),
+            "scope": r.scope.rawValue,
+            "app": app,
+            "field_empty": fieldEmpty,
+            "field_unreadable": t.paste,
+            "input": Capture.maskSecrets(r.instruction ?? ""),
+            "dictated": r.dictated,
             "draft_ends_unfinished": unfinished,
             "can_clarify": canClarify,
             "clarifications": clarifyJSON,
-            "field": splitSafe ? "\(parts[0])⟦caret⟧\(parts[1])\(parts[2])" : Capture.maskSecrets(t.text),
+            "field": fieldEmpty ? "" : (splitSafe ? "\(parts[0])⟦caret⟧\(parts[1])\(parts[2])" : Capture.maskSecrets(t.text)),
             "selection": splitSafe ? parts[1] : "[redacted]",
             "window": focusedElement() == t.el ? Capture.maskSecrets(local) : "",
             "memory": Capture.maskSecrets(memory),
@@ -147,7 +160,7 @@ import FridayUI
             return .replace(Replacement(text: String(text.dropFirst(t.text.count)), insert: true))
         }
         let erase = t.paste && op == "replace" ? (reply["typed"] as? String ?? "").count : 0
-        return .replace(Replacement(text: text, insert: op == "insert", erase: erase))
+        return .replace(Replacement(text: text, insert: op == "insert" && !fieldEmpty, erase: erase))
     }
 
     private func ownFocus(for pid: pid_t) -> (NSWindow?, NSResponder?) {
@@ -186,24 +199,25 @@ import FridayUI
                     Log.write("writer: edit cancelled: original field no longer focused")
                     self.cancel(); self.status("The original field is no longer focused.", t.rect); return
                 }
-                self.start(current, instruction: instruction.isEmpty ? nil : instruction,
+                self.start(current, instruction: instruction.isEmpty ? nil : instruction, dictated: dictated,
                            gesture: instruction.isEmpty ? "tap" : dictated ? "dictate" : "twice",
                            ownWindow: ownWindow, ownResponder: ownResponder, generator: generator)
             }
         }, close: { [weak self] in self?.cancel() })
     }
 
-    private func start(_ t: Target, instruction: String?, clarifications: [ClarifyTurn] = [], gesture: String? = nil,
+    private func start(_ t: Target, instruction: String?, dictated: Bool = false, clarifications: [ClarifyTurn] = [], gesture: String? = nil,
                        ownWindow: NSWindow? = nil, ownResponder: NSResponder? = nil,
                        generator: ((Request) async throws -> Generation)? = nil) {
         guard work == nil else { return }
         notice = ""
         overlay.thinking(at: t.rect) { [weak self] in self?.cancel() }
-        let r = Request(t, instruction: instruction, clarifications: clarifications)
+        let r = Request(t, instruction: instruction, dictated: dictated, clarifications: clarifications)
         let began = Date()
         let app = NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? "pid \(t.pid)"
+        let fieldSummary = t.paste ? "unreadable" : Self.isBlank(t.text) ? "empty" : "\(t.text.count) chars"
         func log(_ outcome: String) {
-            Log.write("writer: \(app) scope=\(r.scope.rawValue) field=\(t.paste ? "unreadable" : "\(t.text.count) chars") \(outcome) (\(Int(Date().timeIntervalSince(began) * 1000)) ms)")
+            Log.write("writer: \(app) scope=\(r.scope.rawValue) field=\(fieldSummary) \(outcome) (\(Int(Date().timeIntervalSince(began) * 1000)) ms)")
         }
         work = Task {
             defer { if !Task.isCancelled { work = nil } }
@@ -229,7 +243,7 @@ import FridayUI
                                 Log.write("writer: clarify cancelled: original field no longer focused")
                                 self.cancel(); self.status("The original field is no longer focused.", t.rect); return
                             }
-                            self.start(current, instruction: instruction,
+                            self.start(current, instruction: instruction, dictated: dictated,
                                        clarifications: clarifications + [ClarifyTurn(question: question, answer: answer)],
                                        gesture: gesture, ownWindow: ownWindow, ownResponder: ownResponder, generator: generator)
                         }
