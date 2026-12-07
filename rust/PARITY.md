@@ -49,7 +49,7 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | open-talk | Voice | - | - | - | |
 | end-mid-turn | Voice | - | - | - | |
 | talk-over | Voice | - | - | - | |
-| wake | Voice | - | - | - | |
+| wake | Voice | PASS | PASS | - | Headless on Windows and the Arch/Hyprland host; synthetic Kokoro PCM through Silero/Parakeet. macOS reports FAIL with a missing-model diagnostic. |
 | dictation | Voice | - | - | - | |
 | idle | Voice | - | - | - | |
 | noise | Voice | - | - | - | |
@@ -57,6 +57,7 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | refusal | Voice | - | - | - | |
 | soak | Voice | - | - | - | |
 | keyboard | Voice | - | - | - | |
+| talk-gestures | Voice | PASS | PASS | - | Headless on Windows and the Arch/Hyprland host; paused-clock edge replay of the gesture portion of Mac `writer`; also passed on macOS. No keyboard device or hook. |
 | chat | Chat and memory | - | - | - | |
 | provider | Chat and memory | PASS | PASS | PASS | Headless; all 8 backends, `provider.json` (owner-only), readiness watch, OpenAI/Anthropic/OmoChatGPT/OmoClaude translation, and local mock HTTP round-trips (Gemini, OpenAI, Anthropic generate + SSE stream + tool calls) pass on macOS, Linux, and Windows. Real Friday Cloud `generate`/`stream`/`structured` + `Memory::learn` also proven on macOS. |
 | local-routing | Chat and memory | PASS | PASS | PASS | Headless; pure-Rust loopback mock HTTP server verifying loopback-only lease enforcement, text + vision endpoint routing, `<think>`/`<tool_call>` stream filtering, and restore to previous authenticated backend on macOS, Linux, and Windows. |

@@ -14,6 +14,7 @@ pub mod secrets;
 pub mod selftest;
 pub mod services;
 pub mod settings;
+pub mod talk;
 
 pub use account::{Account, AccountError, AccountState, BrowserOpener, SecretString};
 pub use error::{CoreError, FridayError};
