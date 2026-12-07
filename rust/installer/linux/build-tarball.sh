@@ -38,10 +38,11 @@ write_desktop_entry() {
 Type=Application
 Name=Friday
 Comment=Voice and screen companion
-Exec=/usr/bin/friday
+Exec=/usr/bin/friday %u
+MimeType=x-scheme-handler/friday;
 Icon=friday
 Terminal=false
-Categories=Utility;AudioVideo;
+Categories=Utility;
 StartupNotify=false
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
 X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

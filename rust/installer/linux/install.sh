@@ -370,15 +370,17 @@ write_user_desktop_entry() {
         printf 'Type=Application\n'
         printf 'Name=Friday\n'
         printf 'Comment=Voice and screen companion\n'
-        printf 'Exec=%s\n' "$bin_path"
         printf 'Icon=friday\n'
         printf 'Terminal=false\n'
-        printf 'Categories=Utility;AudioVideo;\n'
+        printf 'Categories=Utility;\n'
         printf 'StartupNotify=false\n'
         if [ "$autostart" -eq 1 ]; then
+            printf 'Exec=%s\n' "$bin_path"
             printf 'X-GNOME-Autostart-enabled=true\n'
         else
-            # KWin grants silent ScreenShot2 and fake_input only when Exec matches /proc/<pid>/exe.
+            # KWin grants silent ScreenShot2 and fake_input only when the program in Exec matches /proc/<pid>/exe.
+            printf 'Exec=%s %%u\n' "$bin_path"
+            printf 'MimeType=x-scheme-handler/friday;\n'
             printf 'X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n'
             printf 'X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n'
         fi

@@ -39,6 +39,8 @@ friday-<version>-linux-<arch>/
 - `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`
 - `X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`
 
+The app-menu entry also registers the `friday://` link that sign-in returns through (`MimeType=x-scheme-handler/friday;` and `Exec=<binary> %u`). KWin still matches the entry with the `%u` argument; the start-at-login entry carries neither.
+
 For per-user installs, `install.sh` rewrites `Exec=` to the exact canonical absolute path of the installed binary (`~/.local/bin/friday`), because KWin matches `/proc/<pid>/exe` against the canonicalized first token of `Exec=`.
 
 ## Signature Verification

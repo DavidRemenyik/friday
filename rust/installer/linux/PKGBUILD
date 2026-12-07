@@ -50,7 +50,7 @@ Comment=Voice and screen companion
 Exec=/usr/bin/friday
 Icon=friday
 Terminal=false
-Categories=Utility;AudioVideo;
+Categories=Utility;
 StartupNotify=false
 X-GNOME-Autostart-enabled=true
 EOF
