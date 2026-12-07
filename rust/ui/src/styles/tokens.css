@@ -32,6 +32,15 @@
   --island-tooltip-text: rgba(255, 255, 255, 0.94);
 
   --island-composer-placeholder: rgba(255, 255, 255, 0.42);
+  /* SwiftUI Font.system(size:) natural line heights + explicit .lineSpacing() */
+  --island-lh-bubble: 19px;      /* IslandTheme.Typography.bubbleText (13pt -> 16pt) + lineSpacing(3) */
+  --island-lh-composer: 17px;    /* IslandTheme.Typography.composerInput (14pt -> 17pt single-line) */
+  --island-lh-action: 13px;      /* IslandTheme.Typography.actionButton (11pt rounded -> 13pt) */
+  --island-lh-title: 18.5px;     /* IslandTheme.Typography.panelTitle (13pt rounded -> 16pt) + lineSpacing(2.5) */
+  --island-lh-row-title: 15px;   /* IslandTheme.Typography.rowTitle / picker title (12.5pt -> 15pt) */
+  --island-lh-row-detail: 15px;  /* IslandTheme.Typography.rowDetail (11pt -> 13pt) + lineSpacing(2) */
+  --island-lh-option-desc: 14.5px; /* IslandTheme.Typography.rowDetail (11pt -> 13pt) + lineSpacing(1.5) */
+  --island-lh-picker-path: 13px; /* DropProjectPicker path (10.5pt -> 13pt) */
   --island-composer-action-icon: rgba(255, 255, 255, 0.50);
   --island-composer-action-hover: rgba(255, 255, 255, 0.12);
   --island-composer-send-idle: rgba(255, 255, 255, 0.14);

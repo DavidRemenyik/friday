@@ -87,21 +87,21 @@ export function DropComposerBar({
     const ta = textareaRef.current;
     if (ta) {
       if (derived.currentText.length === 0) {
-        ta.style.height = "33px";
+        ta.style.height = "31px";
       } else {
         ta.style.height = "auto";
-        ta.style.height = `${Math.min(5 * 19 + 14, Math.max(33, ta.scrollHeight))}px`;
+        ta.style.height = `${Math.min(5 * 22 + 14, Math.max(31, ta.scrollHeight))}px`;
       }
     }
     const el = containerRef.current;
-    if (el) onMeasuredHeight(Math.ceil(el.getBoundingClientRect().height));
+    if (el) onMeasuredHeight(el.getBoundingClientRect().height);
   }, [derived.currentText, activePrompt, state.projectPickerOpen, onMeasuredHeight]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const observer = new ResizeObserver(() => {
-      onMeasuredHeight(Math.ceil(el.getBoundingClientRect().height));
+      onMeasuredHeight(el.getBoundingClientRect().height);
     });
     observer.observe(el);
     return () => observer.disconnect();

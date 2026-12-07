@@ -96,8 +96,7 @@ export function PromptQuestionBody({
         aria-pressed={selected}
         style={{
           backgroundColor: fillColor,
-          borderColor,
-          borderWidth: keyFocused || selected ? "1.15px" : "0.75px",
+          boxShadow: `inset 0 0 0 ${keyFocused || selected ? "1.15px" : "0.75px"} ${borderColor}`,
         }}
         onPointerEnter={() => onHighlightOption(idx)}
         onClick={(e) => {
@@ -183,7 +182,7 @@ export function PromptReviewBody({
               className="drop-review-row"
               style={{
                 backgroundColor: palette.surfaceRow,
-                borderColor: palette.rimSubtle,
+                boxShadow: `inset 0 0 0 0.75px ${palette.rimSubtle}`,
               }}
               onClick={(e) => {
                 e.stopPropagation();

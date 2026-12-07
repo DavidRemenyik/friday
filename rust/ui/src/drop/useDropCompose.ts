@@ -47,7 +47,7 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
   const [focusTick, setFocusTick] = useState(0);
   const [measuredComposerHeight, setMeasuredHeightRaw] = useState<number>(() => {
     const first = forcedCompose && forcedComposeForPrompt ? allPrompts[0] : null;
-    return first && allowsAskFridayToggle(first) ? 74 : ISLAND_SIZE.composerMinHeight;
+    return first && allowsAskFridayToggle(first) ? 73.5 : ISLAND_SIZE.composerMinHeight;
   });
 
   const revealTimer = useRef<number | null>(null);
@@ -115,8 +115,9 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
   closeRef.current = closeCompose;
 
   const setMeasuredComposerHeight = useCallback((height: number) => {
-    const clamped = Math.max(ISLAND_SIZE.composerMinHeight, Math.min(168, Math.ceil(height)));
-    setMeasuredHeightRaw((prev) => (Math.abs(prev - clamped) > 1 ? clamped : prev));
+    const rounded = Math.round(height * 2) / 2;
+    const clamped = Math.max(ISLAND_SIZE.composerMinHeight, Math.min(168, rounded));
+    setMeasuredHeightRaw((prev) => (Math.abs(prev - clamped) > 0.4 ? clamped : prev));
   }, []);
 
   const openCompose = useCallback(

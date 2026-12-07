@@ -15,7 +15,6 @@ import {
 import {
   PromptQuestionBody,
   PromptReviewBody,
-  withRgbAlpha,
 } from "./DropPromptBodies";
 import { PromptFinishedBody } from "./DropPromptFinishedBody";
 import { DropPromptHeader } from "./DropPromptHeader";
@@ -73,7 +72,7 @@ export function DropPromptBubbleRow({
   const isDark = appearance === "dark";
   const palette = isDark ? ISLAND_PALETTE_DARK : ISLAND_PALETTE_LIGHT;
   const accent = promptDotColor(item, palette);
-  const surface = resolveDropGlassSurface(glass, appearance);
+  const surface = resolveDropGlassSurface(glass, appearance, accent);
   const primaryText = surface.textColor;
 
   const hasQuestions = isPromptQuestion(item) && item.questions.length > 0;
@@ -101,7 +100,7 @@ export function DropPromptBubbleRow({
         width: maxBubbleWidth,
         maxWidth: maxBubbleWidth,
         backgroundColor: surface.backgroundColor,
-        borderColor: withRgbAlpha(accent, isDark ? 0.28 : 0.22),
+        boxShadow: surface.boxShadow,
         color: primaryText,
         opacity: isShown ? 1 : 0,
         transform: reduceMotion

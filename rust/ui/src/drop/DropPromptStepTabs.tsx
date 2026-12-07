@@ -50,10 +50,7 @@ export function DropPromptStepTabs({
                 backgroundColor: isSelected
                   ? withAlpha(accent, isDark ? 0.22 : 0.16)
                   : palette.surfaceRow,
-                borderColor: isSelected
-                  ? withAlpha(accent, 0.65)
-                  : palette.rimSubtle,
-                borderWidth: isSelected ? "1px" : "0.75px",
+                boxShadow: `inset 0 0 0 ${isSelected ? "1px" : "0.75px"} ${isSelected ? withAlpha(accent, 0.65) : palette.rimSubtle}`,
                 color: isSelected ? primaryText : palette.textSecondary,
               }}
               onClick={() => onSelectStep(idx)}
@@ -84,10 +81,7 @@ export function DropPromptStepTabs({
             backgroundColor: isNoteStep
               ? withAlpha(accent, isDark ? 0.22 : 0.16)
               : palette.surfaceRow,
-            borderColor: isNoteStep
-              ? withAlpha(accent, 0.65)
-              : palette.rimSubtle,
-            borderWidth: isNoteStep ? "1px" : "0.75px",
+            boxShadow: `inset 0 0 0 ${isNoteStep ? "1px" : "0.75px"} ${isNoteStep ? withAlpha(accent, 0.65) : palette.rimSubtle}`,
             color: isNoteStep ? primaryText : palette.textSecondary,
           }}
           onClick={() => onSelectStep(questions.length)}

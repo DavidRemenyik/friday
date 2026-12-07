@@ -3,7 +3,10 @@ import { DropIcon } from "../island/DropIcon";
 import type { Appearance, GlassPreferences } from "../state/appState";
 import { ISLAND_COLORS, ISLAND_MOTION } from "../theme/tokens";
 import type { DropBubbleItem } from "./dropSizing";
-import { resolveDropGlassSurface } from "./glassStyle";
+import {
+  resolveDropGlassSurface,
+  resolveUserBubbleShadow,
+} from "./glassStyle";
 import { renderInlineMarkdown } from "./inlineMarkdown";
 import { useShrinkWrapText } from "./useShrinkWrapText";
 
@@ -83,15 +86,13 @@ export function DropBubbleRow({
         backgroundColor: isDark
           ? ISLAND_COLORS.bubbleUserDarkFill
           : ISLAND_COLORS.bubbleUserLightFill,
-        borderColor: isDark
-          ? ISLAND_COLORS.bubbleUserDarkBorder
-          : ISLAND_COLORS.bubbleUserLightBorder,
+        boxShadow: resolveUserBubbleShadow(appearance),
         color: isDark ? ISLAND_COLORS.bubbleUserDarkInk : "#ffffff",
       }
     : {
         maxWidth: maxBubbleWidth,
         backgroundColor: surface.backgroundColor,
-        borderColor: surface.borderColor,
+        boxShadow: surface.boxShadow,
         color: surface.textColor,
       };
 

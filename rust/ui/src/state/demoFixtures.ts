@@ -92,7 +92,7 @@ export const DEMO_SAMPLE_FINISHED: IslandPromptItem = {
   summary:
     "- Mac app is fixed and relaunched with accurate idle detection.\n- Gateway push notifications are live on Cloud Run.\n- iOS build 266 is uploaded to TestFlight with Push enabled.",
   questions: [],
-  createdAt: "2026-12-07T11:59:00Z",
+  createdAt: "2026-12-07T12:00:01Z",
 };
 
 export const DEMO_SHORT_FINISHED: IslandPromptItem = {

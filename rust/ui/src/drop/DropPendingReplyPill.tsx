@@ -81,7 +81,7 @@ export function DropPendingReplyPill({
         style={{
           maxWidth,
           backgroundColor: surface.backgroundColor,
-          borderColor: surface.borderColor,
+          boxShadow: surface.boxShadow,
           color: surface.textColor,
         }}
         role="status"

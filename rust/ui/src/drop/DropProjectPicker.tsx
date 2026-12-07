@@ -67,7 +67,7 @@ export function DropProjectPicker({
         width: columnWidth,
         maxHeight,
         backgroundColor: surface.backgroundColor,
-        borderColor: surface.borderColor,
+        boxShadow: surface.boxShadow,
         color: surface.textColor,
       }}
       role="listbox"

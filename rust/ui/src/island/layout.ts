@@ -164,7 +164,7 @@ export function resolveIslandLayout(
     ISLAND_SIZE.composerMinHeight,
     Math.min(
       168,
-      Math.ceil(inputs.measuredComposerHeight ?? ISLAND_SIZE.composerMinHeight),
+      Math.round((inputs.measuredComposerHeight ?? ISLAND_SIZE.composerMinHeight) * 2) / 2,
     ),
   );
 
