@@ -146,13 +146,14 @@ enum OmoChatGPT {
             guard OmoAuth.ChatGPT(entry)?.needsRenewal(now: now) == true else { return false }
             try Data((prefix + String(decoding: encodeJSON(entry), as: UTF8.self) + suffix).utf8).write(to: file)
             let fresh = try OmoAuth.writeChatGPT(file: file, access: jwt(1100), refresh: "new-refresh", expires: 3_000_000)
-            let updated = try Data(contentsOf: file)
-            let text = String(decoding: updated, as: UTF8.self)
+            let saved = decodeJSON(try Data(contentsOf: file))
             let mode = try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+            let nested = ((saved?["google"] as? JSON)?["nested"] as? [Any])?.first as? JSON
             return !fresh.needsRenewal(now: now) && fresh.needsRenewal(now: now.addingTimeInterval(41)) &&
                 fresh.refresh == "new-refresh" && fresh.expires == 3_000_000 && fresh.accountID == "fixture" &&
-                mode == 0o600 && text.hasPrefix(prefix) && text.hasSuffix(suffix) &&
-                (decodeJSON(updated)?["chatgpt-subscription"] as? JSON)?["extra"] as? Bool == true
+                mode == 0o600 && (saved?["other"] as? JSON)?["opaque"] as? String == "unchanged" &&
+                (nested?["chatgpt-subscription"] as? JSON)?["x"] as? String == "}\"" &&
+                (saved?["chatgpt-subscription"] as? JSON)?["extra"] as? Bool == true
         } catch {
             print("provider selftest: ChatGPT fixture error: \(error.localizedDescription)")
             return false

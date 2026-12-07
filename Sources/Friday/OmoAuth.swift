@@ -108,45 +108,22 @@ enum OmoAuth {
     }
 
     static func writeChatGPT(file: URL, access: String, refresh: String, expires: Double) throws -> ChatGPT {
-        let data = try Data(contentsOf: file)
-        guard var entry = decodeJSON(data)?[chatGPTProvider] as? JSON,
-              var source = String(data: data, encoding: .utf8) else {
+        guard var auth = decodeJSON(try Data(contentsOf: file)), var entry = auth[chatGPTProvider] as? JSON else {
             throw FridayError("Could not read ChatGPT sign-in in omo.")
         }
         entry["access"] = access
         entry["refresh"] = refresh
-        entry["expires"] = expires
-        let tokens = try NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"|[{}\[\]:,]"#)
-        var depth = 0
-        var previous = ""
-        var target = false
-        var start: String.Index?
-        for token in tokens.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
-            guard let range = Range(token.range, in: source) else { continue }
-            switch source[range] {
-            case ":" where depth == 1: target = previous == "\"\(chatGPTProvider)\""
-            case "{", "[":
-                if depth == 1, target { start = range.lowerBound; target = false }
-                depth += 1
-            case "}", "]":
-                depth -= 1
-                if depth == 1, let start, let updated = ChatGPT(entry) {
-                    source.replaceSubrange(start..<range.upperBound, with: String(decoding: encodeJSON(entry), as: UTF8.self))
-                    let output = Data(source.utf8)
-                    let fm = FileManager.default
-                    let scratch = file.deletingLastPathComponent().appendingPathComponent(".auth-\(UUID())")
-                    defer { try? fm.removeItem(at: scratch) }
-                    guard fm.createFile(atPath: scratch.path, contents: output, attributes: [.posixPermissions: 0o600]),
-                          rename(scratch.path, file.path) == 0 else {
-                        throw FridayError("Could not save renewed ChatGPT sign-in in omo.")
-                    }
-                    return updated
-                }
-            case "," where depth == 1: target = false
-            default: break
-            }
-            previous = String(source[range])
+        entry["expires"] = NSNumber(value: Int64(expires))
+        auth[chatGPTProvider] = entry
+        guard let updated = ChatGPT(entry) else { throw FridayError("Could not update ChatGPT sign-in in omo.") }
+        let output = try JSONSerialization.data(withJSONObject: auth, options: [.prettyPrinted, .withoutEscapingSlashes])
+        let fm = FileManager.default
+        let scratch = file.deletingLastPathComponent().appendingPathComponent(".auth-\(UUID())")
+        defer { try? fm.removeItem(at: scratch) }
+        guard fm.createFile(atPath: scratch.path, contents: output, attributes: [.posixPermissions: 0o600]),
+              rename(scratch.path, file.path) == 0 else {
+            throw FridayError("Could not save renewed ChatGPT sign-in in omo.")
         }
-        throw FridayError("Could not update ChatGPT sign-in in omo.")
+        return updated
     }
 }
