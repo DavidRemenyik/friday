@@ -74,6 +74,7 @@ impl Registry {
         registry.register("plugins-store", |ctx| {
             Box::pin(async move { plugins::plugins_store_selftest(&ctx.home, &ctx.settings).await })
         });
+        registry.register("live", |ctx| Box::pin(crate::voice::selftest(ctx.home)));
         registry.register("talk-gestures", |_| {
             Box::pin(crate::talk::selftest::gestures())
         });

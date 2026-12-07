@@ -51,7 +51,7 @@ Evidence in `.omo/evidence/rust-port/`: overlay `m0-overlay/`; talk key `m0-talk
 | issue | Skeleton | - | - | - | |
 | files | Skeleton | PASS | PASS | PASS | |
 | audio | Voice | - | - | - | |
-| live | Voice | - | - | - | |
+| live | Voice | PASS | PASS | - | Headless CLI against a local mock WebSocket gateway on macOS, Windows Server 2022, and Arch Linux (Hyprland host). One real, text-only Friday Cloud session also passed on macOS; no microphone or playback. |
 | voice | Voice | - | - | - | |
 | voice-preview | Voice | - | - | - | |
 | push-to-talk | Voice | - | - | - | |

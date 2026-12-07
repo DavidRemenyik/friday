@@ -33,6 +33,9 @@ unicode-normalization = "0.1"
 url = "2"
 walkdir = "2"
 webpki-roots = "1"
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "__rustls-tls"] }
+uuid = { version = "1", features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
