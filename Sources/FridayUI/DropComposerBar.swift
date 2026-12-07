@@ -121,6 +121,7 @@ struct DropComposerBar: View {
                             inputs: faceInputs,
                             isLight: false,
                             reduceMotion: reduceMotion,
+                            showAccessories: false,
                             gaze: IslandPointerGaze.vector
                         )
                     } else {

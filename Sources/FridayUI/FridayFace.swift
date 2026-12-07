@@ -213,6 +213,7 @@ public struct AgentFaceView: View {
     public var isLight: Bool
     public let reduceMotion: Bool
     public var animated: Bool
+    public var showAccessories: Bool
     public var gaze: ((CGRect) -> CGPoint)?
 
     public init(
@@ -221,6 +222,7 @@ public struct AgentFaceView: View {
         isLight: Bool = false,
         reduceMotion: Bool = false,
         animated: Bool = true,
+        showAccessories: Bool = true,
         gaze: ((CGRect) -> CGPoint)? = nil
     ) {
         self.look = look
@@ -228,6 +230,7 @@ public struct AgentFaceView: View {
         self.isLight = isLight
         self.reduceMotion = reduceMotion
         self.animated = animated
+        self.showAccessories = showAccessories
         self.gaze = gaze
     }
 
@@ -247,7 +250,7 @@ public struct AgentFaceView: View {
             )
             .scaleEffect(x: look.proportion.scaleX, y: look.proportion.scaleY)
 
-            if look.accessory != .none || look.pupilStyle == .brightDot || look.pupilStyle == .ring {
+            if showAccessories && (look.accessory != .none || look.pupilStyle == .brightDot || look.pupilStyle == .ring) {
                 AgentEyeAccentOverlay(look: look)
                     .allowsHitTesting(false)
             }
