@@ -85,7 +85,7 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         let asked = Date()
         do {
             _ = try await Vertex.stream(model: Config.drawModel, body: [
-                "systemInstruction": ["parts": [["text": Self.guide(canvas)]]],
+                "systemInstruction": ["parts": [["text": Prompts.draw(canvas)]]],
                 "generationConfig": ["thinkingConfig": ["thinkingLevel": "LOW"]],
                 "contents": [["role": "user", "parts": [["text": request], ["inlineData": ["mimeType": "image/jpeg", "data": square.base64EncodedString()]]]]],
             ]) { piece in
@@ -265,39 +265,6 @@ final class Lessons: NSObject, AVSpeechSynthesizerDelegate {
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: grid - canvas.height, width: canvas.width, height: canvas.height))
         return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .jpeg, properties: [.compressionFactor: 0.8]) }
-    }
-
-    private static func guide(_ canvas: CGSize) -> String {
-        """
-        You write one short JavaScript program that draws on the user's screen while a voice explains. Reply with the program only.
-        The screenshot is a square, 1000 x 1000. The screen fills its top \(Int(canvas.width)) x \(Int(canvas.height)); below it is black padding. Coordinates are pixels of that image, x to the right and y down, so they run from 0 to \(Int(canvas.width)) across and 0 to \(Int(canvas.height)) down the screen.
-
-        say("one short sentence") starts a beat. The marks written after it are drawn while it is spoken. step(n) numbers the beats.
-        2D marks for pointing at specific UI on the screen:
-        ring(x, y, w, h, "name") loops around one control and names it. point(x, y, "name") marks an exact spot.
-        frame(x, y, w, h, "name") is a dashed area. underline(x, y, w) goes under text whose baseline is y. num(x, y, n) is a numbered badge.
-        label(x, y, "text") is a name pill. ink([[x, y], [x, y]], {arrow: true}) is a free arrow. connect([x, y], [x, y]) is a curved arrow.
-        check(x, y), cross(x, y), highlight(x, y, w, h), write(x, y, "a few words").
-
-        3D hologram — prefer this generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes, placed on a calm area of the screen:
-        const f = figure(x, y, w, h, {title: "Name", tilt: 18}): x, y is the rectangle's top-left corner, and the whole rectangle stays on the screen (x + w at most \(Int(canvas.width)), y + h at most \(Int(canvas.height))). Then one part per statement:
-        f.box({size: [w, h, d], at: [x, y, z], r, rot, mat}),
-        f.cyl({r, top, h, at, rot, axis, mat}) or f.cyl({r, from: [x, y, z], to: [x, y, z], mat}),
-        f.cone({r, h, at, rot, axis, mat}), f.sphere({r, at, dome, mat}), f.capsule({r, h, at, rot, axis, mat}),
-        f.torus({r, tube, arc, at, rot, axis, mat}), f.tube({r, inner, h, at, rot, axis, mat}),
-        f.arrow([[x, y, z], [x, y, z]], {r, mat}), f.pipe({points: [[x, y, z], ...], r, closed, mat}),
-        f.spring({r, h, coils, wire, at, rot, axis, mat}), f.gear({r, teeth, w, hole, at, rot, axis, mat}),
-        f.poly({r, faces, at, rot, mat}), f.extrude({shape: [[x, y], ...], depth, at, rot, mat}),
-        f.lathe({profile: [[r, y], ...], at, rot, axis, mat}), f.blob({balls: [[x, y, z, r], ...], sticks: [[x1, y1, z1, x2, y2, z2, r], ...], blend, at, mat}).
-        Model units are about 1, y is up. Optional placement keys on any part: rot: [rx, ry, rz] (degrees), scale, parent, mirror: "x", copies: {count, step, turn}, around: {count, axis, center}.
-        mat is steel, alu, copper, brass, black, rubber, glass, wood, ceramic, "paint:#RRGGBB" or "glow:#RRGGBB".
-        f.label(part, "text") puts a crisp label on a part. Subtle motion: part.path([[x, y, z], [x, y, z]], {period: 4}), part.spin({axis: "y", period: 6}), part.bob({amount: 0.08, period: 3}), part.pulse({amount: 0.08, period: 2}).
-        Style: clean, minimal geometric builds with crisp labels and subtle motion; keep scenes uncluttered. For abstract ideas, software architecture or flows, build clear labeled 3D blocks/nodes connected by 3D arrows or pipes. Always try your best to make the subject recognizable.
-        End with lessonTitle("three to five words").
-
-        Rules: two to five say() lines, each under fourteen words, in the user's language. The request lists the points Friday explains aloud while you draw: write one say() per point, in her order and close to her words, so each beat is drawn while she makes that point; when it lists none, write them as Friday talking to the user in first person. Mark only what is visible in the screenshot when using 2D UI marks, at its real position.
-        Every statement ends with a semicolon. Aim for up to ~35 3D parts (use copies, around and mirror for repeated details). No other functions, no loops over the screen, no comments.
-        """
     }
 
     static func selftest() async -> Bool {

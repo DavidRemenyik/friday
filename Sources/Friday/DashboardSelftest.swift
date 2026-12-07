@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 enum DashboardSelftest {
     static func selftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+        guard Env.home != nil else {
             print("dashboard selftest requires scratch FRIDAY_HOME")
             return false
         }
@@ -76,7 +76,7 @@ enum DashboardSelftest {
     }
 
     static func shot(_ args: [String]) async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+        guard Env.home != nil else {
             print("dashboard-shot requires scratch FRIDAY_HOME")
             return false
         }

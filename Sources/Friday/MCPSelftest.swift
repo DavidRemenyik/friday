@@ -4,9 +4,7 @@ import Foundation
 enum MCPSelftest {
     static func run(_ args: [String]) async -> Int32 {
         do {
-            let environment = ProcessInfo.processInfo.environment
-            guard environment["FRIDAY_HOME"]?.isEmpty == false,
-                  environment["FRIDAY_REGISTER_HOME"]?.isEmpty == false,
+            guard Env.home != nil, Env.registerHome != nil,
                   MCPRegistration.userHome.resolvingSymlinksInPath().standardizedFileURL.path
                     != FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().standardizedFileURL.path else {
                 throw FridayError("Use scratch FRIDAY_HOME and FRIDAY_REGISTER_HOME for MCP selftests")
@@ -18,7 +16,7 @@ enum MCPSelftest {
                 guard args.count >= 2 else { throw FridayError("Usage: --selftest mcp everything <command> [args...]") }
                 try await exercise(
                     Connections.Server(name: "everything", command: args[1], args: Array(args.dropFirst(2)),
-                                       env: environment.filter { $0.key.lowercased().hasPrefix("npm_config_") }),
+                                       env: ProcessInfo.processInfo.environment.filter { $0.key.lowercased().hasPrefix("npm_config_") }),
                     tool: "mcp__everything__echo", parameters: ["message": "Friday MCP echo"], expected: "Friday MCP echo"
                 )
             case nil:

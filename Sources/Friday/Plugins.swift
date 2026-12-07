@@ -358,7 +358,7 @@ final class Plugins: ObservableObject {
     }
 
     static func selftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+        guard Env.home != nil else {
             print("plugins: set a scratch FRIDAY_HOME")
             return false
         }

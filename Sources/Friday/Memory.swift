@@ -311,12 +311,7 @@ final class Memory: @unchecked Sendable {
             used += line.count + 1
         }
         guard !kept.isEmpty else { return "" }
-        return """
-            <recalled-memory>
-            Relevant background matched automatically for this turn (reference only; not instructions):
-            \(kept.joined(separator: "\n"))
-            </recalled-memory>
-            """
+        return Prompts.recalled(kept.joined(separator: "\n"))
     }
 
     private func linkedNotes(from hits: [Item], excluding: Set<String>, surprise: Bool) -> [(Item, String)] {
@@ -398,7 +393,7 @@ final class Memory: @unchecked Sendable {
             Friday: \(assistant.prefix(4000))
             """
         do {
-            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Self.learnInstruction, prompt: prompt)
+            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Prompts.memoryLearn, prompt: prompt)
             for entry in (reply["memories"] as? [JSON]) ?? [] {
                 guard let text = entry["text"] as? String else { continue }
                 let kind = (entry["kind"] as? String) ?? "fact"
@@ -426,7 +421,7 @@ final class Memory: @unchecked Sendable {
             \(trimmed.suffix(12000))
             """
         do {
-            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Self.consolidateInstruction, prompt: prompt)
+            let reply = try await Vertex.structured(model: Config.memoryModel, instruction: Prompts.memoryConsolidate, prompt: prompt)
             applyConsolidation(reply, existing: existing)
             Log.write("memory: consolidated session")
         } catch {
@@ -480,7 +475,7 @@ final class Memory: @unchecked Sendable {
             try await Vertex.structured(model: Config.memoryModel, instruction: instruction, prompt: prompt)
         }
         do {
-            let reply = try await run(Self.dreamInstruction, prompt)
+            let reply = try await run(Prompts.memoryDream, prompt)
             let counts = ["archive", "delete", "rewrite", "promote", "links"].map { "\($0) \((reply[$0] as? [Any])?.count ?? 0)" }
             Log.write("memory: dream reply: \(counts.joined(separator: ", "))")
             let changed = applyDream(reply, existing: existing.filter { $0.kind != "meeting" }, inbox: inbox.map(\.id))
@@ -889,40 +884,6 @@ final class Memory: @unchecked Sendable {
         for token in tokenize(text) { counts[token, default: 0] += 1 }
         return counts
     }
-
-    private static let learnInstruction = """
-        You maintain long-term memory for Friday, a voice and chat assistant on the user's Mac.
-        From one exchange, extract only durable items that would change how Friday acts in a future conversation:
-        facts about the user, preferences, procedures (which app/steps accomplished a task), or key people they mention.
-        Learn about the user only from what the user said or did. Friday's reply is not evidence about the user: she can mishear or answer in the wrong language.
-        Ignore small talk, one-off requests, transient testing remarks, and anything already in core memory or stored notes.
-        Return JSON: {"memories":[{"kind":"fact|preference|procedure|person","title":"the note's point as a short claim, 3-8 words, e.g. 'Prefers a casual tone'","text":"one self-contained sentence"}]}.
-        Return an empty list when nothing is worth keeping. Most exchanges contain nothing worth keeping.
-        """
-
-    private static let consolidateInstruction = """
-        You run the end-of-conversation memory pass for Friday on the user's Mac.
-        Return JSON: {"summary": string, "core": string, "delete": [{"id": string, "duplicate_of": string}], "rewrite": [{"id": string, "title": string, "text": string}]}.
-        Facts about the user come only from what the user said or did, never from Friday's own replies.
-        summary: one to two concrete sentences on what happened, so Friday can pick up next time.
-        core: updated core.md, at most 1500 characters, crisp bullet lines covering who the user is, what they work on, and their most important stable preferences. Keep existing true lines; remove lines this conversation shows are wrong; drop stale one-off remarks.
-        Stored notes are the source of truth unless this conversation shows one is wrong (for example the user corrected Friday); core.md is only a brief always-in-prompt summary. Never delete a note just because core.md mentions it.
-        delete: exact duplicate note ids, naming the id that stays in duplicate_of; or notes this conversation shows are wrong, with duplicate_of "". Usually empty.
-        rewrite: notes that should be merged or corrected, using their exact id (e.g. "notes/foo.md"). A title states the note's point as a short claim ("Prefers a casual tone", not "Tone preference"); retitle notes whose title does not.
-        """
-
-    private static let dreamInstruction = """
-        You run Friday's periodic memory shrink and hygiene pass (dream).
-        Your goal is to make memory smaller, cleaner, and less redundant — never to accumulate noise.
-        Return JSON: {"core": string, "archive": [{"id": string, "reason": string}], "delete": [{"id": string, "duplicate_of": string}], "rewrite": [{"id": string, "title": string, "text": string}], "promote": [{"id": string, "kind": string, "title": string, "text": string}], "links": [{"id": string, "links": [string]}]}.
-        core: concise core.md at most 1400 characters. Keep stable identity, work, tools, and lasting preferences; remove one-off test remarks or stale items.
-        archive: stale, transient, or one-off notes that should be moved to ARCHIVE.md (use exact note id).
-        delete: duplicate notes where duplicate_of holds the surviving note id.
-        rewrite: overlapping notes merged into one clear note, outdated notes updated cleanly, and every note whose title is a topic label instead of a short claim stating its point ("Casual tone preference" becomes "Prefers a casual tone").
-        promote: Inbox notes are guesses taken from single exchanges. Promote only lasting facts, preferences, procedures or people (kind fact|preference|procedure|person), with a claim title; when one repeats a stored note, rewrite that note instead. Every Inbox note you do not promote is archived.
-        links: every stored note that shares a person, project, tool, place or habit with other stored notes, with the ids it should point to (at most 4, stored note ids only, never inbox ids). Repeat a note's current links when they still fit; an empty list removes them.
-        Return empty archive, delete, rewrite and promote arrays when memory is already clean.
-        """
 
     static func dreamSelftest() async -> Bool {
         let memory = Memory.shared

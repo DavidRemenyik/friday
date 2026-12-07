@@ -83,7 +83,7 @@ enum PluginHost {
             }
         case "generate":
             let model = await MainActor.run {
-                Provider.shared.usesOpenAIDrive ? (ProcessInfo.processInfo.environment["FRIDAY_DRIVE_MODEL"] ?? Provider.openAIDriveModel) : Config.workerModel
+                Provider.shared.usesOpenAIDrive ? (Env.driveModel ?? Provider.openAIDriveModel) : Config.workerModel
             }
             let body = (input["body"] as? JSON) ?? [:]
             let request = Task { try await Vertex.stream(model: model, body: body) { _ in } }

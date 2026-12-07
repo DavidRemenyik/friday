@@ -126,7 +126,7 @@ final class Meeting {
         }
         var reply: JSON = [:]
         do {
-            reply = try await run(notesInstruction, "Calendar events around the start: \(events)\n\nTranscript:\n\(transcript(lines).suffix(400_000))")
+            reply = try await run(Prompts.meetingNotes, "Calendar events around the start: \(events)\n\nTranscript:\n\(transcript(lines).suffix(400_000))")
         } catch {
             Log.write("meeting: summary failed: \(error.localizedDescription)")
         }
@@ -169,16 +169,6 @@ final class Meeting {
         Log.write("meeting: saved \(path)")
         return "Saved meeting notes: \(title)."
     }
-
-    private static let notesInstruction = """
-        You turn a call transcript into meeting notes. Lines read "[mm:ss] Label: text". "Me" is the user. Every other \
-        label (Speaker 1, Speaker 2, Them) is another person, told apart by voice, and is sometimes wrong. Name a label \
-        only when the transcript or a calendar guest makes it clear (a greeting, "this is Anna", being addressed by name); \
-        otherwise leave it out. Write in the language of the call.
-        Return JSON: {"title":"what the call was about, 3-8 words","summary":"2-4 sentences: what was discussed and \
-        concluded","decisions":["each thing that was agreed"],"action_items":[{"owner":"a name, or Me","task":"what \
-        they will do","due":"when, or empty"}],"speakers":{"Speaker 1":"Anna"}}
-        """
 
     private static func transcript(_ lines: [MeetingRecording.Line]) -> String {
         lines.map { line in

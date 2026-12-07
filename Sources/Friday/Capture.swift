@@ -343,7 +343,7 @@ final class Capture: @unchecked Sendable {
 
     @MainActor
     static func selftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+        guard Env.home != nil else {
             print("Capture selftest needs a scratch FRIDAY_HOME")
             return false
         }
@@ -401,7 +401,7 @@ final class Capture: @unchecked Sendable {
     }
 
     static func liveSelftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"]?.isEmpty == false else {
+        guard Env.home != nil else {
             print("Capture selftest needs a scratch FRIDAY_HOME")
             return false
         }

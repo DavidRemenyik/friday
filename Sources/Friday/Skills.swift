@@ -274,8 +274,8 @@ final class Skills: ObservableObject {
             return false
         }
 
-        let chatInstruction = Persona.instruction(chat: true)
-        let voiceInstruction = Persona.instruction(chat: false)
+        let chatInstruction = Prompts.friday(chat: true)
+        let voiceInstruction = Prompts.friday(chat: false)
         let remindersToken = "targeting \"Reminders\""
         guard chatInstruction.contains(remindersToken), !voiceInstruction.contains(remindersToken) else {
             print("skills: chat/voice instruction split failed (chat=\(chatInstruction.contains(remindersToken)), voice=\(voiceInstruction.contains(remindersToken)))")

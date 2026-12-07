@@ -77,14 +77,14 @@ final class Chat {
         weak var box: Chat?
         engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
                             context: { CloudContext.shared.enabled && !Provider.shared.usesLocal ? MacAccount.current.map { ContextClient(account: $0) } : nil },
-                            persona: { box?.instructionWithRecall() ?? Persona.instruction(chat: true) })
+                            persona: { box?.instructionWithRecall() ?? Prompts.friday(chat: true) })
         box = self
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.learn() }
     }
 
     private func instructionWithRecall() -> String {
-        var base = Persona.instruction(chat: true)
+        var base = Prompts.friday(chat: true)
         if let project = AppState.shared.dropProject {
             base += "\n\nProject picked in the chat: \(project.title) at \(project.path). Use it as the folder for hand_off_task unless the user names another project."
         }

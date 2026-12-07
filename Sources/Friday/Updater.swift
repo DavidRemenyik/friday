@@ -1132,7 +1132,7 @@ final class Updater: ObservableObject {
             return false
         }
 
-        if let testURLString = ProcessInfo.processInfo.environment["FRIDAY_TEST_UPDATE_URL"],
+        if let testURLString = Env.testUpdateURL,
            let testURL = Config.validServiceURL(testURLString) {
             do {
                 let fetched = try await fetchManifest(from: testURL)
@@ -1155,7 +1155,7 @@ final class Updater: ObservableObject {
                     }
                     let mounted = try await mountDMG(at: dmgDest)
                     defer { _ = runSync("/usr/bin/hdiutil", ["detach", mounted.mountPoint.path, "-quiet"]) }
-                    let expectedTeam = ProcessInfo.processInfo.environment["FRIDAY_TEST_TEAM_ID"]
+                    let expectedTeam = Env.testTeamID
                     let sig = await verifyAppSignature(at: mounted.appURL, expectedTeamID: expectedTeam)
                     if case .failure(let err) = sig {
                         print("updater selftest: live DMG signature check failed: \(err.localizedDescription)")

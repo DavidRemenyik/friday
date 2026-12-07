@@ -3,7 +3,7 @@ import Foundation
 
 enum MCPRegistration {
     static var userHome: URL {
-        if let path = ProcessInfo.processInfo.environment["FRIDAY_REGISTER_HOME"], !path.isEmpty {
+        if let path = Env.registerHome {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser

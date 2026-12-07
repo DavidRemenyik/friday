@@ -153,30 +153,11 @@ final class Agent {
             let hit = Memory.shared.passiveRecall(for: cue, excluding: &recalledIDs, limit: 2)
             if !hit.isEmpty { recalled = "\n\n" + hit }
         }
-        let onboardingNote: String = switch FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep {
-        case .voiceHello:
-            "The user is saying hello during Friday's onboarding tour. Greet them warmly and confirm you heard them."
-        case .fridayInterview:
-            "You are getting to know the user in a short spoken interview. Cover these four topics one at a time, in your own words: what they are working on these days, which part of their week eats the most time or annoys them most, which apps they live in on this Mac, and the first thing they would hand off to a helper. Greet them and ask about the first topic. React to what they actually say, ask one short follow-up when an answer is thin, and move on when they want to. When all four are covered, thank them in one sentence and call end_conversation."
-        case .drawDemo:
-            "The user is trying your drawings during onboarding. Answer what they ask about their screen with the draw tool, as 2D marks on what is visible."
-        case .drawHologram:
-            "The user is trying your 3D holograms during onboarding. Explain what they ask about with the draw tool as a 3D hologram."
-        case .drawToAsk:
-            "The user is trying circle-and-ask during onboarding."
-        case .fridayDrive:
-            "The user is trying take-over during onboarding."
-        case .dictation:
-            "The user is trying dictation during onboarding."
-        case nil:
-            onboarding.greetingPrompt != nil ? "Greet the user briefly for Friday's onboarding tour." : ""
-        default:
-            ""
-        }
+        let onboardingNote = Prompts.onboarding(FridayOnboardingCoordinator.shared.state.activeVoiceTutorialStep, greeting: onboarding.greetingPrompt != nil)
         onboarding.live = !onboardingNote.isEmpty
         onboarding.replyLogged = false
-        let coaching = onboardingNote.isEmpty ? "" : "\n\nThis is Friday's interactive onboarding tour. \(onboardingNote) Reply in one or two short sentences."
-        let instruction = Persona.instruction() + recalled + coaching
+        let coaching = onboardingNote.isEmpty ? "" : Prompts.onboardingTour(onboardingNote)
+        let instruction = Prompts.friday() + recalled + coaching
         let declarations = Tools.declarations(live: true)
         let session: any VoiceSession
         if Provider.shared.usesSpeechSession {

@@ -251,7 +251,7 @@ final class Provider: ObservableObject {
             "model": openAISearchModel,
             "reasoning": ["effort": "low"],
             "tools": [["type": "web_search"]],
-            "instructions": "Search the web and answer briefly and exactly in plain sentences. Include dates and numbers as published. No markdown.",
+            "instructions": Prompts.webSearch,
             "input": query,
         ])
         let (data, response) = try await session.data(for: request)
@@ -1139,7 +1139,7 @@ final class Provider: ObservableObject {
             return false
         }
 
-        if let mockBase = ProcessInfo.processInfo.environment["FRIDAY_PROVIDER_MOCK_URL"], !mockBase.isEmpty {
+        if let mockBase = Env.providerMockURL {
             let base = mockBase.hasSuffix("/") ? String(mockBase.dropLast()) : mockBase
             let testPrompt: JSON = ["contents": [["role": "user", "parts": [["text": "hi"]]]]]
             let gSnap = Snapshot(backend: .gemini, geminiKey: "k-gem", textKey: "", baseURL: "", chatModel: "", fastModel: "", liveModel: Config.liveModel,

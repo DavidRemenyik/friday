@@ -212,8 +212,8 @@ final class Selftest {
         }
         Config.appLanguage = "fr"
         Config.voiceLanguage = "es"
-        let voiceInst = Persona.instruction(chat: false)
-        let chatInst = Persona.instruction(chat: true)
+        let voiceInst = Prompts.friday(chat: false)
+        let chatInst = Prompts.friday(chat: true)
         let langOK = Config.appLanguage == "fr"
             && Config.voiceLanguage == "es"
             && voiceInst.contains("Speak Spanish.")

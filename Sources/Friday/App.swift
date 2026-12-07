@@ -185,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             speakPrompt: { [weak self] prompt in self?.agent.speakOnboardingPrompt(prompt) }
         )
         #if DEBUG
-        if ProcessInfo.processInfo.environment["FRIDAY_ONBOARDING_VOICE_QA"] == "1" {
+        if Env.onboardingVoiceQA {
             agent.startOnboardingVoice(prompt: "[App] Greet the user in one short sentence for the Friday onboarding live voice check.")
         }
         #endif

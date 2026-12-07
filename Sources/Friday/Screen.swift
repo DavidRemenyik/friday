@@ -98,7 +98,7 @@ enum Screen {
     }
 
     static func capture(maxWidth: Double = 1440, quality: Double = 0.6, displayID: CGDirectDisplayID? = nil) async throws -> Data {
-        if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"], let picture = try? Data(contentsOf: URL(fileURLWithPath: file)) { return picture }
+        if let file = Env.screen, let picture = try? Data(contentsOf: URL(fileURLWithPath: file)) { return picture }
         guard hasPermission else { throw FridayError("Screen Recording is not granted") }
         return try await queue.next {
             try await withDeadline(seconds: 6) {
@@ -112,7 +112,7 @@ enum Screen {
     }
 
     static func captureImage(maxWidth: Double = 1440, displayID: CGDirectDisplayID? = nil) async throws -> (image: CGImage, displayID: CGDirectDisplayID, frame: CGRect) {
-        if let file = ProcessInfo.processInfo.environment["FRIDAY_SCREEN"],
+        if let file = Env.screen,
            let picture = try? Data(contentsOf: URL(fileURLWithPath: file)),
            let image = NSBitmapImageRep(data: picture)?.cgImage {
             let target = displayID ?? shownDisplay()

@@ -33,7 +33,7 @@ final class LiveSession {
     private var failures = 0
     private var userSpeaking = false
     private var streamEndWaiting = false
-    private static let traces = ProcessInfo.processInfo.environment["FRIDAY_TRACE"] != nil
+    private static let traces = Env.trace
 
     init(instruction: String, declarations: [JSON], voice: String? = nil) {
         self.instruction = instruction

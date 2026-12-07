@@ -22,13 +22,6 @@ func decodeJSON(_ data: Data) -> JSON? {
 }
 
 enum Config {
-    static let defaultGatewayURL = "https://gateway.friday.vastveit.dev"
-    static let defaultContextURL = "https://context.friday.vastveit.dev"
-    static let defaultTestFlightURL = "https://testflight.apple.com/join/wg38agYN"
-    static let defaultUpdateURL = "https://friday.vastveit.dev/download/latest.json"
-    static let defaultRepoURL = "https://github.com/kristianvast/friday"
-    static let defaultTeamID = "CVJWS3US42"
-    static let defaultFirebaseAPIKey = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54"
 
     static var gatewayURL: URL? {
         serviceURL("gatewayURL", plist: "FridayGatewayURL", fallback: defaultGatewayURL)
@@ -137,7 +130,7 @@ enum Config {
 
     static let home: URL = {
         let base: URL
-        if let override = ProcessInfo.processInfo.environment["FRIDAY_HOME"], !override.isEmpty {
+        if let override = Env.home {
             base = URL(fileURLWithPath: override)
         } else {
             base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -255,27 +248,6 @@ enum Config {
         }
     }
 
-    static let defaultWriterEditRules = """
-        - scope selection (text is highlighted, from a tap or the edit bar): replace; text is the rewritten highlight only,
-          following the instruction if one is given.
-        - scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction asks
-          for when the field is empty.
-        - Write the way the user would type it: plain, simple words in their own tone, never more formal, longer or more
-          polished than asked.
-        """
-    static let defaultWriterTapRules = """
-        - scope ask: replace; text is the answer to the /f line and replaces that line only.
-        - scope reply: replace; text is the user's next reply to the conversation, message or page shown in window or the
-          image. When no message is waiting, answer the latest visible one, or write the user's likely next message for
-          what is on screen. Leave out any fact you cannot see instead of inventing it.
-        - scope draft and the field is a request to you (a message addressed to Friday, or an instruction describing text
-          to produce): replace; text is the requested text.
-        - scope draft and draft_ends_unfinished is true: insert; text is only the words that finish the sentence the user
-          started, beginning with a space if one is needed. Do not repeat, correct or rephrase what is written.
-        - scope draft otherwise: replace; text is the same draft with spelling, grammar and clarity fixed. Ambiguous cases
-          are drafts.
-        - Sound like the user: plain, simple words in their own tone, never more formal or polished than they write.
-        """
     static var writerEditRules: String {
         get { UserDefaults.standard.string(forKey: "writerEditRules") ?? defaultWriterEditRules }
         set { storeRules(newValue, default: defaultWriterEditRules, key: "writerEditRules") }
@@ -304,13 +276,6 @@ enum Config {
         }
     }
 
-    static let liveModel = "gemini-4-live"
-    static let workerModel = "gemini-4-hydrogen"
-    static let drawModel = "gemini-3.8-flash"
-    static let memoryModel = "gemini-3.5-flash-lite"
-    static let subagentModel = "gemini-4-neon"
-    static let writerModel = "gemini-3.5-flash-lite"
-    static let voices = ["Aoede", "Kore", "Leda", "Puck", "Charon", "Fenrir"]
 }
 
 enum Log {

@@ -2,7 +2,7 @@ import Foundation
 
 extension SpeechSession {
     static func routingSelftest() async -> Bool {
-        guard ProcessInfo.processInfo.environment["FRIDAY_HOME"] != nil else { return false }
+        guard Env.home != nil else { return false }
         let server = Process(), portPipe = Pipe()
         server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         server.arguments = ["-u", "-c", #"""
