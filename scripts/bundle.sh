@@ -70,6 +70,13 @@ fi
 PREV_AUTHORITY=""
 [ -d "$INSTALL" ] && PREV_AUTHORITY="$(cert_authority "$INSTALL" || true)"
 
+AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
+if [ "$SKIP_INSTALL" != "1" ] && { [ -n "${FRIDAY_AGENTS_APP:-}" ] || [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; } \
+    && pgrep -f "^$AGENTS_INSTALL/Contents/" >/dev/null; then
+    echo "Friday Agents Chat is running from $AGENTS_INSTALL. Replacing it now would break the running copy and the install; quit it (quitting Friday quits it too) and run this again."
+    exit 1
+fi
+
 swift build -c "$CONFIG" --product Friday
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
 
@@ -183,9 +190,9 @@ ditto "$APP" "$INSTALL"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
 echo "INSTALLED $INSTALL"
 if [ -d "$AGENTS_APP" ]; then
-    AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
     rm -rf "$AGENTS_INSTALL"
     ditto "$AGENTS_APP" "$AGENTS_INSTALL"
+    codesign --verify --deep --strict "$AGENTS_INSTALL"
     echo "INSTALLED $AGENTS_INSTALL"
 fi
 
