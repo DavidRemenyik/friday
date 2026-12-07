@@ -1,0 +1,70 @@
+/* Design tokens extracted from Sources/FridayUI/IslandTheme.swift & FridayFaceModels.swift */
+:root {
+  --island-surface: #000000;
+  --island-surface-row: rgba(255, 255, 255, 0.05);
+  --island-surface-row-hover: rgba(255, 255, 255, 0.11);
+  --island-surface-button: rgba(255, 255, 255, 0.14);
+  --island-surface-button-hover: rgba(255, 255, 255, 0.22);
+
+  --island-rim-neutral: rgba(255, 255, 255, 0.16);
+  --island-rim-subtle: rgba(255, 255, 255, 0.08);
+  --island-divider: rgba(255, 255, 255, 0.09);
+
+  --island-text-primary: rgba(255, 255, 255, 0.96);
+  --island-text-secondary: rgba(255, 255, 255, 0.76);
+  --island-text-muted: rgba(255, 255, 255, 0.62);
+
+  --island-accent-system: rgb(56, 189, 247);
+  --island-accent-system-light: rgb(143, 222, 255);
+  --island-accent-thinking: rgb(130, 140, 250);
+  --island-accent-voice: rgb(250, 191, 48);
+  --island-accent-error: rgb(245, 71, 92);
+  --island-accent-error-light: rgb(255, 143, 153);
+  --island-accent-connect: rgb(179, 224, 255);
+  --island-accent-nudge: rgb(255, 138, 41);
+  --island-accent-success: rgb(64, 214, 122);
+  --island-accent-muted: rgba(255, 255, 255, 0.52);
+
+  --island-hover-icon: rgba(255, 255, 255, 0.88);
+  --island-hover-icon-fill: rgba(255, 255, 255, 0.16);
+  --island-tooltip-fill: rgba(24, 24, 26, 0.94);
+  --island-tooltip-border: rgba(255, 255, 255, 0.14);
+  --island-tooltip-text: rgba(255, 255, 255, 0.94);
+
+  --island-bubble-dark-solid: #28282c;
+  --island-bubble-dark-text: rgba(255, 255, 255, 0.95);
+  --island-bubble-dark-rim: rgba(255, 255, 255, 0.28);
+  --island-bubble-light-solid: #fafafc;
+  --island-bubble-light-text: #121214;
+  --island-bubble-light-rim: rgba(255, 255, 255, 0.85);
+
+  --island-space-xs: 4px;
+  --island-space-sm: 8px;
+  --island-space-md: 12px;
+  --island-space-tooltip-v: 3px;
+  --island-space-tooltip-h: 8px;
+  --island-space-bubble-gap: 8px;
+  --island-space-bubble-offset: 10px;
+
+  --island-radius-tooltip: 6px;
+  --island-radius-bubble-tail: 7px;
+  --island-radius-button: 8px;
+  --island-radius-row: 10px;
+  --island-radius-pending: 13px;
+  --island-radius-bubble: 19px;
+  --island-radius-composer: 22px;
+
+  --island-size-hover-button: 24px;
+  --island-size-hover-icon: 15px;
+  --island-size-nudge-dot: 8px;
+
+  --island-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --island-font-rounded: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --island-focus-ring: rgba(143, 222, 255, 0.85);
+}
+
+::selection {
+  background: rgba(56, 189, 247, 0.28);
+  color: var(--island-text-primary);
+}

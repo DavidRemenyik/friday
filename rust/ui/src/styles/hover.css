@@ -1,0 +1,142 @@
+.island-hover-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.island-hover-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 36px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.island-face-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.island-face-btn--hover {
+  width: 32px;
+  height: 28px;
+  margin-right: 4px;
+}
+
+.island-hover-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--island-size-hover-button);
+  height: var(--island-size-hover-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--island-radius-button);
+  background: transparent;
+  color: var(--island-hover-icon);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition-property: opacity, background-color, color;
+  transition-timing-function: ease-out;
+}
+
+.island-hover-action svg {
+  filter: drop-shadow(0 0.5px 1.5px rgba(0, 0, 0, 0.55));
+}
+
+.island-hover-action--focused,
+.island-hover-action:hover {
+  background: var(--island-hover-icon-fill);
+  color: #ffffff;
+}
+
+.island-action-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--island-accent-nudge);
+}
+
+.island-hover-extra-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.island-hover-extra {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.island-hover-extra--btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.island-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.island-hover-extra-text {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.island-tooltip-anchor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.island-tooltip {
+  display: inline-block;
+  padding: var(--island-space-tooltip-v) var(--island-space-tooltip-h);
+  border-radius: var(--island-radius-tooltip);
+  background: var(--island-tooltip-fill);
+  border: 0.5px solid var(--island-tooltip-border);
+  color: var(--island-tooltip-text);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 13px;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-hover-action {
+    transition-duration: 0.01ms !important;
+  }
+}

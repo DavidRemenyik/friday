@@ -1,0 +1,90 @@
+import { FridayFace } from "../face/FridayFace";
+import type { FaceInputs } from "../face/faceTypes";
+import type { AppState } from "../state/appState";
+import { ISLAND_PALETTE_DARK } from "../theme/tokens";
+import {
+  phaseAccentColor,
+  promptDotColor,
+  type IslandSurfaceLayout,
+} from "./layout";
+import { LevelMeter } from "./LevelMeter";
+import { NudgeDot } from "./NudgeDot";
+
+export interface IslandCompactContentProps {
+  readonly state: AppState;
+  readonly layout: IslandSurfaceLayout;
+  readonly faceInputs: FaceInputs;
+  readonly isPointerOver: boolean;
+  readonly reduceMotion: boolean;
+  readonly onPress: () => void;
+}
+
+export function IslandCompactContent({
+  state,
+  layout,
+  faceInputs,
+  isPointerOver,
+  reduceMotion,
+  onPress,
+}: IslandCompactContentProps) {
+  const meterColor =
+    phaseAccentColor(state.phase, state.micClosed, ISLAND_PALETTE_DARK) ??
+    ISLAND_PALETTE_DARK.accentSystem;
+  const meterLevel =
+    state.phase === "speaking" ? state.outLevel : state.micLevel;
+  const meterMuted = state.phase === "listening" && state.micClosed;
+
+  return (
+    <button
+      type="button"
+      className="island-compact-btn"
+      aria-label="Friday"
+      style={{
+        paddingInline: layout.earRadius + (state.phase !== "idle" ? 6 : 0),
+      }}
+      onClick={onPress}
+    >
+      <span
+        className={
+          isPointerOver
+            ? "island-face-slot island-face-slot--over"
+            : "island-face-slot"
+        }
+      >
+        <FridayFace
+          inputs={faceInputs}
+          width={32}
+          height={28}
+          avatar={state.face.avatar}
+          color={state.face.color}
+          mood={state.face.mood}
+          reduceMotion={reduceMotion}
+        />
+        {layout.showsMeter ? (
+          <span className="island-meter-overlay">
+            <LevelMeter
+              color={meterColor}
+              level={meterLevel}
+              muted={meterMuted}
+              reduceMotion={reduceMotion}
+              size={4.5}
+            />
+          </span>
+        ) : null}
+        {state.phase === "idle" && layout.activeNotificationPrompt ? (
+          <span className="island-prompt-dot-overlay">
+            <NudgeDot
+              reduceMotion={reduceMotion}
+              size={6.5}
+              color={promptDotColor(layout.activeNotificationPrompt)}
+            />
+          </span>
+        ) : null}
+      </span>
+
+      {layout.showsBriefError ? (
+        <span className="island-brief-error">{state.errorText.trim()}</span>
+      ) : null}
+    </button>
+  );
+}
