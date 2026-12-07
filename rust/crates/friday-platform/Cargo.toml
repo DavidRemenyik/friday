@@ -1,0 +1,13 @@
+[package]
+name = "friday-platform"
+description = "The contract every operating system implements for Friday"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
