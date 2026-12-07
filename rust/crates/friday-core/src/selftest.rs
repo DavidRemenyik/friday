@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::account;
+use crate::agent;
 use crate::files;
 use crate::guide;
 use crate::home::FridayHome;
@@ -75,6 +76,24 @@ impl Registry {
             Box::pin(async move { plugins::plugins_store_selftest(&ctx.home, &ctx.settings).await })
         });
         registry.register("live", |ctx| Box::pin(crate::voice::selftest(ctx.home)));
+        registry.register("end-mid-turn", |ctx| {
+            Box::pin(agent::selftest::end_mid_turn(ctx.home))
+        });
+        registry.register("idle", |ctx| Box::pin(agent::selftest::idle(ctx.home)));
+        registry.register("noise", |ctx| Box::pin(agent::selftest::noise(ctx.home)));
+        registry.register("open-talk", |ctx| {
+            Box::pin(agent::selftest::open_talk(ctx.home))
+        });
+        registry.register("push-to-talk", |ctx| {
+            Box::pin(agent::selftest::push_to_talk(ctx.home))
+        });
+        registry.register("refusal", |_| {
+            Box::pin(async { agent::selftest::refusal() })
+        });
+        registry.register("talk-over", |ctx| {
+            Box::pin(agent::selftest::talk_over(ctx.home))
+        });
+        registry.register("voice", |ctx| Box::pin(agent::selftest::voice(ctx.home)));
         registry.register("talk-gestures", |_| {
             Box::pin(crate::talk::selftest::gestures())
         });
@@ -144,7 +163,7 @@ impl Registry {
 
     pub async fn run(&self, name: &str, args: &[String]) -> i32 {
         let env_home = crate::env::Env::home();
-        let mut stdout = std::io::stdout().lock();
+        let mut stdout = std::io::stdout();
         self.run_to_writer(name, args, env_home.as_deref(), &mut stdout)
             .await
     }

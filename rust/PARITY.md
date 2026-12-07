@@ -52,18 +52,18 @@ Evidence in `.omo/evidence/rust-port/`: overlay `m0-overlay/`; talk key `m0-talk
 | files | Skeleton | PASS | PASS | PASS | |
 | audio | Voice | - | - | - | |
 | live | Voice | PASS | PASS | - | Headless CLI against a local mock WebSocket gateway on macOS, Windows Server 2022, and Arch Linux (Hyprland host). One real, text-only Friday Cloud session also passed on macOS; no microphone or playback. |
-| voice | Voice | - | - | - | |
+| voice | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. One real, text-only Friday Cloud `AgentHandle` turn also passed on macOS (`tests/agent_real.rs`); no microphone or playback. |
 | voice-preview | Voice | - | - | - | |
-| push-to-talk | Voice | - | - | - | |
-| open-talk | Voice | - | - | - | |
-| end-mid-turn | Voice | - | - | - | |
-| talk-over | Voice | - | - | - | |
+| push-to-talk | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Covers cold hold released before `Ready`, deferred `audioStreamEnd`, mic-closed buffering, second hold, and tap close. |
+| open-talk | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Covers open conversation, hold staying open, key-up speech, and tap close. |
+| end-mid-turn | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Ends on `FirstSound` before `TurnComplete` and verifies partial exchange recording. |
+| talk-over | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` + scripted `TalkOverTranscriber` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Covers pure `talks_over`/`sounds_like` rules, two-hop confirmation, interruption, trailing-audio drop, held-audio replay, and tool cancellation (`tests/agent_talk_over.rs`). |
 | wake | Voice | PASS | PASS | - | Headless on Windows and the Arch/Hyprland host; synthetic Kokoro PCM through Silero/Parakeet. macOS reports FAIL with a missing-model diagnostic. |
 | dictation | Voice | - | - | - | |
-| idle | Voice | - | - | - | |
-| noise | Voice | - | - | - | |
+| idle | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway, paused Tokio clock) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Closes after 6 s quiet (`nobody talked for 6 s`); 30 s default covered in `tests/agent_lifecycle.rs`. |
+| noise | Voice | PASS | PASS | - | Headless CLI (`AgentHandle` + real `LiveSession` against local mock WebSocket gateway) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Closes after 3 consecutive `ignore_audio` tool calls (`only background noise`). |
 | web-search | Voice | - | - | - | |
-| refusal | Voice | - | - | - | |
+| refusal | Voice | PASS | PASS | - | Headless pure check (`agent::refusal_selftest`) on macOS, Windows Server 2022, and Arch Linux (Hyprland host); KDE not run separately. Blocks stray screen and narrated-plugin tools while narrating, allows outside narration. |
 | soak | Voice | - | - | - | |
 | keyboard | Voice | - | - | - | |
 | talk-gestures | Voice | PASS | PASS | - | Headless on Windows and the Arch/Hyprland host; paused-clock edge replay of the gesture portion of Mac `writer`; also passed on macOS. No keyboard device or hook. |
