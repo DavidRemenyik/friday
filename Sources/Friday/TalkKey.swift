@@ -3,7 +3,13 @@ import Carbon
 
 @MainActor enum TalkKey {
     private static var monitors: [Any] = []
-    enum Route: Equatable { case voice, conversation, field(AXUIElement), editor }
+    enum Route: Equatable {
+        case voice, conversation, field(AXUIElement), editor
+        func same(_ other: Route) -> Bool {
+            if case .field = self, case .field = other { return true }
+            return self == other
+        }
+    }
     enum Action: Equatable { case press, release(Bool), cancel, toggle, edit(AXUIElement), record, submit, send, discard }
 
     struct Gesture {
@@ -26,7 +32,7 @@ import Carbon
         }
         mutating func press(_ route: Route, _ time: Double) -> [Action] {
             let actions = tick(time)
-            second = first?.route == route
+            second = first?.route.same(route) ?? false
             first = nil
             down = (route, time); started = false; chord = false
             return actions
@@ -142,7 +148,7 @@ import Carbon
                 if event.type == .keyDown, event.keyCode == UInt16(kVK_Escape), gesture.down != nil { stop() }
             } else if event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0 {
                 guard gesture.down == nil, ready() else { Log.write("talk key: down ignored t=\(event.timestamp)"); return }
-                let route: Route = writer.overlay.editing ? .editor : active() ? .conversation : writer.focused().map(Route.field) ?? .voice
+                let route: Route = writer.overlay.editing ? .editor : active() ? .conversation : writer.editTarget().map(Route.field) ?? .voice
                 let actions = gesture.press(route, event.timestamp)
                 Log.write("talk key: down t=\(event.timestamp) route=\(route) second=\(gesture.second) -> \(actions)")
                 perform(actions)

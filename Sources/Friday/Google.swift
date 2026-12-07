@@ -63,17 +63,36 @@ enum Vertex {
         return nil
     }
 
-    static func structured(model: String, instruction: String, prompt: String, images: [Data] = [], timeout: Double = 120) async throws -> JSON {
+    static func structured(model: String, instruction: String, prompt: String, images: [Data] = [], tools: [JSON] = [], timeout: Double = 120) async throws -> JSON {
         let parts: [JSON] = [["text": prompt]] + images.map { ["inlineData": ["mimeType": "image/jpeg", "data": $0.base64EncodedString()]] }
-        let reply = try await generate(model: model, body: [
-            "systemInstruction": ["parts": [["text": instruction]]],
-            "contents": [["role": "user", "parts": parts]],
-            "generationConfig": ["responseMimeType": "application/json"],
-        ], timeout: timeout)
-        let raw = text(of: content(of: reply))
-        guard let parsed = extractJSON(raw) else {
-            throw FridayError("Model \(model) did not return JSON: \(raw.prefix(200))")
+        var contents: [JSON] = [["role": "user", "parts": parts]]
+        let names = Set(tools.compactMap { $0["name"] as? String })
+        for round in 0...2 {
+            var body: JSON = [
+                "systemInstruction": ["parts": [["text": instruction]]],
+                "contents": contents,
+                "generationConfig": ["responseMimeType": "application/json"],
+            ]
+            if round < 2, !tools.isEmpty { body["tools"] = [["functionDeclarations": tools]] }
+            let message = content(of: try await generate(model: model, body: body, timeout: timeout)) ?? [:]
+            let calls = (message["parts"] as? [JSON] ?? []).compactMap { $0["functionCall"] as? JSON }
+            guard !calls.isEmpty else {
+                let raw = text(of: message)
+                guard let parsed = extractJSON(raw) else {
+                    throw FridayError("Model \(model) did not return JSON: \(raw.prefix(200))")
+                }
+                return parsed
+            }
+            var responses: [JSON] = []
+            for call in calls {
+                let name = call["name"] as? String ?? ""
+                let result = names.contains(name) ? await Tools.run(name, call["args"] as? JSON ?? [:]) : ["error": "Unknown tool \(name)"]
+                var response: JSON = ["name": name, "response": result]
+                if let id = call["id"] { response["id"] = id }
+                responses.append(["functionResponse": response])
+            }
+            contents += [message, ["role": "user", "parts": responses]]
         }
-        return parsed
+        throw FridayError("Model \(model) kept calling tools.")
     }
 }

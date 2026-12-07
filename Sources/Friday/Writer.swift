@@ -10,19 +10,35 @@ import FridayUI
     private let fixture: Bool
     private var work: Task<Void, Never>?
     private var notice = ""
+    private var accessibilityWoken = Set<pid_t>()
     private init(fixture: Bool = false) { self.fixture = fixture }
 
-    func focused() -> AXUIElement? {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let own = pid == getpid()
-        guard fixture ? own : !own || Onboarding.shared.practicing else { return nil }
-        guard let el: AXUIElement = AXUIElementCreateApplication(pid).read(kAXFocusedUIElementAttribute) else { return nil }
+    func focusedElement() -> AXUIElement? {
+        let key = NSApp.keyWindow.flatMap { overlay.contains($0) ? nil : $0 }
+        guard let pid = key?.firstResponder is NSText ? getpid() : NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              !fixture || pid == getpid(), pid != getpid() || NSApp.keyWindow.map(overlay.contains) != true else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        guard let el: AXUIElement = app.read(kAXFocusedUIElementAttribute) ?? app.read(kAXFocusedWindowAttribute) else { return nil }
         var owner: pid_t = 0
         guard AXUIElementGetPid(el, &owner) == .success, owner == pid else { return nil }
-        if el.secure { return el }
-        guard let role: String = el.read(kAXRoleAttribute),
-              ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) || (el.valueSettable && el.selection != nil)
-        else { return nil }
+        return el
+    }
+
+    func focused() -> AXUIElement? {
+        guard let el = focusedElement(), el.secure || el.textInput else { return nil }
+        return el
+    }
+
+    func editTarget() -> AXUIElement? {
+        guard let el = focusedElement() else { return nil }
+        if el.secure || el.textInput { return el }
+        var pid: pid_t = 0
+        if AXUIElementGetPid(el, &pid) == .success, pid != getpid(), accessibilityWoken.insert(pid).inserted {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            if let field = focused() { return field }
+        }
         return el
     }
 
@@ -32,7 +48,7 @@ import FridayUI
     }
 
     private func snapshot(_ el: AXUIElement) -> Target? {
-        guard focused() == el else { return nil }
+        guard focusedElement() == el else { return nil }
         guard !el.secure else { status("Friday doesn’t read password fields.", el.anchor); return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(el, &pid) == .success else { return nil }
@@ -40,7 +56,9 @@ import FridayUI
            let r = el.selection, r.location <= text.utf16.count, r.length <= text.utf16.count - r.location {
             return Target(el: el, pid: pid, text: text, selection: r, rect: el.anchor)
         }
-        return Target(el: el, pid: pid, text: "", selection: NSRange(location: 0, length: 0), rect: el.frame, paste: true)
+        var rect = el.anchor
+        if rect.height > 120 { rect = CGRect(x: rect.midX - 160, y: rect.minY + 48, width: 320, height: 0) }
+        return Target(el: el, pid: pid, text: "", selection: NSRange(location: 0, length: 0), rect: rect, paste: true)
     }
 
     private enum Scope: String { case reply, selection, ask, edit, draft }
@@ -87,7 +105,7 @@ import FridayUI
             try Task.checkCancellation()
         }
         var recalled = Set<String>()
-        let memory = Memory.shared.passiveRecall(for: [r.instruction ?? "", t.text, String(local.suffix(600))].joined(separator: "\n"), excluding: &recalled)
+        let memory = Memory.shared.passiveRecall(for: [r.instruction ?? "", t.text, String(local.suffix(600))].joined(separator: "\n"), excluding: &recalled, limit: 5)
         let tail = before.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last
         let unfinished = r.scope == .draft && after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && tail.map { CharacterSet.alphanumerics.contains($0) || $0 == "," } == true
@@ -102,11 +120,11 @@ import FridayUI
             "clarifications": clarifyJSON,
             "field": splitSafe ? "\(parts[0])⟦caret⟧\(parts[1])\(parts[2])" : Capture.maskSecrets(t.text),
             "selection": splitSafe ? parts[1] : "[redacted]",
-            "window": focused() == t.el ? Capture.maskSecrets(local) : "",
+            "window": focusedElement() == t.el ? Capture.maskSecrets(local) : "",
             "memory": Capture.maskSecrets(memory),
             "style": Capture.maskSecrets(Memory.shared.core)
         ]
-        let reply = try await Vertex.structured(model: Config.writerModel, instruction: Prompts.writer, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], timeout: 8)
+        let reply = try await Vertex.structured(model: Config.writerModel, instruction: Prompts.writer, prompt: String(decoding: encodeJSON(data), as: UTF8.self), images: image.map { [$0] } ?? [], tools: Tools.writer, timeout: 8)
         let op = reply["operation"] as? String ?? ""
         if op == "clarify" {
             let question = (reply["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -141,12 +159,12 @@ import FridayUI
     private func restoreFocus(to el: AXUIElement, ownWindow: NSWindow?, ownResponder: NSResponder?, selection: NSRange) async -> Target? {
         if let ownWindow {
             ownWindow.makeKeyAndOrderFront(nil)
-            if focused() != el, let ownResponder {
+            if focusedElement() != el, let ownResponder {
                 ownWindow.makeFirstResponder(ownResponder)
-                if let restored = focused(), restored == el { restored.select(selection) }
+                if let restored = focusedElement(), restored == el { restored.select(selection) }
             }
         }
-        for _ in 0..<40 where focused() != el { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<40 where focusedElement() != el { try? await Task.sleep(for: .milliseconds(25)) }
         return snapshot(el)
     }
 
@@ -255,12 +273,12 @@ import FridayUI
     private func deliver(_ text: String, to t: Target, range: NSRange, erase: Int) async throws -> Bool {
         let expected = (t.text as NSString).replacingCharacters(in: range, with: text)
         func value() -> String? {
-            guard focused() == t.el, !t.el.secure else { return nil }
+            guard focusedElement() == t.el, !t.el.secure else { return nil }
             return t.el.read(kAXValueAttribute)
         }
         func copied() -> Bool { _ = Clipboard.put(text); return false }
         if t.paste {
-            guard focused() == t.el else { return copied() }
+            guard focusedElement() == t.el else { return copied() }
             let old = Clipboard(), revision = Clipboard.put(text)
             defer { if NSPasteboard.general.changeCount == revision { old.restore() } }
             if erase > 0 {
@@ -345,6 +363,7 @@ import FridayUI
 extension Writer {
     static func selftest() async -> Bool {
         let probe = AXUIElementCreateApplication(getpid())
+        let other = AXUIElementCreateSystemWide()
         func gesture(_ name: String, _ expected: [[TalkKey.Action]], _ steps: (inout TalkKey.Gesture) -> [[TalkKey.Action]]) -> Bool {
             var machine = TalkKey.Gesture()
             let got = steps(&machine)
@@ -356,6 +375,7 @@ extension Writer {
             gesture("slow double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.42), $0.release(0.47)] },
             gesture("double tap without field", [[], [], [], [], []]) { [$0.press(.voice, 0), $0.release(0.05), $0.press(.voice, 0.2), $0.release(0.25), $0.tick(1)] },
             gesture("double tap", [[], [], [], [.edit(probe)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(probe), 0.15), $0.release(0.2)] },
+            gesture("double tap as focus moves", [[], [], [], [.edit(other)]]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.press(.field(other), 0.15), $0.release(0.2)] },
             gesture("hold in field", [[], [.press], [.release(true)]]) { [$0.press(.field(probe), 0), $0.tick(0.41), $0.release(1)] },
             gesture("chord", [[], [], []]) { [$0.press(.voice, 0), $0.shortcut(), $0.release(0.05)] },
             gesture("chord after tap", [[], [], [], []]) { [$0.press(.field(probe), 0), $0.release(0.05), $0.shortcut(), $0.tick(0.5)] },

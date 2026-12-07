@@ -12,6 +12,11 @@ extension AXUIElement {
         [kAXSubroleAttribute, kAXRoleAttribute].contains { read($0, as: String.self)?.contains("Secure") == true }
     }
 
+    var textInput: Bool {
+        ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(read(kAXRoleAttribute, as: String.self) ?? "")
+            || (valueSettable && selection != nil)
+    }
+
     var valueSettable: Bool {
         var settable = DarwinBoolean(false)
         AXUIElementIsAttributeSettable(self, kAXValueAttribute as CFString, &settable)

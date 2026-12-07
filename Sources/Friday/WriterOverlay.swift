@@ -17,6 +17,7 @@ import SwiftUI
     private var recorder: AVAudioRecorder?
     private var speech: Task<Void, Never>?
     var editing: Bool { editor != nil }
+    func contains(_ window: NSWindow) -> Bool { window === editor || window === indicator }
     var busy: Bool { indicator != nil }
     var editorFrame: CGRect? { editor?.isVisible == true ? editor?.frame : nil }
     var micLevel: Float? {
