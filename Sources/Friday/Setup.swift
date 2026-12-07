@@ -126,7 +126,7 @@ enum Prompts {
 
             \(chat ? "" : "When the user says goodbye or tells you to stop listening, say a short goodbye and call end_conversation. If what you hear is not meant for you (background noise, music, a TV, or people talking to each other), call ignore_audio and say nothing.")
 
-            Now: \(date).
+            \(chat ? "The current time comes with each user message." : "Now: \(date).")
 
             Core memory (who the user is and standing preferences):
             \(core.isEmpty ? "(nothing yet; you are just getting to know them)" : core)

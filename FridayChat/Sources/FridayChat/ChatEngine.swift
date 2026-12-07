@@ -143,7 +143,7 @@ public final class ChatEngine: ObservableObject {
     private let remote: () -> ContextClient?
     private let tools: ChatTools
     private let persona: () -> String
-    private let screen: (() async -> Data?)?
+    private let attach: (() async -> [[String: Any]])?
     private let model: String?
     private let previews: PreviewClient?
     private var store: ChatStore
@@ -159,12 +159,12 @@ public final class ChatEngine: ObservableObject {
     private var context: ContextClient? { remote() }
 
     public init(folder: URL, turns: TurnTransport, tools: ChatTools, model: String? = nil, previews: PreviewClient? = nil,
-                context: @escaping () -> ContextClient?, screen: (() async -> Data?)? = nil, persona: @escaping () -> String) {
+                context: @escaping () -> ContextClient?, attach: (() async -> [[String: Any]])? = nil, persona: @escaping () -> String) {
         self.turns = turns
         remote = context
         self.tools = tools
         self.persona = persona
-        self.screen = screen
+        self.attach = attach
         self.model = model
         self.previews = previews
         store = ChatStore(folder: folder)
@@ -561,11 +561,8 @@ public final class ChatEngine: ObservableObject {
         do {
             let declarations = await tools.declarations() + [Self.createImage, Self.askQuestion]
             let instruction = persona() + "\n\n" + Self.formats
-            if let screen, let last = contents.indices.last, contents[last]["role"] as? String == "user", let jpeg = await screen() {
-                contents[last]["parts"] = (contents[last]["parts"] as? [[String: Any]] ?? []) + [
-                    ["text": "[the user's screen when they sent this]"],
-                    ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]],
-                ]
+            if let attach, let last = contents.indices.last, contents[last]["role"] as? String == "user" {
+                contents[last]["parts"] = (contents[last]["parts"] as? [[String: Any]] ?? []) + (await attach())
             }
             for _ in 0..<8 {
                 let body = try JSONSerialization.data(withJSONObject: request(instruction, contents, declarations, mode))

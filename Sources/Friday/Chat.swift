@@ -25,7 +25,11 @@ struct MacTurns: TurnTransport {
                 let started = Date()
                 var first: TimeInterval?
                 let ms = { (seconds: TimeInterval?) in seconds.map { "\(Int($0 * 1000)) ms" } ?? "none" }
-                defer { Log.write("chat timing: \(model) first event \(ms(first)), done \(ms(Date().timeIntervalSince(started))), request \(body.count / 1024) KB") }
+                var usage: JSON = [:]
+                defer {
+                    let tokens = "\(usage["promptTokenCount"] as? Int ?? 0) prompt tokens, \(usage["cachedContentTokenCount"] as? Int ?? 0) cached"
+                    Log.write("chat timing: \(model) first event \(ms(first)), done \(ms(Date().timeIntervalSince(started))), request \(body.count / 1024) KB, \(tokens)")
+                }
                 do {
                     let snapshot = await Provider.shared.snapshot()
                     if snapshot.backend == .cloud {
@@ -34,12 +38,14 @@ struct MacTurns: TurnTransport {
                         }
                         for try await event in TurnStream(account: account).events(model: model, body: body) {
                             first = first ?? Date().timeIntervalSince(started)
+                            if let counted = decodeJSON(event)?["usageMetadata"] as? JSON { usage = counted }
                             continuation.yield(event)
                         }
                     } else {
                         guard let parsed = decodeJSON(body) else { throw FridayError("Invalid chat request") }
                         for try await event in Provider.streamEvents(snapshot: snapshot, model: model, body: parsed) {
                             first = first ?? Date().timeIntervalSince(started)
+                            if let counted = decodeJSON(event)?["usageMetadata"] as? JSON { usage = counted }
                             continuation.yield(event)
                         }
                     }
@@ -95,8 +101,8 @@ final class Chat {
         weak var box: Chat?
         engine = ChatEngine(folder: folder, turns: MacTurns(), tools: MacTools(), previews: MacAccount.current.map { PreviewClient(account: $0) },
                             context: { CloudContext.shared.enabled && !Provider.shared.usesLocal ? MacAccount.current.map { ContextClient(account: $0) } : nil },
-                            screen: { Screen.hasPermission ? await Chat.screenshot(maxWidth: 1280) : nil },
-                            persona: { box?.instructionWithRecall() ?? Prompts.friday(chat: true) })
+                            attach: { await box?.attachments() ?? [] },
+                            persona: { box?.instruction() ?? Prompts.friday(chat: true) })
         box = self
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.learn() }
@@ -113,19 +119,30 @@ final class Chat {
         }
     }
 
-    private func instructionWithRecall() -> String {
+    private func instruction() -> String {
         let started = Date()
         defer { Log.write("chat timing: prompt \(Int(Date().timeIntervalSince(started) * 1000)) ms") }
         var base = Prompts.friday(chat: true)
         if let project = AppState.shared.dropProject {
             base += "\n\nProject picked in the chat: \(project.title) at \(project.path). Use it as the folder for hand_off_task unless the user names another project."
         }
+        return base
+    }
+
+    private func attachments() async -> [[String: Any]] {
+        var note = "[Now: \(DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .short))]"
         let chatID = engine.chat.id
-        guard let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty else { return base }
-        var seen = recalledByChat[chatID] ?? []
-        let recalled = Memory.shared.passiveRecall(for: latest, excluding: &seen, limit: 3)
-        recalledByChat[chatID] = seen
-        return recalled.isEmpty ? base : base + "\n\n" + recalled
+        if let latest = engine.chat.messages.last(where: { $0.role == .user })?.text, !latest.isEmpty {
+            var seen = recalledByChat[chatID] ?? []
+            let recalled = Memory.shared.passiveRecall(for: latest, excluding: &seen, limit: 3)
+            recalledByChat[chatID] = seen
+            if !recalled.isEmpty { note += "\n" + recalled }
+        }
+        var parts: [[String: Any]] = [["text": note]]
+        if Screen.hasPermission, let jpeg = await Chat.screenshot(maxWidth: 1280) {
+            parts += [["text": "[the user's screen when they sent this]"], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]
+        }
+        return parts
     }
 
     func send(_ text: String, fromIsland: Bool = false) {

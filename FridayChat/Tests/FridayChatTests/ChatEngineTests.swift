@@ -481,7 +481,8 @@ final class ScreenTools: ChatTools {
     let turns = ScriptedTurns([[chunk([["functionCall": ["name": "look_at_screen", "args": [String: Any]()]]])], [chunk([["text": "I see it."]])]])
     var built = 0
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fridaychat-\(UUID().uuidString)")
-    let engine = ChatEngine(folder: folder, turns: turns, tools: ScreenTools(), context: { nil }, screen: { Data("glance".utf8) },
+    let glance: [[String: Any]] = [["inlineData": ["mimeType": "image/jpeg", "data": "Z2xhbmNl"]]]
+    let engine = ChatEngine(folder: folder, turns: turns, tools: ScreenTools(), context: { nil }, attach: { glance },
                             persona: { built += 1; return "You are Friday." })
     engine.send("What is this?")
     try await settle(engine)
@@ -490,7 +491,7 @@ final class ScreenTools: ChatTools {
     #expect(built == 1)
     let asked = try #require((turns.calls.first?.body["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]])
     #expect(asked.first?["text"] as? String == "What is this?")
-    #expect((asked.last?["inlineData"] as? [String: Any])?["data"] as? String == Data("glance".utf8).base64EncodedString())
+    #expect((asked.last?["inlineData"] as? [String: Any])?["data"] as? String == "Z2xhbmNl")
     let answered = try #require((turns.calls.last?.body["contents"] as? [[String: Any]])?.last)
     let parts = answered["parts"] as? [[String: Any]] ?? []
     #expect(answered["role"] as? String == "user")
