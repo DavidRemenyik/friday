@@ -1,8 +1,8 @@
 import type { Server, ServerWebSocket } from "bun";
 import { agentsRelay, type AgentsRelay } from "./agentsRelay";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { FirestoreInvites, FirestoreQuota, isPlanKey, MemoryInvites, MemoryQuota, planBudgetRatios, planBudgets } from "./quota";
-import type { Invites, Meter, PlanKey, Quota } from "./quota";
+import { FirestoreInvites, FirestoreQuota, isPlanKey, MemoryInvites, MemoryQuota, nextMonth, planBudgetRatios, planBudgets } from "./quota";
+import type { Invites, Meter, PlanKey, Pot, Quota } from "./quota";
 import { inviteMail, sendMail, signInLink, signInMail } from "./email";
 import type { Mail } from "./email";
 import { allowedURL, linkPreviews } from "./preview";
@@ -23,6 +23,7 @@ const geminiLive = "wss://generativelanguage.googleapis.com/ws/google.ai.generat
 const liveModel = "gemini-4-live";
 const imageModel = "gemini-3.1-flash-image";
 const generateModels = new Set(["gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", imageModel]);
+const codingModels = new Set(["gemini-4-neon", "gemini-4-hydrogen"]);
 
 type Rates = { readonly input: Readonly<Record<string, number>>; readonly output: Readonly<Record<string, number>> };
 // USD per 1M tokens, which is microdollars per token (ai.google.dev/gemini-api/docs/pricing, paid tier).
@@ -149,6 +150,9 @@ const readJSON = async (request: Request): Promise<unknown> => {
   return text.length <= 2000 ? parseJSON(text) : null;
 };
 const spentOut = "You've used today's Friday Cloud usage. It resets at midnight UTC.";
+// omo reads insufficient_quota / "usage limit reached" as a billing failure and moves to the user's fallback model.
+const codingSpentOut = () =>
+  `insufficient_quota: Friday Cloud's monthly coding budget is used up (Monthly usage limit reached). It resets on ${nextMonth()} UTC.`;
 type Relay = { readonly uid: string; spent: number; readonly budget: number; upstream?: WebSocket; setup: boolean; readonly pending: string[] };
 type Turn = { readonly uid: string; readonly events: string[]; done: boolean; expires: number; readonly waiting: Set<() => void> };
 const turnLifetime = 5 * 60_000;
@@ -172,6 +176,7 @@ type Gateway = {
   readonly limits: Readonly<Record<Meter, number>>;
   readonly budget: number;
   readonly budgets?: Readonly<Record<PlanKey, number>>;
+  readonly codingBudget?: number;
   readonly apiKey?: string;
   readonly upstream?: typeof fetch;
   readonly web?: Fetcher;
@@ -191,6 +196,7 @@ export function gateway(config: Gateway) {
   const agents = agentsRelay();
   const verify = firebaseVerifier(config.firebase.projectId, config.jwksURL);
   const budgets = config.budgets ?? planBudgets(config.budget);
+  const codingBudget = config.codingBudget ?? 20_000_000;
   const upstream = config.upstream ?? fetch;
   const previews = linkPreviews(config.web ?? fetch);
   const devices = config.devices ?? new MemoryDevices();
@@ -199,8 +205,13 @@ export function gateway(config: Gateway) {
   const handlePlan = async (request: Request, uid: string) => {
     if (request.method === "GET") {
       try {
-        const [account, used] = await Promise.all([config.quota.account(uid), config.quota.spent(uid)]);
-        return json({ plan: account.plan, budget: budgets[account.plan], used, purchasable: false });
+        const [account, used, coding] = await Promise.all([
+          config.quota.account(uid), config.quota.spent(uid), config.quota.spent(uid, "coding"),
+        ]);
+        return json({
+          plan: account.plan, budget: budgets[account.plan], used, purchasable: false,
+          coding: { budget: codingBudget, used: coding, resets: nextMonth() },
+        });
       } catch {
         return fail("Quota store unavailable", 503);
       }
@@ -431,15 +442,15 @@ export function gateway(config: Gateway) {
     return json({ ok: true });
   };
 
-  const charge = async (uid: string, microdollars: number) => {
+  const charge = async (uid: string, microdollars: number, pot: Pot = "daily") => {
     if (microdollars <= 0) return;
     try {
-      await config.quota.charge(uid, microdollars);
+      await config.quota.charge(uid, microdollars, pot);
     } catch (error) {
       console.error(`usage: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  const metered = (uid: string, model: string, body: ReadableStream<Uint8Array>) => {
+  const metered = (uid: string, model: string, body: ReadableStream<Uint8Array>, pot: Pot) => {
     const decoder = new TextDecoder();
     let buffer = "";
     let usage: unknown;
@@ -458,7 +469,7 @@ export function gateway(config: Gateway) {
       },
       async flush() {
         scan(decoder.decode() + "\n");
-        await charge(uid, cost(model, usage));
+        await charge(uid, cost(model, usage), pot);
       },
     }));
   };
@@ -595,25 +606,32 @@ export function gateway(config: Gateway) {
       return follow(turnID, turn, after);
     }
 
-    let generation: { model: string; body: Record<string, unknown>; stream: boolean } | undefined;
+    let generation: { model: string; body: Record<string, unknown>; stream: boolean; pot: Pot } | undefined;
     if (path !== "/v1/live") {
       const input: unknown = await request.json().catch(() => null);
       if (!isObject(input) || typeof input.model !== "string" || !generateModels.has(input.model) ||
-          !isObject(input.body) || (input.stream !== undefined && typeof input.stream !== "boolean")) {
+          !isObject(input.body) || (input.stream !== undefined && typeof input.stream !== "boolean") ||
+          (input.pot !== undefined && !(input.pot === "coding" && codingModels.has(input.model)))) {
         return fail("Expected an allowlisted model and a JSON body", 400);
       }
-      generation = { model: input.model, body: input.body, stream: input.stream === true };
+      generation = { model: input.model, body: input.body, stream: input.stream === true, pot: input.pot === "coding" ? "coding" : "daily" };
     }
+    const coding = generation?.pot === "coding";
     let spent: number;
     let budget: number;
     try {
-      const [used, account] = await Promise.all([config.quota.spent(uid), config.quota.account(uid)]);
-      spent = used;
-      budget = budgets[account.plan];
+      if (coding) {
+        spent = await config.quota.spent(uid, "coding");
+        budget = codingBudget;
+      } else {
+        const [used, account] = await Promise.all([config.quota.spent(uid), config.quota.account(uid)]);
+        spent = used;
+        budget = budgets[account.plan];
+      }
     } catch {
       return fail("Quota store unavailable", 503);
     }
-    if (spent >= budget) return fail(spentOut, 429);
+    if (spent >= budget) return fail(coding ? codingSpentOut() : spentOut, 429);
     if (!generation) {
       const relay: Relay = { uid, spent, budget, setup: false, pending: [] };
       return server.upgrade(request, { data: relay }) ? undefined : fail("Expected a WebSocket upgrade", 426);
@@ -622,7 +640,7 @@ export function gateway(config: Gateway) {
       if (path === "/v1/turns" || generation.stream) {
         const reply = await send(`v1beta/models/${generation.model}:streamGenerateContent?alt=sse`, generation.body);
         if (!reply.ok || !reply.body) return json(await reply.json(), reply.ok ? 502 : reply.status);
-        const stream = metered(uid, generation.model, reply.body);
+        const stream = metered(uid, generation.model, reply.body, generation.pot);
         if (path !== "/v1/turns") {
           return new Response(stream, {
             headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
@@ -638,7 +656,7 @@ export function gateway(config: Gateway) {
       }
       const reply = await send(`v1beta/models/${generation.model}:generateContent`, generation.body);
       const body: unknown = await reply.json();
-      if (isObject(body)) await charge(uid, cost(generation.model, body.usageMetadata));
+      if (isObject(body)) await charge(uid, cost(generation.model, body.usageMetadata), generation.pot);
       return json(body, reply.status);
     } catch {
       return fail("Gemini request failed", 502);
@@ -753,6 +771,7 @@ if (import.meta.main) {
     owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
     budget: budgets.free,
     budgets,
+    codingBudget: Math.round(budgetUSD("CODING_BUDGET_USD", 20) * 1_000_000),
     limits: {
       invite: limit("INVITES_PER_DAY", 5),
       email: limit("EMAILS_PER_ADDRESS_PER_DAY", 5),

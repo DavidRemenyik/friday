@@ -1,5 +1,6 @@
 export type Meter = "invite" | "email" | "emailCaller" | "preview" | "relay";
 export type PlanKey = "free" | "mini" | "pro" | "max";
+export type Pot = "daily" | "coding";
 export type PaidPlanKey = Exclude<PlanKey, "free">;
 
 export const planKeys: readonly PlanKey[] = ["free", "mini", "pro", "max"];
@@ -44,8 +45,8 @@ export type AccountState = {
 
 export interface Quota {
   take(uid: string, meter: Meter, limit: number): Promise<boolean>;
-  spent(uid: string): Promise<number>;
-  charge(uid: string, microdollars: number): Promise<void>;
+  spent(uid: string, pot?: Pot): Promise<number>;
+  charge(uid: string, microdollars: number, pot?: Pot): Promise<void>;
   account(uid: string): Promise<AccountState>;
   setPlan(uid: string, plan: PlanKey, by?: string): Promise<void>;
   recordPlanInterest(uid: string, plan: PaidPlanKey): Promise<void>;
@@ -53,6 +54,11 @@ export interface Quota {
 }
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
+const utcMonth = () => utcDay().slice(0, 7);
+export const nextMonth = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+};
 const expiry = (day: string) => new Date(Date.parse(day) + 2 * 86_400_000).toISOString();
 
 type AccountRecord = {
@@ -65,6 +71,7 @@ export class MemoryQuota implements Quota {
   private day = "";
   private counts = new Map<string, number>();
   private accounts = new Map<string, AccountRecord>();
+  private coding = new Map<string, number>();
 
   private today() {
     const day = utcDay();
@@ -83,12 +90,18 @@ export class MemoryQuota implements Quota {
     return true;
   }
 
-  async spent(uid: string) {
+  async spent(uid: string, pot: Pot = "daily") {
+    if (pot === "coding") return this.coding.get(`${utcMonth()}:${uid}`) ?? 0;
     this.today();
     return this.counts.get(`usage:${uid}`) ?? 0;
   }
 
-  async charge(uid: string, microdollars: number) {
+  async charge(uid: string, microdollars: number, pot: Pot = "daily") {
+    if (pot === "coding") {
+      const key = `${utcMonth()}:${uid}`;
+      this.coding.set(key, (this.coding.get(key) ?? 0) + microdollars);
+      return;
+    }
     this.today();
     this.counts.set(`usage:${uid}`, (this.counts.get(`usage:${uid}`) ?? 0) + microdollars);
   }
@@ -327,22 +340,27 @@ export class FirestoreQuota implements Quota {
     throw new QuotaUnavailable("Counter contention");
   }
 
-  private usage(uid: string, day: string) {
-    return `${this.database}/documents/fridayQuota/${sha256(uid)}-${day}-usage`;
+  private usage(uid: string, pot: Pot) {
+    const coding = pot === "coding";
+    const period = coding ? utcMonth() : utcDay();
+    return {
+      name: `${this.database}/documents/fridayQuota/${sha256(uid)}-${period}-${coding ? "coding" : "usage"}`,
+      deleteAfter: expiry(coding ? nextMonth() : period),
+    };
   }
 
-  async spent(uid: string) {
-    const doc = await readDoc(this.usage(uid, utcDay()), "Usage read failed");
+  async spent(uid: string, pot: Pot = "daily") {
+    const doc = await readDoc(this.usage(uid, pot).name, "Usage read failed");
     if (!doc) return 0;
     const spent = Number(doc.fields?.spent?.integerValue ?? 0);
     if (!Number.isSafeInteger(spent) || spent < 0) throw new QuotaUnavailable("Invalid usage document");
     return spent;
   }
 
-  async charge(uid: string, microdollars: number) {
-    const day = utcDay();
+  async charge(uid: string, microdollars: number, pot: Pot = "daily") {
+    const { name, deleteAfter } = this.usage(uid, pot);
     const write = await commitWrites(this.database, [{
-      update: { name: this.usage(uid, day), fields: { deleteAfter: { timestampValue: expiry(day) } } },
+      update: { name, fields: { deleteAfter: { timestampValue: deleteAfter } } },
       updateMask: { fieldPaths: ["deleteAfter"] },
       updateTransforms: [{ fieldPath: "spent", increment: { integerValue: String(microdollars) } }],
     }]);

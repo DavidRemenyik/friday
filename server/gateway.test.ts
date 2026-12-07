@@ -4,7 +4,7 @@ import type { Mail } from "./email";
 import { gateway } from "./index";
 import { MemoryDevices } from "./push";
 import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
-import { MemoryInvites, MemoryQuota, planBudgets } from "./quota";
+import { MemoryInvites, MemoryQuota, nextMonth, planBudgets } from "./quota";
 import { attestationIssuer, localAttestor } from "./tee";
 import { createLocalJWKSet, jwtVerify } from "jose";
 
@@ -95,6 +95,7 @@ const config = {
   limits: { invite: 2, email: 2, emailCaller: 10, preview: 6, relay: 20 },
   web,
   budget: 1000,
+  codingBudget: 6000,
   liveURL: new URL("/live", upstream.url).href.replace(/^http/, "ws"),
   upstream: Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => fetch(new URL(new URL(String(input)).pathname, upstream.url), init),
@@ -103,7 +104,7 @@ const config = {
 };
 const invites = new MemoryInvites();
 for (const name of [
-  "alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user",
+  "alice", "bob", "generate-user", "stream-user", "turn-user", "image-user", "preview-user", "push-user", "neon-user", "coding-user",
   "plan-user", "free-budget-user", "pro-budget-user", "live-pro-user", "discovery-user", "other-discovery-user",
 ]) invites.approvals.add(`${name}@example.com`);
 const sent: ({ to: string; replyTo?: string } & Mail)[] = [];
@@ -451,6 +452,26 @@ test("Gemini 4 Neon is allowed and charged at its own rate", async () => {
   expect(await quota.spent("neon-user")).toBe(1000 * 3 + 100 * 15);
 });
 
+test("coding calls on Neon and Hydrogen spend the monthly coding budget, not the daily one, and end with a quota error", async () => {
+  const token = await sign("coding-user");
+  const body = { contents: ["test prompt"] };
+  expect((await post(keyed.url, generate, token, { model: "gemini-3.8-flash", body, pot: "coding" })).status).toBe(400);
+  expect((await post(keyed.url, generate, token, { model: "gemini-4-neon", body, pot: "daily" })).status).toBe(400);
+  const coding = { model: "gemini-4-neon", body, pot: "coding" };
+  expect((await post(keyed.url, generate, token, coding)).status).toBe(200);
+  expect((await post(keyed.url, generate, token, coding)).status).toBe(200);
+  expect(await quota.spent("coding-user", "coding")).toBe(9000);
+  expect(await quota.spent("coding-user")).toBe(0);
+  const capped = await post(keyed.url, generate, token, { ...coding, stream: true });
+  expect(capped.status).toBe(429);
+  const message: string = (await capped.json()).error.message;
+  expect(message).toStartWith("insufficient_quota:");
+  expect(message).toContain(nextMonth());
+  expect((await post(keyed.url, generate, token, { model: "gemini-4-neon", body })).status).toBe(200);
+  const plan = await fetch(new URL("/v1/plan", keyed.url), { headers: { Authorization: `Bearer ${token}` } });
+  expect((await plan.json()).coding).toEqual({ budget: 6000, used: 9000, resets: nextMonth() });
+});
+
 test("a turn keeps streaming after its reader drops; the owner reattaches from the last event id and is charged once", async () => {
   const token = await sign("turn-user");
   const get = (path: string, as = token) => fetch(new URL(path, keyed.url), { headers: { Authorization: `Bearer ${as}` } });
@@ -569,7 +590,8 @@ test("plans default to free, refuse self-upgrades with 409 coming_soon while rec
   const token = await sign("plan-user");
   const initial = await getPlan(token);
   expect(initial.status).toBe(200);
-  expect(await initial.json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false });
+  const coding = { coding: { budget: 6000, used: 0, resets: nextMonth() } };
+  expect(await initial.json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false, ...coding });
 
   for (const bad of [{}, { plan: "enterprise" }, { plan: 42 }]) {
     expect((await post(keyed.url, "/v1/plan", token, bad)).status).toBe(400);
@@ -580,7 +602,7 @@ test("plans default to free, refuse self-upgrades with 409 coming_soon while rec
     expect(reply.status).toBe(409);
     expect(await reply.json()).toEqual({ status: "coming_soon", plan: paid });
     expect(await quota.account("plan-user")).toMatchObject({ plan: "free", planInterest: paid });
-    expect(await (await getPlan(token)).json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false });
+    expect(await (await getPlan(token)).json()).toEqual({ plan: "free", budget: 1000, used: 0, purchasable: false, ...coding });
   }
   expect((await quota.account("alice")).planInterest).toBeUndefined();
 
@@ -604,6 +626,7 @@ test("admin grant sets paid plans and per-plan daily budgets are enforced withou
   const getPlan = (token: string) => fetch(new URL("/v1/plan", keyed.url), {
     headers: { Authorization: `Bearer ${token}` },
   });
+  const coding = { coding: { budget: 6000, used: 0, resets: nextMonth() } };
 
   expect((await post(keyed.url, "/v1/admin/plan", proToken, { uid: "pro-budget-user", plan: "pro" })).status).toBe(403);
   expect((await quota.account("pro-budget-user")).plan).toBe("free");
@@ -615,7 +638,7 @@ test("admin grant sets paid plans and per-plan daily budgets are enforced withou
   const granted = await post(keyed.url, "/v1/admin/plan", ownerToken, { uid: "pro-budget-user", plan: "pro" });
   expect(granted.status).toBe(200);
   expect(await granted.json()).toEqual({ uid: "pro-budget-user", plan: "pro", budget: 5000 });
-  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 0, purchasable: false });
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 0, purchasable: false, ...coding });
 
   const prompt = { model: "gemini-3.8-flash", body: { contents: ["test prompt"] } };
   expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(200);
@@ -626,13 +649,13 @@ test("admin grant sets paid plans and per-plan daily budgets are enforced withou
   expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(429);
   expect((await post(keyed.url, generate, proToken, prompt)).status).toBe(200);
   expect(await quota.spent("pro-budget-user")).toBe(2250);
-  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 2250, purchasable: false });
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "pro", budget: 5000, used: 2250, purchasable: false, ...coding });
 
   expect((await post(keyed.url, "/v1/plan", freeToken, { plan: "free" })).status).toBe(200);
   expect((await post(keyed.url, generate, freeToken, prompt)).status).toBe(429);
 
   expect((await post(keyed.url, "/v1/plan", proToken, { plan: "free" })).status).toBe(200);
-  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "free", budget: 1000, used: 2250, purchasable: false });
+  expect(await (await getPlan(proToken)).json()).toEqual({ plan: "free", budget: 1000, used: 2250, purchasable: false, ...coding });
   expect((await post(keyed.url, generate, proToken, prompt)).status).toBe(429);
 
   expect((await post(keyed.url, "/v1/admin/plan", ownerToken, { uid: "live-pro-user", plan: "pro" })).status).toBe(200);
