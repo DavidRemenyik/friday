@@ -10,6 +10,8 @@ use crate::guide;
 use crate::home::FridayHome;
 use crate::log::Log;
 use crate::memory;
+use crate::provider;
+use crate::secrets;
 use crate::settings::{Settings, parse_cli_overrides};
 
 pub type SelftestFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
@@ -56,6 +58,15 @@ impl Registry {
             Box::pin(async move { memory::dream_selftest(ctx.home.path()).await })
         });
         registry.register("sealed", |_| Box::pin(account::sealed_selftest()));
+        registry.register("secrets", |ctx| {
+            Box::pin(async move { secrets::selftest(&ctx.home) })
+        });
+        registry.register("provider", |ctx| {
+            Box::pin(async move { provider::provider_selftest(&ctx.home, &ctx.settings).await })
+        });
+        registry.register("local-routing", |ctx| {
+            Box::pin(async move { provider::local_routing_selftest(&ctx.home).await })
+        });
         registry
     }
 

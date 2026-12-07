@@ -35,7 +35,7 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 |---|---|---|---|---|---|
 | startup | Skeleton | - | - | - | |
 | permissions | Skeleton | - | - | - | |
-| secrets | Skeleton | - | - | - | |
+| secrets | Skeleton | PASS | PASS | PASS | Headless; backed by `friday_platform::SecretStore` (`FileSecretStore` owner-only JSON blob in data folder; OS keyrings come later in platform crates). Verified with `.selftest` suffix on macOS, Linux, and Windows. |
 | sealed | Skeleton | PASS | PASS | PASS | Four live checks against Friday Cloud (the released gateway build is trusted; no digest, an unlisted digest and a server that does not attest are refused) and four checks against a local test server that need no network (released build trusted, unlisted digest refused, a changed TLS key after attestation refused, a rotation to a valid new key attested again). Each refusal must be seen by the test server within 5 s, so a timeout cannot pass as a refusal. |
 | onboarding | Skeleton | - | - | - | |
 | guide | Skeleton | PASS | PASS | PASS | |
@@ -58,9 +58,9 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | soak | Voice | - | - | - | |
 | keyboard | Voice | - | - | - | |
 | chat | Chat and memory | - | - | - | |
-| provider | Chat and memory | - | - | - | |
-| local-routing | Chat and memory | - | - | - | |
-| omo-subscriptions | Chat and memory | - | - | - | |
+| provider | Chat and memory | PASS | PASS | PASS | Headless; all 8 backends, `provider.json` (owner-only), readiness watch, OpenAI/Anthropic/OmoChatGPT/OmoClaude translation, and local mock HTTP round-trips (Gemini, OpenAI, Anthropic generate + SSE stream + tool calls) pass on macOS, Linux, and Windows. Real Friday Cloud `generate`/`stream`/`structured` + `Memory::learn` also proven on macOS. |
+| local-routing | Chat and memory | PASS | PASS | PASS | Headless; pure-Rust loopback mock HTTP server verifying loopback-only lease enforcement, text + vision endpoint routing, `<think>`/`<tool_call>` stream filtering, and restore to previous authenticated backend on macOS, Linux, and Windows. |
+| omo-subscriptions | Chat and memory | - | - | - | Requires real omo ChatGPT/Claude subscription sign-ins and live network calls (`Prompts.subscriptionCheck`). Offline request, SSE, lock-file token renewal, and CLI command/reply fixtures are covered in `provider` selftest and unit tests. |
 | skills | Chat and memory | - | - | - | |
 | memory | Chat and memory | PASS | PASS | PASS | Headless; pure-Rust Git (`gix`), no external `git` CLI required. |
 | memory-dream | Chat and memory | PASS | PASS | PASS | Ran against a scripted model stand-in (`MemoryModel`); real model client not wired yet. |

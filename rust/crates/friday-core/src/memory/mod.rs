@@ -12,6 +12,7 @@ mod query;
 pub mod recall;
 pub mod selftest;
 mod store;
+pub mod vertex_model;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ pub use model::{
     extract_structured_reply, gemini_json_response, gemini_structured_request,
 };
 pub use selftest::{dream_selftest, selftest};
+pub use vertex_model::VertexMemoryModel;
 
 #[derive(Debug)]
 pub struct Memory {
