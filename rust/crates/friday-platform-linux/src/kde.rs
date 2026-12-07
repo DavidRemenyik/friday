@@ -44,9 +44,7 @@ impl Screen for Kde {
         .map_err(screenshot_error)?;
         let (read_end, write_end) = pipe_with(PipeFlags::CLOEXEC)
             .map_err(|error| PlatformError::failed(frame::WHAT, error))?;
-        let mut options: HashMap<&str, Value<'_>> = HashMap::new();
-        options.insert("include-cursor", Value::from(request.cursor));
-        options.insert("native-resolution", Value::from(true));
+        let options = capture_options(request.cursor);
 
         let (selected, results): (Option<&Display>, HashMap<String, OwnedValue>) =
             if let Some(id) = request.display {
@@ -77,6 +75,15 @@ impl Screen for Kde {
         let meta = parse_metadata(&results)?;
         frame::qimage_raw(&raw, &meta, display)
     }
+}
+
+fn capture_options(include_cursor: bool) -> HashMap<&'static str, Value<'static>> {
+    let mut options = HashMap::new();
+    options.insert("include-cursor", Value::from(include_cursor));
+    options.insert("native-resolution", Value::from(true));
+    // KWin 6.7+ defaults `hide-caller-windows` to true, hiding Friday's own windows.
+    options.insert("hide-caller-windows", Value::from(false));
+    options
 }
 
 fn resolve_display<'a>(
@@ -136,5 +143,24 @@ fn screenshot_error(error: zbus::Error) -> PlatformError {
             PlatformError::unsupported(frame::WHAT, name.as_str())
         }
         error => PlatformError::failed(frame::WHAT, error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_options_includes_caller_windows() {
+        let options = capture_options(false);
+        assert_eq!(options.get("include-cursor"), Some(&Value::from(false)));
+        assert_eq!(options.get("native-resolution"), Some(&Value::from(true)));
+        assert_eq!(
+            options.get("hide-caller-windows"),
+            Some(&Value::from(false))
+        );
+
+        let with_cursor = capture_options(true);
+        assert_eq!(with_cursor.get("include-cursor"), Some(&Value::from(true)));
     }
 }

@@ -2,12 +2,12 @@
 set -euo pipefail
 ulimit -c 0
 
-desktop=${1:?usage: linux-session.sh <hyprland|kde> '<command>'}
-command=${2:?usage: linux-session.sh <hyprland|kde> '<command>'}
+desktop=${1:?usage: linux-session.sh <hyprland|kde|kde-nested> '<command>'}
+command=${2:?usage: linux-session.sh <hyprland|kde|kde-nested> '<command>'}
 case "$desktop" in
-hyprland|kde) ;;
+hyprland|kde|kde-nested) ;;
 *)
-    echo "unknown desktop: $desktop (expected hyprland or kde)" >&2
+    echo "unknown desktop: $desktop (expected hyprland, kde, or kde-nested)" >&2
     exit 2
     ;;
 esac
@@ -60,11 +60,16 @@ test -z "${WAYLAND_DISPLAY-}${WAYLAND_SOCKET-}${DISPLAY-}${HYPRLAND_INSTANCE_SIG
 test "${XDG_RUNTIME_DIR?}" = /run/fs
 
 parent=
+middle=
 compositor=
 stop_compositors() {
     if [[ -n "$compositor" ]]; then
         kill "$compositor" 2>/dev/null || true
         wait "$compositor" 2>/dev/null || true
+    fi
+    if [[ -n "$middle" ]]; then
+        kill "$middle" 2>/dev/null || true
+        wait "$middle" 2>/dev/null || true
     fi
     if [[ -n "$parent" ]]; then
         kill "$parent" 2>/dev/null || true
@@ -83,62 +88,7 @@ ready_socket() {
     return 1
 }
 
-if [[ "$desktop" == hyprland ]]; then
-    kwin_wayland --virtual --width 1920 --height 1080 --no-lockscreen --no-global-shortcuts \
-        --socket friday-parent > "$scratch/parent.log" 2>&1 &
-    parent=$!
-    if ! ready_socket friday-parent "$parent"; then
-        echo "linux-session: parent kwin_wayland failed to start" >&2
-        cat "$scratch/parent.log" >&2 || true
-        exit 1
-    fi
-    WAYLAND_DISPLAY=friday-parent XDG_CURRENT_DESKTOP=Hyprland \
-        Hyprland --config "$scratch/hyprland.conf" > "$scratch/compositor.log" 2>&1 &
-    compositor=$!
-    export XDG_CURRENT_DESKTOP=Hyprland
-    socket=
-    for ((attempt = 0; attempt < 100; attempt++)); do
-        kill -0 "$compositor" 2>/dev/null || break
-        for candidate in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
-            if [[ -S "$candidate" ]]; then
-                socket=${candidate##*/}
-                break 2
-            fi
-        done
-        sleep 0.1
-    done
-    if [[ -z "$socket" ]] || ! ready_socket "$socket" "$compositor"; then
-        echo "linux-session: nested Hyprland failed to start" >&2
-        cat "$scratch/compositor.log" >&2 || true
-        exit 1
-    fi
-    export WAYLAND_DISPLAY=$socket
-    for ((attempt = 0; attempt < 50; attempt++)); do
-        for instance in "$XDG_RUNTIME_DIR"/hypr/*; do
-            if [[ -S "$instance/.socket.sock" ]]; then
-                export HYPRLAND_INSTANCE_SIGNATURE=${instance##*/}
-                break 2
-            fi
-        done
-        sleep 0.1
-    done
-    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GDK_BACKEND QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE
-else
-    cat > "$XDG_CONFIG_HOME/kdeglobals" <<'KDECFG'
-[KDE]
-AnimationDurationFactor=0
-KDECFG
-    kwin_wayland --virtual --width 1920 --height 1080 --no-lockscreen --socket friday-kde \
-        > "$scratch/compositor.log" 2>&1 &
-    compositor=$!
-    export XDG_CURRENT_DESKTOP=KDE
-    export WAYLAND_DISPLAY=friday-kde
-    if ! ready_socket "$WAYLAND_DISPLAY" "$compositor"; then
-        echo "linux-session: kwin_wayland failed to start" >&2
-        cat "$scratch/compositor.log" >&2 || true
-        exit 1
-    fi
-    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GDK_BACKEND QT_QPA_PLATFORM
+register_kde_friday() {
     for candidate in "$PWD/target/debug/friday" "$PWD/target/release/friday"; do
         if [[ -x "$candidate" ]]; then
             mkdir -p "$XDG_DATA_HOME/applications"
@@ -158,6 +108,92 @@ DESKTOP
             break
         fi
     done
+}
+
+start_nested_hyprland() {
+    env -u DBUS_SESSION_BUS_ADDRESS \
+        kwin_wayland --virtual --width 1920 --height 1080 --no-lockscreen --no-global-shortcuts \
+        --socket friday-parent > "$scratch/parent.log" 2>&1 &
+    parent=$!
+    if ! ready_socket friday-parent "$parent"; then
+        echo "linux-session: parent kwin_wayland failed to start" >&2
+        cat "$scratch/parent.log" >&2 || true
+        exit 1
+    fi
+    WAYLAND_DISPLAY=friday-parent XDG_CURRENT_DESKTOP=Hyprland \
+        Hyprland --config "$scratch/hyprland.conf" > "$scratch/hyprland.log" 2>&1 &
+    local hpid=$!
+    hypr_socket=
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        kill -0 "$hpid" 2>/dev/null || break
+        for candidate in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+            if [[ -S "$candidate" ]]; then
+                hypr_socket=${candidate##*/}
+                break 2
+            fi
+        done
+        sleep 0.1
+    done
+    if [[ -z "$hypr_socket" ]] || ! ready_socket "$hypr_socket" "$hpid"; then
+        echo "linux-session: nested Hyprland failed to start" >&2
+        cat "$scratch/hyprland.log" >&2 || true
+        exit 1
+    fi
+    hypr_pid=$hpid
+}
+
+if [[ "$desktop" == hyprland ]]; then
+    start_nested_hyprland
+    compositor=$hypr_pid
+    export XDG_CURRENT_DESKTOP=Hyprland
+    export WAYLAND_DISPLAY=$hypr_socket
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        for instance in "$XDG_RUNTIME_DIR"/hypr/*; do
+            if [[ -S "$instance/.socket.sock" ]]; then
+                export HYPRLAND_INSTANCE_SIGNATURE=${instance##*/}
+                break 2
+            fi
+        done
+        sleep 0.1
+    done
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GDK_BACKEND QT_QPA_PLATFORM HYPRLAND_INSTANCE_SIGNATURE
+elif [[ "$desktop" == kde-nested ]]; then
+    start_nested_hyprland
+    middle=$hypr_pid
+    cat > "$XDG_CONFIG_HOME/kdeglobals" <<'KDECFG'
+[KDE]
+AnimationDurationFactor=0
+KDECFG
+    WAYLAND_DISPLAY="$hypr_socket" \
+        kwin_wayland --wayland-display "$hypr_socket" --width 1920 --height 1080 --no-lockscreen \
+        --socket friday-kde > "$scratch/compositor.log" 2>&1 &
+    compositor=$!
+    export XDG_CURRENT_DESKTOP=KDE
+    export WAYLAND_DISPLAY=friday-kde
+    if ! ready_socket "$WAYLAND_DISPLAY" "$compositor"; then
+        echo "linux-session: nested kwin_wayland failed to start" >&2
+        cat "$scratch/compositor.log" >&2 || true
+        exit 1
+    fi
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GDK_BACKEND QT_QPA_PLATFORM
+    register_kde_friday
+else
+    cat > "$XDG_CONFIG_HOME/kdeglobals" <<'KDECFG'
+[KDE]
+AnimationDurationFactor=0
+KDECFG
+    kwin_wayland --virtual --width 1920 --height 1080 --no-lockscreen --socket friday-kde \
+        > "$scratch/compositor.log" 2>&1 &
+    compositor=$!
+    export XDG_CURRENT_DESKTOP=KDE
+    export WAYLAND_DISPLAY=friday-kde
+    if ! ready_socket "$WAYLAND_DISPLAY" "$compositor"; then
+        echo "linux-session: kwin_wayland failed to start" >&2
+        cat "$scratch/compositor.log" >&2 || true
+        exit 1
+    fi
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP GDK_BACKEND QT_QPA_PLATFORM
+    register_kde_friday
 fi
 
 rc=0
