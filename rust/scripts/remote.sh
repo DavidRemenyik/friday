@@ -4,6 +4,8 @@
 #   FRIDAY_LINUX_HOST=<ssh host>      scripts/remote.sh linux   <work folder> '<command>'
 #   FRIDAY_WINDOWS_HOST=<user@host>   scripts/remote.sh windows <work folder> '<command>'
 # Linux works in ~/friday-qa/<work folder>, Windows in C:\friday\<work folder> (cmd syntax).
+# Windows commands run one at a time (C:\friday\build.lock) with line-table debug info: parallel
+# full-debug links on the small VM stall on its disk.
 set -euo pipefail
 
 target=${1:?linux or windows}
@@ -27,7 +29,18 @@ windows)
   COPYFILE_DISABLE=1 tar -C "$repo" --exclude rust/target --exclude node_modules \
     -cf - rust Vendor/WebRTCAEC3 "$released" |
     ssh "$host" "(if not exist C:\\friday\\$workdir mkdir C:\\friday\\$workdir) & tar -xf - -C C:\\friday\\$workdir"
-  ssh "$host" "cd /d C:\\friday\\$workdir\\rust && $command"
+  lock='C:\friday\build.lock'
+  until ssh "$host" "mkdir $lock" >/dev/null 2>&1; do
+    since=$(ssh "$host" "type $lock\\since 2>nul" | tr -dc 0-9 || true)
+    if [ -n "$since" ] && [ $(($(date +%s) - since)) -gt 5400 ]; then
+      ssh "$host" "rmdir /s /q $lock" >/dev/null 2>&1 || true
+      continue
+    fi
+    sleep 10
+  done
+  trap 'ssh "$host" "rmdir /s /q $lock" >/dev/null 2>&1 || true' EXIT
+  ssh "$host" "echo $(date +%s)> $lock\\since"
+  ssh "$host" "cd /d C:\\friday\\$workdir\\rust && set CARGO_PROFILE_DEV_DEBUG=line-tables-only&& $command"
   ;;
 *)
   echo "unknown target: $target" >&2
