@@ -104,6 +104,7 @@ final class Provider: ObservableObject {
 
     private let file: URL
     private let env: [String: String]
+    private let omoGoogleKey: String
     struct Endpoint: Sendable {
         let owner: String
         let url: URL
@@ -142,19 +143,21 @@ final class Provider: ObservableObject {
     var anthropicBase = "https://api.anthropic.com/v1"
 
     init(file: URL = Config.home.appendingPathComponent("provider.json"),
-         env: [String: String] = ProcessInfo.processInfo.environment) {
+         env: [String: String] = ProcessInfo.processInfo.environment, omoGoogleKey: String? = OmoAuth.googleKey) {
         self.file = file
         self.env = env
+        self.omoGoogleKey = omoGoogleKey ?? ""
         if let data = try? Data(contentsOf: file),
            let decoded = try? JSONDecoder().decode(Settings.self, from: data) {
             self.settings = decoded
         } else {
-            self.settings = Self.defaultFromEnv(env)
+            self.settings = Self.defaultFromEnv(env, omoGoogleKey: omoGoogleKey)
         }
     }
 
-    private static func defaultFromEnv(_ env: [String: String]) -> Settings {
+    private static func defaultFromEnv(_ env: [String: String], omoGoogleKey: String?) -> Settings {
         guard !Account.shared.isSignedIn else { return Settings() }
+        if omoGoogleKey != nil { return Settings(backend: .gemini) }
         let candidates: [(String, Backend)] = [
             ("GEMINI_API_KEY", .gemini),
             ("OPENROUTER_API_KEY", .openrouter),
@@ -177,7 +180,8 @@ final class Provider: ObservableObject {
     var effectiveGeminiKey: String {
         let saved = settings.geminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !saved.isEmpty { return saved }
-        return env["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fromEnv = env["GEMINI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return fromEnv.isEmpty ? omoGoogleKey : fromEnv
     }
 
     var effectiveTextKey: String {
@@ -1025,11 +1029,23 @@ final class Provider: ObservableObject {
 
         let file = Config.home.appendingPathComponent("provider-selftest-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let store = Provider(file: file, env: [:])
+        let store = Provider(file: file, env: [:], omoGoogleKey: nil)
         guard store.backend == .cloud, !store.usesOwnKeyReady else { return false }
+        let omoFile = Config.home.appendingPathComponent("provider-selftest-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: omoFile) }
+        let omo = Provider(file: omoFile, env: [:], omoGoogleKey: "AIza-omo")
+        guard omo.backend == .gemini, omo.effectiveGeminiKey == "AIza-omo", omo.usesOwnKeyReady else {
+            print("provider selftest: omo's Google key is not used")
+            return false
+        }
+        omo.settings.geminiKey = "AIza-own"
+        guard omo.effectiveGeminiKey == "AIza-own" else {
+            print("provider selftest: a saved Gemini key must win over omo's")
+            return false
+        }
         store.settings = Settings(backend: .openai, geminiKey: "", textKey: "sk-test", baseURL: "", chatModel: "", fastModel: "", liveModel: "")
         let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
-        let reloaded = Provider(file: file, env: [:])
+        let reloaded = Provider(file: file, env: [:], omoGoogleKey: nil)
         guard mode == 0o600, reloaded.backend == .openai, reloaded.usesOwnKeyReady, reloaded.canTalk,
               reloaded.usesOpenAIVoice, reloaded.usesOpenAIDrive, reloaded.canUseComputerUse,
               resolveModel(openAIDriveModel, snapshot: reloaded.snapshot()) == openAIDriveModel,
