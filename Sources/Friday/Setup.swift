@@ -12,6 +12,10 @@ extension Config {
     static let drawModel = "gemini-3.8-flash"
     static let memoryModel = "gemini-3.5-flash-lite"
     static let subagentModel = "gemini-4-neon"
+    static let omoChatGPTModel = "gpt-6-luna"
+    static let omoChatGPTFastModel = "gpt-6-luna-fast"
+    static let omoChatGPTURL = URL(string: "https://chatgpt.com/backend-api/codex/responses")!
+    static let omoChatGPTTokenURL = URL(string: "https://auth.openai.com/oauth/token")!
     static let writerModel = "gemini-3.5-flash-lite"
     static let voices = ["Aoede", "Kore", "Leda", "Puck", "Charon", "Fenrir"]
 
@@ -58,6 +62,9 @@ enum Env {
 // MARK: - Prompts
 
 enum Prompts {
+    static let subscriptionCheck = "Reply with the single word OK."
+    static let subscriptionInstructions = "You are a helpful assistant."
+
     // Voice and text chat: rules, then the live context (date, screens, core memory, recent sessions, procedures, skills).
     static func languageInstruction(chat: Bool) -> String {
         let appName = Config.appLanguage.lowercased() == "en" ? nil : Config.languageName(for: Config.appLanguage)

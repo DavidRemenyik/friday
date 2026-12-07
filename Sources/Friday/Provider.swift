@@ -9,6 +9,7 @@ final class Provider: ObservableObject {
         case cloud
         case gemini
         case openai
+        case omoChatGPT
         case openrouter
         case anthropic
         case custom
@@ -20,6 +21,7 @@ final class Provider: ObservableObject {
             case .cloud: return "Friday Cloud"
             case .gemini: return "Gemini API"
             case .openai: return "OpenAI"
+            case .omoChatGPT: return "ChatGPT (from omo)"
             case .openrouter: return "OpenRouter"
             case .anthropic: return "Anthropic"
             case .custom: return "Custom API"
@@ -30,6 +32,7 @@ final class Provider: ObservableObject {
             switch self {
             case .cloud, .gemini: return Config.workerModel
             case .openai: return "gpt-4.1"
+            case .omoChatGPT: return Config.omoChatGPTModel
             case .openrouter: return "google/gemini-2.5-pro"
             case .anthropic: return "claude-sonnet-4-5"
             case .custom: return ""
@@ -40,6 +43,7 @@ final class Provider: ObservableObject {
             switch self {
             case .cloud, .gemini: return Config.memoryModel
             case .openai: return "gpt-4.1-mini"
+            case .omoChatGPT: return Config.omoChatGPTFastModel
             case .openrouter: return "google/gemini-2.5-flash"
             case .anthropic: return "claude-haiku-4-5"
             case .custom: return ""
@@ -48,7 +52,7 @@ final class Provider: ObservableObject {
 
         var keyPlaceholder: String {
             switch self {
-            case .cloud: return ""
+            case .cloud, .omoChatGPT: return ""
             case .gemini: return "AIza..."
             case .openai: return "sk-..."
             case .openrouter: return "sk-or-..."
@@ -62,10 +66,17 @@ final class Provider: ObservableObject {
             case .cloud: return ""
             case .gemini: return "Google AI Studio key — supports voice, chat, screen control, and writing."
             case .openai: return "OpenAI API key — powers voice, chat, writing, memory, web search, and screen control."
+            case .omoChatGPT: return "Uses your ChatGPT sign-in from omo. Voice uses on-device speech unless a Gemini key is set."
             case .openrouter: return "OpenRouter API key — powers chat, writing, and memory across models. Voice uses on-device speech."
             case .anthropic: return "Anthropic API key — powers chat, writing, and memory. Voice uses on-device speech."
             case .custom: return "Any OpenAI-compatible endpoint (Ollama, LiteLLM, vLLM, etc.). Voice uses on-device speech."
             }
+        }
+
+        var usesOmoSignIn: Bool { self == .omoChatGPT }
+
+        var isAvailable: Bool {
+            self != .omoChatGPT || OmoAuth.chatGPT != nil
         }
     }
 
@@ -174,7 +185,9 @@ final class Provider: ObservableObject {
 
     var backend: Backend { settings.backend }
     var usesLocal: Bool { endpoint != nil }
-    var usesSpeechSession: Bool { usesLocal || ([.custom, .openrouter, .anthropic].contains(settings.backend) && effectiveGeminiKey.isEmpty) }
+    var usesSpeechSession: Bool {
+        usesLocal || (effectiveGeminiKey.isEmpty && (backend.usesOmoSignIn || [.custom, .openrouter, .anthropic].contains(backend)))
+    }
     var usesCloud: Bool { !usesLocal && settings.backend == .cloud }
 
     var effectiveGeminiKey: String {
@@ -185,6 +198,7 @@ final class Provider: ObservableObject {
     }
 
     var effectiveTextKey: String {
+        if backend.usesOmoSignIn { return "" }
         let saved = settings.textKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !saved.isEmpty { return saved }
         let envKey: String
@@ -192,7 +206,7 @@ final class Provider: ObservableObject {
         case .openai, .custom: envKey = "OPENAI_API_KEY"
         case .openrouter: envKey = "OPENROUTER_API_KEY"
         case .anthropic: envKey = "ANTHROPIC_API_KEY"
-        case .cloud, .gemini: return ""
+        case .cloud, .gemini, .omoChatGPT: return ""
         }
         return env[envKey]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
@@ -208,6 +222,8 @@ final class Provider: ObservableObject {
             return false
         case .gemini:
             return !effectiveGeminiKey.isEmpty
+        case .omoChatGPT:
+            return backend.isAvailable
         case .openai, .openrouter, .anthropic:
             return !effectiveTextKey.isEmpty
         case .custom:
@@ -298,8 +314,10 @@ final class Provider: ObservableObject {
             return "Sign in to Friday Cloud or add your own API key."
         case .gemini:
             return usesOwnKeyReady ? "Using your Gemini API key directly" : "Add your Gemini API key in Account."
-        case .openai, .openrouter, .anthropic, .custom:
-            if !usesOwnKeyReady { return "Finish \(settings.backend.title) setup in Account." }
+        case .openai, .openrouter, .anthropic, .custom, .omoChatGPT:
+            if !usesOwnKeyReady {
+                return backend.usesOmoSignIn ? "Sign in with omo to use \(backend.title)." : "Finish \(backend.title) setup in Account."
+            }
             let model = Self.resolveModel(Config.workerModel, snapshot: snapshot())
             if usesOpenAIVoice { return "\(model) · Voice via \(RealtimeSession.modelName(settings.liveModel))" }
             if usesSpeechSession { return "\(model) · On-device speech" }
@@ -393,7 +411,7 @@ final class Provider: ObservableObject {
             if isFastModel(logical) { return snapshot.fastModel.isEmpty ? logical : snapshot.fastModel }
             if logical == "gemini-3.1-flash-image" { return logical }
             return snapshot.chatModel.isEmpty ? logical : snapshot.chatModel
-        case .openai, .openrouter, .anthropic:
+        case .openai, .openrouter, .anthropic, .omoChatGPT:
             if snapshot.backend == .openai, logical == openAIDriveModel { return logical }
             if isFastModel(logical) {
                 return snapshot.fastModel.isEmpty ? snapshot.backend.defaultFastModel : snapshot.fastModel
@@ -442,6 +460,21 @@ final class Provider: ObservableObject {
             return try await openAIGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
         case .anthropic:
             return try await anthropicGenerate(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .omoChatGPT:
+            var parts: [JSON] = []
+            var usage: JSON?
+            for try await data in omoChatGPTStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session) {
+                guard let chunk = decodeJSON(data) else { continue }
+                for part in Vertex.content(of: chunk)?["parts"] as? [JSON] ?? [] {
+                    if let text = part["text"] as? String, let previous = parts.last?["text"] as? String {
+                        parts[parts.count - 1]["text"] = previous + text
+                    } else { parts.append(part) }
+                }
+                if let counts = chunk["usageMetadata"] as? JSON { usage = counts }
+            }
+            var reply = OmoChatGPT.Events.reply(parts)
+            reply["usageMetadata"] = usage
+            return reply
         }
     }
 
@@ -465,11 +498,46 @@ final class Provider: ObservableObject {
             return openAIStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
         case .anthropic:
             return anthropicStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
+        case .omoChatGPT:
+            return omoChatGPTStream(snapshot: snapshot, model: model, body: body, timeout: timeout, session: session)
         }
     }
 
     private nonisolated static func failingStream(_ error: Error) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { $0.finish(throwing: error) }
+    }
+
+    private nonisolated static func omoChatGPTStream(snapshot: Snapshot, model: String, body: JSON, timeout: Double,
+                                                    session: URLSession) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let auth = try await OmoAuth.chatGPTCredentials()
+                    var request = URLRequest(url: Config.omoChatGPTURL)
+                    request.httpMethod = "POST"
+                    request.timeoutInterval = timeout
+                    request.setValue("Bearer \(auth.access)", forHTTPHeaderField: "Authorization")
+                    request.setValue(auth.accountID, forHTTPHeaderField: "chatgpt-account-id")
+                    request.setValue("responses=experimental", forHTTPHeaderField: "OpenAI-Beta")
+                    request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                    request.httpBody = encodeJSON(OmoChatGPT.requestBody(model: resolveModel(model, snapshot: snapshot), gemini: body))
+                    let (bytes, response) = try await session.bytes(for: request)
+                    try await checkStreamHTTP(response, bytes, service: snapshot.backend.title)
+                    var events = OmoChatGPT.Events()
+                    for try await line in bytes.lines {
+                        if let chunk = try events.parse(line) { continuation.yield(encodeJSON(chunk)) }
+                        if events.completed { break }
+                    }
+                    guard events.completed else { throw FridayError("ChatGPT stream ended before completion.") }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     private nonisolated static func geminiRequest(snapshot: Snapshot, model: String, method: String, body: JSON,
@@ -1144,6 +1212,11 @@ final class Provider: ObservableObject {
             return false
         }
 
+        guard OmoChatGPT.selftest() else {
+            print("provider selftest: ChatGPT subscription fixtures failed")
+            return false
+        }
+
         guard Vertex.extractJSON("```json\n{\"ok\":true,\"n\":42}\n```")?["n"] as? Int == 42 else {
             print("provider selftest: JSON fence extraction failed")
             return false
@@ -1196,5 +1269,24 @@ final class Provider: ObservableObject {
             }
         }
         return true
+    }
+
+    static func subscriptionSelftest(_ raw: String?) async -> Bool {
+        guard Env.home != nil, let raw, let backend = Backend(rawValue: raw), backend.usesOmoSignIn else { return false }
+        let provider = Provider.shared
+        let previous = provider.settings
+        defer { provider.settings = previous }
+        provider.settings = Settings(backend: backend)
+        do {
+            let reply = try await Vertex.generate(model: Config.workerModel, body: [
+                "contents": [["role": "user", "parts": [["text": Prompts.subscriptionCheck]]]],
+            ])
+            let text = Vertex.text(of: Vertex.content(of: reply)).trimmingCharacters(in: .whitespacesAndNewlines)
+            print("\(backend.title) / \(backend.defaultChatModel): \(text)")
+            return text == "OK"
+        } catch {
+            print("\(backend.title): \(error.localizedDescription)")
+            return false
+        }
     }
 }

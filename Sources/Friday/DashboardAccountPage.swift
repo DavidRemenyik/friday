@@ -246,7 +246,7 @@ struct AccountPage: View {
             DashboardSection("Model Provider") {
                 HStack(spacing: FridayStyle.Space.md) {
                     Picker("Provider", selection: $provider.settings.backend) {
-                        ForEach(Provider.Backend.allCases) { backend in
+                        ForEach(Provider.Backend.allCases.filter(\.isAvailable)) { backend in
                             Text(backend.title).tag(backend)
                         }
                     }
@@ -426,10 +426,12 @@ struct AccountPage: View {
                     }
                 }
 
-                labeledField("\(provider.backend.title) API Key") {
-                    SecureField(provider.backend.keyPlaceholder, text: $provider.settings.textKey)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.body.monospaced())
+                if !provider.backend.usesOmoSignIn {
+                    labeledField("\(provider.backend.title) API Key") {
+                        SecureField(provider.backend.keyPlaceholder, text: $provider.settings.textKey)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.body.monospaced())
+                    }
                 }
 
                 HStack(spacing: FridayStyle.Space.md) {
