@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { FirestoreInvites, FirestoreQuota, isPlanKey, MemoryInvites, MemoryQuota, nextMonth, planBudgetRatios, planBudgets } from "./quota";
 import type { Invites, Meter, PlanKey, Pot, Quota } from "./quota";
 import { inviteMail, sendMail, signInLink, signInMail } from "./email";
+import { checkInviteLink } from "./invitelink";
 import type { Mail } from "./email";
 import { allowedURL, linkPreviews } from "./preview";
 import type { Fetcher } from "./preview";
@@ -119,7 +120,7 @@ const fromSite = {
   "access-control-max-age": "86400",
   vary: "origin",
 };
-const sitePaths = new Set(["/v1/email-link", "/v1/access", "/v1/invites", "/v1/invites/send"]);
+const sitePaths = new Set(["/v1/email-link", "/v1/access", "/v1/redeem", "/v1/invites", "/v1/invites/send"]);
 const signedInMethods = new Map<string, readonly string[]>([
   ["/v1/live", ["GET"]],
   ["/v1/agents/relay", ["GET"]],
@@ -133,6 +134,7 @@ const signedInMethods = new Map<string, readonly string[]>([
   ["/v1/account/discovery", ["POST"]],
   ["/v1/cloud", ["POST"]],
   ["/v1/access", ["POST"]],
+  ["/v1/redeem", ["POST"]],
   ["/v1/invites", ["POST"]],
   ["/v1/invites/send", ["POST"]],
   ["/v1/imessage/link", ["POST"]],
@@ -176,6 +178,7 @@ type Gateway = {
   readonly invites: Invites;
   readonly owners: ReadonlySet<string>;
   readonly allowance: number;
+  readonly inviteLinkSecret?: string;
   readonly limits: Readonly<Record<Meter, number>>;
   readonly budget: number;
   readonly budgets?: Readonly<Record<PlanKey, number>>;
@@ -594,6 +597,21 @@ export function gateway(config: Gateway) {
       }
       return json({ email, access: "waitlist" });
     }
+    if (path === "/v1/redeem") {
+      if (access) return json({ email, access: "approved" });
+      if (!config.inviteLinkSecret) return fail("Invite links are not available", 503);
+      const input = await request.json().catch(() => null);
+      const code = isObject(input) && typeof input.code === "string" ? input.code.trim() : "";
+      const verdict = checkInviteLink(config.inviteLinkSecret, code);
+      if (verdict === "expired") return fail("This invite link has expired", 410);
+      if (verdict !== "ok") return fail("This invite link isn't valid", 400);
+      try {
+        await config.invites.approve(email, "invite link");
+      } catch {
+        return fail("Invite store unavailable", 503);
+      }
+      return json({ email, access: "approved" });
+    }
     if (!access) return fail(waitlisted, 403);
     if (path === "/v1/imessage/link") return imessage ? imessage.link(request, caller.uid, email) : fail("Texting Friday is not available", 503);
     if (path === "/v1/agents/relay") {
@@ -767,6 +785,11 @@ if (import.meta.main) {
       RESEND_API_KEY: "friday-resend-api-key", APNS_KEY_P8: "friday-apns-key" };
     for (const [name, id] of Object.entries(secrets)) env[name] ??= await secret(projectId, id);
     try {
+      env.INVITE_LINK_SECRET ??= await secret(projectId, "friday-invite-link-secret");
+    } catch {
+      console.log("Invite links are off: no friday-invite-link-secret");
+    }
+    try {
       env.IMESSAGE_RELAY_SECRET ??= await secret(projectId, "friday-imessage-relay-secret");
       env.IMESSAGE_ADDRESS ??= await secret(projectId, "friday-imessage-address");
     } catch {
@@ -801,6 +824,7 @@ if (import.meta.main) {
       ? (id: string) => new E2BBox(id, { apiKey: env.E2B_API_KEY!, template: env.E2B_TEMPLATE, bin: env.E2B_OMO_BIN, home: env.E2B_OMO_HOME })
       : undefined,
     allowance: limit("INVITES_PER_USER", 3),
+    inviteLinkSecret: env.INVITE_LINK_SECRET?.trim() || undefined,
     owners: new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean)),
     budget: budgets.free,
     budgets,

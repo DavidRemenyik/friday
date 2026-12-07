@@ -11,6 +11,7 @@ Run locally with `bun install`, `bun test`, and `bun run start`. The default lis
 | `POST /v1/email-link` with `{email,state?}` | `{ok:true}`; emails a Friday-styled sign-in link through Resend (no Firebase mailer), 429 past the daily caps |
 | `POST /v1/invites` | `{left,sent:[{email,joined}]}` for a Cloud user; `left` is null for `OWNER_EMAILS` |
 | `POST /v1/invites/send` with `{email}` | Approves and emails the invitee, answers the updated list; 403 when none are left (`INVITES_PER_USER`, default 3), 409 when they already have Cloud |
+| `POST /v1/redeem` with `{code}` | Approves the signed-in caller when `code` is a valid, unexpired invite link code (`bun invite-link.ts [--days 7]` prints `https://friday.vastveit.dev/account?invite=<code>`); 410 expired, 400 invalid, 503 when `friday-invite-link-secret` isn't set. The code is `<expiry>.<HMAC>`, so nothing is stored and a link can't be revoked early: rotate the secret to kill all links |
 | `POST /v1/access` | `{email,access:"approved"|"waitlist"}`; a waitlisted caller is recorded in `fridayInvites` |
 | `GET /v1/plan` | `{plan,budget,used,purchasable:false}` for the signed-in account (`budget` and `used` in microdollars; default plan `free`) |
 | `POST /v1/plan` with `{plan}` | Sets `free` (200) or records `planInterest` for `mini`/`pro`/`max` and answers 409 `{status:"coming_soon",plan}` without changing the plan |

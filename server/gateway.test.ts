@@ -5,6 +5,7 @@ import { gateway } from "./index";
 import { MemoryDevices } from "./push";
 import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
 import { MemoryInvites, MemoryQuota, nextMonth, planBudgets } from "./quota";
+import { checkInviteLink, mintInviteLink } from "./invitelink";
 import { attestationIssuer, localAttestor } from "./tee";
 import { createLocalJWKSet, jwtVerify } from "jose";
 
@@ -125,7 +126,7 @@ const apnsSender: ApnsSender = async (device, payload) => {
 const server = (apiKey?: string) => Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  ...gateway({ ...config, quota: apiKey ? quota : new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey,
+  ...gateway({ ...config, quota: apiKey ? quota : new MemoryQuota(), invites, owners: new Set(["owner@example.com"]), allowance: 2, apiKey, inviteLinkSecret: apiKey ? "link-test-secret" : undefined,
     devices: apiKey ? devices : new MemoryDevices(),
     apnsSender: apiKey ? apnsSender : undefined,
     mail: apiKey ? mail : undefined }),
@@ -526,6 +527,32 @@ test("Cloud users invite up to their allowance; invitees get Friday Cloud, show 
   const owner = await sign("owner");
   for (const name of ["o1", "o2", "o3"]) expect((await invite(owner, `${name}@example.com`)).status).toBe(200);
   expect((await (await list(owner)).json()).left).toBeNull();
+});
+
+test("an invite link approves whoever signs in with it until it expires, and nobody with a forged or expired code", async () => {
+  const redeem = async (user: string, code: unknown) => post(keyed.url, "/v1/redeem", await sign(user), { code });
+  const week = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const code = mintInviteLink("link-test-secret", week);
+  expect(checkInviteLink("link-test-secret", code)).toBe("ok");
+  expect(checkInviteLink("other-secret", code)).toBe("invalid");
+  expect(checkInviteLink("link-test-secret", code, week + 1000)).toBe("expired");
+  expect(checkInviteLink("link-test-secret", `${week}.${"a".repeat(32)}`)).toBe("invalid");
+  expect(checkInviteLink("link-test-secret", "nonsense")).toBe("invalid");
+  expect((await post(keyed.url, "/v1/redeem", "", { code })).status).toBe(401);
+  expect((await redeem("link-guest", "nonsense")).status).toBe(400);
+  expect((await redeem("link-guest", undefined)).status).toBe(400);
+  const stretched = `${Math.floor(week / 1000) + 86400 * 30}.${code.split(".")[1]}`;
+  expect((await redeem("link-guest", stretched)).status).toBe(400);
+  expect((await post(keyed.url, "/v1/live", await sign("link-guest"))).status).not.toBe(200);
+  expect(await invites.lookup("link-guest@example.com")).toBeNull();
+  expect((await redeem("link-guest", mintInviteLink("link-test-secret", Date.now() - 1000))).status).toBe(410);
+  expect(await invites.lookup("link-guest@example.com")).toBeNull();
+  const ok = await redeem("link-guest", code);
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual({ email: "link-guest@example.com", access: "approved" });
+  expect(await (await post(keyed.url, "/v1/access", await sign("link-guest"))).json()).toEqual({ email: "link-guest@example.com", access: "approved" });
+  expect((await redeem("link-second", code)).status).toBe(200);
+  expect((await post(unkeyed.url, "/v1/redeem", await sign("link-third"), { code })).status).toBe(503);
 });
 
 test("push registration validates tokens and auth, delivers via APNs, prunes 410 devices, and reports unconfigured APNs", async () => {
