@@ -586,6 +586,7 @@ struct IslandRootView: View {
                     promptIndex: activePromptIndex,
                     model: model,
                     isReplying: !isNudgeOnly && promptForStack == nil && state.chatReplying && !state.chatStreaming,
+                    streaming: !isNudgeOnly && state.chatStreaming,
                     actionText: state.chatAction,
                     stackUp: layout.stackUp,
                     visible: isNudgeOnly ? true : model.bubblesVisible,

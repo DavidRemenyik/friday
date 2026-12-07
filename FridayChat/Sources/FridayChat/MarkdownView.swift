@@ -3,14 +3,16 @@ import SwiftUI
 public struct MarkdownView: View {
     let text: String
     let streaming: Bool
+    let compact: Bool
     let citations: [ChatCitation]
     let sources: [ChatSource]
     let onOpenSources: (([ChatSource]) -> Void)?
 
-    public init(_ text: String, streaming: Bool = false, citations: [ChatCitation] = [], sources: [ChatSource] = [],
+    public init(_ text: String, streaming: Bool = false, compact: Bool = false, citations: [ChatCitation] = [], sources: [ChatSource] = [],
                 onOpenSources: (([ChatSource]) -> Void)? = nil) {
         self.text = text
         self.streaming = streaming
+        self.compact = compact
         self.citations = citations
         self.sources = sources
         self.onOpenSources = onOpenSources
@@ -19,12 +21,12 @@ public struct MarkdownView: View {
     public var body: some View {
         let blocks = Markdown.blocks(text)
         let annotations = Markdown.annotate(blocks: blocks, citations: citations, sources: sources)
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 11) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 let annotation = annotations[index]
                 StreamingEdge(active: streaming && index == blocks.count - 1) {
                     VStack(alignment: .leading, spacing: 7) {
-                        BlockView(block: block)
+                        BlockView(block: block, compact: compact)
                         if !annotation.pillSources.isEmpty {
                             InlineCitationPill(sources: annotation.pillSources, onOpenSources: onOpenSources)
                         }
@@ -195,13 +197,19 @@ func sourceDomain(_ source: ChatSource) -> String {
 
 private struct BlockView: View {
     let block: MarkdownBlock
+    let compact: Bool
+
+    private func headingFont(_ level: Int) -> Font {
+        if compact { return .system(size: level == 1 ? 15.5 : level == 2 ? 14.5 : 13.5, weight: .semibold) }
+        return level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline
+    }
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
             Text(Markdown.inline(text))
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .padding(.top, level <= 2 ? 6 : 3)
+                .font(headingFont(level))
+                .padding(.top, compact ? 2 : level <= 2 ? 6 : 3)
         case .paragraph(let text):
             if Markdown.hasInlineMath(text) {
                 MathBlockView(kind: "inline-math", source: text)
@@ -210,7 +218,7 @@ private struct BlockView: View {
                     .lineSpacing(3)
             }
         case .code(let language, let text):
-            CodeBlock(language: language, text: text)
+            CodeBlock(language: language, text: text, compact: compact)
         case .mermaid(let source):
             MermaidBlockView(source: source)
         case .chart(let spec):
@@ -281,6 +289,7 @@ private struct BlockView: View {
 private struct CodeBlock: View {
     let language: String
     let text: String
+    let compact: Bool
     @State private var copied = false
 
     var body: some View {
@@ -310,9 +319,9 @@ private struct CodeBlock: View {
             Rectangle().fill(ChatTheme.hairline).frame(height: 0.75)
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(text)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(compact ? .system(size: 11.5, design: .monospaced) : .system(.callout, design: .monospaced))
                     .foregroundStyle(ChatTheme.inkPrimary)
-                    .padding(ChatTheme.Space.md)
+                    .padding(compact ? ChatTheme.Space.sm : ChatTheme.Space.md)
             }
         }
         .background(ChatTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: ChatTheme.Radius.card, style: .continuous))

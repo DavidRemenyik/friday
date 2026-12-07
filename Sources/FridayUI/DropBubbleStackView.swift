@@ -1,3 +1,4 @@
+import FridayChat
 import SwiftUI
 
 struct BubbleStackContentHeightKey: PreferenceKey {
@@ -14,6 +15,7 @@ struct DropBubbleStackView: View {
     let promptIndex: Int
     @ObservedObject var model: IslandModel
     let isReplying: Bool
+    let streaming: Bool
     let actionText: String
     let stackUp: Bool
     let visible: Bool
@@ -67,6 +69,7 @@ struct DropBubbleStackView: View {
                             let staggerIndex = stackUp ? items.count - 1 - index + pendingOffset : index
                             DropGlassBubbleRow(
                                 item: item,
+                                streaming: streaming && index == items.count - 1,
                                 maxBubbleWidth: bubbleWidth,
                                 stackUp: stackUp,
                                 staggerIndex: staggerIndex,
@@ -175,6 +178,7 @@ func inlineMarkdownText(_ text: String) -> Text {
 
 private struct DropGlassBubbleRow: View {
     let item: DropBubbleItem
+    let streaming: Bool
     let maxBubbleWidth: CGFloat
     let stackUp: Bool
     let staggerIndex: Int
@@ -188,8 +192,12 @@ private struct DropGlassBubbleRow: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var hovered = false
+    @State private var copied = false
 
     private var isDark: Bool { colorScheme == .dark }
+    private var isReply: Bool { !item.fromUser && !item.isNudge }
+    private var showsCopy: Bool { (hovered || copied) && !streaming }
 
     private var effectiveGlass: GlassStyle {
         GlassSettings.effectiveStyle(glassStyle, reduceTransparency: reduceTransparency)
@@ -243,12 +251,18 @@ private struct DropGlassBubbleRow: View {
             if item.fromUser { Spacer(minLength: 0) }
 
             HStack(alignment: .top, spacing: 6) {
-                renderedText
-                    .font(IslandTheme.Typography.bubbleText)
-                    .lineSpacing(3)
-                    .foregroundStyle(foregroundColor)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if isReply {
+                        MarkdownView(item.text, streaming: streaming, compact: true)
+                    } else {
+                        renderedText
+                            .lineSpacing(3)
+                            .foregroundStyle(foregroundColor)
+                            .textSelection(.enabled)
+                    }
+                }
+                .font(IslandTheme.Typography.bubbleText)
+                .fixedSize(horizontal: false, vertical: true)
 
                 if item.isNudge, let onDismissNudge {
                     Button(action: onDismissNudge) {
@@ -272,8 +286,32 @@ private struct DropGlassBubbleRow: View {
                 }
             }
 
+            if isReply {
+                Button {
+                    copyToClipboard(item.text)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(foregroundColor.opacity(copied ? 0.95 : 0.72))
+                        .frame(width: 24, height: 24)
+                        .background(DropGlassFill(shape: Circle(), style: effectiveGlass, clarity: glassClarity, isDark: isDark))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(copied ? "Copied" : "Copy")
+                .opacity(showsCopy ? 1 : 0)
+                .allowsHitTesting(showsCopy)
+                .animation(.easeOut(duration: 0.14), value: showsCopy)
+            }
+
             if !item.fromUser { Spacer(minLength: 0) }
         }
+        .onHover { hovered = $0 }
         .offset(y: yOffset)
         .scaleEffect(scale, anchor: item.fromUser ? .bottomTrailing : .bottomLeading)
         .opacity(opacity)

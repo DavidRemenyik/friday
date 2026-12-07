@@ -490,7 +490,7 @@ MainActor.assumeIsolated {
             state.chatReplying = true
             state.chatAction = options.actionOverride ?? "Reading Google Chrome"
         } else {
-            state.chat.append(ChatLine(fromUser: false, text: "Yes — it’s open in your second Chrome tab right next to GitHub."))
+            state.chat.append(ChatLine(fromUser: false, text: "Yes, it’s open in your second Chrome tab.\n\n### To revert the file\n* **Whole file:** press `Space g h R`\n* **One hunk:** press `Space g h r`\n\n```vim\n:e!\n```\n\n---\n\nPress **u** to undo step by step."))
         }
     }
 

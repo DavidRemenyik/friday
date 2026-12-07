@@ -548,6 +548,8 @@ public final class IslandController {
     private var errorPeekTimer: Timer?
     private var canvasShrinkTimer: Timer?
     private var composeRevealTimer: Timer?
+    private var composeClosedAt: Date?
+    private static let freshChatAfter: TimeInterval = 60
     private var agentHomeRevealTimer: Timer?
     private var springTimer: Timer?
     private var flightTimer: Timer?
@@ -1191,6 +1193,10 @@ public final class IslandController {
                 model.measuredBubbleStackHeight = 0
             }
             model.activePromptID = nil
+            if !model.isComposing, let closed = composeClosedAt, Date().timeIntervalSince(closed) > Self.freshChatAfter,
+               !state.chat.isEmpty, !state.chatReplying, state.fridayPrompts.isEmpty {
+                state.newChat()
+            }
         }
 
         model.composeShowsPrompt = showPrompt
@@ -1257,6 +1263,7 @@ public final class IslandController {
     public func closeCompose(dismissViewedFinished: Bool = false) {
         guard let panel, let model, model.isComposing else { return }
         guard !forcedCompose else { return }
+        composeClosedAt = Date()
         composeRevealTimer?.invalidate()
         composeRevealTimer = nil
         canvasShrinkTimer?.invalidate()
