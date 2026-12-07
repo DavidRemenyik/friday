@@ -1,0 +1,90 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .b-wall {
+      position: absolute;
+      inset: 0;
+      background: url("assets/img/wallpaper.jpg") center / cover no-repeat;
+      opacity: 0.4;
+    }
+    .b-fade {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse 70% 60% at 40% 60%, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 80%);
+    }
+    .b-head {
+      position: absolute;
+      right: 0;
+      width: 168px;
+      height: 112px;
+      border-radius: 44px 0 0 44px;
+      background: radial-gradient(ellipse 90% 60% at 100% 50%, rgba(34, 54, 74, 0.6), rgba(0, 0, 0, 0) 72%), #000;
+      box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.14), 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .b-head canvas {
+      position: absolute;
+      left: 18px;
+      top: 22px;
+      width: 96px;
+      height: 68px;
+    }
+    .b-head svg {
+      position: absolute;
+      left: 122px;
+      top: 42px;
+      width: 28px;
+      height: 28px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="bigjobs" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="b-wall"></div>
+      <div class="b-fade"></div>
+      <div id="b-nw" class="nw">
+        <div id="b-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="340" height="240"></canvas><i class="isl-dot"></i><span class="isl-badge"></span></div>
+      </div>
+      <div id="b-h1" class="b-head" style="top:330px"><canvas id="b-f1" width="192" height="136"></canvas><svg id="b-s1" viewBox="0 0 24 24"><circle cx="12" cy="3.5" r="3" fill="#38bdf7"/><circle cx="19.4" cy="16.2" r="2.4" fill="#38bdf7" opacity=".7"/><circle cx="4.6" cy="16.2" r="1.8" fill="#38bdf7" opacity=".45"/></svg></div>
+      <div id="b-h2" class="b-head" style="top:458px"><canvas id="b-f2" width="192" height="136"></canvas><svg id="b-s2" viewBox="0 0 24 24"><circle cx="12" cy="3.5" r="3" fill="#38bdf7"/><circle cx="19.4" cy="16.2" r="2.4" fill="#38bdf7" opacity=".7"/><circle cx="4.6" cy="16.2" r="1.8" fill="#38bdf7" opacity=".45"/></svg></div>
+      <div id="b-h3" class="b-head" style="top:586px"><canvas id="b-f3" width="192" height="136"></canvas><svg id="b-s3" viewBox="0 0 24 24"><circle cx="12" cy="3.5" r="3" fill="#38bdf7"/><circle cx="19.4" cy="16.2" r="2.4" fill="#38bdf7" opacity=".7"/><circle cx="4.6" cy="16.2" r="1.8" fill="#38bdf7" opacity=".45"/></svg></div>
+      <div class="kick" style="left:192px;top:330px">Big jobs</div>
+      <div class="stack" style="left:192px;top:390px;width:1200px">
+        <div id="b-c1" class="sl">Hand off big jobs.</div>
+        <div id="b-c2" class="sl">Casual or Complex.</div>
+        <div id="b-c3" class="sl">Little heads show progress.</div>
+        <div id="b-c4" class="sl">Agent Home.</div>
+        <div id="b-c5" class="sl">Works with your <em>coding tools.</em></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const isl = document.getElementById("b-isl");
+      const faces = [1, 2, 3].map((i) => document.getElementById("b-f" + i));
+      const spins = [1, 2, 3].map((i) => document.getElementById("b-s" + i));
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#b-nw", { scale: 2.0 });
+      Sz.clock(tl, 2.5, (t) => {
+        const n = t < 0.5 ? 1 : t < 1.0 ? 2 : 3;
+        window.FridayIsland.render(isl, t + 70, { phase: "acting", face: "acting", wide: 1, tasks: String(n), look: { x: 0.7, y: 0.4 } });
+        faces.forEach((c, i) => {
+          const done = i === 0 && t >= 2.0;
+          window.FridayFace.render(c, t + 70 + i, { phase: done ? "happy" : "acting", look: { x: -0.5, y: 0.2 * Math.sin(t * 4 + i) }, color: "white" });
+          spins[i].style.opacity = done ? "0" : "1";
+          spins[i].style.transform = `rotate(${(t * 300 + i * 40).toFixed(1)}deg)`;
+        });
+      });
+      Sz.stack(tl, [["#b-c1", 0], ["#b-c2", 0.5], ["#b-c3", 1.0], ["#b-c4", 1.5], ["#b-c5", 2.0]]);
+      [["#b-h1", 0], ["#b-h2", 0.5], ["#b-h3", 1.0]].forEach(([s, t]) => tl.fromTo(s, { x: 200, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: Sz.IN }, t));
+      window.__timelines["bigjobs"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

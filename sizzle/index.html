@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/css/mac.css" />
+    <link rel="stylesheet" href="assets/css/sizzle.css" />
+    <script src="assets/js/friday-face.js"></script>
+    <script src="assets/js/island.js"></script>
+    <script src="assets/js/sizzle.js"></script>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="58.5" data-width="1920" data-height="1080" data-fps="60">
+      <div id="open" class="clip" data-composition-id="open" data-composition-src="compositions/open.html" data-start="0" data-duration="4.5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="hero" class="clip" data-composition-id="hero" data-composition-src="compositions/hero.html" data-start="4.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="talk" class="clip" data-composition-id="talk" data-composition-src="compositions/talk.html" data-start="8.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="see" class="clip" data-composition-id="see" data-composition-src="compositions/see.html" data-start="12.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="teach" class="clip" data-composition-id="teach" data-composition-src="compositions/teach.html" data-start="16.5" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="write" class="clip" data-composition-id="write" data-composition-src="compositions/write.html" data-start="18.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="do" class="clip" data-composition-id="do" data-composition-src="compositions/do.html" data-start="22.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="remember" class="clip" data-composition-id="remember" data-composition-src="compositions/remember.html" data-start="26.5" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="ontrack" class="clip" data-composition-id="ontrack" data-composition-src="compositions/ontrack.html" data-start="30.5" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="bigjobs" class="clip" data-composition-id="bigjobs" data-composition-src="compositions/bigjobs.html" data-start="32.5" data-duration="2.5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="iphone" class="clip" data-composition-id="iphone" data-composition-src="compositions/iphone.html" data-start="35" data-duration="2" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="feel" class="clip" data-composition-id="feel" data-composition-src="compositions/feel.html" data-start="37" data-duration="2.5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="privacy" class="clip" data-composition-id="privacy" data-composition-src="compositions/privacy.html" data-start="39.5" data-duration="9" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="end" class="clip" data-composition-id="end" data-composition-src="compositions/end.html" data-start="48.5" data-duration="10" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <audio id="music" data-timeline-role="music" src="assets/music/sizzle-edit.mp3" data-start="0" data-duration="58.5" data-track-index="2" data-volume="1"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

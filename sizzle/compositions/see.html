@@ -1,0 +1,145 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .s-win {
+      position: absolute;
+      left: 1010px;
+      top: 250px;
+      width: 760px;
+      height: 540px;
+      background: #fff;
+      border-radius: 24px;
+      overflow: hidden;
+      color: var(--ink);
+    }
+    .s-win h4 {
+      position: absolute;
+      left: 40px;
+      top: 70px;
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .s-win small {
+      position: absolute;
+      left: 40px;
+      top: 116px;
+      font-size: 26px;
+      color: #55555a;
+    }
+    .s-bar {
+      position: absolute;
+      bottom: 70px;
+      width: 104px;
+      border-radius: 12px 12px 4px 4px;
+      background: #d9dde6;
+    }
+    .s-bar.hi {
+      background: linear-gradient(180deg, #0a84ff, #3d9bff);
+    }
+    .s-lbl {
+      position: absolute;
+      bottom: 26px;
+      width: 104px;
+      text-align: center;
+      font-size: 22px;
+      font-weight: 600;
+      color: #55555a;
+    }
+    .s-ink {
+      position: absolute;
+      left: 1010px;
+      top: 250px;
+      width: 760px;
+      height: 540px;
+      overflow: visible;
+    }
+    .s-acts {
+      position: absolute;
+      left: 1010px;
+      top: 830px;
+      height: 80px;
+      transform-origin: 0 0;
+    }
+    .s-acts .act {
+      position: absolute;
+      left: 0;
+      top: 0;
+      white-space: nowrap;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="see" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="glow" style="left:1390px;top:520px;--g:rgba(115,191,255,0.22)"></div>
+      <div id="s-nw" class="nw">
+        <div id="s-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="340" height="240"></canvas><i class="isl-dot"></i></div>
+      </div>
+      <div class="kick" style="left:192px;top:380px">See</div>
+      <div class="capbox" style="left:192px;top:440px;width:740px;height:300px">
+        <div id="s-c1" class="cl">Sees your screen.</div>
+        <div id="s-c2" class="cl">Circle it. <em>Ask.</em></div>
+        <div id="s-c3" class="cl">Searches the web.</div>
+        <div id="s-c4" class="cl">Reads your files.</div>
+      </div>
+      <div id="s-stage" style="position:absolute;inset:0">
+        <div class="s-win panel-shadow">
+          <div class="lights"><i></i><i></i><i></i></div>
+          <h4>Revenue by quarter</h4>
+          <small>Numbers · Board pack 2026</small>
+          <div class="s-bar" style="left:90px;height:130px"></div>
+          <div class="s-bar" style="left:250px;height:180px"></div>
+          <div class="s-bar" style="left:410px;height:220px"></div>
+          <div class="s-bar hi" style="left:570px;height:300px"></div>
+          <div class="s-lbl" style="left:90px">Q1</div>
+          <div class="s-lbl" style="left:250px">Q2</div>
+          <div class="s-lbl" style="left:410px">Q3</div>
+          <div class="s-lbl" style="left:570px">Q4</div>
+        </div>
+        <svg class="s-ink" viewBox="0 0 760 540" width="760" height="540">
+          <defs>
+            <filter id="s-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3" flood-color="#050912" flood-opacity="0.5" />
+              <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#38bdf7" flood-opacity="0.62" />
+            </filter>
+          </defs>
+          <path id="s-lasso" pathLength="100" d="M 548 170 C 560 130, 690 128, 700 172 C 712 250, 708 420, 690 482 C 670 520, 572 522, 552 486 C 532 420, 532 230, 548 170 Z" fill="rgba(56,189,247,0.08)" stroke="#38bdf7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="100 120" stroke-dashoffset="110" filter="url(#s-glow)" />
+        </svg>
+        <div id="s-acts" class="s-acts">
+          <div id="s-a1" class="act"><i></i><i style="opacity:.7"></i><i style="opacity:.45"></i>Searching the web</div>
+          <div id="s-a2" class="act"><i></i><i style="opacity:.7"></i><i style="opacity:.45"></i>Reading Q4 plan.pdf</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const isl = document.getElementById("s-isl");
+      const lasso = document.getElementById("s-lasso");
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#s-nw", { scale: 1.5 });
+      gsap.set("#s-acts", { scale: 1.45 });
+      Sz.clock(tl, 4, (t) => {
+        const phase = t < 1.5 ? "listening" : "thinking";
+        window.FridayIsland.render(isl, t + 30, { phase, wide: 1, level: 0.4, look: { x: 0.6, y: 0.6 } });
+        Sz.stroke(lasso, Sz.smooth(1.0, 1.4, t));
+      });
+      Sz.caps(tl, [["#s-c1", 0], ["#s-c2", 1.0], ["#s-c3", 2.0], ["#s-c4", 3.0]]);
+      tl.fromTo("#s-stage", { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: Sz.IN }, 0);
+      tl.fromTo("#s-stage", { scale: 1 }, { scale: 1.035, duration: 3.5, ease: "none", immediateRender: false }, 0.5);
+      tl.fromTo("#s-a1", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.3, ease: Sz.IN }, 2.0);
+      tl.to("#s-a1", { opacity: 0, duration: 0.08, ease: "none" }, 2.92);
+      tl.fromTo("#s-a2", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.3, ease: Sz.IN }, 3.0);
+      window.__timelines["see"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

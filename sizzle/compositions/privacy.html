@@ -1,0 +1,89 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .v-lock {
+      position: absolute;
+      left: 900px;
+      top: 200px;
+      width: 120px;
+      height: 150px;
+      overflow: visible;
+    }
+    .v-set {
+      position: absolute;
+      left: 192px;
+      top: 430px;
+      width: 1536px;
+      height: 300px;
+    }
+    .v-l {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      text-align: center;
+      opacity: 0;
+    }
+    .v-l h2 {
+      font-size: 104px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.04;
+    }
+    .v-l p {
+      margin-top: 30px;
+      font-size: 38px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.62);
+      letter-spacing: -0.01em;
+    }
+  </style>
+
+  <div id="root" data-composition-id="privacy" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div id="v-glow" class="glow" style="left:960px;top:300px;--g:rgba(115,242,199,0.16)"></div>
+      <div id="v-all" style="position:absolute;inset:0">
+        <svg id="v-lock" class="v-lock" viewBox="0 0 120 150">
+          <path id="v-shackle" pathLength="100" d="M 28 66 V 44 A 32 32 0 0 1 92 44 V 66" fill="none" stroke="#73f2c7" stroke-width="10" stroke-linecap="round" stroke-dasharray="100 120" stroke-dashoffset="110" />
+          <rect id="v-body" pathLength="100" x="10" y="66" width="100" height="78" rx="18" fill="none" stroke="#73f2c7" stroke-width="10" stroke-dasharray="100 120" stroke-dashoffset="110" />
+          <circle id="v-hole" cx="60" cy="102" r="9" fill="#73f2c7" opacity="0" />
+        </svg>
+        <div class="v-set">
+          <div id="v-1" class="v-l"><h2>Stays on your Mac.</h2><p>She never captures passwords, banking or private windows.</p></div>
+          <div id="v-2" class="v-l"><h2>A locked cloud we can't look into.</h2><p>Your Mac checks Friday Cloud before it sends a thing.</p></div>
+          <div id="v-3" class="v-l"><h2>Your own AI key. Or fully offline.</h2><p>Bring a key, or run her models right on your Mac.</p></div>
+          <div id="v-4" class="v-l"><h2><span style="color:var(--mint)">Open source.</span></h2><p>Every line, out in the open.</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const shackle = document.getElementById("v-shackle");
+      const body = document.getElementById("v-body");
+      const hole = document.getElementById("v-hole");
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 9, (t) => {
+        Sz.stroke(body, Sz.smooth(0.05, 0.6, t));
+        Sz.stroke(shackle, Sz.smooth(0.4, 0.9, t));
+        hole.setAttribute("opacity", Sz.smooth(0.85, 1.0, t).toFixed(2));
+      });
+      const lines = [["#v-1", 1.0], ["#v-2", 3.0], ["#v-3", 5.0], ["#v-4", 7.0]];
+      lines.forEach(([s, t], i) => {
+        tl.fromTo(s, { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, t);
+        if (lines[i + 1]) tl.to(s, { opacity: 0, y: -20, duration: 0.22, ease: "power2.in" }, lines[i + 1][1] - 0.22);
+        Sz.punch(tl, "#v-lock", t, 1.08);
+      });
+      tl.fromTo("#v-all", { scale: 1 }, { scale: 1.035, duration: 9, ease: "none" }, 0);
+      window.__timelines["privacy"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

@@ -1,0 +1,79 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .t-key {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 780px;
+      display: flex;
+      justify-content: center;
+    }
+    .t-langs {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 790px;
+      text-align: center;
+      font-size: 44px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.62);
+      letter-spacing: -0.01em;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="talk" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div id="t-glow" class="glow" style="left:960px;top:80px;--g:rgba(56,189,247,0.26)"></div>
+      <div id="t-up" style="position:absolute;inset:0;transform-origin:960px 0">
+        <div id="t-nw" class="nw">
+          <div id="t-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="340" height="240"></canvas><i class="isl-dot"></i></div>
+        </div>
+      </div>
+      <div class="kick" style="left:0;right:0;top:470px;text-align:center">Talk</div>
+      <div class="capbox center" style="left:192px;top:530px;width:1536px;height:200px">
+        <div id="t-c1" class="cl">Tap to talk.</div>
+        <div id="t-c2" class="cl">Hold to talk.</div>
+        <div id="t-c3" class="cl">Just say <em>“Hey Friday.”</em></div>
+        <div id="t-c4" class="cl">Talk over her.</div>
+        <div id="t-c5" class="cl">Any language.</div>
+      </div>
+      <div id="t-key" class="t-key"><span id="t-cap" class="keyc">right ⌥</span></div>
+      <div id="t-langs" class="t-langs">Hei · Hola · Bonjour · Ciao · Hallo · Olá</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const isl = document.getElementById("t-isl");
+      const glow = document.getElementById("t-glow");
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#t-nw", { scale: 2.6 });
+      Sz.clock(tl, 4, (t) => {
+        const speaking = t >= 2.0 && t < 3.0;
+        const level = Math.max(0, 0.5 + 0.35 * Math.sin(t * 11.3) + 0.2 * Math.sin(t * 23.1));
+        window.FridayIsland.render(isl, t + 20, { phase: speaking ? "speaking" : "listening", wide: 1, level, look: { x: 0.15, y: 0.25 } });
+        glow.style.setProperty("--g", speaking ? "rgba(250,191,48,0.24)" : "rgba(56,189,247,0.26)");
+      });
+      Sz.caps(tl, [["#t-c1", 0], ["#t-c2", 1.0], ["#t-c3", 2.0], ["#t-c4", 3.0], ["#t-c5", 3.5]]);
+      tl.fromTo("#t-key", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.35, ease: Sz.IN }, 0);
+      tl.to("#t-cap", { y: 8, duration: 0.06, ease: "power2.out" }, 0.1);
+      tl.to("#t-cap", { y: 0, duration: 0.12, ease: "power2.out" }, 0.22);
+      tl.to("#t-cap", { y: 8, duration: 0.06, ease: "power2.out" }, 1.0);
+      tl.to("#t-cap", { y: 0, duration: 0.12, ease: "power2.out" }, 1.85);
+      tl.to("#t-key", { opacity: 0, duration: 0.08, ease: "none" }, 1.92);
+      tl.fromTo("#t-langs", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.35, ease: Sz.IN }, 3.5);
+      tl.fromTo("#t-nw", { y: -30 }, { y: 0, duration: 0.5, ease: Sz.IN }, 0);
+      [1.0, 2.0, 3.0].forEach((b) => Sz.punch(tl, "#t-up", b, 1.03));
+      window.__timelines["talk"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

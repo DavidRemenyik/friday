@@ -1,0 +1,100 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .p-phone {
+      position: absolute;
+      left: 1170px;
+      top: 120px;
+      width: 420px;
+      height: 850px;
+      border-radius: 68px;
+      background: #1a1a1d;
+      padding: 14px;
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16), 0 60px 140px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+    .p-screen {
+      position: absolute;
+      inset: 14px;
+      border-radius: 56px;
+      background: linear-gradient(180deg, #101318, #07080a);
+      overflow: hidden;
+    }
+    .p-island {
+      position: absolute;
+      left: 136px;
+      top: 18px;
+      width: 120px;
+      height: 36px;
+      border-radius: 18px;
+      background: #000;
+    }
+    .p-face {
+      position: absolute;
+      left: 86px;
+      top: 110px;
+      width: 220px;
+      height: 150px;
+    }
+    .p-chat {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      top: 300px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .p-chat .bub {
+      font-size: 24px;
+      padding: 12px 20px;
+      max-width: 320px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="iphone" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="glow" style="left:1380px;top:540px;--g:rgba(115,191,255,0.24)"></div>
+      <div class="kick" style="left:192px;top:340px">iPhone</div>
+      <div class="stack" style="left:192px;top:400px;width:900px">
+        <div id="p-c1" class="sl">Same Friday in your pocket.</div>
+        <div id="p-c2" class="sl">Same memory.</div>
+        <div id="p-c3" class="sl">Share sheet.</div>
+        <div id="p-c3b" class="sl">Widgets and Shortcuts.</div>
+        <div id="p-c4" class="sl">Your jobs, <em>on the go.</em></div>
+      </div>
+      <div id="p-phone" class="p-phone">
+        <div class="p-screen">
+          <div class="p-island"></div>
+          <canvas id="p-face" class="p-face" width="440" height="300"></canvas>
+          <div class="p-chat">
+            <div id="p-u1" class="bub you">what's on today?</div>
+            <div id="p-h1" class="bub her">Design review at 13:00, then dinner with Maya at 19:30.</div>
+            <div id="p-u2" class="bub you">how's the site job going?</div>
+            <div id="p-h2" class="bub her">Done on your Mac. <b>3 pages</b> ready to review.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const face = document.getElementById("p-face");
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 2, (t) => {
+        window.FridayFace.render(face, t + 80, { phase: t < 0.4 ? "awake" : "speaking", color: "sky", look: { x: 0, y: 0.1 }, wakeAt: 80.05 });
+      });
+      Sz.stack(tl, [["#p-c1", 0], ["#p-c2", 0.5], ["#p-c3", 1.0], ["#p-c3b", 1.25], ["#p-c4", 1.5]]);
+      tl.fromTo("#p-phone", { y: 140, opacity: 0, rotation: 4 }, { y: 0, opacity: 1, rotation: 0, duration: 0.5, ease: Sz.IN }, 0);
+      [["#p-u1", 0.15], ["#p-h1", 0.5], ["#p-u2", 1.25], ["#p-h2", 1.5]].forEach(([s, t]) => tl.fromTo(s, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.3, ease: Sz.IN }, t));
+      window.__timelines["iphone"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

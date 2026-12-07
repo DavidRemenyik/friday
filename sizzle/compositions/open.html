@@ -1,0 +1,79 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .o-wall {
+      position: absolute;
+      inset: -40px;
+      background: url("assets/img/wallpaper.jpg") center / cover no-repeat;
+      opacity: 0.42;
+    }
+    .o-fade {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.55) 45%, #000 85%);
+    }
+    .o-cam {
+      position: absolute;
+      left: 160px;
+      top: 0;
+      width: 1600px;
+      height: 1000px;
+      transform-origin: 800px 0;
+    }
+    .o-cam .menubar {
+      background: rgba(24, 26, 28, 0.55);
+      color: rgba(255, 255, 255, 0.86);
+    }
+    .o-glow {
+      position: absolute;
+      left: 960px;
+      top: 60px;
+      width: 1400px;
+      height: 700px;
+      margin-left: -700px;
+      margin-top: -350px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(115, 242, 199, 0.32) 0%, rgba(0, 0, 0, 0) 60%);
+    }
+  </style>
+
+  <div id="root" data-composition-id="open" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div id="o-wall" class="o-wall"></div>
+      <div class="o-fade"></div>
+      <div id="o-glow" class="o-glow"></div>
+      <div id="o-cam" class="o-cam">
+        <div id="o-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="340" height="240"></canvas><i class="isl-dot"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const isl = document.getElementById("o-isl");
+      const WAKE = 1.5;
+      const look = (t) => {
+        if (t < 2.5) return { x: 0, y: 0.1 };
+        const a = Sz.smooth(2.5, 2.8, t), b = Sz.smooth(3.0, 3.3, t), c = Sz.smooth(3.6, 3.9, t);
+        return { x: -0.7 * a + 1.4 * b - 0.7 * c, y: 0.25 * a - 0.25 * c };
+      };
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 4.5, (t) => {
+        window.FridayIsland.render(isl, t, { phase: t < WAKE ? "idle" : "awake", face: t < WAKE ? "asleep" : "wake", wakeAt: WAKE, look: look(t), blinks: [4.05] });
+      });
+      tl.fromTo("#o-cam", { scale: 2.85 }, { scale: 3.15, duration: 4.5, ease: "power1.inOut" }, 0);
+      tl.fromTo("#o-wall", { scale: 1.06 }, { scale: 1.0, duration: 4.5, ease: "power1.out" }, 0);
+      tl.fromTo("#o-glow", { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1.1, duration: 0.5, ease: Sz.IN }, WAKE);
+      tl.to("#o-glow", { opacity: 0.45, scale: 1, duration: 1.4, ease: "power2.out" }, WAKE + 0.5);
+      Sz.punch(tl, "#o-cam", 2.5, 1.012);
+      window.__timelines["open"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

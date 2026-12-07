@@ -1,0 +1,91 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .f-face {
+      position: absolute;
+      left: 660px;
+      top: 170px;
+      width: 600px;
+      height: 400px;
+      opacity: 0;
+    }
+    .f-chips {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 588px;
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+    }
+    .f-chips span {
+      height: 64px;
+      padding: 0 28px;
+      border-radius: 32px;
+      background: rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.18);
+      font-size: 30px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="feel" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div id="f-glow" class="glow" style="left:960px;top:380px"></div>
+      <div id="f-nw" class="nw">
+        <div id="f-isl" class="isl"><i class="isl-body"></i><i class="isl-ear l"></i><i class="isl-ear r"></i><canvas class="isl-face" width="340" height="240"></canvas><i class="isl-dot"></i></div>
+      </div>
+      <canvas id="f-face" class="f-face" width="900" height="600"></canvas>
+      <div class="f-chips"><span id="f-x1">Computer Use</span><span id="f-x2">Animations</span><span id="f-x3">Local Models</span></div>
+      <div class="kick" style="left:0;right:0;top:690px;text-align:center">Yours</div>
+      <div class="capbox center" style="left:192px;top:750px;width:1536px;height:220px">
+        <div id="f-c1" class="cl">Lives in your notch. <span id="f-c1b" style="opacity:0">Hides during video.</span></div>
+        <div id="f-c3" class="cl">Her face. <em>Your colours.</em></div>
+        <div id="f-c4" class="cl">Extensions.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const isl = document.getElementById("f-isl");
+      const face = document.getElementById("f-face");
+      const glow = document.getElementById("f-glow");
+      const P = [
+        { avatar: "classic", color: "white", phase: "awake", g: "rgba(255,255,255,0.12)" },
+        { avatar: "glow", color: "mint", phase: "listening", g: "rgba(115,242,199,0.26)" },
+        { avatar: "sparkle", color: "sky", phase: "awake", g: "rgba(115,191,255,0.26)" },
+        { avatar: "pixel", color: "amber", phase: "acting", g: "rgba(255,194,82,0.26)" },
+        { avatar: "beads", color: "lavender", phase: "awake", g: "rgba(189,158,255,0.26)" },
+        { avatar: "sparkle", color: "pink", phase: "wink", g: "rgba(255,140,184,0.26)" },
+        { avatar: "classic", color: "mint", phase: "happy", g: "rgba(115,242,199,0.26)" },
+      ];
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#f-nw", { scale: 2.6 });
+      Sz.clock(tl, 2.5, (t) => {
+        window.FridayIsland.render(isl, t + 90, { phase: "awake", look: { x: 0.2, y: 0.3 } });
+        const i = t < 1.0 ? 0 : Math.min(P.length - 1, 1 + Math.floor((t - 1.0) / 0.25));
+        const p = P[i];
+        window.FridayFace.render(face, t + 90, { avatar: p.avatar, color: p.color, phase: p.phase, look: { x: 0.25 * Math.sin(t * 3), y: 0 } });
+        glow.style.setProperty("--g", t < 1.0 ? "rgba(56,189,247,0.18)" : p.g);
+      });
+      Sz.caps(tl, [["#f-c1", 0], ["#f-c3", 1.0], ["#f-c4", 2.0]]);
+      tl.fromTo("#f-c1b", { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "none" }, 0.5);
+      tl.fromTo("#f-nw", { y: 0 }, { y: -190, duration: 0.3, ease: "power3.in" }, 0.55);
+      tl.fromTo("#f-face", { opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1, duration: 0.35, ease: Sz.IN }, 1.0);
+      [1.25, 1.5, 1.75, 2.0].forEach((b) => Sz.punch(tl, "#f-face", b, 1.05, 0.24));
+      [["#f-x1", 2.0], ["#f-x2", 2.08], ["#f-x3", 2.16]].forEach(([s, t]) => tl.fromTo(s, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.25, ease: Sz.IN }, t));
+      window.__timelines["feel"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

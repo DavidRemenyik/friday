@@ -1,0 +1,72 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .h-wrap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 330px;
+      text-align: center;
+    }
+    .h-face {
+      position: absolute;
+      left: 870px;
+      top: 220px;
+      width: 180px;
+      height: 120px;
+    }
+    .h-line {
+      font-size: 124px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.08;
+    }
+    .h-line span {
+      display: inline-block;
+      opacity: 0;
+    }
+    .h-line.m {
+      color: var(--mint);
+    }
+  </style>
+
+  <div id="root" data-composition-id="hero" data-width="1920" data-height="1080">
+    <div class="scene">
+      <div class="glow" style="left:960px;top:560px;--g:rgba(115,242,199,0.13)"></div>
+      <div id="h-all" style="position:absolute;inset:0">
+        <canvas id="h-face" class="h-face" width="360" height="240"></canvas>
+        <div class="h-wrap">
+          <div class="h-line"><span id="h-w1">A second</span> <span id="h-w2">pair of</span> <span id="h-w3">hands</span></div>
+          <div class="h-line m"><span id="h-w4">for any app.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const face = document.getElementById("h-face");
+      const tl = gsap.timeline({ paused: true });
+      const look = (t) => {
+        const x = -0.75 + 0.6 * Sz.smooth(0.5, 0.7, t) + 0.6 * Sz.smooth(1.0, 1.2, t) - 0.45 * Sz.smooth(2.0, 2.2, t);
+        const y = 0.35 * Sz.smooth(2.0, 2.2, t);
+        return { x, y };
+      };
+      Sz.clock(tl, 4, (t) => window.FridayFace.render(face, t + 10, { phase: "awake", look: look(t), color: "white", blinks: [11.55, 13.2] }));
+      [["#h-w1", 0], ["#h-w2", 0.5], ["#h-w3", 1.0], ["#h-w4", 2.0]].forEach(([s, t]) => {
+        tl.fromTo(s, { opacity: 0, y: 60, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: Sz.IN }, t);
+      });
+      tl.fromTo("#h-face", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: Sz.IN }, 0);
+      Sz.punch(tl, "#h-all", 2.0, 1.025);
+      tl.fromTo("#h-all", { scale: 1 }, { scale: 1.06, duration: 1.5, ease: "power2.in", immediateRender: false }, 2.5);
+      window.__timelines["hero"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

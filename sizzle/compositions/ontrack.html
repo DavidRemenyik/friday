@@ -1,0 +1,61 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .o-today {
+      left: 1060px;
+      top: 230px;
+      transform-origin: 0 0;
+    }
+    .o-today .today-row {
+      opacity: 0;
+    }
+    .o-today .c i {
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="ontrack" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="glow" style="left:1370px;top:520px;--g:rgba(64,214,122,0.18)"></div>
+      <div class="kick" style="left:192px;top:360px">On track</div>
+      <div class="stack" style="left:192px;top:440px;width:800px">
+        <div id="k-c1" class="sl">Reminders.</div>
+        <div id="k-c2" class="sl">Morning brief.</div>
+        <div id="k-c3" class="sl">Evening wrap.</div>
+        <div id="k-c4" class="sl">Nudges.</div>
+        <div id="k-c5" class="sl"><em>Google Calendar.</em></div>
+      </div>
+      <div id="k-today" class="today o-today">
+        <div class="today-head">
+          <svg width="30" height="26" viewBox="0 0 30 26"><circle cx="5" cy="6" r="3.6" fill="none" stroke="#40d67a" stroke-width="2.4"/><path d="M3.4 6l1.2 1.2L7 4.8" fill="none" stroke="#40d67a" stroke-width="1.8" stroke-linecap="round"/><circle cx="5" cy="19" r="3.6" fill="none" stroke="#40d67a" stroke-width="2.4"/><path d="M13 6h15M13 19h15" stroke="#40d67a" stroke-width="2.6" stroke-linecap="round"/></svg>
+          <b>Today</b>
+          <span class="today-x"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14" stroke="rgba(255,255,255,.68)" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+        </div>
+        <div id="k-r1" class="today-row"><span class="c"><i id="k-tick"></i></span><div class="t"><h5>Send the signed contract to Jonas</h5><small>Mail: Jonas Berg</small></div></div>
+        <div id="k-r2" class="today-row"><span class="c"></span><div class="t"><h5>Design review at 13:00</h5><small>Calendar</small></div></div>
+        <div id="k-r3" class="today-row"><span class="c"></span><div class="t"><h5>Call Mum back</h5><small>Messages: Mum</small></div></div>
+        <div id="k-r4" class="today-row"><span class="c"></span><div class="t"><h5>Book a table for Thursday</h5><small>Conversation</small></div></div>
+        <div class="today-add"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 3v16M3 11h16" stroke="rgba(255,255,255,.5)" stroke-width="2.6" stroke-linecap="round"/></svg>Add a task…</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      gsap.set("#k-today", { scale: 1.12 });
+      Sz.stack(tl, [["#k-c1", 0], ["#k-c2", 0.5], ["#k-c3", 1.0], ["#k-c4", 1.5], ["#k-c5", 1.75]]);
+      tl.fromTo("#k-today", { x: 100, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, ease: Sz.IN }, 0);
+      [["#k-r1", 0.05], ["#k-r2", 0.5], ["#k-r3", 1.0], ["#k-r4", 1.25]].forEach(([s, t]) => tl.fromTo(s, { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.3, ease: Sz.IN }, t));
+      tl.fromTo("#k-tick", { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2.4)" }, 1.5);
+      window.__timelines["ontrack"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

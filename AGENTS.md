@@ -25,6 +25,7 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 ├── scripts/              # bundle.sh (local app), release.sh (maintainers), dmg.json, Friday.entitlements
 ├── site/ site-v2/        # original landing page / production 3D site (friday.vastveit.dev)
 ├── clips-v2/ film-v2/ film/ # HyperFrames showcase clips, current film, older film (kept for its assets)
+├── sizzle/               # HyperFrames 58.5 s feature sizzle cut to the beat
 ├── reference-chat/       # where FridayChat's ideas come from (local only, git-ignored; absent in a clone)
 ├── ink-reference/ blender/ films-onboarding/ Assets/ # ink-reference/ (local only, git-ignored; absent in a clone), site 3D models, onboarding films, icon + DMG art
 └── site-backup-2026-11-27/ # site as it was before 2026-11-27
@@ -40,7 +41,7 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 | Gateway, context service, routes, budget | `server/AGENTS.md` | |
 | Agent Bridge connector | `connectors/AGENTS.md` | spans `connectors/omo/`, `Sources/Friday/AgentBridge.swift`, `Sources/Friday/ClaudeConnector/`, `docs/agent-bridge.md` |
 | Landing pages | `site/AGENTS.md`, `site-v2/AGENTS.md` | change `site/` in place, never rebuild it from scratch |
-| Showcase clips / film | `clips-v2/AGENTS.md`, `film-v2/AGENTS.md` | `film/AGENTS.md` is HyperFrames boilerplate |
+| Showcase clips / film / sizzle | `clips-v2/AGENTS.md`, `film-v2/AGENTS.md`, `sizzle/AGENTS.md` | `film/AGENTS.md` is HyperFrames boilerplate |
 | Computer use, animations, local models | `../friday-extensions` | not in the app; host side is `Sources/Friday/PluginHost.swift` |
 
 ## CODE MAP

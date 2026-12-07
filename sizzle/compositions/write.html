@@ -1,0 +1,145 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .w-card {
+      position: absolute;
+      left: 990px;
+      top: 230px;
+      width: 760px;
+      height: 600px;
+      background: #fff;
+      border-radius: 28px;
+      overflow: hidden;
+      color: var(--ink);
+    }
+    .w-head {
+      height: 110px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 28px;
+      font-weight: 500;
+    }
+    .w-in {
+      position: absolute;
+      left: 30px;
+      top: 150px;
+      max-width: 560px;
+      padding: 16px 26px;
+      border-radius: 30px;
+      background: var(--gray-bubble);
+      font-size: 32px;
+      line-height: 1.28;
+    }
+    .w-field {
+      position: absolute;
+      left: 30px;
+      right: 120px;
+      bottom: 34px;
+      min-height: 68px;
+      border-radius: 34px;
+      border: 2px solid #c7c7cc;
+      padding: 13px 26px;
+      font-size: 32px;
+      line-height: 1.3;
+    }
+    .w-ph {
+      position: absolute;
+      left: 27px;
+      top: 13px;
+      color: #b0b0b5;
+    }
+    .w-sel {
+      background: rgba(10, 132, 255, 0.24);
+      border-radius: 4px;
+    }
+    .w-caret {
+      display: inline-block;
+      width: 3px;
+      height: 36px;
+      background: var(--blue);
+      vertical-align: -6px;
+      margin-left: 2px;
+    }
+    .w-pillwrap {
+      position: absolute;
+      left: 1662px;
+      top: 752px;
+      width: 68px;
+      height: 64px;
+      transform-origin: 50% 50%;
+    }
+    .w-pillwrap .wpill {
+      left: 0;
+      top: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="write" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="glow" style="left:1370px;top:540px;--g:rgba(189,158,255,0.22)"></div>
+      <div class="kick" style="left:192px;top:380px">Write</div>
+      <div class="capbox" style="left:192px;top:440px;width:740px;height:300px">
+        <div id="w-c1" class="cl">Writes in <em>any app.</em></div>
+        <div id="w-c2" class="cl">Replies from context.</div>
+        <div id="w-c3" class="cl">Fixes and rewrites.</div>
+        <div id="w-c4" class="cl">Steer her by voice or text.</div>
+      </div>
+      <div id="w-stage" style="position:absolute;inset:0">
+        <div class="w-card panel-shadow">
+          <div class="w-head"><img class="avatar" src="assets/img/maya.jpg" width="50" height="50" alt="" /><span>Maya Chen</span></div>
+          <div class="w-in">still on for 2? I can grab the window table if I'm first</div>
+          <div class="w-field"><span id="w-ph" class="w-ph">iMessage</span><span id="w-draft"></span><span id="w-caret" class="w-caret"></span></div>
+        </div>
+        <div id="w-pw" class="w-pillwrap"><div class="wpill"><canvas id="w-pface" width="180" height="168"></canvas></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const pface = document.getElementById("w-pface");
+      const draft = document.getElementById("w-draft");
+      const ph = document.getElementById("w-ph");
+      const caret = document.getElementById("w-caret");
+      const A = "Running 10 min late. Save me the window table?";
+      const B = "So sorry, ten minutes late! Window table, coffee's on me?";
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 4, (t) => {
+        let phase = "awake";
+        if (t >= 1.0 && t < 1.8) phase = "acting";
+        if (t >= 2.2 && t < 2.8) phase = "acting";
+        if (t >= 3.0 && t < 3.5) phase = "listening";
+        const look = phase === "acting" ? { x: -0.6 + 0.3 * Math.sin(t * 9), y: 0.3 } : { x: -0.4, y: 0.2 };
+        window.FridayFace.render(pface, t + 40, { phase, look, color: "white", light: true, wakeAt: 40.15 });
+        let n;
+        if (t < 2.0) {
+          n = Sz.typed(draft, A, 1.0, 1.8, t);
+        } else if (t < 2.2) {
+          draft.innerHTML = '<span class="w-sel">' + A + "</span>";
+          n = A.length;
+        } else {
+          n = Sz.typed(draft, B, 2.2, 2.8, t);
+        }
+        ph.style.opacity = n > 0 ? "0" : "1";
+        caret.style.opacity = t >= 2.0 && t < 2.2 ? "0" : Math.floor(t * 2.4) % 2 === 0 || (t > 1.0 && t < 2.8) ? "1" : "0";
+      });
+      Sz.caps(tl, [["#w-c1", 0], ["#w-c2", 1.0], ["#w-c3", 2.0], ["#w-c4", 3.0]]);
+      tl.fromTo("#w-stage", { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: Sz.IN }, 0);
+      tl.fromTo("#w-pw", { scale: 0, opacity: 0 }, { scale: 1.35, opacity: 1, duration: 0.4, ease: "back.out(2)" }, 0.25);
+      tl.to("#w-pw", { scale: 1.7, duration: 0.1, ease: "power2.out" }, 3.5);
+      tl.to("#w-pw", { scale: 1.45, duration: 0.3, ease: "power3.out" }, 3.6);
+      window.__timelines["write"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

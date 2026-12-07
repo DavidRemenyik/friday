@@ -1,0 +1,133 @@
+@font-face {
+  font-family: "SF Pro Rounded";
+  src: url("../fonts/SFNSRounded.ttf") format("truetype");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: "Friday Hand";
+  src: url("../fonts/hand.woff2") format("woff2");
+}
+
+:root {
+  --mint: #73f2c7;
+  --sky: #73bfff;
+  --lav: #bd9eff;
+  --amber: #ffc252;
+  --pink: #ff8cb8;
+  --round: "SF Pro Rounded", "SF Pro", sans-serif;
+}
+
+html,
+body {
+  width: 1920px;
+  height: 1080px;
+  background: #000;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: var(--ui);
+}
+
+.glow {
+  position: absolute;
+  width: 1500px;
+  height: 1500px;
+  margin: -750px 0 0 -750px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--g, rgba(115, 242, 199, 0.2)) 0%, rgba(0, 0, 0, 0) 62%);
+  pointer-events: none;
+}
+
+.kick {
+  position: absolute;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--mint);
+}
+
+.capbox {
+  position: absolute;
+}
+.capbox .cl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  font-size: 92px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  opacity: 0;
+}
+.capbox.center .cl {
+  text-align: center;
+}
+.cl em {
+  font-style: normal;
+  color: var(--mint);
+}
+
+.nw {
+  position: absolute;
+  left: 707px;
+  top: 0;
+  width: 506px;
+  height: 64px;
+  transform-origin: 50% 0;
+}
+.nw .isl {
+  left: 0;
+}
+
+.keyc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 76px;
+  padding: 0 28px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #2c2c30, #1c1c1f);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.16), 0 8px 0 #0b0b0c, 0 14px 30px rgba(0, 0, 0, 0.5);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.panel-shadow {
+  box-shadow: 0 50px 120px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.credit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 120px;
+  text-align: center;
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.stack {
+  position: absolute;
+}
+.stack .sl {
+  font-size: 70px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.14;
+  opacity: 0;
+}
+.stack .sl em {
+  font-style: normal;
+  color: var(--mint);
+}
+
+.scene .isl-body {
+  box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.12), 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.07);
+}

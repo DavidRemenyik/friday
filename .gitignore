@@ -19,3 +19,5 @@ films-onboarding/renders/
 films-onboarding/*/.hyperframes/
 .friday
 /friday-chat/
+sizzle/renders/
+sizzle/.hyperframes/

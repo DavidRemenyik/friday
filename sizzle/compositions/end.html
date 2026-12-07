@@ -1,0 +1,90 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .n-face {
+      position: absolute;
+      left: 660px;
+      top: 140px;
+      width: 600px;
+      height: 400px;
+      transform-origin: 50% 50%;
+    }
+    .n-word {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 470px;
+      text-align: center;
+      font-family: var(--round);
+      font-size: 176px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      opacity: 0;
+    }
+    .n-tag {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 700px;
+      text-align: center;
+      font-size: 52px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: rgba(255, 255, 255, 0.86);
+      opacity: 0;
+    }
+    .n-url {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 790px;
+      text-align: center;
+      font-size: 40px;
+      font-weight: 600;
+      color: var(--mint);
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="end" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div id="n-glow" class="glow" style="left:960px;top:400px;--g:rgba(115,242,199,0.18)"></div>
+      <div id="n-all" style="position:absolute;inset:0">
+        <canvas id="n-face" class="n-face" width="900" height="600"></canvas>
+        <div id="n-word" class="n-word">Friday</div>
+        <div id="n-tag" class="n-tag">A second pair of hands for any app.</div>
+        <div id="n-url" class="n-url">friday.vastveit.dev</div>
+      </div>
+      <div id="n-credit" class="credit" style="bottom:70px;opacity:0;font-size:26px">Music: “Path To Victory” by Universfield, CC BY 4.0</div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const face = document.getElementById("n-face");
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 10, (t) => {
+        const phase = t >= 8.0 ? "happy" : "awake";
+        const look = t < 2.0 ? { x: 0, y: 0 } : { x: 0, y: 0.15 };
+        window.FridayFace.render(face, t + 100, { phase, look, color: "white", blinks: [101.0, 105.3], wakeAt: t >= 2.0 ? 102.0 : undefined });
+      });
+      tl.fromTo("#n-face", { opacity: 0, scale: 1.25, y: 120 }, { opacity: 1, scale: 1.25, y: 120, duration: 0.5, ease: "power2.out" }, 0);
+      tl.to("#n-face", { scale: 0.62, y: -10, duration: 0.6, ease: Sz.IN }, 2.0);
+      tl.fromTo("#n-word", { opacity: 0, y: 40, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: Sz.IN }, 2.0);
+      tl.fromTo("#n-tag", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.6, ease: Sz.IN }, 4.0);
+      tl.fromTo("#n-url", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.6, ease: Sz.IN }, 6.0);
+      tl.fromTo("#n-credit", { opacity: 0 }, { opacity: 1, duration: 0.6 }, 6.0);
+      tl.fromTo("#n-glow", { opacity: 0.4, scale: 0.9 }, { opacity: 1, scale: 1.1, duration: 0.5, ease: Sz.IN }, 2.0);
+      Sz.punch(tl, "#n-all", 8.0, 1.035);
+      tl.fromTo("#n-all", { y: 0 }, { y: -8, duration: 8, ease: "none" }, 2.0);
+      window.__timelines["end"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

@@ -1,0 +1,115 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    .e-win {
+      position: absolute;
+      left: 540px;
+      top: 110px;
+      width: 840px;
+      height: 540px;
+      background: #fff;
+      border-radius: 24px;
+      overflow: hidden;
+    }
+    .e-win h4 {
+      position: absolute;
+      left: 40px;
+      top: 66px;
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .e-svg {
+      position: absolute;
+      left: 540px;
+      top: 110px;
+      width: 840px;
+      height: 540px;
+      overflow: visible;
+    }
+    .e-note {
+      position: absolute;
+      font-family: "Friday Hand", ui-monospace, monospace;
+      font-weight: 800;
+      font-size: 30px;
+      text-transform: uppercase;
+      color: #adfaa7;
+      background: rgba(5, 9, 18, 0.92);
+      border: 2px solid rgba(173, 250, 167, 0.78);
+      padding: 8px 18px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(5, 9, 18, 0.4), 0 0 14px rgba(173, 250, 167, 0.3);
+      white-space: nowrap;
+    }
+  </style>
+
+  <div id="root" data-composition-id="teach" data-width="1920" data-height="1080">
+    <div class="scene" data-layout-allow-overflow data-layout-allow-overlap>
+      <div class="glow" style="left:960px;top:400px;--g:rgba(173,250,167,0.16)"></div>
+      <div id="e-stage" style="position:absolute;inset:0">
+        <div class="e-win panel-shadow">
+          <div class="lights"><i></i><i></i><i></i></div>
+          <h4>Homework · Linear functions</h4>
+        </div>
+        <svg class="e-svg" viewBox="0 0 840 540" width="840" height="540">
+          <defs>
+            <filter id="e-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#050912" flood-opacity="0.88" />
+              <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#adfaa7" flood-opacity="0.55" />
+            </filter>
+          </defs>
+          <g stroke="#e3e5ea" stroke-width="2">
+            <path d="M 80 170 H 780 M 80 250 H 780 M 80 330 H 780 M 80 410 H 780" />
+          </g>
+          <path d="M 80 130 V 480 H 790" fill="none" stroke="#8e8e93" stroke-width="3" />
+          <path d="M 80 470 L 760 150" fill="none" stroke="#1d1d1f" stroke-width="5" stroke-linecap="round" />
+          <path id="e-ring" pathLength="100" d="M 420 268 C 470 262, 482 318, 438 336 C 396 352, 360 316, 372 288 C 382 266, 404 262, 424 266" fill="none" stroke="#adfaa7" stroke-width="6" stroke-linecap="round" stroke-dasharray="100 120" stroke-dashoffset="110" filter="url(#e-glow)" />
+          <path id="e-arrow" pathLength="100" d="M 480 290 C 540 300, 590 290, 640 250" fill="none" stroke="#adfaa7" stroke-width="6" stroke-linecap="round" stroke-dasharray="100 120" stroke-dashoffset="110" filter="url(#e-glow)" />
+          <path id="e-head" pathLength="100" d="M 616 248 L 642 248 L 636 274" fill="none" stroke="#adfaa7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="100 120" stroke-dashoffset="110" filter="url(#e-glow)" />
+          <circle id="e-dot" cx="80" cy="470" r="14" fill="#adfaa7" filter="url(#e-glow)" opacity="0" />
+        </svg>
+        <div id="e-note" class="e-note" style="left:1190px;top:300px">Up 2 for every 1</div>
+      </div>
+      <div class="kick" style="left:0;right:0;top:730px;text-align:center">Teach</div>
+      <div class="capbox center" style="left:192px;top:790px;width:1536px;height:120px">
+        <div id="e-c1" class="cl">Draws right on your screen.</div>
+        <div id="e-c2" class="cl">Replays lessons.</div>
+        <div id="e-c3" class="cl">Animates ideas.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      window.__timelines = window.__timelines || {};
+      const ring = document.getElementById("e-ring");
+      const arrow = document.getElementById("e-arrow");
+      const head = document.getElementById("e-head");
+      const dot = document.getElementById("e-dot");
+      const note = document.getElementById("e-note");
+      const tl = gsap.timeline({ paused: true });
+      Sz.clock(tl, 2, (t) => {
+        const a = t < 1.0 ? t : t - 1.0;
+        const k = t < 1.0 ? 1 : 0.7;
+        Sz.stroke(ring, Sz.smooth(0.0 * k, 0.32 * k, a));
+        Sz.stroke(arrow, Sz.smooth(0.24 * k, 0.48 * k, a));
+        Sz.stroke(head, Sz.smooth(0.44 * k, 0.54 * k, a));
+        note.style.opacity = a >= 0.5 * k ? "1" : "0";
+        const p = Sz.smooth(1.5, 1.98, t);
+        dot.setAttribute("opacity", t >= 1.5 ? "1" : "0");
+        dot.setAttribute("cx", (80 + 680 * p).toFixed(1));
+        dot.setAttribute("cy", (470 - 320 * p).toFixed(1));
+      });
+      Sz.caps(tl, [["#e-c1", 0], ["#e-c2", 1.0], ["#e-c3", 1.5]]);
+      tl.fromTo("#e-stage", { scale: 0.96, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.4, ease: Sz.IN }, 0);
+      Sz.punch(tl, "#e-stage", 1.0, 1.025);
+      window.__timelines["teach"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>
