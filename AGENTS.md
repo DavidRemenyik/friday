@@ -63,7 +63,7 @@ Package.swift targets: `FridayUI` (resources `InkEngine`, `VoicePreviews`), `Isl
 - Slim: no extra abstractions, no code comments unless essential, reuse existing UI (sub-agents reuse `IslandController` and the glass mini chat; no new UI for them).
 - Sign-in requires Friday Cloud (the gcloud Developer Mode was removed 2026-11-30). The Mac stores it in `account.json` (0600) under `Config.home`, not the keychain; the iPhone keeps its token in the keychain.
 - Name clash: `Sources/Friday/Chat.swift` `Chat` and `WriterOverlay.ChatMessage` vs `FridayChat.Chat` / `ChatMessage`. `FridayUI` re-exports FridayChat face types (`FaceMood`, `EyeAvatar`, `EyeColor`, `FaceSettings`, `FridayFacePreview`).
-- Pairs that must change together: `site/face.js` and `site-v2/face.js` (ports `FridayChat/Sources/FridayChat/FridayFace.swift`); `clips-v2/assets/js/friday-face.js` and `film-v2/assets/js/friday-face.js`.
+- Pairs that must change together: `site/face.js`, `site-v2/face.js` and the phone's `../friday-chat/apps/mobile/src/features/friday-chat/facePose.ts` (ports `FridayChat/Sources/FridayChat/FridayFace.swift`; the phone's `fridayIslandColors.ts` and `facePreferencesModel.ts` port `ChatTheme.swift` and `EyeColor`); `clips-v2/assets/js/friday-face.js` and `film-v2/assets/js/friday-face.js`.
 - Generated assets: `blender/` -> `site-v2/models/`, `clips-v2/` -> `site-v2/media/work/` (five clips), `film-v2/` -> `site/media/friday-film.mp4` + `site/media/friday-film.jpg`.
 - Git on `main`; commit verified increments.
 
