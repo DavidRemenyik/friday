@@ -1,0 +1,123 @@
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::io::Write;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use crate::files;
+use crate::guide;
+use crate::home::FridayHome;
+use crate::log::Log;
+use crate::settings::{Settings, parse_cli_overrides};
+
+pub type SelftestFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
+pub type SelftestFn = fn(SelftestContext) -> SelftestFuture;
+
+#[derive(Debug, Clone)]
+pub struct SelftestContext {
+    pub home: FridayHome,
+    pub settings: Arc<Settings>,
+    pub args: Vec<String>,
+}
+
+pub struct Registry {
+    entries: BTreeMap<&'static str, SelftestFn>,
+}
+
+impl std::fmt::Debug for Registry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registry")
+            .field("names", &self.names())
+            .finish()
+    }
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::with_builtins()
+    }
+}
+
+impl Registry {
+    pub fn new() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+        }
+    }
+
+    pub fn with_builtins() -> Self {
+        let mut registry = Self::new();
+        registry.register("files", |_| Box::pin(async { files::selftest() }));
+        registry.register("guide", |_| Box::pin(async { guide::selftest() }));
+        registry
+    }
+
+    pub fn register(&mut self, name: &'static str, func: SelftestFn) {
+        self.entries.insert(name, func);
+    }
+
+    pub fn names(&self) -> Vec<&'static str> {
+        self.entries.keys().copied().collect()
+    }
+
+    pub async fn run_to_writer<W: Write>(
+        &self,
+        name: &str,
+        args: &[String],
+        home_override: Option<&str>,
+        out: &mut W,
+    ) -> i32 {
+        let Some(&test_fn) = self.entries.get(name) else {
+            let known = self.names().join(", ");
+            write_line(out, &format!("Unknown selftest '{name}'. Known: {known}"));
+            return 2;
+        };
+        let Some(scratch) = home_override.filter(|s| !s.is_empty()) else {
+            eprintln!(
+                "Refusing to run selftest '{name}': FRIDAY_HOME must be set to a scratch folder."
+            );
+            write_line(out, &format!("SELFTEST FAIL {name}"));
+            return 1;
+        };
+        let home = match FridayHome::resolve_with(Some(scratch), None) {
+            Ok(home) => home,
+            Err(err) => {
+                eprintln!("selftest '{name}' failed to prepare FRIDAY_HOME: {err}");
+                write_line(out, &format!("SELFTEST FAIL {name}"));
+                return 1;
+            }
+        };
+        Log::init(&home);
+        let overrides = parse_cli_overrides(args);
+        let settings = match Settings::load(&home, overrides) {
+            Ok(settings) => Arc::new(settings),
+            Err(err) => {
+                eprintln!("selftest '{name}' failed to load settings: {err}");
+                write_line(out, &format!("SELFTEST FAIL {name}"));
+                return 1;
+            }
+        };
+        let ctx = SelftestContext {
+            home,
+            settings,
+            args: args.to_vec(),
+        };
+        let passed = test_fn(ctx).await;
+        write_line(
+            out,
+            &format!("SELFTEST {} {name}", if passed { "PASS" } else { "FAIL" }),
+        );
+        i32::from(!passed)
+    }
+
+    pub async fn run(&self, name: &str, args: &[String]) -> i32 {
+        let env_home = crate::env::Env::home();
+        let mut stdout = std::io::stdout().lock();
+        self.run_to_writer(name, args, env_home.as_deref(), &mut stdout)
+            .await
+    }
+}
+
+fn write_line<W: Write>(out: &mut W, line: &str) {
+    let _written = writeln!(out, "{line}").ok();
+}

@@ -9,6 +9,7 @@ rust-version = "1.85"
 publish = false
 
 [workspace.dependencies]
+friday-core = { path = "crates/friday-core" }
 friday-platform = { path = "crates/friday-platform" }
 thiserror = "2"
 

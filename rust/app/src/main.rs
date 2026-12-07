@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod console;
 mod island;
 
 use tauri::Listener;
@@ -16,7 +17,36 @@ fn disable_nvidia_explicit_sync() {
     }
 }
 
+fn maybe_run_selftest() -> Option<i32> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = args.iter().position(|arg| arg == "--selftest")?;
+    console::attach_parent();
+    let name = args.get(flag + 1).map_or("", String::as_str);
+    let mut forwarded = Vec::with_capacity(args.len().saturating_sub(2));
+    for (idx, arg) in args.iter().enumerate() {
+        if idx != flag && idx != flag + 1 {
+            forwarded.push(arg.clone());
+        }
+    }
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("failed to start tokio runtime for selftest: {err}");
+            println!("SELFTEST FAIL {name}");
+            return Some(1);
+        }
+    };
+    let registry = friday_core::selftest::Registry::with_builtins();
+    Some(runtime.block_on(registry.run(name, &forwarded)))
+}
+
 fn main() -> tauri::Result<()> {
+    if let Some(code) = maybe_run_selftest() {
+        std::process::exit(code);
+    }
     #[cfg(target_os = "linux")]
     disable_nvidia_explicit_sync();
     tauri::Builder::default()
