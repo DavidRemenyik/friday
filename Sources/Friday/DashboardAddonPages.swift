@@ -5,7 +5,6 @@ struct AgentSessionsPage: View {
     @ObservedObject private var omo = OmoInstaller.shared
     @AppStorage("deskPath") private var deskPath = "~/projects/friday-chat"
     @AppStorage("agentIdleThresholdSeconds") private var idleThreshold = 120.0
-    @AppStorage("phoneFallbackSeconds") private var phoneFallback = 45.0
 
     var body: some View {
         DashboardScroll {
@@ -51,22 +50,6 @@ struct AgentSessionsPage: View {
                         Text("1 min").tag(60.0)
                         Text("2 min").tag(120.0)
                         Text("5 min").tag(300.0)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 210)
-                }
-
-                DashboardDivider()
-
-                HStack {
-                    Text("Unanswered iPhone fallback")
-                        .font(.body)
-                    Spacer()
-                    Picker("Fallback", selection: $phoneFallback) {
-                        Text("30 s").tag(30.0)
-                        Text("45 s").tag(45.0)
-                        Text("90 s").tag(90.0)
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)

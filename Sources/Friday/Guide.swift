@@ -111,8 +111,8 @@ enum Guide {
             one adds and asks first, and each can be switched off or removed there. Friday Desktop, the app that runs handed-off coding jobs, installs from the same page in one click. Anyone can share their own by pull request. \
             Open interactive coding agents (such as omo native in any terminal or OmO desktop) can also connect over \
             Friday's local Agent Bridge socket: finished turns and questions appear as a dot and preview bubble by \
-            Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone when your Mac is \
-            idle, locked, or unanswered for 45 seconds. Configure idle and fallback timings in Dashboard > Connections. \
+            Friday's eyes (hover or click to answer directly or ask Friday), and route to your iPhone only once you are away from \
+            your Mac (locked, asleep, or idle) and have not opened them there. Set the idle time in Dashboard > Agent Sessions. \
             Big, long-running jobs can be handed off: Friday asks first, then starts the job as a thread in Friday \
             Agents on omo or another agent set up there (she opens Friday Agents Chat when it is closed; its folder is set \
             in Dashboard > Connections). Each job gets a second Friday on another screen edge that watches the thread \

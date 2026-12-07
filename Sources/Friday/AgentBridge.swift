@@ -257,7 +257,7 @@ final class AgentBridge: ObservableObject {
     private var pendingByID: [String: IslandPromptItem] = [:]
     private var itemToConn: [String: Int32] = [:]
     private var interactedIDs: Set<String> = []
-    private var fallbackTimers: [String: Task<Void, Never>] = [:]
+    private var awayWatch: Task<Void, Never>?
     private var phoneDispatchedIDs: Set<String> = []
     private var fridayQuestionContinuations: [String: CheckedContinuation<JSON, Never>] = [:]
     private var lastContextBySession: [String: (user: String, assistant: String)] = [:]
@@ -314,8 +314,8 @@ final class AgentBridge: ObservableObject {
     func stop() {
         socket?.stop()
         socket = nil
-        for (_, timer) in fallbackTimers { timer.cancel() }
-        fallbackTimers.removeAll()
+        awayWatch?.cancel()
+        awayWatch = nil
         for (id, cont) in fridayQuestionContinuations {
             cont.resume(returning: ["status": "cancelled", "message": "Friday stopped"])
             pendingByID.removeValue(forKey: id)
@@ -333,12 +333,10 @@ final class AgentBridge: ObservableObject {
 
     func markInteracted(id: String) {
         interactedIDs.insert(id)
-        fallbackTimers.removeValue(forKey: id)?.cancel()
     }
 
     @discardableResult
     private func forget(_ id: String, connection: Bool = true) -> IslandPromptItem? {
-        fallbackTimers.removeValue(forKey: id)?.cancel()
         interactedIDs.remove(id)
         if connection { itemToConn.removeValue(forKey: id) }
         if phoneDispatchedIDs.remove(id) != nil { clearRemoteEvent(id) }
@@ -707,18 +705,23 @@ final class AgentBridge: ObservableObject {
         pendingByID[item.id] = item
         if let connID { itemToConn[item.id] = connID }
         syncPrompts()
+        dispatchWhenAway()
+    }
 
-        if IdleMonitor.shared.isUserAway {
-            dispatchToPhone(item)
-        } else {
-            let delay = Config.phoneFallbackSeconds
-            fallbackTimers[item.id]?.cancel()
-            fallbackTimers[item.id] = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(max(1, delay) * 1_000_000_000))
-                guard !Task.isCancelled, let self else { return }
-                guard let liveItem = self.pendingByID[item.id], !self.interactedIDs.contains(item.id) else { return }
-                self.dispatchToPhone(liveItem)
-            }
+    private func dispatchWhenAway() {
+        let waiting = pendingByID.values.filter { !phoneDispatchedIDs.contains($0.id) && !interactedIDs.contains($0.id) }
+        if waiting.isEmpty || IdleMonitor.shared.isUserAway {
+            waiting.forEach(dispatchToPhone)
+            awayWatch?.cancel()
+            awayWatch = nil
+            return
+        }
+        guard awayWatch == nil else { return }
+        awayWatch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self else { return }
+            self.awayWatch = nil
+            self.dispatchWhenAway()
         }
     }
 
@@ -1412,6 +1415,16 @@ final class AgentBridge: ObservableObject {
             return false
         }
 
+        sendLine(tuiFD, [
+            "type": "question_opened", "request_id": "req-2", "session_id": "tui-1",
+            "questions": [["id": "q1", "header": "Mode", "question": "Still there?", "options": [["label": "Yes"]]]],
+        ])
+        for _ in 0..<20 where !state.prompts.contains(where: { $0.id == "req-2" }) { try? await Task.sleep(nanoseconds: 50_000_000) }
+        guard state.prompts.contains(where: { $0.id == "req-2" }), pushedIDs.isEmpty else {
+            print("agent-bridge: a question reached the phone while the user was at the Mac: \(pushedIDs)")
+            return false
+        }
+
         IdleMonitor.shared.setLockedForTest(true)
         sendLine(tuiFD, [
             "type": "turn_finished", "event_id": "fin-1", "session_id": "tui-1",
@@ -1420,7 +1433,11 @@ final class AgentBridge: ObservableObject {
             "last_assistant_message": "All builds pass.",
         ])
         for _ in 0..<40 where !pushedIDs.contains("fin-1") || capturedSummarize == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
-        guard pushedIDs.contains("fin-1") else { print("agent-bridge: locked Mac did not dispatch to phone"); return false }
+        guard pushedIDs.contains("fin-1"), pushedIDs.contains("req-2") else {
+            print("agent-bridge: locked Mac did not dispatch open items to phone: \(pushedIDs)")
+            return false
+        }
+        bridge.dismiss(id: "req-2")
         guard capturedSummarize?.sessionPrompt == "Build the release",
               capturedSummarize?.lastUser == "Build it",
               capturedSummarize?.assistant == "All builds pass." else {

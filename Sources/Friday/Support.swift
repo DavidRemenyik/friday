@@ -245,11 +245,6 @@ enum Config {
         return stored > 0 ? stored : 120
     }
 
-    static var phoneFallbackSeconds: TimeInterval {
-        let stored = UserDefaults.standard.double(forKey: "phoneFallbackSeconds")
-        return stored > 0 ? stored : 45
-    }
-
     static var wakePhrase: String {
         get { UserDefaults.standard.string(forKey: "wakePhrase") ?? defaultWakePhrase }
         set {
