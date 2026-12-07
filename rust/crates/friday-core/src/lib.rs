@@ -8,6 +8,7 @@ pub mod log;
 pub mod mask;
 pub mod memory;
 pub mod model;
+pub mod plugins;
 pub mod provider;
 pub mod secrets;
 pub mod selftest;

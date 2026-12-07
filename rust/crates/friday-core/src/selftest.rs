@@ -10,6 +10,7 @@ use crate::guide;
 use crate::home::FridayHome;
 use crate::log::Log;
 use crate::memory;
+use crate::plugins;
 use crate::provider;
 use crate::secrets;
 use crate::settings::{Settings, parse_cli_overrides};
@@ -66,6 +67,12 @@ impl Registry {
         });
         registry.register("local-routing", |ctx| {
             Box::pin(async move { provider::local_routing_selftest(&ctx.home).await })
+        });
+        registry.register("plugins", |ctx| {
+            Box::pin(async move { plugins::plugins_selftest(&ctx.home, &ctx.settings).await })
+        });
+        registry.register("plugins-store", |ctx| {
+            Box::pin(async move { plugins::plugins_store_selftest(&ctx.home, &ctx.settings).await })
         });
         registry
     }

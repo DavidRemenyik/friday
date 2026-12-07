@@ -74,8 +74,8 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | lasso-live | Screen | - | - | - | |
 | draw-aloud | Screen | - | - | - | |
 | writer | Writer | - | - | - | |
-| plugins | Extensions and agents | - | - | - | |
-| plugins-store | Extensions and agents | - | - | - | |
+| plugins | Extensions and agents | PASS | PASS | PASS | Headless; `friday-plugin-abi` (`friday_plugin_free` + `friday_plugin_host_v2`), `friday-core::plugins`, 3 Rust cdylib fixtures (`cargo build -p friday-plugin-abi --examples`, `-pluginFixturesDir <dir>`). Verified on macOS, Arch Linux (headless, same binary for Hyprland/KDE), and Windows Server 2022: checksum refusal, strict load-time checks (declared/listed tool set equality, id prefix, `uses`, `instructions`, `tick`), per-extension host-op permission enforcement, 60 s tick pacing, provider lease set/clear, disable, and uninstall. |
+| plugins-store | Extensions and agents | WIP | WIP | WIP | Prints `SELFTEST PASS plugins-store` on macOS, Arch Linux, and Windows Server 2022 by fetching and validating the live index (`id`/version safety, tool prefix, 64-hex SHA-256) and cleanly refusing missing `linux-x86_64`/`windows-x86_64` downloads. Remains `WIP` until Rust extension binaries are published to `index.json` with per-platform `downloads` entries (real Swift Mac binaries are never loaded). |
 | extension-call | Extensions and agents | - | - | - | |
 | takeover | Extensions and agents | - | - | - | |
 | local-models | Extensions and agents | - | - | - | |

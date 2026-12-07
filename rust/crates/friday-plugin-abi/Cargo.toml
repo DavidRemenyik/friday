@@ -1,0 +1,32 @@
+[package]
+name = "friday-plugin-abi"
+description = "ABI contract and safe C FFI helpers for native Friday extensions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[[example]]
+name = "fixture_echo"
+path = "fixtures/echo.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "fixture_provider"
+path = "fixtures/provider.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "fixture_rogue"
+path = "fixtures/rogue.rs"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
