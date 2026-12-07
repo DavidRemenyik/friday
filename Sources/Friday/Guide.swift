@@ -2,15 +2,6 @@ import Foundation
 
 enum Guide {
     static let name = "friday_guide"
-    static let declaration: JSON = [
-        "name": name,
-        "description": "Read Friday's own manual before answering how to use or troubleshoot Friday. Omit topic to see the available sections.",
-        "parameters": [
-            "type": "OBJECT",
-            "properties": ["topic": ["type": "STRING", "description": "A manual section: talk, write, setup, drop, chat, desktop, memory, activity, reminders, connections, account, or settings."]],
-        ],
-    ]
-
     private static let sections: [String: String] = [
         "talk": """
             Tap the right ⌥ Option key once to talk openly: Friday listens and answers until you tap it again. This works everywhere, text fields included. \
@@ -157,11 +148,11 @@ enum Guide {
     }
 
     static func selftest() -> Bool {
-        let parameters = declaration["parameters"] as? JSON
+        let parameters = Tools.guide["parameters"] as? JSON
         let properties = parameters?["properties"] as? JSON
         let index = run([:])["topics"] as? [String] ?? []
         let talk = run(["topic": " TALK "])
-        return declaration["name"] as? String == name && properties?["topic"] != nil
+        return Tools.guide["name"] as? String == name && properties?["topic"] != nil
             && index.contains("drop") && index.contains("setup") && index == run(["topic": "unknown"])["topics"] as? [String]
             && talk["topic"] as? String == "talk" && (talk["guide"] as? String)?.contains("right ⌥") == true
             && index.allSatisfy { run(["topic": $0])["guide"] as? String != nil }

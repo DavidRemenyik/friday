@@ -4,15 +4,13 @@ enum Tools {
     static func declarations(live: Bool) -> [JSON] {
         let agentTools: [JSON]
         if !Addon.agents.added { agentTools = [] }
-        else { agentTools = live ? AgentBridge.toolDeclarations : AgentBridge.chatToolDeclarations }
-        let handoff = FridayAgents.omoInstalled ? [Subagents.listProjectsDeclaration, Subagents.declaration, Subagents.listThreadsDeclaration, Subagents.openThreadDeclaration] : []
-        let list = shared + [Guide.declaration] + handoff + [IssueReporter.declaration] + Proactive.toolDeclarations + calendar + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
+        else { agentTools = live ? agentSessions : agentSessionsChat }
+        let handoff = FridayAgents.omoInstalled ? [listProjects, handOff, listThreads, openThread] : []
+        let list = shared + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
         return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
-
-    private static let calendar = [CalendarEvent.declaration, CalendarEvent.dayDeclaration] + GoogleCalendar.toolDeclarations + GitHub.toolDeclarations
 
     static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "open_agent_thread"]
 
@@ -169,63 +167,4 @@ enum Tools {
         if result["error"] == nil { result["front"] = await offMain { Computer.shared.front() } }
         return result
     }
-
-    private static func declaration(_ name: String, _ description: String, _ properties: JSON = [:], required: [String] = []) -> JSON {
-        var result: JSON = ["name": name, "description": description]
-        if !properties.isEmpty {
-            result["parameters"] = ["type": "OBJECT", "properties": properties, "required": required]
-        }
-        return result
-    }
-
-    private static func string(_ description: String) -> JSON { ["type": "STRING", "description": description] }
-
-    private static let shared: [JSON] = [
-        declaration("list_open", "List the screens, every running app with its window titles and which screen each window is on."),
-        declaration("open_app", "Open or bring forward a Mac app. It searches the installed apps by name (part of the name is enough); when several match, nothing opens and it returns their names to choose from.", ["name": string("App name or part of it, for example Safari or chrome")], required: ["name"]),
-        declaration("list_tabs", "List the open tabs in Safari and Google Chrome (those that are running) with each tab's id, title and address."),
-        declaration("switch_tab", "Bring a Safari or Google Chrome tab to the front by its id from list_tabs.", ["id": string("Tab id from list_tabs")], required: ["id"]),
-        declaration("open_url", "Open a URL in the default browser.", ["url": string("Full URL including https://")], required: ["url"]),
-        declaration("draw", "Draw on the user's screen, each mark tied to a short spoken line: either a clean 3D hologram (built from boxes, cylinders, cones, spheres, capsules, toruses, tubes, 3D arrows, pipes, gears, springs, polyhedra, extrusions, lathes and organic blobs, with crisp labels and subtle motion) or 2D marks (rings, arrows, frames, name pills, notes) on what is visible. Prefer 3D generously for explanations, concepts, system architectures, flows, mechanisms, objects and scenes; use 2D marks when pointing at specific UI elements on screen. Call it on your own, without being asked, whenever a picture would explain better than words. Never refuse a drawing or 3D request because the subject is abstract, complex or stylized: always call draw and try your best. It looks at the screen itself and starts drawing at once. In voice mode, say a brief 2 to 4 word intro as it starts, then speak each explanation line smoothly as it arrives without calling other tools.",
-                    ["request": string("What to show, then the two to five short points you will say about it, in order")], required: ["request"]),
-        declaration("replay_lesson", "Replay a drawing that was saved earlier, spoken aloud. Leave name empty for the latest.", ["name": string("Part of the lesson's title, or empty")]),
-        declaration("recall", "Search Friday's Markdown memory (facts, preferences, procedures, people), daily summaries, and screen activity. Use scope 'all' (default), 'memory', 'activity', 'recent' (pass minutes in query or empty for 30), or 'summary' (pass today, yesterday, this week, last week, or YYYY-MM-DD in query).",
-                    ["query": string("What to look for, a period for scope=summary, or minutes for scope=recent"),
-                     "scope": string("all, memory, activity, recent, or summary"),
-                     "days": ["type": "INTEGER", "description": "Days back for activity search, default 30"]], required: ["query"]),
-        declaration("remember", "Save a lasting fact, preference, procedure, or person note to Friday's memory, or pass kind 'core' to add a standing line to core.md.",
-                    ["text": string("One self-contained sentence"),
-                     "kind": string("fact, preference, procedure, person, or core"),
-                     "title": string("Optional short 2-5 word title")], required: ["text"]),
-        declaration("read_snapshots", "Read the full verbatim captured text of activity snapshots by comma-separated id. Always call this before quoting exact wording or numbers from a screen search.",
-                    ["ids": string("Comma-separated snapshot ids from recall")], required: ["ids"]),
-        declaration("list_files", "List a folder's files and subfolders (three levels deep) on the Mac, read-only. Use it to find your way around the user's projects (list_projects gives their folders) and their docs: README, AGENTS.md, docs/.",
-                    ["path": string("Folder, absolute or starting with ~, for example ~/projects/friday")], required: ["path"]),
-        declaration("read_file", "Read a text file on the Mac, read-only, such as source code, a README or other documentation. Long files come in parts: pass next_line from the result as from_line to read on.",
-                    ["path": string("File, absolute or starting with ~"), "from_line": ["type": "INTEGER", "description": "First line to read, default 1"]], required: ["path"]),
-        declaration("search_files", "Find files under a folder on the Mac, read-only, case-insensitive. names lists files and folders whose name contains the query (instant, so search by a word from the name first); matches lists file:line: text where a file's text contains it.",
-                    ["path": string("Folder to search, absolute or starting with ~"), "query": string("Exact text to find")], required: ["path", "query"]),
-        declaration("read_field", "Read the text field where the user's cursor is, in any app: its whole text, what is selected, and the app. Call it before editing text that is already there."),
-        declaration("write_text", "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with Cmd+Z.",
-                    ["text": string("The exact text to put in the field"), "replace_all": ["type": "BOOLEAN", "description": "Replace the field's whole text, for rewriting or editing what is there (read it first with read_field)"]], required: ["text"]),
-        declaration("pause_capture", "Pause passive screen capture for a number of minutes, indefinitely if omitted, or resume with 0.",
-                    ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
-    ]
-
-    private static let chatOnly: [JSON] = [
-        declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
-                    ["text": string("Text to type")], required: ["text"]),
-        declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
-                    ["keys": string("Key combination")], required: ["keys"]),
-        declaration("run_shell", "Run a zsh command on the Mac and return its output. Use for files, system info and scripting.",
-                    ["command": string("Command line")], required: ["command"]),
-    ]
-
-    private static let liveOnly: [JSON] = [
-        declaration("end_conversation", "Close the conversation when the user says goodbye or asks you to stop listening."),
-        declaration("look_at_screen", "Get a fresh screenshot. One arrives on its own after each of your screen actions; call this when you need to look again, for example after waiting for something to load."),
-        declaration("show_screen", "Choose which screen your screenshots show. By default they follow the screen the pointer is on; this switches back when the pointer moves to another screen.",
-                    ["screen": ["type": "NUMBER", "description": "Screen number from list_open, or 0 to follow the pointer again"]], required: ["screen"]),
-        declaration("ignore_audio", "Call instead of replying when what you heard was not meant for you: background noise, music, a TV, or people talking to each other. Say nothing."),
-    ]
 }

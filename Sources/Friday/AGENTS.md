@@ -4,7 +4,7 @@ Executable `Friday` (81 Swift files, ~27k lines; no `public` API; imports `Frida
 
 ## FILE MAP
 - Voice: `Agent.swift` (lifecycle, `handle`, passive per-turn recall), `AgentTalkKey` (right Option, wake word, `HeldKey`), `AgentTalkOver`, `AgentTools` (`runTools`, `perform`, draw/extension narration), `AgentIdle` (30 s idle), `AgentOnboarding`.
-- Setup: `Setup.swift` holds every model name, service URL, `FRIDAY_*` environment switch (`Env`) and every prompt sent to a model (`Prompts`: voice/chat with its live context, onboarding, writer, memory, summaries, meeting notes, draw, web search). Add new prompts and env switches there, not inline.
+- Setup: `Setup.swift` holds every model name, service URL, `FRIDAY_*` environment switch (`Env`) and every prompt sent to a model (`Prompts`: voice/chat with its live context, onboarding, writer, memory, summaries, meeting notes, draw, web search), and every built-in tool declaration (`extension Tools`, right after the voice prompt; handlers stay in their own files). Add new prompts, tools and env switches there, not inline.
 - Sessions (`VoiceSession`): `LiveSession` (Gemini Live socket), `RealtimeSession` (OpenAI Realtime), `SpeechSession` = `Parakeet` STT -> `Vertex.stream` -> `SpeechTTS` (Kokoro), plus `OpenAIContent`, `LatencyTracker`.
 - Devices: `AudioIO` (engine, `EchoRemover`), `Screen` (capture, frames), `Computer` (AX + CGEvent, window list, tabs, apps, shell), `WakeWord`, `Lasso` (circle and ask), `Lessons` (`draw`, `replay_lesson`, `lessons/` in `Config.home`), `SystemAudio` (Core Audio process tap of everything but Friday, macOS 14.2+; `microphoneUsers()` lists processes recording).
 - Tools and models: `Tools` (declarations + dispatch, voice and chat), `Google.swift` (`enum Vertex`), `Provider` (backends, `provider.json` 0600 in `Config.home`, local endpoint leases), `Files` (read-only `list_files`/`read_file`/`search_files` under home; blocks `~/.ssh`, `~/.gnupg`, `~/Library`, key folders, `.env*`; masks with `Capture.maskSecrets`).
@@ -36,7 +36,7 @@ Executable `Friday` (81 Swift files, ~27k lines; no `public` API; imports `Frida
 | Menu, CLI | `App.swift` `menuNeedsUpdate`, `main.swift` | SF Symbol outlines, **Run Onboarding**, **Restart Friday**; modes `--selftest`, `--mcp`, `--agent-relay <socket>`, `--friday-onboarding`, `--set-google-client` |
 
 ## Adding a tool
-1. Declare in `Tools.declarations(live:)`; label in the switch atop `Tools.swift`.
+1. Declare in `Setup.swift` `extension Tools` and add it to `Tools.declarations(live:)`; label in the switch atop `Tools.swift`.
 2. Handler in the `Tools.swift` device switch, or `Agent.perform` for session tools; return `["error": ...]`, never throw.
 3. Screen-changing -> `Tools.showsScreen`. Results pass `Tools.finished` (`status` ok/error, optional `message`, >20,000 bytes truncated).
 4. MCP: case in `MCPServer.swift` + client text in `MCPRegistration.swift`. Update the topic in `Guide.swift`.

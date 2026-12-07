@@ -235,22 +235,8 @@ final class Proactive {
         return number.boolValue
     }
 
-    nonisolated static let toolDeclarations: [JSON] = [
-        declaration("set_reminder", "Set a reminder with either a local YYYY-MM-DD HH:mm time or in_minutes. Use every_minutes for a repeating interval, or prompt to answer the text as a request when due.",
-                    ["text": "STRING", "when": "STRING", "in_minutes": "INTEGER", "repeat": "STRING", "every_minutes": "INTEGER", "prompt": "BOOLEAN"], ["text"]),
-        declaration("list_reminders", "List scheduled reminders and their next local times.", [:], []),
-        declaration("cancel_reminder", "Cancel a reminder by id or exact text that matches one reminder.", ["id": "STRING", "text": "STRING"], []),
-        declaration("nudge_history", "Read recently delivered proactive messages, optionally searching their text.", ["query": "STRING"], []),
-        declaration("set_briefs", "Configure the morning brief and evening wrap. Times are local HH:mm.", ["morning": "BOOLEAN", "evening": "BOOLEAN", "morning_time": "STRING", "evening_time": "STRING"], [])
-    ]
-
-    private nonisolated static func declaration(_ name: String, _ description: String, _ fields: [String: String], _ required: [String]) -> JSON {
-        ["name": name, "description": description,
-         "parameters": ["type": "OBJECT", "properties": fields.mapValues { ["type": $0] }, "required": required]]
-    }
-
     nonisolated static func runTool(_ name: String, _ arguments: JSON) async -> JSON? {
-        guard toolDeclarations.contains(where: { $0["name"] as? String == name }) else { return nil }
+        guard Tools.reminders.contains(where: { $0["name"] as? String == name }) else { return nil }
         return await MainActor.run { shared.runTool(name, arguments, now: Date()) }
     }
 

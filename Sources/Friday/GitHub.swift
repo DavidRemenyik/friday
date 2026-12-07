@@ -73,33 +73,8 @@ final class GitHub {
         Log.write("github: disconnected")
     }
 
-    nonisolated private static func prop(_ description: String, _ type: String = "STRING") -> JSON { ["type": type, "description": description] }
-
-    nonisolated static let toolDeclarations: [JSON] = [
-        ["name": "github_inbox", "description": "The user's unread GitHub notifications, newest first: repo, title, kind (PullRequest, Issue, Release, ...), reason (review_requested, mention, assign, ...), when, and a ref like owner/repo#12 to pass to github_read.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "all": prop("Include notifications already read", "BOOLEAN"),
-         ]]],
-        ["name": "github_my_work", "description": "What is waiting on the user on GitHub: open pull requests asking for their review, their own open pull requests (with draft state), and open issues assigned to them. Each item has a ref like owner/repo#12 for github_read."],
-        ["name": "github_search", "description": "Search GitHub with its search syntax, for example 'repo:owner/name is:open label:bug' or 'is:pr author:@me merged:>2026-11-01'. kind issues (issues and pull requests, the default) or repos. Returns up to 10 results.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "query": prop("GitHub search query"),
-            "kind": prop("issues (default) or repos"),
-         ], "required": ["query"]]],
-        ["name": "github_read", "description": "Read one issue or pull request: title, state, author, labels, body, the latest comments, and for a pull request its draft and merge state, size, and CI status.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "ref": prop("owner/repo#number or a github.com issue or pull request URL"),
-         ], "required": ["ref"]]],
-        ["name": "github_comment", "description": "Post a comment on an issue or pull request. The first call returns the read-back to say; call again with exactly the same arguments only after the user says yes. Write the exact final comment yourself.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "ref": prop("owner/repo#number or a github.com issue or pull request URL"),
-            "text": prop("The exact comment, Markdown"),
-         ], "required": ["ref", "text"]]],
-        ["name": "github_connect", "description": "Connect GitHub to Friday. Uses the GitHub CLI sign-in when there is one; otherwise opens GitHub's token page and Friday's Connections page so the user can paste a token."],
-    ]
-
     nonisolated static func runTool(_ name: String, _ arguments: JSON) async -> JSON? {
-        guard toolDeclarations.contains(where: { $0["name"] as? String == name }) else { return nil }
+        guard Tools.github.contains(where: { $0["name"] as? String == name }) else { return nil }
         return await shared.run(name, arguments)
     }
 

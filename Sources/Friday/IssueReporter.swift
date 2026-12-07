@@ -6,22 +6,6 @@ final class IssueReporter {
     static let shared = IssueReporter()
     nonisolated static let name = "report_issue"
 
-    nonisolated static var declaration: JSON {
-        [
-            "name": name,
-            "description": "Open a GitHub issue on Friday's repository when the user reports a bug, crash, or complaint about Friday. Shows a confirmation card first, then files the issue via the local gh CLI with Friday version, macOS version, and recent log lines attached.",
-            "parameters": [
-                "type": "OBJECT",
-                "properties": [
-                    "title": ["type": "STRING", "description": "Short, clear issue title summarizing the problem"],
-                    "description": ["type": "STRING", "description": "What went wrong, what the user expected, and any context from the conversation"],
-                    "labels": ["type": "STRING", "description": "Optional comma-separated GitHub labels, for example bug or enhancement"],
-                ],
-                "required": ["title", "description"],
-            ],
-        ]
-    }
-
     var repo: String = IssueReporter.parseRepo(Config.repoURL)
     var logFile: URL = Config.home.appendingPathComponent("friday.log")
     var consent: @MainActor (String, String, String) async -> Bool = { await IssueReporter.defaultConsent($0, $1, $2) }

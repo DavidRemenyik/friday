@@ -3,22 +3,6 @@ import Foundation
 /// Google Calendar opens a new-event form already filled in from a link: the fallback when the account isn't
 /// connected through the API, so the user checks the form and clicks Save.
 enum CalendarEvent {
-    static let declaration: JSON = [
-        "name": "calendar_event",
-        "description": "Book a Google Calendar event. The title is the short name of the thing in the user's own words, never the whole sentence and never invented: \"I'm going to the gym at 8:30\" → Gym, \"coffee with Sam Monday at 3\" → Coffee with Sam, \"block out time to write the quarterly report\" → Write the quarterly report. If a name may be misheard, ask for the spelling first. details only if the user said more; \"at <place>\" goes in location. The first call saves nothing and returns ask: say it word for word and wait. Only after a clear yes (yes, yep, save it, go ahead, do it) call again with exactly the same arguments, adding notify with their answer if it asks about emailing guests. A correction: call with the changed arguments and read back again. No or cancel: don't call again; say \"Cancelled, nothing saved.\" If it opens a form in Chrome instead, read it back and ask the user to click Save.",
-        "parameters": ["type": "OBJECT", "properties": [
-            "title": ["type": "STRING", "description": "Short name in the user's words"],
-            "start": ["type": "STRING", "description": "Local start time as YYYY-MM-DDTHH:MM, for example 2026-12-07T15:00"],
-            "minutes": ["type": "INTEGER", "description": "Length in minutes, default 30"],
-            "guests": ["type": "STRING", "description": "Guest email addresses, comma-separated; full addresses only"],
-            "account": ["type": "STRING", "description": "Email of the Google account whose calendar gets the event"],
-            "time_zone": ["type": "STRING", "description": "IANA zone the start time is in, for example Europe/London; default the Mac's"],
-            "details": ["type": "STRING", "description": "Optional description"],
-            "location": ["type": "STRING", "description": "Optional place or call link"],
-            "notify": ["type": "BOOLEAN", "description": "Email the guests an invitation: only what the user answered"],
-        ], "required": ["title", "start", "account"]],
-    ]
-
     static func open(_ arguments: JSON) async -> JSON {
         let draft = build(arguments)
         guard draft["error"] == nil, let link = draft["url"] as? String, let account = draft["account"] as? String else { return draft }
@@ -34,15 +18,6 @@ enum CalendarEvent {
 
     /// The last form Friday opened, so "change it" can find the event once saved.
     nonisolated(unsafe) static var lastOpened: (title: String, start: Date, account: String)?
-
-    static let dayDeclaration: JSON = [
-        "name": "calendar_day",
-        "description": "Open one day of Google Calendar in Chrome, in the right account, to change an event on screen when Google Calendar isn't connected. Defaults to the day and account of the event Friday last opened. Its result says how to edit on the page.",
-        "parameters": ["type": "OBJECT", "properties": [
-            "day": ["type": "STRING", "description": "YYYY-MM-DD; default the last event's day"],
-            "account": ["type": "STRING", "description": "Google account email; default the last event's account"],
-        ]],
-    ]
 
     static func dayLink(day: String, account: String) -> String? {
         let parts = day.split(separator: "-").compactMap { Int($0) }

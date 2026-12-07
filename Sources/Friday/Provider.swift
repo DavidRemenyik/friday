@@ -274,12 +274,6 @@ final class Provider: ObservableObject {
         return ["ok": true, "answer": answer, "sources": Array(sources.prefix(5))]
     }
 
-    nonisolated static let webSearchDeclaration: JSON = [
-        "name": "web_search",
-        "description": "Search the web for current facts: news, prices, versions, opening hours, anything that may have changed. Returns a short answer and its sources.",
-        "parameters": ["type": "OBJECT", "properties": ["query": ["type": "STRING", "description": "What to find, as a full question"]], "required": ["query"]],
-    ]
-
     var statusTitle: String {
         if usesLocal { return "Local (Incognito)" }
         if settings.backend == .cloud {
@@ -707,8 +701,8 @@ final class Provider: ObservableObject {
         }
         if snapshot.endpoint != nil { payload["chat_template_kwargs"] = ["enable_thinking": false] }
         if snapshot.backend == .openai, ((body["tools"] as? [JSON]) ?? []).contains(where: { $0["googleSearch"] != nil }) {
-            let search: JSON = ["type": "function", "function": ["name": "web_search", "description": webSearchDeclaration["description"] ?? "",
-                                                                  "parameters": normalizeSchema(webSearchDeclaration["parameters"] ?? JSON())]]
+            let search: JSON = ["type": "function", "function": ["name": "web_search", "description": Tools.webSearch["description"] ?? "",
+                                                                  "parameters": normalizeSchema(Tools.webSearch["parameters"] ?? JSON())]]
             payload["tools"] = ((payload["tools"] as? [JSON]) ?? []) + [search]
         }
         request.httpBody = encodeJSON(payload)

@@ -94,45 +94,8 @@ final class GoogleCalendar {
         accounts.count > 1 ? ", on your \(Self.domain(email)) calendar" : ""
     }
 
-    nonisolated static let toolDeclarations: [JSON] = [
-        ["name": "calendar_find", "description": "Find events on the user's connected Google Calendars through the Calendar API. last true returns the event Friday just made or changed, for \"change it\". Otherwise pass any of query (title words), guest (a name or email), day, or from and to; account only when the user named a calendar, else every connected calendar is searched. Returns up to 5 events with id, account, title, when, guests (name, email, reply), organizer, location, call link and description: use it too for who is in a meeting, what it is about and where it is. Several matches: read them out and ask which; none: say so.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "last": ["type": "BOOLEAN", "description": "The event Friday just made or changed"],
-            "account": ["type": "STRING", "description": "Email of the calendar to search, only when the user named one"],
-            "query": ["type": "STRING", "description": "Words from the title"],
-            "guest": ["type": "STRING", "description": "A guest's name or email"],
-            "day": ["type": "STRING", "description": "YYYY-MM-DD"],
-            "from": ["type": "STRING", "description": "YYYY-MM-DDTHH:MM local, start of the window"],
-            "to": ["type": "STRING", "description": "YYYY-MM-DDTHH:MM local, end of the window"],
-         ]]],
-        ["name": "calendar_change", "description": "Change an event found with calendar_find. Renames, length, location, description and reminders on an event with no guests save at once. Moving it, changing guests, or any change to an event with guests returns a question to ask instead: say it, wait for the user's answer, then call again with exactly the same arguments (adding notify when there are guests) only if they said yes. Titles are the short name in the user's words.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "id": ["type": "STRING", "description": "Event id from calendar_find"],
-            "account": ["type": "STRING", "description": "The event's account from calendar_find"],
-            "title": ["type": "STRING"],
-            "start": ["type": "STRING", "description": "New local start YYYY-MM-DDTHH:MM; the length stays unless minutes is given"],
-            "minutes": ["type": "INTEGER", "description": "New length in minutes"],
-            "add_guests": ["type": "STRING", "description": "Emails to add, comma-separated"],
-            "remove_guests": ["type": "STRING", "description": "Emails to remove, comma-separated"],
-            "location": ["type": "STRING"],
-            "details": ["type": "STRING", "description": "New description"],
-            "reminder_minutes": ["type": "INTEGER", "description": "One pop-up reminder this many minutes before"],
-            "notify": ["type": "BOOLEAN", "description": "Email guests about the change: only what the user answered"],
-         ], "required": ["id"]]],
-        ["name": "calendar_delete", "description": "Delete an event found with calendar_find. The first call returns the question to ask; call again with the same id (and notify if it has guests) only after the user says yes.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "id": ["type": "STRING"],
-            "account": ["type": "STRING", "description": "The event's account from calendar_find"],
-            "notify": ["type": "BOOLEAN", "description": "Email guests a cancellation: only what the user answered"],
-         ], "required": ["id"]]],
-        ["name": "calendar_connect", "description": "Connect a Google Calendar account to Friday: opens Google's sign-in in the browser. Use when a calendar tool says an account isn't connected and the user wants it connected.",
-         "parameters": ["type": "OBJECT", "properties": [
-            "account": ["type": "STRING", "description": "Email of the Google account to connect, when known"],
-         ]]],
-    ]
-
     nonisolated static func runTool(_ name: String, _ arguments: JSON) async -> JSON? {
-        guard toolDeclarations.contains(where: { $0["name"] as? String == name }) else { return nil }
+        guard Tools.googleCalendar.contains(where: { $0["name"] as? String == name }) else { return nil }
         return await shared.run(name, arguments)
     }
 

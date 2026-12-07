@@ -1088,50 +1088,6 @@ final class Subagents {
         }
     }
 
-    nonisolated static var declaration: JSON { [
-        "name": "hand_off_task",
-        "description": "Start a coding job in a project as a thread in Friday Agents Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
-        "parameters": [
-            "type": "OBJECT",
-            "properties": [
-                "goal": ["type": "STRING", "description": "The whole job in the user's words, with every detail, goal and constraint they gave"],
-                "folder": ["type": "STRING", "description": "Folder of the project the job is about, from list_projects. Leave empty when new_project is set."],
-                "new_project": ["type": "STRING", "description": "Only when the user wants a new project: its folder name. Friday creates ~/projects/<name> with git and starts the agent there."],
-                "agent": ["type": "STRING", "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agents Chat"],
-                "screenshot": ["type": "BOOLEAN", "description": "Attach a screenshot of the screen to the job. Set it when the problem or what the user points at is on screen."],
-                "kind": ["type": "STRING", "enum": ["casual", "complex"], "description": "casual: a small job (look something up in the code, a small fix, run a check). complex: a big or long-running job (build or fix something, research across a codebase)."],
-            ],
-            "required": ["goal"],
-        ] as JSON,
-    ] }
-
-    nonisolated static var listProjectsDeclaration: JSON { [
-        "name": "list_projects",
-        "description": "The user's coding projects from Friday Agents Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
-        "parameters": ["type": "OBJECT", "properties": [:] as JSON],
-    ] }
-
-    nonisolated static var listThreadsDeclaration: JSON { [
-        "name": "list_agent_threads",
-        "description": "The user's Complex and Casual threads (sessions) in Friday Agents Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
-        "parameters": [
-            "type": "OBJECT",
-            "properties": [
-                "kind": ["type": "STRING", "enum": ["complex", "casual"], "description": "Only this agent's threads; leave empty for all"],
-            ],
-        ] as JSON,
-    ] }
-
-    nonisolated static var openThreadDeclaration: JSON { [
-        "name": "open_agent_thread",
-        "description": "Open a thread in the Friday Agents Chat window by its id from list_agent_threads.",
-        "parameters": [
-            "type": "OBJECT",
-            "properties": ["id": ["type": "STRING", "description": "Thread id from list_agent_threads"]],
-            "required": ["id"],
-        ] as JSON,
-    ] }
-
     static func headsSelftest() -> Bool {
         IslandController.shared.install(state: AppState())
         let subagents = Subagents(file: FileManager.default.temporaryDirectory.appendingPathComponent("friday-heads-\(getpid()).json"))
