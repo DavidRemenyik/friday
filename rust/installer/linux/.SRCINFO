@@ -9,6 +9,7 @@ pkgbase = friday-bin
 	depends = webkit2gtk-4.1
 	depends = gtk3
 	depends = gtk-layer-shell
+	depends = libayatana-appindicator
 	optdepends = grim: screenshots on Hyprland
 	optdepends = wtype: synthetic typing on Hyprland
 	optdepends = kservice: refresh KDE desktop entry cache (kbuildsycoca6)

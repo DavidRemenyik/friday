@@ -10,6 +10,7 @@ depends=(
     'webkit2gtk-4.1'
     'gtk3'
     'gtk-layer-shell'
+    'libayatana-appindicator'
 )
 optdepends=(
     'grim: screenshots on Hyprland'

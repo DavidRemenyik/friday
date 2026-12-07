@@ -219,6 +219,7 @@ pkg_name_for() {
         arch:webkit) printf 'webkit2gtk-4.1' ;;
         arch:gtk3) printf 'gtk3' ;;
         arch:layer) printf 'gtk-layer-shell' ;;
+        arch:tray) printf 'libayatana-appindicator' ;;
         arch:openssl) printf 'openssl' ;;
         arch:curl) printf 'curl' ;;
 
@@ -226,18 +227,21 @@ pkg_name_for() {
         debian:gtk3|ubuntu:gtk3) printf 'libgtk-3-0t64' ;;
         debian-legacy:gtk3) printf 'libgtk-3-0' ;;
         debian:layer|ubuntu:layer|debian-legacy:layer) printf 'libgtk-layer-shell0' ;;
+        debian:tray|ubuntu:tray|debian-legacy:tray) printf 'libayatana-appindicator3-1' ;;
         debian:openssl|ubuntu:openssl|debian-legacy:openssl) printf 'openssl' ;;
         debian:curl|ubuntu:curl|debian-legacy:curl) printf 'curl' ;;
 
         fedora:webkit) printf 'webkit2gtk4.1' ;;
         fedora:gtk3) printf 'gtk3' ;;
         fedora:layer) printf 'gtk-layer-shell' ;;
+        fedora:tray) printf 'libayatana-appindicator-gtk3' ;;
         fedora:openssl) printf 'openssl' ;;
         fedora:curl) printf 'curl' ;;
 
         opensuse:webkit) printf 'libwebkit2gtk-4_1-0' ;;
         opensuse:gtk3) printf 'libgtk-3-0' ;;
         opensuse:layer) printf 'libgtk-layer-shell0' ;;
+        opensuse:tray) printf 'libayatana-appindicator3-1' ;;
         opensuse:openssl) printf 'openssl' ;;
         opensuse:curl) printf 'curl' ;;
         *) printf '%s' "$dep" ;;
@@ -268,6 +272,8 @@ check_system_deps() {
     has_shared_lib "libwebkit2gtk-4.1.so.0" || missing="${missing:+$missing }webkit"
     has_shared_lib "libgtk-3.so.0" || missing="${missing:+$missing }gtk3"
     has_shared_lib "libgtk-layer-shell.so.0" || missing="${missing:+$missing }layer"
+    has_shared_lib "libayatana-appindicator3.so.1" || has_shared_lib "libappindicator3.so.1" \
+        || missing="${missing:+$missing }tray"
     command -v openssl >/dev/null 2>&1 || missing="${missing:+$missing }openssl"
     command -v curl >/dev/null 2>&1 || missing="${missing:+$missing }curl"
     command -v tar >/dev/null 2>&1 || die "tar is required to unpack Friday"
@@ -537,7 +543,7 @@ main() {
     done
 
     if [ -n "$print_deps_distro" ]; then
-        install_cmd_for "$print_deps_distro" webkit gtk3 layer openssl curl
+        install_cmd_for "$print_deps_distro" webkit gtk3 layer tray openssl curl
         exit 0
     fi
 
