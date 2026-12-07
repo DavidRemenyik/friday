@@ -108,4 +108,4 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 |---|---|---|---|---|
 | FridaySetup.exe installs per user and is signed | - | N/A | N/A | |
 | One-line install from a clean home | N/A | - | - | |
-| Tool names and parameters match `Setup.swift` | - | - | - | one check, any machine |
+| Tool names and parameters match `Setup.swift` | PASS | PASS | PASS | `rust/scripts/check-setup-parity.sh`: one check, any machine. It also compares descriptions, the voice and chat tool sets, model names, service addresses, switches and every prompt. |
