@@ -71,11 +71,7 @@ PREV_AUTHORITY=""
 [ -d "$INSTALL" ] && PREV_AUTHORITY="$(cert_authority "$INSTALL" || true)"
 
 AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
-if [ "$SKIP_INSTALL" != "1" ] && { [ -n "${FRIDAY_AGENTS_APP:-}" ] || [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; } \
-    && pgrep -f "^$AGENTS_INSTALL/Contents/" >/dev/null; then
-    echo "Friday Agents Chat is running from $AGENTS_INSTALL. Replacing it now would break the running copy and the install; quit it (quitting Friday quits it too) and run this again."
-    exit 1
-fi
+AGENTS_STAGED="$HOME/Library/Application Support/Friday/Pending/Friday Agents Chat.app"
 
 swift build -c "$CONFIG" --product Friday
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
@@ -190,10 +186,29 @@ ditto "$APP" "$INSTALL"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$INSTALL"
 echo "INSTALLED $INSTALL"
 if [ -d "$AGENTS_APP" ]; then
-    rm -rf "$AGENTS_INSTALL"
-    ditto "$AGENTS_APP" "$AGENTS_INSTALL"
-    codesign --verify --deep --strict "$AGENTS_INSTALL"
-    echo "INSTALLED $AGENTS_INSTALL"
+    codesign --verify --deep --strict "$AGENTS_APP"
+    if pgrep -f "^$AGENTS_INSTALL/Contents/" >/dev/null; then
+        PENDING_DIR="$(dirname "$AGENTS_STAGED")"
+        mkdir -p "$PENDING_DIR"
+        touch "$PENDING_DIR/.metadata_never_index"
+        STAGED_TMP="$PENDING_DIR/.Friday Agents Chat.app.tmp.$$"
+        rm -rf "$STAGED_TMP"
+        ditto "$AGENTS_APP" "$STAGED_TMP"
+        codesign --verify --deep --strict "$STAGED_TMP"
+        rm -rf "$AGENTS_STAGED"
+        mv "$STAGED_TMP" "$AGENTS_STAGED"
+        echo "STAGED $AGENTS_STAGED (Friday Agents Chat is running; will install on next quit or Restart Friday)"
+    else
+        rm -rf "$AGENTS_STAGED"
+        INSTALL_TMP="$AGENTS_INSTALL.tmp.$$"
+        rm -rf "$INSTALL_TMP"
+        ditto "$AGENTS_APP" "$INSTALL_TMP"
+        codesign --verify --deep --strict "$INSTALL_TMP"
+        rm -rf "$AGENTS_INSTALL"
+        mv "$INSTALL_TMP" "$AGENTS_INSTALL"
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$AGENTS_INSTALL"
+        echo "INSTALLED $AGENTS_INSTALL"
+    fi
 fi
 
 if [ -n "$PREV_AUTHORITY" ] && [ -n "$NEW_AUTHORITY" ] && [ "$PREV_AUTHORITY" != "$NEW_AUTHORITY" ]; then

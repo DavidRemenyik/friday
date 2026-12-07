@@ -10,11 +10,34 @@ struct FridayAgents: Sendable {
     static let doneDelay = Duration.seconds(1)
     fileprivate static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
     static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
+    static var stagedApp: String { Config.home.appendingPathComponent("Pending/Friday Agents Chat.app").path }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
     static let bundleID = "com.kristianvastveit.friday.complex"
     static var runningApp: NSRunningApplication? {
         NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == bundleID }
+    }
+
+    @discardableResult
+    static func applyStagedUpdateIfNeeded(stagedPath: String = stagedApp, targetPath: String = app, isRunning: Bool = runningApp != nil) -> Bool {
+        guard !isRunning else { return false }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: (stagedPath as NSString).appendingPathComponent("Contents/Info.plist")) else { return false }
+        let stagedURL = URL(fileURLWithPath: stagedPath)
+        let targetURL = URL(fileURLWithPath: targetPath)
+        do {
+            if fm.fileExists(atPath: targetPath) {
+                _ = try fm.replaceItemAt(targetURL, withItemAt: stagedURL)
+            } else {
+                try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.moveItem(at: stagedURL, to: targetURL)
+            }
+            Log.write("subagents: installed staged Friday Agents Chat")
+            return true
+        } catch {
+            Log.write("subagents: installing staged Friday Agents Chat failed: \(error.localizedDescription)")
+            return false
+        }
     }
     // The chat mirrors this file as its Dock menu, so its icon stands in for Friday's while it runs.
     static var menuFile: URL {
@@ -77,6 +100,7 @@ struct FridayAgents: Sendable {
     }
 
     @MainActor static func openApp() {
+        applyStagedUpdateIfNeeded()
         if installed && !developerCopy {
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
