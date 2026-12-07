@@ -31,7 +31,8 @@ Release, signing and deploy notes for the people who ship FRIDAY. These steps ne
   1. `APP_VARIANT=production EXPO_NO_GIT_STATUS=1 EXPO_USE_PRECOMPILED_MODULES=0 npx expo prebuild --platform ios --clean`, then `xcodebuild -workspace ios/Friday.xcworkspace -scheme Friday -configuration Release -destination 'generic/platform=iOS' CURRENT_PROJECT_VERSION=<higher than the last upload> archive`
   2. `-exportArchive` with method `app-store-connect` and those profiles
   3. `xcrun altool --upload-app -t ios --apiKey 9Q5DLBF9P9 --apiIssuer 19b90ce7-6c90-4d8e-8c57-c2c7eff6c309` (key file in `API_PRIVATE_KEYS_DIR`)
-- Build numbers must grow.
+- Build numbers must grow. `CURRENT_PROJECT_VERSION` on the command line only reaches the share extension: prebuild writes the number as a literal into `ios/Friday/Info.plist` and `ios/ExpoWidgetsTarget/Info.plist`, so set `CFBundleVersion` there (`plutil -replace CFBundleVersion -string <n>`) when archiving without a fresh prebuild, and check the archived app's `Info.plist` before exporting.
+- Simulator QA of anything that touches saved environments or the Mac link needs a signed build: `CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES`. With `CODE_SIGNING_ALLOWED=NO` the app has no entitlements, keychain calls fail with -34018, and the connection layer never loads. The app writes each step of linking the Mac to `Documents/mac-link.json` in its data container.
 
 ## Friday Cloud boxes deploy
 
