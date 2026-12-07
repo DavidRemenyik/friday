@@ -265,6 +265,6 @@ impl Account {
 
     pub(crate) fn publish(&self, inner: &AccountInner) {
         let next = compute_state(inner, &self.settings, self.test_overrides);
-        let _sent = self.state_tx.send(next);
+        let _previous = self.state_tx.send_replace(next);
     }
 }

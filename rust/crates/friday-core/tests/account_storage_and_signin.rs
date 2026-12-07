@@ -239,3 +239,27 @@ fn token_holding_types_redact_secrets_in_debug_and_errors() -> TestResult {
     assert!(format!("{secret:?}").contains("REDACTED"));
     Ok(())
 }
+
+#[test]
+fn state_follows_sign_in_and_sign_out_without_a_subscriber() -> TestResult {
+    let dir = TempDir::new()?;
+    let home = FridayHome::resolve_with(dir.path().to_str(), None)?;
+    let settings = Arc::new(Settings::load(&home, BTreeMap::new())?);
+    let clock = Arc::new(FakeClock::new(1_800_000_000));
+    let account = make_account(&home, settings, clock, None)?;
+    assert_eq!(account.state().readiness, Readiness::SignedOut);
+    assert!(!account.signed_in());
+
+    let browser = RecordingBrowser::ok();
+    let state = query_state(&account.sign_in(&browser)?).ok_or("missing state")?;
+    assert!(account.handle_callback_url_str(&format!(
+        "friday://auth?refresh_token=real-tok&email=u@example.test&state={state}"
+    ))?);
+    assert_eq!(account.state().readiness, Readiness::Ready);
+    assert!(account.signed_in());
+
+    account.sign_out()?;
+    assert_eq!(account.state().readiness, Readiness::SignedOut);
+    assert!(!account.signed_in());
+    Ok(())
+}
