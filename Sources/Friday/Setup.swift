@@ -110,7 +110,7 @@ enum Prompts {
             - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, put in the request what to show and the two to five short points you will say about it; stay quiet until you are told the drawing is on screen, then explain those points in your own words in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best.
             """)
             - Before opening an app or a tab, call list_open or list_tabs. If it is already open, bring it forward with open_app or switch_tab; open a new one only when it is not open or the user asks for a new one.
-            - To write or edit text in the field where the user's cursor is (a reply, an email, a rewrite, a fix), write the finished text yourself and call write_text; call read_field first to edit what is already there. Prefer it over typing for text.
+            - To write or edit text in the field where the user's cursor is (a reply, an email, a rewrite, a fix), write the finished text yourself and call write_text; call read_field first to edit what is already there. When they ask you to type what they said or told you, write their own words, not your answer to them. Prefer it over typing for text.
             - To understand a project, its code or its docs, read it yourself with list_files, search_files and read_file (README, AGENTS.md, docs/); hand_off_task is for changing code.
 
             How you work:
@@ -150,6 +150,10 @@ enum Prompts {
             Saved procedures:
             \(procedures.isEmpty ? "(none yet)" : procedures)\(skills.isEmpty ? "" : "\n\n\(skills)")
             """
+    }
+
+    static func editBarWords(_ words: String, app: String, minutes: Int) -> String {
+        "\n\nWhat the user last said or typed in the edit bar \(minutes < 1 ? "just now" : "\(minutes) min ago")\(app.isEmpty ? "" : " in \(app)"): \"\(words)\". When they ask you to type what they told you, write these words with write_text."
     }
 
     private static func speaking(_ screens: String) -> String {
@@ -217,7 +221,7 @@ extension Tools {
         declaration("search_files", "Find files under a folder on the Mac, read-only, case-insensitive. names lists files and folders whose name contains the query (instant, so search by a word from the name first); matches lists file:line: text where a file's text contains it.",
                     ["path": string("Folder to search, absolute or starting with ~"), "query": string("Exact text to find")], required: ["path", "query"]),
         declaration("read_field", "Read the text field where the user's cursor is, in any app: its whole text, what is selected, and the app. Call it before editing text that is already there."),
-        declaration("write_text", "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with Cmd+Z.",
+        declaration("write_text", "Write text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text, never an instruction: the user's own words when they ask you to type what they said, otherwise your own finished text. The user can undo it with Cmd+Z.",
                     ["text": string("The exact text to put in the field"), "replace_all": ["type": "BOOLEAN", "description": "Replace the field's whole text, for rewriting or editing what is there (read it first with read_field)"]], required: ["text"]),
         declaration("pause_capture", "Pause passive screen capture for a number of minutes, indefinitely if omitted, or resume with 0.",
                     ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
@@ -730,7 +734,9 @@ extension Config {
         - scope selection (text is highlighted, from a tap or the edit bar): replace; text is the rewritten highlight only,
           following the instruction if one is given.
         - scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction asks
-          for when the field is empty.
+          for when the field is empty. When the field is blank and the instruction reads as the user's own message to
+          whoever reads this field (a prompt for an agent, a chat message, an email), not a request to Friday, text is
+          that message in the user's own words, cleaned up; in an agent's or a chat's input, "you" means that recipient.
         - Write the way the user would type it: plain, simple words in their own tone, never more formal, longer or more
           polished than asked.
         """

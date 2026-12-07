@@ -27,7 +27,9 @@ pub const DEFAULT_WRITER_EDIT_RULES: &str = "\
 - scope selection (text is highlighted, from a tap or the edit bar): replace; text is the rewritten highlight only,
   following the instruction if one is given.
 - scope edit: replace; text is the whole draft changed as the instruction says, or the text the instruction asks
-  for when the field is empty.
+  for when the field is empty. When the field is blank and the instruction reads as the user's own message to
+  whoever reads this field (a prompt for an agent, a chat message, an email), not a request to Friday, text is
+  that message in the user's own words, cleaned up; in an agent's or a chat's input, \"you\" means that recipient.
 - Write the way the user would type it: plain, simple words in their own tone, never more formal, longer or more
   polished than asked.";
 

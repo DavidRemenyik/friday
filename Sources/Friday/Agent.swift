@@ -157,7 +157,7 @@ final class Agent {
         onboarding.live = !onboardingNote.isEmpty
         onboarding.replyLogged = false
         let coaching = onboardingNote.isEmpty ? "" : Prompts.onboardingTour(onboardingNote)
-        let instruction = Prompts.friday() + recalled + coaching
+        let instruction = Prompts.friday() + recalled + Writer.shared.recentWords + coaching
         let declarations = Tools.declarations(live: true)
         let session: any VoiceSession
         if Provider.shared.usesSpeechSession {

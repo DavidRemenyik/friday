@@ -202,7 +202,7 @@ pub fn shared(platform: Platform) -> Vec<Value> {
         declaration(
             "write_text",
             &format!(
-                "Write your own finished text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text yourself, never an instruction. The user can undo it with {}.",
+                "Write text into the text field where the user's cursor is, in any app: it replaces the selected text, or goes in at the cursor when nothing is selected; replace_all swaps the field's whole text. Write the exact final text, never an instruction: the user's own words when they ask you to type what they said, otherwise your own finished text. The user can undo it with {}.",
                 p.undo_shortcut
             ),
             props(&[

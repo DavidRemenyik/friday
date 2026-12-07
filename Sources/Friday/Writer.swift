@@ -11,6 +11,7 @@ import FridayUI
     private var work: Task<Void, Never>?
     private var notice = ""
     private var accessibilityWoken = Set<pid_t>()
+    private var lastWords: (text: String, app: String, at: Date)?
     private init(fixture: Bool = false) { self.fixture = fixture }
 
     func focusedElement() -> AXUIElement? {
@@ -178,6 +179,9 @@ import FridayUI
         overlay.edit(at: t.rect, submit: { [weak self] instruction, dictated in
             Task { @MainActor in
                 guard let self else { return }
+                if !instruction.isEmpty {
+                    self.lastWords = (instruction, NSRunningApplication(processIdentifier: t.pid)?.localizedName ?? "", Date())
+                }
                 guard let current = await self.restoreFocus(to: el, ownWindow: ownWindow, ownResponder: ownResponder, selection: t.selection) else {
                     Log.write("writer: edit cancelled: original field no longer focused")
                     self.cancel(); self.status("The original field is no longer focused.", t.rect); return
@@ -341,6 +345,11 @@ import FridayUI
     }
 
     private static let noField = "No text field is focused. Ask the user to click into the field first."
+
+    var recentWords: String {
+        guard let lastWords, Date().timeIntervalSince(lastWords.at) < 15 * 60 else { return "" }
+        return Prompts.editBarWords(Capture.maskSecrets(lastWords.text), app: lastWords.app, minutes: Int(Date().timeIntervalSince(lastWords.at) / 60))
+    }
 
     func readField() -> JSON {
         guard let el = focused(), let t = snapshot(el) else { return ["error": Self.noField] }
