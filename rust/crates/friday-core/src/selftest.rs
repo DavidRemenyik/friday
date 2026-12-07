@@ -9,6 +9,7 @@ use crate::files;
 use crate::guide;
 use crate::home::FridayHome;
 use crate::log::Log;
+use crate::memory;
 use crate::settings::{Settings, parse_cli_overrides};
 
 pub type SelftestFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
@@ -50,6 +51,10 @@ impl Registry {
         let mut registry = Self::new();
         registry.register("files", |_| Box::pin(async { files::selftest() }));
         registry.register("guide", |_| Box::pin(async { guide::selftest() }));
+        registry.register("memory", |_| Box::pin(memory::selftest()));
+        registry.register("memory-dream", |ctx| {
+            Box::pin(async move { memory::dream_selftest(ctx.home.path()).await })
+        });
         registry.register("sealed", |_| Box::pin(account::sealed_selftest()));
         registry
     }

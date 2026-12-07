@@ -62,8 +62,8 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | local-routing | Chat and memory | - | - | - | |
 | omo-subscriptions | Chat and memory | - | - | - | |
 | skills | Chat and memory | - | - | - | |
-| memory | Chat and memory | - | - | - | |
-| memory-dream | Chat and memory | - | - | - | |
+| memory | Chat and memory | PASS | PASS | PASS | Headless; pure-Rust Git (`gix`), no external `git` CLI required. |
+| memory-dream | Chat and memory | PASS | PASS | PASS | Ran against a scripted model stand-in (`MemoryModel`); real model client not wired yet. |
 | memory-write | Chat and memory | - | - | - | |
 | memory-read | Chat and memory | - | - | - | |
 | cloud-context | Chat and memory | - | - | - | |

@@ -6,6 +6,7 @@ pub mod guide;
 pub mod home;
 pub mod log;
 pub mod mask;
+pub mod memory;
 pub mod selftest;
 pub mod services;
 pub mod settings;
