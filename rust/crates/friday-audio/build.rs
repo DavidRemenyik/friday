@@ -11,7 +11,9 @@ fn inputs(path: &Path, builds: &mut (cc::Build, cc::Build)) -> std::io::Result<(
         } else {
             println!("cargo::rerun-if-changed={}", file.display());
             if file.extension().is_some_and(|ext| ext == "cc")
-                && file.file_name().is_none_or(|name| name != "sinc_resampler_sse.cc")
+                && file
+                    .file_name()
+                    .is_none_or(|name| name != "sinc_resampler_sse.cc")
             {
                 builds.0.file(file);
             } else if file.extension().is_some_and(|ext| ext == "c") {
