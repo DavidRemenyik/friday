@@ -64,6 +64,13 @@ extension IslandController {
         }
         let used = top - gap
         var shift = (room - used) / 2
+        let zoo = AgentZooController.shared
+        let zooFrame = zoo.currentFrame
+        if AgentZooLayout.normalizedEdge(zoo.placement.edge) == edge, screen.screenFrame.intersects(zooFrame) {
+            let zooTop = screen.visibleFrame.maxY - zooFrame.maxY
+            let zooBottom = screen.visibleFrame.maxY - zooFrame.minY
+            shift = zooTop > room - zooBottom ? zooTop - headGap - used : zooBottom + headGap
+        }
         if let anchor {
             shift = heads[anchor].placement.fraction * room - tops[anchor] - heights[anchor] / 2
         }
