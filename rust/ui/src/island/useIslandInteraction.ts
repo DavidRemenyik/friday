@@ -8,6 +8,7 @@ export interface InteractionConfig {
   readonly forcedHover: boolean;
   readonly forcedHoverAction: DropAction | null;
   readonly forceBriefError: boolean;
+  readonly isComposing: boolean;
   readonly reduceMotion: boolean;
 }
 
@@ -24,6 +25,7 @@ export interface IslandInteraction {
   readonly handlePointerLeave: () => void;
   readonly handleActionHover: (action: DropAction | null) => void;
   readonly clearActionFocus: () => void;
+  readonly closeHoverImmediate: () => void;
 }
 
 export function useIslandInteraction({
@@ -31,6 +33,7 @@ export function useIslandInteraction({
   forcedHover,
   forcedHoverAction,
   forceBriefError,
+  isComposing,
   reduceMotion,
 }: InteractionConfig): IslandInteraction {
   const [isPointerOver, setIsPointerOver] = useState(forcedHover);
@@ -59,6 +62,24 @@ export function useIslandInteraction({
       hoverCloseTimer.current = null;
     }
   }, []);
+
+  const closeHoverImmediate = useCallback(() => {
+    clearHoverTimers();
+    if (tooltipTimer.current !== null) {
+      window.clearTimeout(tooltipTimer.current);
+      tooltipTimer.current = null;
+    }
+    setHoveredAction(null);
+    setVisibleTooltipAction(null);
+    setHoverIconsShown(false);
+    setIsHovered(false);
+  }, [clearHoverTimers]);
+
+  useEffect(() => {
+    if (isComposing) {
+      closeHoverImmediate();
+    }
+  }, [isComposing, closeHoverImmediate]);
 
   useEffect(() => {
     if (forceBriefError) {
@@ -105,7 +126,7 @@ export function useIslandInteraction({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && isHovered && !forcedHover) {
+      if (event.key === "Escape" && isHovered && !forcedHover && !isComposing) {
         clearHoverTimers();
         setLastWasClose(true);
         setHoveredAction(null);
@@ -116,7 +137,7 @@ export function useIslandInteraction({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isHovered, forcedHover, clearHoverTimers]);
+  }, [isHovered, forcedHover, isComposing, clearHoverTimers]);
 
   useEffect(() => {
     return () => {
@@ -127,7 +148,7 @@ export function useIslandInteraction({
 
   const handlePointerEnter = () => {
     setIsPointerOver(true);
-    if (forcedHover) return;
+    if (forcedHover || isComposing) return;
     if (hoverCloseTimer.current !== null) {
       window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = null;
@@ -144,7 +165,7 @@ export function useIslandInteraction({
 
   const handlePointerLeave = () => {
     setIsPointerOver(false);
-    if (forcedHover) return;
+    if (forcedHover || isComposing) return;
     if (hoverOpenTimer.current !== null) {
       window.clearTimeout(hoverOpenTimer.current);
       hoverOpenTimer.current = null;
@@ -200,5 +221,6 @@ export function useIslandInteraction({
     handlePointerLeave,
     handleActionHover,
     clearActionFocus,
+    closeHoverImmediate,
   };
 }

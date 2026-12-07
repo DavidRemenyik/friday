@@ -1,89 +1,110 @@
-import { emit } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef } from "react";
-import type { FaceInputs } from "../face/faceTypes";
-import { DROP_ACTIONS, toFacePhase, type DropAction } from "../state/appState";
-import { isTauriRuntime, useAppState } from "../state/useAppState";
-import {
-  ISLAND_MOTION,
-  ISLAND_PALETTE_DARK,
-  ISLAND_SIZE,
-} from "../theme/tokens";
+import { buildDropBubbleItems } from "../drop/dropSizing";
+import { useDropCompose } from "../drop/useDropCompose";
+import type { DropAction, DropChatKind } from "../state/appState";
+import { emitOutbound } from "../state/outbound";
+import { useAppState } from "../state/useAppState";
+import { ISLAND_PALETTE_DARK } from "../theme/tokens";
 import { DropTooltipBadge, labelForAction } from "./DropIcon";
 import { DropShape } from "./DropShape";
-import { IslandCompactContent } from "./IslandCompactContent";
-import { IslandHoverContent } from "./IslandHoverContent";
+import { IslandDropContent } from "./IslandDropContent";
+import { IslandOverlayStack } from "./IslandOverlayStack";
+import {
+  buildIslandFaceInputs,
+  computeHoverTooltipX,
+  deriveLiveStatusText,
+  selectIslandSpring,
+} from "./islandViewModel";
 import { buildDockedDropPaths, resolveIslandLayout } from "./layout";
-import { NudgeBubble } from "./NudgeBubble";
 import { useHitRects } from "./useHitRects";
 import { useIslandInteraction } from "./useIslandInteraction";
 import { useReducedMotion } from "./useReducedMotion";
 import { useSpringSize } from "./useSpringSize";
 
 const DEFAULT_WINDOW_WIDTH = 720;
+const DEFAULT_WINDOW_HEIGHT = 420;
 
 export function Island() {
-  const {
-    state,
-    forcedHover,
-    forcedHoverAction,
-    forceBriefError,
-    dismissNudge,
-  } = useAppState();
+  const app = useAppState();
+  const { state } = app;
   const reduceMotion = useReducedMotion();
+
+  const compose = useDropCompose({
+    state,
+    forcedCompose: app.forcedCompose,
+    forcedComposeForPrompt: app.forcedComposeForPrompt,
+    initialDraft: app.initialDraft,
+    reduceMotion,
+    inboundCommand: app.inboundCommand,
+    clearInboundCommand: app.clearInboundCommand,
+    onResetComposerOpen: app.resetComposerStateOnOpen,
+    onSetProjectPickerOpen: app.setProjectPickerOpen,
+    onPickProject: app.pickProject,
+    onCreateProject: app.createProject,
+    onRefreshProjects: app.refreshProjects,
+    onSubmitPrompt: app.submitPrompt,
+    onDismissPrompt: app.dismissPrompt,
+    onMarkPromptInteracted: app.markPromptInteracted,
+    onLeavePromptUnread: app.leavePromptUnread,
+  });
+
   const interaction = useIslandInteraction({
     state,
-    forcedHover,
-    forcedHoverAction,
-    forceBriefError,
+    forcedHover: app.forcedHover,
+    forcedHoverAction: app.forcedHoverAction,
+    forceBriefError: app.forceBriefError,
+    isComposing: compose.isComposing,
     reduceMotion,
   });
 
-  const dropRef = useRef<HTMLDivElement | null>(null);
-  const bubbleRef = useRef<HTMLDivElement | null>(null);
-
+  const stageRef = useRef<HTMLElement | null>(null);
   const windowWidth =
-    typeof window !== "undefined" && window.innerWidth > 0
-      ? window.innerWidth
-      : DEFAULT_WINDOW_WIDTH;
+    typeof window !== "undefined" && window.innerWidth > 0 ? window.innerWidth : DEFAULT_WINDOW_WIDTH;
+  const windowHeight =
+    typeof window !== "undefined" && window.innerHeight > 0 ? window.innerHeight : DEFAULT_WINDOW_HEIGHT;
 
   const layout = useMemo(
     () =>
       resolveIslandLayout(
         state,
         {
-          isHovered: interaction.isHovered,
-          isPointerOver: interaction.isPointerOver,
-          showsBriefError: interaction.showsBriefError,
-          windowWidth,
+          isHovered: interaction.isHovered, isPointerOver: interaction.isPointerOver,
+          isComposing: compose.isComposing, activeComposePrompt: compose.activePrompt,
+          measuredComposerHeight: compose.measuredComposerHeight,
+          showsBriefError: interaction.showsBriefError, windowWidth, windowHeight,
         },
         ISLAND_PALETTE_DARK,
       ),
     [
-      state,
-      interaction.isHovered,
-      interaction.isPointerOver,
-      interaction.showsBriefError,
-      windowWidth,
+      state, interaction.isHovered, interaction.isPointerOver, compose.isComposing,
+      compose.activePrompt, compose.measuredComposerHeight, interaction.showsBriefError,
+      windowWidth, windowHeight,
     ],
   );
 
-  const springSpec = reduceMotion
-    ? ISLAND_MOTION.reducedMotion
-    : interaction.lastWasClose && !interaction.isHovered
-      ? ISLAND_MOTION.composeCloseSpring
-      : ISLAND_MOTION.hoverSpring;
+  const springSpec = selectIslandSpring({
+    reduceMotion,
+    isComposing: compose.isComposing,
+    isHovered: interaction.isHovered,
+    lastWasClose: interaction.lastWasClose,
+    bubblesExiting: compose.bubblesExiting,
+  });
 
-  const showNudgeBubble =
-    layout.canvasMode === "nudge" &&
-    state.nudge.trim().length > 0 &&
-    !interaction.isHovered;
-
-  const hitTargets = useMemo(
-    () => (showNudgeBubble ? [dropRef, bubbleRef] : [dropRef]),
-    [showNudgeBubble],
+  const bubbleItems = useMemo(
+    () => buildDropBubbleItems(state.chat, state.nudge),
+    [state.chat, state.nudge],
   );
-  const reportHitRects = useHitRects(hitTargets, layout.tucked);
+  const isNudgeOnly = !compose.isComposing && !compose.bubblesExiting;
+  const showsBubbleStack = compose.isComposing || compose.bubblesExiting
+    ? state.projectPickerOpen ||
+      compose.activePrompt !== null ||
+      bubbleItems.length > 0 ||
+      state.chatReplying
+    : layout.canvasMode === "nudge" &&
+      state.nudge.trim().length > 0 &&
+      !interaction.isHovered;
 
+  const reportHitRects = useHitRects(stageRef, layout.tucked);
   const animatedSize = useSpringSize(
     layout.dropWidth,
     layout.dropHeight,
@@ -95,75 +116,46 @@ export function Island() {
   useEffect(() => {
     reportHitRects();
   }, [
-    layout.canvasMode,
-    layout.dropWidth,
-    layout.dropHeight,
-    layout.tucked,
-    showNudgeBubble,
-    interaction.shakeX,
-    reportHitRects,
+    layout.canvasMode, layout.dropWidth, layout.dropHeight, layout.tucked,
+    showsBubbleStack, state.projectPickerOpen, compose.bubblesVisible,
+    compose.bubblesExiting, interaction.shakeX, reportHitRects,
   ]);
 
-  const emitPressed = () => {
-    if (isTauriRuntime()) void emit("island-pressed");
+  const handleFacePress = () => {
+    if (layout.activeNotificationPrompt && !compose.isComposing) {
+      compose.openCompose({
+        focus: true,
+        forPrompt: true,
+        promptId: layout.activeNotificationPrompt.id,
+      });
+    }
+    emitOutbound({ event: "island-pressed", payload: {} });
   };
 
-  const emitAction = (action: DropAction) => {
+  const handleHoverAction = (action: DropAction) => {
     interaction.clearActionFocus();
-    if (action === "chat" && state.nudge.trim().length > 0) dismissNudge();
-    if (isTauriRuntime()) void emit("island-action", { action });
+    if (action === "chat") {
+      if (state.nudge.trim().length > 0) app.dismissNudge();
+      interaction.closeHoverImmediate();
+      compose.openCompose({ focus: true, forPrompt: false });
+    }
+    emitOutbound({ event: "island-action", payload: { action } });
   };
 
-  const handleDismissNudge = () => {
-    dismissNudge();
-    if (isTauriRuntime()) void emit("island-dismiss-nudge");
+  const handleToggleChatKind = (kind: DropChatKind) => {
+    app.setDropChatKind(state.dropChatKind === kind ? null : kind);
   };
 
-  const faceInputs: FaceInputs = useMemo(
-    () => ({
-      phase: toFacePhase(state.phase),
-      micClosed: state.micClosed,
-      micLevel: state.micLevel,
-      outLevel: state.outLevel,
-      awake: interaction.isPointerOver || interaction.isHovered,
-      startAwake:
-        state.phase !== "idle" ||
-        interaction.isPointerOver ||
-        interaction.isHovered,
-    }),
-    [
-      state.phase,
-      state.micClosed,
-      state.micLevel,
-      state.outLevel,
-      interaction.isPointerOver,
-      interaction.isHovered,
-    ],
+  const awake =
+    interaction.isPointerOver || interaction.isHovered || compose.isComposing;
+  const faceInputs = useMemo(
+    () => buildIslandFaceInputs(state, awake),
+    [state, awake],
   );
-
-  const tooltipX = useMemo(() => {
-    if (!interaction.visibleTooltipAction) return 0;
-    const idx = DROP_ACTIONS.indexOf(interaction.visibleTooltipAction);
-    const iconsTotalW =
-      DROP_ACTIONS.length * ISLAND_SIZE.hoverButton +
-      Math.max(0, DROP_ACTIONS.length - 1) * 2;
-    const rowTotalW = 32 + 4 + 2 + iconsTotalW;
-    const rowStart = (animatedSize.width - rowTotalW) * 0.5;
-    return (
-      rowStart +
-      38 +
-      idx * ISLAND_SIZE.hoverIconStep +
-      ISLAND_SIZE.hoverButton * 0.5
-    );
-  }, [interaction.visibleTooltipAction, animatedSize.width]);
-
-  const liveStatusText =
-    state.phase === "error"
-      ? state.errorText
-      : state.phase === "acting"
-        ? state.actionText
-        : state.caption || state.nudge;
-
+  const tooltipX = computeHoverTooltipX(
+    interaction.visibleTooltipAction,
+    animatedSize.width,
+  );
   const { fillPath } = buildDockedDropPaths(
     animatedSize.width,
     animatedSize.height,
@@ -173,11 +165,18 @@ export function Island() {
 
   return (
     <main
-      className={
-        layout.tucked ? "island-stage island-stage--tucked" : "island-stage"
-      }
+      ref={stageRef}
+      className={layout.tucked ? "island-stage island-stage--tucked" : "island-stage"}
       aria-label="Friday"
     >
+      {compose.isComposing && !app.forcedCompose ? (
+        <div
+          className="drop-compose-backdrop"
+          onClick={() => compose.closeCompose(true)}
+          aria-hidden="true"
+        />
+      ) : null}
+
       <div
         className="island-motion-frame"
         style={{
@@ -188,9 +187,15 @@ export function Island() {
         }}
       >
         <div
-          ref={dropRef}
+          data-hit-rect="true"
           className="island-drop"
-          style={{ width: animatedSize.width, height: animatedSize.height }}
+          style={{
+            width: animatedSize.width,
+            height: animatedSize.height,
+            filter: compose.isComposing
+              ? "drop-shadow(0 4px 12px rgba(0, 0, 0, 0.42))"
+              : undefined,
+          }}
           onPointerEnter={interaction.handlePointerEnter}
           onPointerLeave={interaction.handlePointerLeave}
         >
@@ -201,65 +206,54 @@ export function Island() {
             outerCornerRadius={layout.outerCornerRadius}
             accentColor={layout.accentColor}
             isError={state.phase === "error"}
+            isComposing={compose.isComposing}
           />
-
-          <div
-            className="island-drop-content"
-            style={{ clipPath: `path("${fillPath}")` }}
-          >
-            {interaction.isHovered ? (
-              <IslandHoverContent
-                state={state}
-                layout={layout}
-                faceInputs={faceInputs}
-                hoverIconsShown={interaction.hoverIconsShown}
-                hoveredAction={interaction.hoveredAction}
-                reduceMotion={reduceMotion}
-                onFacePress={emitPressed}
-                onActionHover={interaction.handleActionHover}
-                onActionPress={emitAction}
-              />
-            ) : (
-              <IslandCompactContent
-                state={state}
-                layout={layout}
-                faceInputs={faceInputs}
-                isPointerOver={interaction.isPointerOver}
-                reduceMotion={reduceMotion}
-                onPress={emitPressed}
-              />
-            )}
+          <div className="island-drop-content" style={{ clipPath: `path("${fillPath}")` }}>
+            <IslandDropContent
+              state={state}
+              layout={layout}
+              compose={compose}
+              interaction={interaction}
+              faceInputs={faceInputs}
+              reduceMotion={reduceMotion}
+              onFacePress={handleFacePress}
+              onHoverAction={handleHoverAction}
+              onSendChat={app.sendFromDrop}
+              onToggleChatKind={handleToggleChatKind}
+              onNewChat={app.newChat}
+              onOpenChatWindow={app.openChatWindow}
+            />
           </div>
-
-          {interaction.isHovered && interaction.visibleTooltipAction ? (
+          {!compose.isComposing &&
+          interaction.isHovered &&
+          interaction.visibleTooltipAction ? (
             <div
               className="island-tooltip-anchor"
               style={{ left: tooltipX, top: animatedSize.height + 16 }}
             >
-              <DropTooltipBadge
-                text={labelForAction(interaction.visibleTooltipAction)}
-              />
+              <DropTooltipBadge text={labelForAction(interaction.visibleTooltipAction)} />
             </div>
           ) : null}
         </div>
 
-        {showNudgeBubble ? (
-          <NudgeBubble
-            text={state.nudge.trim()}
-            columnWidth={layout.bubbleColumnWidth}
-            glass={state.glass}
-            appearance={state.appearance}
+        {showsBubbleStack ? (
+          <IslandOverlayStack
+            state={state}
+            layout={layout}
+            compose={compose}
+            isNudgeOnly={isNudgeOnly}
+            bubbleItems={bubbleItems}
             reduceMotion={reduceMotion}
-            bubbleRef={bubbleRef}
-            onTap={emitPressed}
-            onDismiss={handleDismissNudge}
-            onSettled={reportHitRects}
+            onPickProject={app.pickProject}
+            onCreateProject={app.createProject}
+            onDismissNudge={app.dismissNudge}
+            onLayoutChange={reportHitRects}
           />
         ) : null}
       </div>
 
       <span className="sr-only" role="status" aria-live="polite">
-        {liveStatusText}
+        {deriveLiveStatusText(state)}
       </span>
     </main>
   );

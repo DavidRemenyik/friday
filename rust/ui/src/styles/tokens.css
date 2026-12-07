@@ -31,12 +31,29 @@
   --island-tooltip-border: rgba(255, 255, 255, 0.14);
   --island-tooltip-text: rgba(255, 255, 255, 0.94);
 
+  --island-composer-placeholder: rgba(255, 255, 255, 0.42);
+  --island-composer-action-icon: rgba(255, 255, 255, 0.50);
+  --island-composer-action-hover: rgba(255, 255, 255, 0.12);
+  --island-composer-send-idle: rgba(255, 255, 255, 0.14);
+  --island-composer-send-ink: #000000;
+
   --island-bubble-dark-solid: #28282c;
   --island-bubble-dark-text: rgba(255, 255, 255, 0.95);
   --island-bubble-dark-rim: rgba(255, 255, 255, 0.28);
   --island-bubble-light-solid: #fafafc;
   --island-bubble-light-text: #121214;
   --island-bubble-light-rim: rgba(255, 255, 255, 0.85);
+  --island-bubble-user-dark-fill: rgba(56, 189, 247, 0.92);
+  --island-bubble-user-dark-ink: rgb(8, 26, 41);
+  --island-bubble-user-dark-border: rgba(255, 255, 255, 0.35);
+  --island-bubble-user-light-fill: rgba(0, 122, 214, 0.94);
+  --island-bubble-user-light-ink: #ffffff;
+  --island-bubble-user-light-border: rgba(255, 255, 255, 0.28);
+  --island-hover-extra-text: rgba(255, 255, 255, 0.84);
+
+  --island-size-composer-min: 48px;
+  --island-size-composer-btn: 28px;
+  --island-size-pending-h: 26px;
 
   --island-space-xs: 4px;
   --island-space-sm: 8px;

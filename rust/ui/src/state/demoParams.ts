@@ -4,16 +4,38 @@ import {
   APPEARANCES,
   DEFAULT_APP_STATE,
   DROP_ACTIONS,
+  DROP_CHAT_KINDS,
   GLASS_STYLES,
   type AgentPhase,
   type AppState,
+  type ChatLine,
   type DropAction,
+  type IslandPromptItem,
 } from "./appState";
+import {
+  DEMO_COMPOSE_CHAT,
+  DEMO_COMPOSE_REPLYING_CHAT,
+  DEMO_LONG_QUESTION,
+  DEMO_PROJECTS,
+  DEMO_SAMPLE_FINISHED,
+  DEMO_SAMPLE_QUESTION,
+  DEMO_SHORT_FINISHED,
+} from "./demoFixtures";
+import {
+  firstValue,
+  flagOn,
+  matchEnum,
+  matchNullableEnum,
+  parseFinite,
+} from "./queryParsers";
 
 export interface DemoConfig {
   readonly state: AppState;
   readonly forcedHover: boolean;
   readonly forcedHoverAction: DropAction | null;
+  readonly forcedCompose: boolean;
+  readonly forcedComposeForPrompt: boolean;
+  readonly initialDraft: string;
   readonly forceBriefError: boolean;
   readonly fixedTimeSec: number | null;
   readonly simulateAudio: boolean;
@@ -23,52 +45,8 @@ const DEFAULT_DEMO_NUDGE = "Gate changed to B14 for your 3:20 PM flight.";
 const DEFAULT_DEMO_SPEAKING_CAPTION = "On it. Your Tuesday afternoon is clear.";
 const DEFAULT_DEMO_ACTION = "Opening Safari";
 const DEFAULT_DEMO_ERROR = "Lost connection to voice server";
+const DEFAULT_DEMO_CHAT_ACTION = "Reading Google Chrome";
 
-function flagOn(params: URLSearchParams, ...keys: readonly string[]): boolean {
-  for (const key of keys) {
-    if (!params.has(key)) continue;
-    const raw = (params.get(key) ?? "").trim().toLowerCase();
-    return raw !== "0" && raw !== "false" && raw !== "no";
-  }
-  return false;
-}
-
-function firstValue(params: URLSearchParams, ...keys: readonly string[]): string | null {
-  for (const key of keys) {
-    if (params.has(key)) {
-      const val = params.get(key);
-      if (val !== null) return val;
-    }
-  }
-  return null;
-}
-
-function matchEnum<T extends string>(
-  raw: string | null,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  if (!raw) return fallback;
-  const lowered = raw.trim().toLowerCase();
-  return (allowed as readonly string[]).includes(lowered) ? (lowered as T) : fallback;
-}
-
-function matchNullableEnum<T extends string>(
-  raw: string | null,
-  allowed: readonly T[],
-): T | null {
-  if (!raw) return null;
-  const lowered = raw.trim().toLowerCase();
-  return (allowed as readonly string[]).includes(lowered) ? (lowered as T) : null;
-}
-
-function parseFinite(raw: string | null): number | null {
-  if (raw === null || raw.trim() === "") return null;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-// Mirrors Sources/IslandDemo/DemoOptions.swift speechLevel(at:seed:)
 export function demoSpeechLevel(t: number, seed: number): number {
   const phraseGate = Math.sin(t * 0.85 + seed) * 0.5 + 0.5;
   const pauseDamp = phraseGate < 0.14 ? (phraseGate / 0.14) * 0.25 : 1.0;
@@ -98,11 +76,7 @@ function defaultTextForPhase(
     case "connecting":
     case "listening":
     case "thinking":
-      return {
-        caption: overrides.caption ?? "",
-        actionText: "",
-        errorText: "",
-      };
+      return { caption: overrides.caption ?? "", actionText: "", errorText: "" };
     case "speaking":
       return {
         caption: overrides.caption ?? DEFAULT_DEMO_SPEAKING_CAPTION,
@@ -128,14 +102,29 @@ export function parseDemoQuery(search: string): DemoConfig {
   const params = new URLSearchParams(search);
   const phase = matchEnum(firstValue(params, "phase"), AGENT_PHASES, "idle");
   const micClosed = flagOn(params, "micClosed", "mic-closed");
-  const forcedHover = flagOn(params, "hover");
+  const projectsFlag = flagOn(params, "projects");
+  const replyingFlag = flagOn(params, "replying");
+  const streamingFlag = flagOn(params, "streaming");
+  const draftParam = firstValue(params, "draft");
+  const initialDraft = draftParam ?? "";
+
+  const agentNotice = flagOn(params, "agentNotice", "agent-notice");
+  const agentQuestion = flagOn(params, "agentQuestion", "agent-question");
+  const agentLongQuestion = flagOn(params, "agentLongQuestion", "agent-long-question");
+  const agentFinished = flagOn(params, "agentFinished", "agent-finished");
+  const agentShortFinished = flagOn(params, "agentShortFinished", "agent-short-finished");
+
+  const composeExplicit = flagOn(params, "compose");
+  const composeForPrompt =
+    agentQuestion || agentLongQuestion || agentFinished || agentShortFinished;
+  const composeChat =
+    composeExplicit || projectsFlag || replyingFlag || streamingFlag || draftParam !== null;
+  const forcedCompose = composeChat || composeForPrompt;
+  const forcedHover = !forcedCompose && flagOn(params, "hover");
   const explicitAction = matchNullableEnum(
     firstValue(params, "hoverAction", "hover-action"),
     DROP_ACTIONS,
   );
-  const forcedHoverAction: DropAction | null = forcedHover
-    ? (explicitAction ?? "chat")
-    : null;
 
   const nudgeParam = firstValue(params, "nudge");
   let nudge = "";
@@ -147,53 +136,85 @@ export function parseDemoQuery(search: string): DemoConfig {
     }
   }
 
+  let prompts: readonly IslandPromptItem[] = [];
+  if (agentLongQuestion) prompts = [DEMO_LONG_QUESTION];
+  else if (agentQuestion || agentNotice) prompts = [DEMO_SAMPLE_QUESTION, DEMO_SAMPLE_FINISHED];
+  else if (agentShortFinished) prompts = [DEMO_SHORT_FINISHED];
+  else if (agentFinished) prompts = [DEMO_SAMPLE_FINISHED];
+
+  const actionOverride = firstValue(params, "action");
+  let chat: readonly ChatLine[] = [];
+  let chatReplying = false;
+  let chatStreaming = false;
+  let chatAction = "";
+
+  if (composeChat && !composeForPrompt) {
+    if (replyingFlag) {
+      chat = DEMO_COMPOSE_REPLYING_CHAT;
+      chatReplying = true;
+      chatAction = actionOverride ?? DEFAULT_DEMO_CHAT_ACTION;
+    } else if (streamingFlag) {
+      chat = [
+        ...DEMO_COMPOSE_REPLYING_CHAT,
+        {
+          id: "demo-c-stream",
+          fromUser: false,
+          text: "Yes — checking your second Chrome tab right now…",
+        },
+      ];
+      chatReplying = true;
+      chatStreaming = true;
+    } else {
+      chat = DEMO_COMPOSE_CHAT;
+    }
+  }
+
   const text = defaultTextForPhase(phase, {
     caption: firstValue(params, "caption"),
-    action: firstValue(params, "action"),
+    action: actionOverride,
     error: firstValue(params, "error"),
   });
 
   const fixedTimeSec = parseFinite(firstValue(params, "t"));
   const explicitMic = parseFinite(firstValue(params, "micLevel", "mic-level"));
   const explicitOut = parseFinite(firstValue(params, "outLevel", "out-level"));
-
   const clarityNum = parseFinite(firstValue(params, "clarity"));
-  const clarity =
-    clarityNum === null
-      ? DEFAULT_APP_STATE.glass.clarity
-      : Math.min(1, Math.max(0, clarityNum));
-
   const sampleT = fixedTimeSec ?? 2.2;
-  const micLevel =
-    explicitMic !== null
-      ? Math.min(1, Math.max(0, explicitMic))
-      : phase === "listening" && !micClosed
-        ? demoSpeechLevel(sampleT, 0.4)
-        : 0;
-  const outLevel =
-    explicitOut !== null
-      ? Math.min(1, Math.max(0, explicitOut))
-      : phase === "speaking"
-        ? demoSpeechLevel(sampleT, 2.1)
-        : 0;
-
   const errorPeekRaw = firstValue(params, "errorPeek", "error-peek");
-  const forceBriefError =
-    phase === "error" &&
-    text.errorText.trim().length > 0 &&
-    errorPeekRaw !== "0" &&
-    errorPeekRaw !== "false";
 
   const state: AppState = {
     ...DEFAULT_APP_STATE,
     phase,
-    micLevel,
-    outLevel,
+    micLevel:
+      explicitMic !== null
+        ? Math.min(1, Math.max(0, explicitMic))
+        : phase === "listening" && !micClosed
+          ? demoSpeechLevel(sampleT, 0.4)
+          : 0,
+    outLevel:
+      explicitOut !== null
+        ? Math.min(1, Math.max(0, explicitOut))
+        : phase === "speaking"
+          ? demoSpeechLevel(sampleT, 2.1)
+          : 0,
     caption: text.caption,
     actionText: text.actionText,
     errorText: text.errorText,
     micClosed,
     nudge,
+    prompts,
+    chat,
+    dropChatKind: matchNullableEnum(
+      firstValue(params, "chatKind", "chat-kind", "kind"),
+      DROP_CHAT_KINDS,
+    ),
+    projects: DEMO_PROJECTS,
+    dropProjectPath: projectsFlag ? (DEMO_PROJECTS[0]?.path ?? null) : null,
+    projectPickerOpen: projectsFlag,
+    chatReplying,
+    chatStreaming,
+    chatAction,
+    canLeavePromptUnread: flagOn(params, "canLeaveUnread", "can-leave-unread"),
     fullScreenVideo: flagOn(params, "fullScreenVideo", "full-screen-video"),
     face: {
       avatar: matchEnum(firstValue(params, "avatar"), EYE_AVATARS, DEFAULT_APP_STATE.face.avatar),
@@ -206,7 +227,10 @@ export function parseDemoQuery(search: string): DemoConfig {
     },
     glass: {
       style: matchEnum(firstValue(params, "glass"), GLASS_STYLES, DEFAULT_APP_STATE.glass.style),
-      clarity,
+      clarity:
+        clarityNum === null
+          ? DEFAULT_APP_STATE.glass.clarity
+          : Math.min(1, Math.max(0, clarityNum)),
     },
     appearance: matchEnum(
       firstValue(params, "appearance"),
@@ -218,8 +242,15 @@ export function parseDemoQuery(search: string): DemoConfig {
   return {
     state,
     forcedHover,
-    forcedHoverAction,
-    forceBriefError,
+    forcedHoverAction: forcedHover ? (explicitAction ?? "chat") : null,
+    forcedCompose,
+    forcedComposeForPrompt: composeForPrompt,
+    initialDraft,
+    forceBriefError:
+      phase === "error" &&
+      text.errorText.trim().length > 0 &&
+      errorPeekRaw !== "0" &&
+      errorPeekRaw !== "false",
     fixedTimeSec,
     simulateAudio:
       fixedTimeSec === null && explicitMic === null && explicitOut === null,

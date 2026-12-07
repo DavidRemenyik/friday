@@ -1,6 +1,11 @@
+import { AgentFace } from "../face/AgentFace";
 import { FridayFace } from "../face/FridayFace";
 import type { FaceInputs } from "../face/faceTypes";
-import type { AppState } from "../state/appState";
+import {
+  getPromptAgentKey,
+  isAgentPrompt,
+  type AppState,
+} from "../state/appState";
 import { ISLAND_PALETTE_DARK } from "../theme/tokens";
 import {
   phaseAccentColor,
@@ -33,6 +38,7 @@ export function IslandCompactContent({
   const meterLevel =
     state.phase === "speaking" ? state.outLevel : state.micLevel;
   const meterMuted = state.phase === "listening" && state.micClosed;
+  const agentNoticePrompt = state.prompts.find(isAgentPrompt) ?? null;
 
   return (
     <button
@@ -51,15 +57,26 @@ export function IslandCompactContent({
             : "island-face-slot"
         }
       >
-        <FridayFace
-          inputs={faceInputs}
-          width={32}
-          height={28}
-          avatar={state.face.avatar}
-          color={state.face.color}
-          mood={state.face.mood}
-          reduceMotion={reduceMotion}
-        />
+        {agentNoticePrompt ? (
+          <AgentFace
+            agentKey={getPromptAgentKey(agentNoticePrompt)}
+            avoidingFridayColor={state.face.color}
+            inputs={faceInputs}
+            width={32}
+            height={28}
+            reduceMotion={reduceMotion}
+          />
+        ) : (
+          <FridayFace
+            inputs={faceInputs}
+            width={32}
+            height={28}
+            avatar={state.face.avatar}
+            color={state.face.color}
+            mood={state.face.mood}
+            reduceMotion={reduceMotion}
+          />
+        )}
         {layout.showsMeter ? (
           <span className="island-meter-overlay">
             <LevelMeter

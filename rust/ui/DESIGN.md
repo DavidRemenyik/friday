@@ -17,6 +17,13 @@ Defined in `src/theme/tokens.ts` and `src/styles/tokens.css`:
 
 - **Island surface & rims:** `surface` (`#000000`), `rimNeutral` (`rgba(255,255,255,0.16)`), `rimSubtle` (`rgba(255,255,255,0.08)`), `divider` (`rgba(255,255,255,0.09)`).
 - **Text (dark island):** `textPrimary` (`rgba(255,255,255,0.96)`), `textSecondary` (`rgba(255,255,255,0.76)`), `textMuted` (`rgba(255,255,255,0.62)`).
+- **Composer & chat bubbles:**
+  - `composerPlaceholder` (`rgba(255,255,255,0.42)`), `composerActionIcon` (`rgba(255,255,255,0.50)`), `composerActionHoverFill` (`rgba(255,255,255,0.12)`), `composerSendIdleFill` (`rgba(255,255,255,0.14)`), `composerSendReadyInk` (`#000000`).
+  - User chat bubble: dark fill `rgba(56,189,247,0.92)` with `#081a29` ink (`bubbleUserDarkInk`) and `rgba(255,255,255,0.35)` 0.5px border; light fill `rgba(0,122,214,0.94)` with `#ffffff` ink and `rgba(255,255,255,0.28)` 0.5px border.
+  - Friday / nudge / prompt glass bubble: `DropGlassFill` (`#28282c` dark / `#fafafc` light, blur 20px saturate 160%, solid fallback under `prefers-reduced-transparency` or `glass="solid"`).
+  - Prompt card accent border: `accentNudge` (`agentQuestion`) or `accentSuccess` (`agentFinished` / `fridayQuestion`) at `0.28` dark / `0.22` light opacity.
+- **Project icon badge tints (`DropProjectIcon.tints`):** 18 named tints (`gray`, `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`) rendered at `100%` ink over `14%` tint background.
+- **Agent eye swatches (`AgentEyeSwatch`):** `coral`, `cyan`, `lime`, `tangerine`, `violet`, `magenta`, `emerald`, `gold`.
 - **Phase accents (dark / light):**
   - `accentSystem` (`rgb(56,189,247)` / `rgb(0,122,214)`) — listening, acting
   - `accentSystemLight` (`rgb(143,222,255)` / `rgb(15,143,230)`) — acting spinner tip
@@ -39,26 +46,59 @@ Defined in `src/theme/tokens.ts` and `src/styles/tokens.css`:
 
 ## 4. Layout & Motion
 
-`Layout:` Top-centered transparent overlay shell (`720 x 420` CSS px), non-scrolling (`overflow: hidden`; main scroller: none). Island body docks flush at `y = 0`, horizontally centered (`x = (720 - dropWidth) / 2`). Nudge bubble renders centered `10px` below the drop bottom edge; hover tooltip renders `16px` below the drop bottom edge aligned to the hovered action button.
+`Layout:` Top-centered transparent overlay shell (`720 x 420` CSS px today; recommended `720 x 680` CSS px for tall drop-chat/question cards), outer shell non-scrolling (`overflow: hidden`). Island body docks flush at `y = 0`, horizontally centered (`x = (windowWidth - dropWidth) / 2`).
+- **Scroll ownership:** Main scroller is `.drop-bubble-scroll` (bubble stack / prompt card) or `.drop-picker-scroll` (project picker) when content exceeds `bubbleMaxHeight`; `.drop-prompt-tabs-scroll` owns horizontal scroll for step tabs when narrow; composer `<textarea>` owns vertical scroll only past 5 lines (~140px max composer height). All other regions are `overflow: hidden`.
+- **Anti-patterns avoided:** No document scroll, no nested same-direction scrollers, no full-window hit target (only drawn shapes register via `set_interactive`).
 
 - **Notchless top-edge sizes (`IslandSurfaceLayout.resolve`):**
   - Compact rest: `66 x 36` (`earRadius: 10`, `outerCornerRadius: 18`)
   - Compact brief error peek: `244 x 36` (`earRadius: 10`, `outerCornerRadius: 18`, 3.5s duration)
   - Hover: `128 x 36` (or `128 x 56` with extra status strip for error / nudge / acting / caption)
-  - Nudge rest: compact `66 x 36` drop + bubble below (column width 344 / 372 / 432 px, bubble max-width 88%)
+  - Nudge rest: compact `66 x 36` drop + bubble below centered in its `120px` scroll area (~`32px` below drop bottom for a 2-line nudge), column width `344 / 372 / 432 px`, bubble max-width `88%`, shrink-wrapped to rendered text line width.
+  - Compose (`earRadius: 11`, `outerCornerRadius: 22`):
+    - `dropWidth = bubbleColumnWidth + 22` (`366 / 394 / 454 px` for chat; `338 / 398 / 438 / 458 / 478 px` for prompts)
+    - `dropHeight = clamp(measuredComposerHeight, 48, 168)`
+    - Bubble stack sits `10px` below composer bottom (`marginTop: -2px` accounting for `12px` inner vertical scroll padding), width `bubbleColumnWidth + 36` (`18px` horizontal padding for shadows).
+    - Project picker sits `10px` below composer bottom, width `bubbleColumnWidth`, height `clamp(contentHeight, 40, bubbleMaxHeight)`.
 - **Springs & timings (`IslandTheme.Motion`):**
   - `hoverSpring`: duration 0.50s, bounce 0.15
   - `composeOpenSpring`: duration 0.50s, bounce 0.18
   - `composeCloseSpring`: duration 0.42s, bounce 0.0
+  - `bubbleMoveSpring`: duration 0.50s, bounce 0.12 (stagger `28ms` enter, capped at 8 items)
+  - `bubbleExitCurve`: `cubic-bezier(0.32, 0, 0.67, 0)`, 0.34s (stagger `32ms` exit, capped at 8 items)
+  - `contentRevealDelay`: 0.09s, `contentFadeIn`: 0.26s, `contentBlurIn`: 0.32s, `contentExit`: 0.11s
   - `hoverOpenDelay`: 0.35s, `hoverCloseDelay`: 0.26s, `tooltipDelay`: 0.45s
   - `hoverIconFadeInDelay`: 0.09s, `hoverIconFadeIn`: 0.22s, `hoverIconFadeOut`: 0.14s
   - `errorShake`: amplitude 6px, 3 oscillations, 0.42s ease-out quadratic decay
-  - `reducedMotion`: `prefers-reduced-motion: reduce` switches springs to 0.22s critically damped / instant settle, disables eye animation loops (uses `FaceBrain.staticPose`), disables error shake, and pauses pulse/spinner motion.
+  - `reducedMotion`: `prefers-reduced-motion: reduce` switches springs to 0.22s critically damped / instant settle, disables eye animation loops (uses `FaceBrain.staticPose`), disables error shake, removes blur/offset reveals in favor of quick fades, and keeps typing dots static at 0.7 pulse.
 
-## 5. Components & Brief (Island Screen)
+## 5. Components & Brief
 
+### Island Screen (Compact / Hover / Nudge)
 - **Primary action:** Pressing Friday's face (`island-pressed` event to host).
 - **Secondary actions:** Hover action buttons (`Chat`, `Dashboard`) and nudge dismiss button (`×`).
 - **Information priorities:** 1) Friday's expressive eyes, 2) Phase indicator (level meter / nudge dot / brief error / hover status strip), 3) Proactive nudge bubble.
-- **Left out on purpose:** Drop chat composer & message thread, Agent Home panel, sub-agent heads/zoo, ink overlay, drag/throw physics, onboarding.
-- **Reusable components:** `FridayFace`, `DropShape`, `DropIcon`, `DropTooltipBadge`, `LevelMeter`, `ActingSpinner`, `NudgeDot`, `NudgeBubble`.
+
+### Drop Chat Surface (Composer, Bubble Stack, Agent Cards, Project Picker)
+- **Reference product:** Native macOS Friday (`DropComposerBar.swift`, `DropBubbleStackView.swift`, `DropPromptBubbleRow.swift`, `DropProjectPicker.swift`).
+- **Primary action:** Send message / Next / Review / Submit / Ask Friday trailing action button in the composer (accent-filled `#38bdf7` or prompt accent when ready).
+- **Secondary actions:** Agent kind toggle (`Casual | Complex`, tapping selected clears to Friday), Project picker button, New chat (`+`), Expand (`Open Friday Agents Chat`), `Direct | Ask Friday` mode toggle, option checkboxes/radios, step tabs, prompt pager (`< 1/N >`), dismiss (`×`), leave unread.
+- **Information priorities:** 1) Composer input + primary send/advance control, 2) Active conversation bubbles or active agent question/finished card (or project picker list when open), 3) Secondary composer tools and mode strip.
+- **Required content:** Composer face (Friday or deterministic agent face), multiline input with dynamic placeholder, Casual/Complex toggle, project picker button & list with search + "New project" row + active checkmark, New chat & Expand buttons, Send / Back / Next / Review / Ask Friday buttons, user & Friday chat bubbles with inline markdown & text selection, replying typing-dots pill with `chatAction` label, nudge bubble with dismiss, agent question card (header, source label, pager, step tabs, single/multi-select options with descriptions, Review & optional note step, Direct | Ask Friday strip), agent finished card (bulleted summary, dismiss, optional leave-unread).
+- **Left out on purpose:** Agent Home panel, sub-agent heads/zoo, ink overlay, drag/throw physics, onboarding, backend networking (all actions emit typed Tauri events).
+
+### State Table (Drop Chat & Project Picker)
+| State | What decides it | User sees | Next action | Outbound events | Must not show | Leaves by |
+|---|---|---|---|---|---|---|
+| Compact / Nudge rest | `!isComposing && !isHovered` | 66x36 drop (+ nudge bubble if `nudge` non-empty) | Click face, hover, or tap nudge | `island-pressed`, `island-dismiss-nudge` | Composer, picker | Hover or open compose |
+| Compose idle (empty draft) | `isComposing && !projectPickerOpen && !activePrompt && draft === ""` | Expanded black composer with tools (`+`, project, Casual/Complex, expand) + disabled send + existing bubbles | Type, pick agent/project, click `+`/expand | `drop-projects-refresh` on open | Replying pill (unless `chatReplying`) | Type, Escape, outside click |
+| Compose typing (draft) | `isComposing && !projectPickerOpen && draft.trim() !== ""` | Tools hide; send button activates (`#38bdf7`, black arrow) | Return or click Send | `drop-chat-send` | Secondary tools | Send, clear text, Escape |
+| Replying (waiting) | `chatReplying && !chatStreaming` | Placeholder `"Friday is replying…"`, tools hidden, glass typing-dots pill with `chatAction` below bubbles | Wait or close | none | Secondary tools | Stream starts or reply completes |
+| Streaming | `chatReplying && chatStreaming` | Latest Friday bubble updates live; pending typing-dots pill hidden | Read or type next | none | Pending reply pill | `chatReplying` false |
+| Project picker open | `isComposing && projectPickerOpen` | Placeholder `"Search…"`, only project icon active, glass picker list below composer | Type to filter, Arrow/Return pick or create, Escape close | `drop-project-pick` or `drop-project-create` | Chat bubble stack | Pick, create, Escape, toggle project button |
+| Agent pending project gate | Send with `dropChatKind !== null && dropProjectPath === null` | Picker opens automatically with `pendingProjectMessage` held | Pick/create project or Escape to cancel | `drop-projects-refresh`, then `drop-project-pick` + `drop-chat-send` | Premature send | Pick project or Escape |
+| Agent question card | `isComposing && composeShowsPrompt && activePrompt.isQuestion` | Agent face in composer, `Direct \| Ask Friday` strip, amber-accented glass card with step tabs & options | Select options, type custom answer/note, Next/Review/Submit, dismiss | `drop-prompt-interact`, `drop-prompt-submit`, `drop-prompt-dismiss` | Normal chat bubbles | Submit, dismiss, Escape |
+| Agent finished card | `isComposing && composeShowsPrompt && activePrompt.kind === "agentFinished"` | Agent face, `Direct \| Ask Friday` strip, green-accented glass card with bulleted summary | Reply, Ask Friday, leave unread, or dismiss | `drop-prompt-submit`, `drop-prompt-dismiss`, `drop-prompt-leave-unread` | Question step tabs | Submit, dismiss, Escape |
+
+- **Reusable components:** `FridayFace`, `AgentFace`, `DropShape`, `DropIcon`, `DropTooltipBadge`, `LevelMeter`, `ActingSpinner`, `NudgeDot`, `DropComposerBar`, `DropBubbleStack`, `DropBubbleRow`, `DropPendingReplyPill`, `DropPromptBubbleRow`, `DropProjectPicker`, `DropProjectIcon`.
+

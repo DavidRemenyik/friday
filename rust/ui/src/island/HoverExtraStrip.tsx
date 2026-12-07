@@ -1,5 +1,5 @@
 import type { AppState } from "../state/appState";
-import { ISLAND_PALETTE_DARK } from "../theme/tokens";
+import { ISLAND_COLORS, ISLAND_PALETTE_DARK } from "../theme/tokens";
 import { ActingSpinner } from "./ActingSpinner";
 
 export interface HoverExtraStripProps {
@@ -63,7 +63,7 @@ export function HoverExtraStrip({
         <ActingSpinner reduceMotion={reduceMotion} size={11} palette={palette} />
         <span
           className="island-hover-extra-text"
-          style={{ color: palette.textSecondary }}
+          style={{ color: ISLAND_COLORS.hoverExtraText }}
         >
           {trimmedAction}
         </span>
@@ -79,7 +79,7 @@ export function HoverExtraStrip({
       <div className="island-hover-extra">
         <span
           className="island-hover-extra-text"
-          style={{ color: palette.textSecondary }}
+          style={{ color: ISLAND_COLORS.hoverExtraText }}
         >
           {trimmedCaption}
         </span>

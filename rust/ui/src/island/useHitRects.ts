@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { isTauriRuntime } from "../state/useAppState";
+import { isTauriRuntime } from "../state/outbound";
 
 export interface HitRect {
   readonly x: number;
@@ -46,22 +46,34 @@ export function hitRectsEqual(
   return true;
 }
 
+function rectContains(outer: HitRect, inner: HitRect): boolean {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.width <= outer.x + outer.width &&
+    inner.y + inner.height <= outer.y + outer.height
+  );
+}
+
 export function useHitRects(
-  refs: readonly RefObject<HTMLElement | null>[],
+  rootRef: RefObject<HTMLElement | null>,
   disabled: boolean,
 ): () => void {
   const lastRef = useRef<readonly HitRect[] | null>(null);
-  const refsRef = useRef(refs);
-  refsRef.current = refs;
 
   const report = useCallback(() => {
     const rects: HitRect[] = [];
-    if (!disabled) {
-      for (const ref of refsRef.current) {
-        const el = ref.current;
-        if (!el) continue;
+    const root = rootRef.current;
+    if (!disabled && root) {
+      const nodes = root.querySelectorAll<HTMLElement>('[data-hit-rect="true"]');
+      for (const el of nodes) {
+        if (el.parentElement?.closest('[data-hit-rect="true"]')) continue;
+        const style = window.getComputedStyle(el);
+        if (style.visibility === "hidden" || style.display === "none") continue;
         const rect = domRectToHitRect(el.getBoundingClientRect());
-        if (rect) rects.push(rect);
+        if (!rect) continue;
+        if (rects.some((existing) => rectContains(existing, rect))) continue;
+        rects.push(rect);
       }
     }
 
@@ -73,20 +85,28 @@ export function useHitRects(
     if (isTauriRuntime()) {
       void invoke("set_interactive", { rects });
     }
-  }, [disabled]);
+  }, [rootRef, disabled]);
 
   useEffect(() => {
-    const observer = new ResizeObserver(report);
-    for (const ref of refsRef.current) {
-      if (ref.current) observer.observe(ref.current);
-    }
+    const root = rootRef.current;
+    if (!root) return;
+    const resizeObserver = new ResizeObserver(report);
+    resizeObserver.observe(root);
+    const mutationObserver = new MutationObserver(report);
+    mutationObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-hit-rect", "style", "class"],
+    });
     report();
     window.addEventListener("resize", report);
     return () => {
-      observer.disconnect();
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
       window.removeEventListener("resize", report);
     };
-  }, [report, refs]);
+  }, [rootRef, report]);
 
   return report;
 }

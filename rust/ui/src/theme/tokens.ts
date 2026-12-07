@@ -45,6 +45,33 @@ export const ISLAND_COLORS = {
   bubbleGlassLightText: "#121214",
   bubbleGlassLightRim: "rgba(255, 255, 255, 0.85)",
   bubbleUserDarkInk: "rgb(8, 26, 41)",
+  bubbleUserDarkFill: "rgba(56, 189, 247, 0.92)",
+  bubbleUserDarkBorder: "rgba(255, 255, 255, 0.35)",
+  bubbleUserLightFill: "rgba(0, 122, 214, 0.94)",
+  bubbleUserLightBorder: "rgba(255, 255, 255, 0.28)",
+  hoverExtraText: "rgba(255, 255, 255, 0.84)",
+} as const;
+
+// DropProjectIcon.tints (DropProjectPicker.swift)
+export const PROJECT_ICON_TINTS: Readonly<Record<string, readonly [number, number, number]>> = {
+  gray: [156, 163, 175],
+  red: [248, 113, 113],
+  orange: [251, 146, 60],
+  amber: [251, 191, 36],
+  yellow: [250, 204, 21],
+  lime: [163, 230, 53],
+  green: [74, 222, 128],
+  emerald: [52, 211, 153],
+  teal: [45, 212, 191],
+  cyan: [34, 211, 238],
+  sky: [56, 189, 248],
+  blue: [96, 165, 250],
+  indigo: [129, 140, 248],
+  violet: [167, 139, 250],
+  purple: [192, 132, 252],
+  fuchsia: [232, 121, 249],
+  pink: [244, 114, 182],
+  rose: [251, 113, 133],
 } as const;
 
 export interface IslandPalette {

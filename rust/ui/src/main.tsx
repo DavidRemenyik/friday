@@ -4,6 +4,7 @@ import "./styles/tokens.css";
 import "./styles/island.css";
 import "./styles/hover.css";
 import "./styles/nudge.css";
+import "./styles/drop.css";
 import { Island } from "./island/Island";
 
 const root = document.getElementById("root");

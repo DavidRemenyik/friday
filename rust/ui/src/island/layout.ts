@@ -1,18 +1,30 @@
+import { computeColumnWidth, computeMaxStackHeight } from "../drop/dropSizing";
 import {
   getActiveNotificationPrompt,
   type AgentPhase,
   type AppState,
   type IslandPromptItem,
 } from "../state/appState";
-import { ISLAND_PALETTE_DARK, type IslandPalette } from "../theme/tokens";
+import {
+  ISLAND_PALETTE_DARK,
+  ISLAND_RADIUS,
+  ISLAND_SIZE,
+  type IslandPalette,
+} from "../theme/tokens";
 
-export type IslandCanvasMode = "compact" | "hover" | "nudge";
+export { buildDockedDropPaths, type DropSvgPaths } from "./dropPaths";
+
+export type IslandCanvasMode = "compact" | "hover" | "compose" | "nudge";
 
 export interface IslandLayoutInputs {
   readonly isHovered: boolean;
   readonly isPointerOver: boolean;
+  readonly isComposing?: boolean;
+  readonly activeComposePrompt?: IslandPromptItem | null;
+  readonly measuredComposerHeight?: number;
   readonly showsBriefError: boolean;
   readonly windowWidth: number;
+  readonly windowHeight?: number;
 }
 
 export interface IslandSurfaceLayout {
@@ -22,6 +34,7 @@ export interface IslandSurfaceLayout {
   readonly earRadius: number;
   readonly outerCornerRadius: number;
   readonly bubbleColumnWidth: number;
+  readonly bubbleMaxHeight: number;
   readonly showsExtraHoverInfo: boolean;
   readonly showsBriefError: boolean;
   readonly showsMeter: boolean;
@@ -34,7 +47,6 @@ export function assertNever(value: never): never {
   throw new Error(`Unhandled variant: ${String(value)}`);
 }
 
-// IslandPalette.accent(for:micClosed:)
 export function phaseAccentColor(
   phase: AgentPhase,
   micClosed: boolean,
@@ -60,7 +72,6 @@ export function phaseAccentColor(
   }
 }
 
-// PromptVisualTokens.dotColor(for:palette:)
 export function promptDotColor(
   item: IslandPromptItem,
   palette: IslandPalette = ISLAND_PALETTE_DARK,
@@ -76,7 +87,6 @@ export function promptDotColor(
   }
 }
 
-// IslandRootView.showsMeter
 export function phaseShowsMeter(phase: AgentPhase): boolean {
   switch (phase) {
     case "idle":
@@ -93,24 +103,18 @@ export function phaseShowsMeter(phase: AgentPhase): boolean {
   }
 }
 
-// MiniChatSizing.chatIdealWidth
 export function computeBubbleColumnWidth(
   nudge: string,
   windowWidth: number,
 ): number {
-  const trimmed = nudge.trim();
-  const lines = trimmed === "" ? 0 : trimmed.split("\n").filter((l) => l.length > 0).length;
-  let ideal = 344;
-  if (trimmed.length > 185 || lines > 3) {
-    ideal = 432;
-  } else if (trimmed.length > 72 || lines > 1) {
-    ideal = 372;
-  }
-  const cap = Math.max(296, windowWidth - 48);
-  return Math.min(cap, Math.max(296, ideal));
+  return computeColumnWidth({
+    chat: [],
+    nudge,
+    prompt: null,
+    windowWidth,
+  });
 }
 
-// IslandSurfaceLayout.resolve for notchless top edge (isHardwareNotch = false)
 export function resolveIslandLayout(
   state: AppState,
   inputs: IslandLayoutInputs,
@@ -132,35 +136,79 @@ export function resolveIslandLayout(
     hasErrorText || hasNudge || hasActionText || hasCaptionText;
 
   const activeNotificationPrompt = getActiveNotificationPrompt(state);
-  const hasFridayPrompts = state.prompts.some((p) => p.kind === "fridayQuestion") ||
+  const hasFridayPrompts =
+    state.prompts.some((p) => p.kind === "fridayQuestion") ||
     state.localAgentPrompts.some((p) => p.kind === "fridayQuestion");
 
-  // Rest mode precedence: nudge > compact (IslandController.desiredRestCanvasMode)
+  const isComposing = Boolean(inputs.isComposing);
+  const activeComposePrompt = isComposing
+    ? (inputs.activeComposePrompt ?? null)
+    : null;
+
   const restMode: IslandCanvasMode =
     !hasFridayPrompts && hasNudge ? "nudge" : "compact";
-  const canvasMode: IslandCanvasMode = inputs.isHovered ? "hover" : restMode;
+  const canvasMode: IslandCanvasMode = isComposing
+    ? "compose"
+    : inputs.isHovered
+      ? "hover"
+      : restMode;
 
-  const earRadius = 10;
-  const outerCornerRadius = 18;
+  const bubbleColumnWidth = computeColumnWidth({
+    chat: isComposing ? state.chat : [],
+    nudge: state.nudge,
+    prompt: activeComposePrompt,
+    windowWidth: inputs.windowWidth,
+  });
+
+  const composerH = Math.max(
+    ISLAND_SIZE.composerMinHeight,
+    Math.min(
+      168,
+      Math.ceil(inputs.measuredComposerHeight ?? ISLAND_SIZE.composerMinHeight),
+    ),
+  );
+
   const showingBriefError =
+    !isComposing &&
     !inputs.isHovered &&
     state.phase === "error" &&
     inputs.showsBriefError &&
     hasErrorText;
 
+  let earRadius: number;
+  let outerCornerRadius: number;
   let dropWidth: number;
   let dropHeight: number;
-  if (inputs.isHovered) {
+
+  if (isComposing) {
+    earRadius = 11;
+    outerCornerRadius = ISLAND_RADIUS.composer;
+    dropWidth = bubbleColumnWidth + earRadius * 2;
+    dropHeight = composerH;
+  } else if (inputs.isHovered) {
+    earRadius = 10;
+    outerCornerRadius = 18;
     dropWidth = 108 + earRadius * 2;
     dropHeight = 36 + (showsExtraHoverInfo ? 20 : 0);
   } else {
+    earRadius = 10;
+    outerCornerRadius = 18;
     dropWidth = (showingBriefError ? 224 : 46) + earRadius * 2;
     dropHeight = 36;
   }
 
+  const windowHeight = inputs.windowHeight ?? 420;
+  const bubbleMaxHeight = isComposing
+    ? computeMaxStackHeight(dropHeight, windowHeight)
+    : canvasMode === "nudge"
+      ? 120
+      : 0;
+
   let accentColor = phaseAccentColor(state.phase, state.micClosed, palette);
   if (accentColor === null && state.phase === "idle") {
-    if (activeNotificationPrompt) {
+    if (activeComposePrompt) {
+      accentColor = promptDotColor(activeComposePrompt, palette);
+    } else if (activeNotificationPrompt) {
       accentColor = promptDotColor(activeNotificationPrompt, palette);
     } else if (hasNudge) {
       accentColor = palette.accentNudge;
@@ -172,7 +220,8 @@ export function resolveIslandLayout(
     state.phase === "idle" &&
     restMode === "compact" &&
     !inputs.isPointerOver &&
-    !inputs.isHovered;
+    !inputs.isHovered &&
+    !isComposing;
 
   return {
     canvasMode,
@@ -180,68 +229,13 @@ export function resolveIslandLayout(
     dropHeight,
     earRadius,
     outerCornerRadius,
-    bubbleColumnWidth: computeBubbleColumnWidth(trimmedNudge, inputs.windowWidth),
+    bubbleColumnWidth,
+    bubbleMaxHeight,
     showsExtraHoverInfo,
     showsBriefError: showingBriefError,
     showsMeter: phaseShowsMeter(state.phase),
     accentColor,
     activeNotificationPrompt,
     tucked,
-  };
-}
-
-export interface DropSvgPaths {
-  readonly fillPath: string;
-  readonly contourPath: string;
-}
-
-// DockedDropContourShape / DockedDropShape for .top edge (NotchShape.swift)
-export function buildDockedDropPaths(
-  width: number,
-  height: number,
-  earRadius: number,
-  outerCornerRadius: number,
-): DropSvgPaths {
-  const span = Math.max(1, width);
-  const depth = Math.max(1, height);
-  const ear = Math.max(0, Math.min(earRadius, depth * 0.5, span * 0.28));
-  const radius = Math.max(
-    0,
-    Math.min(outerCornerRadius, depth - ear, (span - 2 * ear) * 0.5),
-  );
-  const leftX = ear;
-  const rightX = span - ear;
-  const k = 0.55228475;
-  const n = (v: number) => Number(v.toFixed(3));
-
-  const parts: string[] = ["M 0 0"];
-  if (ear > 0) {
-    parts.push(
-      `C ${n(ear * k)} 0 ${n(leftX)} ${n(ear * (1 - k))} ${n(leftX)} ${n(ear)}`,
-    );
-  }
-  parts.push(`L ${n(leftX)} ${n(depth - radius)}`);
-  if (radius > 0) {
-    parts.push(
-      `C ${n(leftX)} ${n(depth - radius * (1 - k))} ${n(leftX + radius * (1 - k))} ${n(depth)} ${n(leftX + radius)} ${n(depth)}`,
-    );
-  }
-  parts.push(`L ${n(rightX - radius)} ${n(depth)}`);
-  if (radius > 0) {
-    parts.push(
-      `C ${n(rightX - radius * (1 - k))} ${n(depth)} ${n(rightX)} ${n(depth - radius * (1 - k))} ${n(rightX)} ${n(depth - radius)}`,
-    );
-  }
-  parts.push(`L ${n(rightX)} ${n(ear)}`);
-  if (ear > 0) {
-    parts.push(
-      `C ${n(rightX)} ${n(ear * (1 - k))} ${n(span - ear * k)} 0 ${n(span)} 0`,
-    );
-  }
-
-  const contourPath = parts.join(" ");
-  return {
-    contourPath,
-    fillPath: `${contourPath} Z`,
   };
 }
