@@ -27,7 +27,7 @@ extension Agent {
             hop.append(pcm)
             guard hop.count >= 16000 else { return nil }
             defer { hop = Data() }
-            guard AudioIO.level(of: hop) > 0.06 else { return nil }
+            guard AudioIO.level(of: hop) > AudioIO.voiceLevel else { return nil }
             return Parakeet.samples(held.suffix(16000 * 2 * 3))
         }
 

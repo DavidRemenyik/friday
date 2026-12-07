@@ -30,6 +30,7 @@ final class AudioIO {
     private(set) var deviceChanges = 0
 
     static let speechLevel: Float = 0.15
+    static let voiceLevel: Float = 0.06
 
     static func level(of pcm: Data) -> Float {
         let count = pcm.count / 2

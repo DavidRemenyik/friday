@@ -221,6 +221,7 @@ final class Agent {
 
     func stream(_ pcm: Data, level: Float) {
         guard let session else { return }
+        if level > AudioIO.voiceLevel { lastActivityAt = Date() }
         if level > AudioIO.speechLevel {
             if lastInputAt.map({ Date().timeIntervalSince($0) > 3 }) ?? true { sendScreen() }
             lastInputAt = Date()
