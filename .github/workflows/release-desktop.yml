@@ -316,25 +316,37 @@ jobs:
             fi
           done
 
-      - name: Package tarball with throwaway Ed25519 key
+      - name: Package tarball signed with the release key
+        env:
+          FRIDAY_RELEASE_SIGNING_KEY: ${{ secrets.FRIDAY_RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${FRIDAY_RELEASE_SIGNING_KEY:-}" ]; then
+            echo "::error::FRIDAY_RELEASE_SIGNING_KEY secret is missing"
+            exit 1
+          fi
           version="$(awk -F'"' '/^version = / { print $2; exit }' rust/Cargo.toml)"
           key_file="$(mktemp)"
           trap 'rm -f "$key_file"' EXIT
-          openssl genpkey -algorithm ED25519 -out "$key_file"
           chmod 0600 "$key_file"
+          printf '%s\n' "$FRIDAY_RELEASE_SIGNING_KEY" > "$key_file"
+          if [ "$(openssl pkey -in "$key_file" -pubout)" != "$(cat rust/installer/release-key.pub.pem)" ]; then
+            echo "::error::FRIDAY_RELEASE_SIGNING_KEY does not match rust/installer/release-key.pub.pem"
+            exit 1
+          fi
           rust/installer/linux/build-tarball.sh \
             --binary rust/target/release/friday \
             --version "$version" \
             --out dist/linux \
             --key "$key_file" \
             --arch x86_64
+          tarball="$(ls dist/linux/*.tar.gz)"
+          openssl pkeyutl -verify -pubin -inkey rust/installer/release-key.pub.pem -rawin -in "$tarball" -sigfile "$tarball.sig"
           ls -lh dist/linux
 
-      - name: Upload Linux tarball (unsigned, throwaway key)
+      - name: Upload Linux tarball (release-signed)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: friday-linux-x86_64-unsigned-throwaway-key
+          name: friday-linux-x86_64-release-signed
           path: dist/linux
           if-no-files-found: error
