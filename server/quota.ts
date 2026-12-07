@@ -173,7 +173,6 @@ export interface Invites {
   joined(email: string): Promise<void>;
   sent(inviter: string): Promise<string[]>;
   grant(inviter: string, invitee: string, limit: number | null): Promise<boolean>;
-  approve(email: string, via: string): Promise<void>;
 }
 
 export class MemoryInvites implements Invites {
@@ -197,10 +196,6 @@ export class MemoryInvites implements Invites {
 
   async sent(inviter: string) {
     return this.sentBy.get(inviter) ?? [];
-  }
-
-  async approve(email: string) {
-    this.approvals.add(email);
   }
 
   async grant(inviter: string, invitee: string, limit: number | null) {
@@ -296,19 +291,6 @@ export class FirestoreInvites implements Invites {
       await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
     }
     throw new QuotaUnavailable("Invite contention");
-  }
-
-  async approve(email: string, via: string) {
-    const write = await commitWrites(this.database, [{
-      update: { name: this.name("fridayInvites", email), fields: {
-        email: { stringValue: email },
-        approved: { booleanValue: true },
-        approvedAt: { timestampValue: new Date().toISOString() },
-        invitedBy: { stringValue: via },
-      } },
-      updateMask: { fieldPaths: ["email", "approved", "approvedAt", "invitedBy"] },
-    }]);
-    if (!write.ok) throw new QuotaUnavailable("Invite approval failed");
   }
 
   async add(invite: Invite) {

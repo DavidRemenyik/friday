@@ -105,8 +105,6 @@ const query = new URLSearchParams(location.search);
 const state = query.get("state") ?? "";
 const fromApp = /^[a-f0-9]{64}$/.test(state);
 const emailSlot = "friday.email";
-const inviteSlot = "friday.invite";
-if (query.get("invite")) localStorage.setItem(inviteSlot, query.get("invite"));
 const here = location.pathname + (fromApp ? "?" + new URLSearchParams({ state }) : "");
 const begin = async () => {
   if (!config.apiKey || !config.authDomain || !config.projectId) {
@@ -195,19 +193,12 @@ const begin = async () => {
     access.textContent = "Checking Friday Cloud access…";
     delete access.dataset.kind;
     let approved = false;
-    let linkError = "";
-    const code = localStorage.getItem(inviteSlot);
-    if (code) {
-      localStorage.removeItem(inviteSlot);
-      try { await call(user, "/v1/redeem", { code }); }
-      catch (error) { linkError = error.message || "This invite link didn’t work."; }
-    }
     try {
       approved = (await call(user, "/v1/access")).access === "approved";
       access.dataset.kind = approved ? "ok" : "";
       access.textContent = approved
         ? "You have Friday Cloud. Install Friday, open it and choose Sign in."
-        : (linkError ? linkError + " " : "") + "You’re on the Friday Cloud list. We’ll email you when you’re in. Until then Friday runs on your own Google Cloud project.";
+        : "You’re on the Friday Cloud list. We’ll email you when you’re in. Until then Friday runs on your own Google Cloud project.";
     } catch {
       access.dataset.kind = "bad";
       access.textContent = "Couldn’t check Friday Cloud access. Reload to try again.";
