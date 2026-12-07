@@ -14,6 +14,8 @@ extension Config {
     static let subagentModel = "gemini-4-neon"
     static let omoChatGPTModel = "gpt-6-luna"
     static let omoChatGPTFastModel = "gpt-6-luna-fast"
+    static let omoClaudeModel = "claude-sonnet-5-5"
+    static let omoClaudeFastModel = "claude-haiku-5-5"
     static let omoChatGPTURL = URL(string: "https://chatgpt.com/backend-api/codex/responses")!
     static let omoChatGPTTokenURL = URL(string: "https://auth.openai.com/oauth/token")!
     static let writerModel = "gemini-3.5-flash-lite"
@@ -64,6 +66,7 @@ enum Env {
 enum Prompts {
     static let subscriptionCheck = "Reply with the single word OK."
     static let subscriptionInstructions = "You are a helpful assistant."
+    static let structuredText = "Respond with valid JSON only, with no markdown code fences or extra text."
 
     // Voice and text chat: rules, then the live context (date, screens, core memory, recent sessions, procedures, skills).
     static func languageInstruction(chat: Bool) -> String {

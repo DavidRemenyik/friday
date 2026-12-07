@@ -924,13 +924,15 @@ final class Updater: ObservableObject {
         return fmt.string(from: Date())
     }
 
-    static func runProcess(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, timeout: Double = 45) async -> ProcessResult {
+    static func runProcess(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, timeout: Double = 45,
+                           input: Data? = nil) async -> ProcessResult {
         await Task.detached(priority: .utility) {
-            runSync(executable, args, cwd: cwd, env: env, timeout: timeout)
+            runSync(executable, args, cwd: cwd, env: env, timeout: timeout, input: input)
         }.value
     }
 
-    nonisolated private static func runSync(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil, timeout: Double = 45) -> ProcessResult {
+    nonisolated private static func runSync(_ executable: String, _ args: [String], cwd: String? = nil, env: [String: String]? = nil,
+                                            timeout: Double = 45, input: Data? = nil) -> ProcessResult {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
         proc.arguments = args
@@ -940,7 +942,21 @@ final class Updater: ObservableObject {
         let errPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = errPipe
-        proc.standardInput = FileHandle.nullDevice
+        let stdin: FileHandle
+        if let input {
+            let fm = FileManager.default
+            let url = fm.temporaryDirectory.appendingPathComponent("friday-stdin-\(UUID())")
+            defer { try? fm.removeItem(at: url) }
+            guard fm.createFile(atPath: url.path, contents: input, attributes: [.posixPermissions: 0o600]),
+                  let handle = try? FileHandle(forReadingFrom: url) else {
+                return ProcessResult(status: 1, stdout: "", stderr: "Could not prepare command input.")
+            }
+            stdin = handle
+        } else {
+            stdin = FileHandle.nullDevice
+        }
+        defer { if input != nil { try? stdin.close() } }
+        proc.standardInput = stdin
         do {
             try proc.run()
         } catch {

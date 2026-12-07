@@ -45,6 +45,19 @@ enum OmoAuth {
 
     static var chatGPT: ChatGPT? { ChatGPT(entry(chatGPTProvider)) }
 
+    static var claudeConfig: URL? { claudeConfig(entry("anthropic-subscription"), folder: folder) }
+
+    static func claudeConfig(_ entry: JSON?, folder: URL) -> URL? {
+        guard let entry, entry["type"] as? String == "oauth", let accounts = entry["accounts"] as? [JSON] else { return nil }
+        for account in accounts where account["signInRequired"] == nil {
+            guard let id = account["dirId"] as? String, !id.isEmpty, id != ".", id != "..", !id.contains("/"),
+                  !id.contains("\0") else { continue }
+            return folder.appendingPathComponent("anthropic-subscription-claude", isDirectory: true)
+                .appendingPathComponent(id, isDirectory: true)
+        }
+        return nil
+    }
+
     static func chatGPTCredentials() async throws -> ChatGPT {
         let missing = FridayError("Sign in to ChatGPT in omo first.")
         guard let current = chatGPT else { throw missing }
