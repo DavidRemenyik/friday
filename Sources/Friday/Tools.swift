@@ -61,6 +61,7 @@ enum Tools {
         case "agent_list_sessions": return "Checking open coding agents"
         case "agent_read_context": return "Reading agent context"
         case "agent_send_prompt": return "Prompting your agent"
+        case "agent_stop": return "Stopping your agent"
         case "agent_answer_question": return "Answering your agent"
         case "hand_off_task": return "Handing it off"
         case "list_projects": return "Checking your projects"

@@ -62,6 +62,10 @@ extension Agent {
         talkedOverAt = (Date(), false)
         let held = talkOver.held
         handle(.interrupted)
+        if toolWork != nil {
+            Log.write("agent: talking over her cancels the running tool calls")
+            cancelTools()
+        }
         cutOff = streaming
         forgetSpokenAloud()
         for start in stride(from: 0, to: held.count, by: 3200) {

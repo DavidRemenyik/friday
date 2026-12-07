@@ -240,6 +240,7 @@ final class AgentBridge: ObservableObject {
         var totalSteps: Int = 0
         var progress: Double?
         let capabilities: [String]
+        var threadID = ""
         var id: String { sessionID }
     }
 
@@ -508,7 +509,8 @@ final class AgentBridge: ObservableObject {
             paneID: payload["pane_id"] as? String ?? "",
             transcriptPath: payload["transcript_path"] as? String ?? "",
             state: "idle",
-            capabilities: payload["capabilities"] as? [String] ?? ["prompt", "question"]
+            capabilities: payload["capabilities"] as? [String] ?? ["prompt", "question"],
+            threadID: threadID
         )
         let staleFDs = connToSession.filter { $0.value == sessionID && $0.key != fd }.map(\.key)
         for oldFD in staleFDs {
@@ -848,6 +850,8 @@ final class AgentBridge: ObservableObject {
             return shared.toolSendPrompt(arguments)
         case "agent_answer_question":
             return shared.toolAnswerQuestion(arguments)
+        case "agent_stop":
+            return await shared.toolStop(arguments)
         default:
             return nil
         }
@@ -916,6 +920,22 @@ final class AgentBridge: ObservableObject {
         }
         sendPrompt(session.connID, text, mode: mode)
         return ["sent": true, "session_id": sid]
+    }
+
+    private func toolStop(_ arguments: JSON) async -> JSON {
+        let sid = (arguments["session_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let session = sessions.first { $0.sessionID == sid }
+        let threadID = Subagents.shared.jobs.contains { $0.threadID == sid } ? sid : session?.threadID ?? ""
+        guard !threadID.isEmpty else {
+            return ["error": session == nil
+                ? "No live connected session with id \(sid)."
+                : "This session runs outside Friday Agents Chat, so Friday can't stop it. Tell the user to stop it where it runs."]
+        }
+        let result = await (Subagents.shared.desk ?? .configured).thread(["stop", threadID, "--json"], timeout: 15)
+        guard result.status == 0, let stopped = decodeJSON(Data(result.stdout.utf8)) else {
+            return ["error": "Couldn't stop it: \(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))"]
+        }
+        return ["session_id": sid, "stopped": stopped["status"] as? String != "no_active_run", "status": stopped["status"] as? String ?? ""]
     }
 
     private func toolAnswerQuestion(_ arguments: JSON) -> JSON {

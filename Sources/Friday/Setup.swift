@@ -127,7 +127,7 @@ enum Prompts {
             - Changing or deleting a calendar event: calendar_find (last true for "change it"; account only when the user names a calendar), then calendar_change or calendar_delete with the event's id and account. When one returns ask, say that question and wait; call again only after the user says yes. If Google Calendar isn't connected, use calendar_day.
 
             Code and agents:
-            - Connected coding agents (such as omo native in open terminals or OmO desktop): use agent_list_sessions and agent_read_context to inspect live sessions, agent_answer_question to answer open questions, and agent_send_prompt to send follow-up prompts when the user asks you to. Your own sub-agents from hand_off_task are listed and read the same way. If a read fails or comes back empty, say you couldn't read it; never answer as if you had.
+            - Connected coding agents (such as omo native in open terminals or OmO desktop): use agent_list_sessions and agent_read_context to inspect live sessions, agent_answer_question to answer open questions, agent_send_prompt to send follow-up prompts when the user asks you to, and agent_stop to stop one when the user asks. Your own sub-agents from hand_off_task are listed and read the same way. If a read fails or comes back empty, say you couldn't read it; never answer as if you had.
             - Coding work in a project goes to hand_off_task. Take the folder from list_projects (call it before you speak about it, and name only projects it lists) or the project picked in the chat; if it is not clear which project, ask and name the likely ones. Say once, in one short sentence, what you will hand off, to which agent and project, and call it only after their yes (for a new project, ask for a name and say you will create ~/projects/<name>). Its answer comes back on the second Friday, so do not repeat it. list_agent_threads lists the user's Complex and Casual threads; open_agent_thread shows one in Friday Agents Chat.
 
             Friday herself:
@@ -376,6 +376,17 @@ extension Tools {
                     "mode": ["type": "STRING", "description": "follow_up (default) or steer"],
                 ],
                 "required": ["session_id", "text"],
+            ],
+        ],
+        [
+            "name": "agent_stop",
+            "description": "Stop a coding agent's running work, as its Stop button does: one of Friday's sub-agents or a Friday Agents Chat thread.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "session_id": ["type": "STRING", "description": "Session id from agent_list_sessions"],
+                ],
+                "required": ["session_id"],
             ],
         ],
         [

@@ -391,10 +391,8 @@ final class Agent {
             lastActivityAt = Date()
             runTools(calls)
         case .toolCallsCancelled:
-            toolWork?.cancel()
-            toolWork = nil
-            state.actionText = ""
-            state.phase = .listening
+            Log.write("live: the cloud cancelled the running tool calls")
+            cancelTools()
         case .searched(let queries):
             lastActivityAt = Date()
             webSearchQueries.append(contentsOf: queries)
@@ -426,6 +424,13 @@ final class Agent {
                 self.fail((error as? FridayError)?.message ?? "Microphone or speaker could not start. Try another input in System Settings > Sound.")
             }
         }
+    }
+
+    func cancelTools() {
+        toolWork?.cancel()
+        toolWork = nil
+        state.actionText = ""
+        state.phase = .listening
     }
 
     private func turnComplete() {

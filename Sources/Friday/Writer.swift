@@ -277,6 +277,22 @@ import FridayUI
             return t.el.read(kAXValueAttribute)
         }
         func copied() -> Bool { _ = Clipboard.put(text); return false }
+        let whole = range == NSRange(location: 0, length: (t.text as NSString).length)
+        func pasteBlind() async throws -> Bool {
+            guard !fixture, focusedElement() == t.el, whole || t.el.selection == range else { return copied() }
+            let old = Clipboard(), revision = Clipboard.put(text)
+            defer { if NSPasteboard.general.changeCount == revision { old.restore() } }
+            if whole, range.length > 0 {
+                for _ in 0..<range.length {
+                    sendKey(CGKeyCode(kVK_Delete), flags: [], to: nil)
+                    sendKey(CGKeyCode(kVK_ForwardDelete), flags: [], to: nil)
+                }
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            sendKey(CGKeyCode(kVK_ANSI_V), to: nil)
+            try await Task.sleep(for: .milliseconds(300))
+            return true
+        }
         if t.paste {
             guard focusedElement() == t.el else { return copied() }
             let old = Clipboard(), revision = Clipboard.put(text)
@@ -289,7 +305,7 @@ import FridayUI
             try await Task.sleep(for: .milliseconds(300))
             return true
         }
-        guard value() == t.text, t.el.selection == t.selection else { return copied() }
+        guard value() == t.text else { return copied() }
         if expected == t.text { return true }
         t.el.select(range)
         if value() == t.text, t.el.selection == range {
@@ -298,9 +314,9 @@ import FridayUI
             try await Task.sleep(for: .milliseconds(80))
             if value() == expected { return true }
         }
+        if let now = value(), now != t.text { return true }
         guard !fixture, value() == t.text else { return copied() }
         if t.el.selection != range {
-            guard t.el.selection == t.selection else { return copied() }
             t.el.select(range)
             if t.el.selection != range, range == NSRange(location: 0, length: t.text.utf16.count),
                value() == t.text, t.el.selection == t.selection {
@@ -308,7 +324,7 @@ import FridayUI
                 try await Task.sleep(for: .milliseconds(60))
             }
         }
-        guard value() == t.text, t.el.selection == range else { return copied() }
+        guard value() == t.text, t.el.selection == range else { return try await pasteBlind() }
         let old = Clipboard(), revision = Clipboard.put(text)
         var keep = false
         defer { if !keep, NSPasteboard.general.changeCount == revision { old.restore() } }
@@ -320,8 +336,8 @@ import FridayUI
             try await Task.sleep(for: .milliseconds(40))
             if value() == expected { return true }
         }
-        keep = true
-        return false
+        if let now = value(), now != t.text { return true }
+        return try await pasteBlind()
     }
 
     private static let noField = "No text field is focused. Ask the user to click into the field first."
