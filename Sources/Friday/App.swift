@@ -56,7 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         IslandController.shared.install(state: agent.state)
         AgentZooController.shared.install(state: agent.state)
-        agent.state.steerRunningAgent = { id, text in Subagents.shared.steer(id, text: text) }
         DispatchQueue.main.async { InkOverlay.shared.prewarm() }
         Provider.shared.$endpoint.map { $0?.owner }.removeDuplicates().dropFirst().sink { [weak self] _ in
             if self?.agent.isActive == true { self?.agent.stopEverything() }

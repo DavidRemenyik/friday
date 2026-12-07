@@ -1158,8 +1158,8 @@ final class Subagents {
         let subagents = Subagents(file: scratch.appendingPathComponent("subagents.json"))
         subagents.zooState = zooState
         subagents.zooController = zoo
-        var steered: [(String, String)] = []
-        zooState.steerRunningAgent = { id, text in steered.append((id, text)) }
+        var opened = 0
+        zoo.onOpen = { opened += 1 }
 
         defer {
             subagents.jobs.map(\.id).forEach(subagents.dismiss)
@@ -1232,24 +1232,14 @@ final class Subagents {
                 print("subagents-zoo: missing slot for \(targetID)")
                 return false
             }
+            let before = opened
             zoo.clickForTest(at: CGPoint(x: slot.midX, y: slot.midY))
-            try? await Task.sleep(for: .milliseconds(60))
-            guard zoo.selectedAgentID == targetID else {
-                print("subagents-zoo: clicking slot \(targetID) selected \(String(describing: zoo.selectedAgentID)) instead")
+            guard opened == before + 1 else {
+                print("subagents-zoo: clicking slot \(targetID) did not open Agent Home (opened=\(opened))")
                 return false
             }
         }
 
-        zoo.selectAgent(j1.id)
-        try? await Task.sleep(for: .milliseconds(80))
-        let cardFrame = zoo.cardFrame
-        zooState.steerRunningAgent(j1.id, "Also check mobile width")
-        guard zoo.selectedAgentID == j1.id, !cardFrame.isEmpty, steered.first?.0 == j1.id, steered.first?.1 == "Also check mobile width" else {
-            print("subagents-zoo: select or steer failed: sel=\(String(describing: zoo.selectedAgentID)) card=\(cardFrame) steered=\(steered)")
-            return false
-        }
-
-        zoo.selectAgent(nil)
         zoo.setForcedHover(false)
         zoo.setPlacement(DropPlacement(edge: .bottom, fraction: 0.45, screenID: zoo.placement.screenID), animated: false, persist: true)
         let bottomFrame = zoo.currentFrame
@@ -1377,7 +1367,7 @@ final class Subagents {
             print("subagents-zoo: one screen only, skipped the follow check")
         }
 
-        print("subagents-zoo: rest=\(restFrame.size) hover=\(hoverFrame.size) card=\(cardFrame.size) bottom=\(bottomFrame.size)")
+        print("subagents-zoo: rest=\(restFrame.size) hover=\(hoverFrame.size) bottom=\(bottomFrame.size)")
         return true
     }
 

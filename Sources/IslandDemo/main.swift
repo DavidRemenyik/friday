@@ -405,18 +405,11 @@ MainActor.assumeIsolated {
         if let pointer = options.zooPointer {
             AgentZooController.shared.setForcedPointer(fraction: pointer)
         }
-        if let idx = options.zooSelect, idx < zooAgents.count {
-            AgentZooController.shared.setForcedHover(true)
-            AgentZooController.shared.selectAgent(zooAgents[idx].id)
-        }
         if let zooShot = options.zooShot {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 MainActor.assumeIsolated {
                     let zooFrame = AgentZooController.shared.currentFrame
-                    let cardFrame = AgentZooController.shared.cardFrame
-                    let windows = NSApp.windows.filter { w in
-                        w.isVisible && (w.frame == zooFrame || (!cardFrame.isEmpty && w.frame == cardFrame))
-                    }
+                    let windows = NSApp.windows.filter { $0.isVisible && $0.frame == zooFrame }
                     let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }
                     if !union.isNull, union.width > 1, union.height > 1 {
                         let pad: CGFloat = 18

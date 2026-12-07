@@ -42,7 +42,6 @@ struct DemoOptions {
     var agentOpen: Int?
     var zoo = false
     var zooHover = false
-    var zooSelect: Int?
     var zooCount: Int?
     var zooPointer: CGFloat?
     var zooShot: String?
@@ -169,14 +168,6 @@ struct DemoOptions {
             case "--zoo-hover":
                 opts.zoo = true
                 opts.zooHover = true
-            case "--zoo-select":
-                opts.zoo = true
-                if let raw = next, let idx = Int(raw) {
-                    opts.zooSelect = max(0, idx)
-                    i += 1
-                } else {
-                    opts.zooSelect = 0
-                }
             case "--zoo-count":
                 opts.zoo = true
                 if let raw = next, let n = Int(raw) {

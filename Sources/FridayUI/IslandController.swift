@@ -1027,15 +1027,6 @@ public final class IslandController {
         }
     }
 
-    public func toggleAgentHome(animated: Bool = true) {
-        guard let model else { return }
-        if model.isAgentHome {
-            closeAgentHome()
-        } else {
-            openAgentHome(animated: animated, focus: true)
-        }
-    }
-
     private func estimatedAgentHomeHeight() -> CGFloat {
         guard let state, let model else { return 210 }
         let isHardwareNotch = model.placement.edge == .notch && model.screen.hasNotch
@@ -2126,7 +2117,7 @@ public final class IslandController {
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
         guard dropRect.contains(NSEvent.mouseLocation) else { return }
         IslandHaptics.play(.optionSelected)
-        openAgentHome(animated: true, focus: true)
+        openCompose(animated: true, focus: true)
     }
 
     private func handleFaceClick() {
@@ -2136,7 +2127,7 @@ public final class IslandController {
         if self !== Self.shared, let agent = state?.prompts.first(where: \.isAgentPrompt) {
             toggleAgentPrompt(id: agent.id)
         } else {
-            toggleAgentHome(animated: true)
+            openCompose(animated: true, focus: true)
         }
     }
 

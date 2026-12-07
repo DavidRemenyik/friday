@@ -13,9 +13,6 @@ public enum AgentZooLayout {
     public static let dragPillHeight: CGFloat = 42
     static let maxExpandedSpan: CGFloat = 360
     static let crowdedMagnification: CGFloat = 0.45
-    public static let cardWidth: CGFloat = 340
-    public static let cardMaxHeight: CGFloat = 310
-    public static let cardGap: CGFloat = 10
     public static let followsScreenKey = "friday.agents.followScreen"
 
     public static var followsScreen: Bool {
@@ -144,25 +141,6 @@ public enum AgentZooLayout {
         return DropPlacement(edge: edge, fraction: min(0.92, max(0.08, frac)), screenID: metrics.screenID)
     }
 
-    static func cardFrame(for zooFrame: CGRect, edge: DropEdge, cardHeight: CGFloat, screen: ScreenMetrics) -> CGRect {
-        let e = normalizedEdge(edge)
-        let w = cardWidth
-        let h = min(cardMaxHeight, max(120, cardHeight))
-        let vf = screen.visibleFrame
-        let x: CGFloat
-        let y: CGFloat
-        switch e {
-        case .left, .right:
-            x = e == .left ? zooFrame.maxX + cardGap : zooFrame.minX - cardGap - w
-            y = min(max(zooFrame.midY - h * 0.5, vf.minY + 12), vf.maxY - h - 12)
-        case .top, .notch, .bottom:
-            x = min(max(zooFrame.midX - w * 0.5, vf.minX + 12), vf.maxX - w - 12)
-            y = e == .bottom
-                ? min(vf.maxY - h - 12, zooFrame.maxY + cardGap)
-                : max(vf.minY + 12, zooFrame.minY - cardGap - h)
-        }
-        return CGRect(x: round(x), y: round(y), width: w, height: ceil(h))
-    }
 }
 
 @MainActor
@@ -172,18 +150,10 @@ final class AgentZooModel: ObservableObject {
     @Published var isHovered = false
     @Published var hoveredAgentID: String?
     @Published var pointer: CGFloat?
-    @Published var selectedAgentID: String?
     @Published var isLifted = false
-    @Published var steerDraft = ""
-    @Published var cardMeasuredHeight: CGFloat = 190
 
     var isExpanded: Bool {
-        !isLifted && (isHovered || selectedAgentID != nil)
-    }
-
-    var selectedJob: RunningAgentJob? {
-        guard let id = selectedAgentID else { return nil }
-        return jobs.first { $0.id == id }
+        !isLifted && isHovered
     }
 
     init(placement: DropPlacement) {
@@ -197,26 +167,12 @@ final class AgentZooPanel: NSPanel {
     var onDragMove: ((CGPoint) -> Void)?
     var onDragEnd: ((CGPoint) -> Void)?
     var onClick: ((CGPoint) -> Void)?
-    var onEscape: (() -> Void)?
-    var acceptsKey = false
 
     private var downScreen: CGPoint?
     private var dragging = false
 
-    override var canBecomeKey: Bool { acceptsKey }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-
-    override func cancelOperation(_ sender: Any?) {
-        onEscape?()
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.keyCode == 53 {
-            onEscape?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
 
     override func sendEvent(_ event: NSEvent) {
         guard onDragStart != nil || onClick != nil else {
