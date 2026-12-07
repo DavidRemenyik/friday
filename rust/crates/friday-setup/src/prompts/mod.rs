@@ -69,7 +69,12 @@ pub fn language_instruction(language: LanguageConfig<'_>, chat: bool) -> String 
     if let Some(app_name) = app_name {
         return format!("Reply in {app_name}.");
     }
-    "Speak the language the user speaks to you.".to_owned()
+    if chat {
+        "Reply in the language the user writes in."
+    } else {
+        "Speak the language the user speaks to you."
+    }
+    .to_owned()
 }
 
 pub fn friday(ctx: &FridayContext<'_>) -> String {

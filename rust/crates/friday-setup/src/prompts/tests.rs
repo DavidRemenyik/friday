@@ -62,6 +62,10 @@ fn language_instruction_routes_voice_and_chat_languages() {
         language_instruction(en_default, false),
         "Speak the language the user speaks to you."
     );
+    assert_eq!(
+        language_instruction(en_default, true),
+        "Reply in the language the user writes in."
+    );
 
     let mixed = LanguageConfig {
         app_language_code: "nb",

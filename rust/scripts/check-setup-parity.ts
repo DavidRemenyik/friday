@@ -761,13 +761,14 @@ function parsePrompts(src: string): Record<string, string> {
     langStrings.push(parsed.value);
     li = parsed.end;
   }
-  if (langStrings.length !== 4) {
-    throw new Error(`Expected 4 return strings in languageInstruction, got ${langStrings.length}`);
+  if (langStrings.length !== 5) {
+    throw new Error(`Expected 5 return strings in languageInstruction, got ${langStrings.length}`);
   }
   prompts["languageInstruction.voiceAndApp"] = langStrings[0]!;
   prompts["languageInstruction.voiceOnly"] = langStrings[1]!;
   prompts["languageInstruction.chatApp"] = langStrings[2]!;
-  prompts["languageInstruction.default"] = langStrings[3]!;
+  prompts["languageInstruction.chatDefault"] = langStrings[3]!;
+  prompts["languageInstruction.default"] = langStrings[4]!;
 
   const speakingBody = extractFunctionBody(combined, /\bprivate\s+static\s+func\s+speaking\b[^{]*\{/);
   const speakingText = parseStringExpr(speakingBody, 0, (expr) => {
@@ -788,7 +789,7 @@ function parsePrompts(src: string): Record<string, string> {
   const evalFriday = (chat: boolean): string =>
     parseStringExpr(fridayBody, returnIdx + "return ".length, (expr) => {
       if (expr === "languageInstruction(chat: chat)") {
-        return prompts["languageInstruction.default"]!;
+        return prompts[chat ? "languageInstruction.chatDefault" : "languageInstruction.default"]!;
       }
       if (expr === "chat ? chatting(screens) : speaking(screens)") {
         return chat ? chattingText : speakingText;

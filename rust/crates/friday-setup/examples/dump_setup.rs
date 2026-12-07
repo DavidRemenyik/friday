@@ -104,6 +104,14 @@ fn prompts_json(mac: Platform) -> Value {
             },
             false,
         ),
+        "languageInstruction.chatDefault": prompts::language_instruction(
+            LanguageConfig {
+                app_language_code: "en",
+                app_language_name: Some("English"),
+                spoken_language_name: None,
+            },
+            true,
+        ),
         "languageInstruction.voiceOnly": prompts::language_instruction(
             LanguageConfig {
                 app_language_code: "en",
