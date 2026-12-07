@@ -243,9 +243,13 @@ fn phase_menu_titles_mirror_mac_updater_states() {
 }
 
 #[test]
-fn debug_build_without_key_fails_closed_at_runtime() {
-    assert!(matches!(
-        ReleasePublicKey::embedded(),
-        Err(UpdaterError::MissingReleaseKey)
-    ));
+fn embedded_key_is_the_committed_release_key() -> Result<(), Box<dyn Error>> {
+    let committed = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../installer/release-key.pub.pem"),
+    )?;
+    assert_eq!(
+        ReleasePublicKey::embedded()?.to_spki_pem(),
+        ReleasePublicKey::from_spki_pem(&committed)?.to_spki_pem()
+    );
+    Ok(())
 }

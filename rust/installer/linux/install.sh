@@ -1,9 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Placeholder test signing key (Ed25519 PEM). Replace with the production release key before shipping.
 FRIDAY_PUBKEY_PEM='-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAEEwGmuFo31Ro24+PVyCQzIMEgfp85j+GkVNGRPLDgQk=
+MCowBQYDK2VwAyEAWbvfh9cNU8EUDhNPv1S+C7MvyaSk8G3QqanrvkNKJv0=
 -----END PUBLIC KEY-----'
 
 FRIDAY_DEFAULT_BASE_URL='https://friday.vastveit.dev/releases/linux'

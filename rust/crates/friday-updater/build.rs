@@ -80,7 +80,10 @@ fn read_key_input() -> Option<String> {
             }
         }
     }
-    None
+    let committed = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR")?)
+        .join("../../installer/release-key.pub.pem");
+    println!("cargo:rerun-if-changed={}", committed.display());
+    fs::read_to_string(committed).ok()
 }
 
 fn parse_ed25519_public_key(input: &str) -> Result<[u8; 32], String> {
