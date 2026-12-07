@@ -176,7 +176,7 @@ func engine(_ turns: ScriptedTurns, model: String? = nil, mode: ChatMode = .thin
     #expect(reply.images == ["aW1hZ2U="])
     #expect(reply.actions == ["Creating image"])
     #expect(reply.text == "Here is your fox.")
-    #expect(turns.calls.map(\.model) == ["gemini-4-hydrogen", "gemini-3.1-flash-image", "gemini-4-hydrogen"])
+    #expect(turns.calls.map(\.model) == ["gemini-3.5-flash-lite", "gemini-3.1-flash-image", "gemini-3.5-flash-lite"])
 }
 
 @MainActor
@@ -510,4 +510,23 @@ final class ScreenTools: ChatTools {
     try await settle(engine)
     #expect(engine.failure == "Friday returned no answer")
     #expect(engine.chat.messages.map(\.role) == [.user])
+}
+
+@MainActor
+@Test func autoAnswersOnFlashLiteAndHandsHardTurnsToHydrogen() async throws {
+    let turns = ScriptedTurns([
+        [chunk([["functionCall": ["name": "think_harder", "args": [String: Any]()]]])],
+        [chunk([["text": "Here is the plan."]])],
+    ])
+    let engine = engine(turns, mode: .fast)
+    engine.send("Plan a trip")
+    try await settle(engine)
+
+    #expect(engine.chat.messages.last?.text == "Here is the plan.")
+    #expect(engine.chat.messages.last?.actions == ["Thinking harder"])
+    #expect(turns.calls.map(\.model) == ["gemini-3.5-flash-lite", "gemini-4-hydrogen"])
+    let levels = turns.calls.map { (($0.body["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String }
+    #expect(levels == ["minimal", "high"])
+    let declared = ((turns.calls[0].body["tools"] as? [[String: Any]])?.last?["functionDeclarations"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
+    #expect(declared?.contains("think_harder") == true)
 }

@@ -3,8 +3,8 @@ import Foundation
 public enum ChatMode: String, Codable, CaseIterable, Sendable {
     case fast, thinking
 
-    public var title: String { self == .fast ? "Fast" : "Thinking" }
-    public var detail: String { self == .fast ? "Answers right away" : "Thinks longer for better answers" }
+    public var title: String { self == .fast ? "Auto" : "Thinking" }
+    public var detail: String { self == .fast ? "Answers right away, thinks harder when needed" : "Always thinks longer for better answers" }
 }
 
 public struct ChatSource: Codable, Equatable, Hashable, Sendable {

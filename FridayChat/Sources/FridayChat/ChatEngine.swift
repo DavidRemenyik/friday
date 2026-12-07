@@ -8,7 +8,7 @@ public protocol ChatTools {
 }
 
 extension ChatMode {
-    public var model: String { "gemini-4-hydrogen" }
+    public var model: String { self == .fast ? ChatEngine.quickModel : ChatEngine.deepModel }
 }
 
 extension ChatMessage {
@@ -80,6 +80,14 @@ public final class ChatEngine: ObservableObject {
     public var onQuestionPresented: ((PendingChatQuestion) -> Void)?
 
     static let imageModel = "gemini-3.1-flash-image"
+    nonisolated static let quickModel = "gemini-3.5-flash-lite"
+    nonisolated static let deepModel = "gemini-4-hydrogen"
+    static let thinkingHarder = "Thinking harder"
+    static let routing = "You answer first and fast. When a request needs careful multi-step reasoning, math, code, planning or a long analysis, call think_harder before anything else and write nothing; a stronger model then answers. Answer everything else yourself right away."
+    static let thinkHarder: [String: Any] = [
+        "name": "think_harder",
+        "description": "Hand this turn to a stronger reasoning model. Call it first, before any other tool and without writing anything, when the request needs careful reasoning, planning, code, math or a long answer.",
+    ]
     static let searching = "Searching the web"
     static let creatingImage = "Creating image"
     static let askingQuestion = "Waiting for your answer"
@@ -401,9 +409,9 @@ public final class ChatEngine: ObservableObject {
         return ["role": message.role == .user ? "user" : "model", "parts": parts]
     }
 
-    private func request(_ instruction: String, _ contents: [[String: Any]], _ declarations: [[String: Any]], _ mode: ChatMode) -> [String: Any] {
-        var thinking: [String: Any] = ["thinkingLevel": mode == .fast ? "low" : "high"]
-        if mode == .thinking { thinking["includeThoughts"] = true }
+    private func request(_ instruction: String, _ contents: [[String: Any]], _ declarations: [[String: Any]], model: String, deep: Bool) -> [String: Any] {
+        var thinking: [String: Any] = ["thinkingLevel": model == Self.quickModel ? "minimal" : deep ? "high" : "low"]
+        if deep { thinking["includeThoughts"] = true }
         return [
             "systemInstruction": ["parts": [["text": instruction]]],
             "contents": contents,
@@ -559,16 +567,19 @@ public final class ChatEngine: ObservableObject {
         var contents = history
         thinkingSince = nil
         do {
-            let declarations = await tools.declarations() + [Self.createImage, Self.askQuestion]
-            let instruction = persona() + "\n\n" + Self.formats
+            let routes = model == nil && mode == .fast
+            var current = model ?? mode.model
+            var deep = mode == .thinking
+            let declarations = await tools.declarations() + [Self.createImage, Self.askQuestion] + (routes ? [Self.thinkHarder] : [])
+            let instruction = persona() + "\n\n" + Self.formats + (routes ? "\n\n" + Self.routing : "")
             if let attach, let last = contents.indices.last, contents[last]["role"] as? String == "user" {
                 contents[last]["parts"] = (contents[last]["parts"] as? [[String: Any]] ?? []) + (await attach())
             }
             for _ in 0..<8 {
-                let body = try JSONSerialization.data(withJSONObject: request(instruction, contents, declarations, mode))
+                let body = try JSONSerialization.data(withJSONObject: request(instruction, contents, declarations, model: current, deep: deep))
                 var parts: [[String: Any]] = []
                 var grounding: [String: Any]?
-                for try await event in turns.events(model: model ?? mode.model, body: body) {
+                for try await event in turns.events(model: current, body: body) {
                     guard let chunk = try JSONSerialization.jsonObject(with: event) as? [String: Any] else { continue }
                     if let error = chunk["error"] as? [String: Any] {
                         throw ChatError(error["message"] as? String ?? "The reply failed")
@@ -602,6 +613,11 @@ public final class ChatEngine: ObservableObject {
                     case "ask_question":
                         note(Self.askingQuestion)
                         result = await askQuestion(arguments)
+                    case "think_harder" where routes:
+                        note(Self.thinkingHarder)
+                        current = Self.deepModel
+                        deep = true
+                        result = ["status": "ok", "message": "You are the stronger model now. Answer the user's request yourself."]
                     default:
                         note(tools.label(name, arguments))
                         result = await tools.run(name, arguments)
