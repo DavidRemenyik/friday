@@ -4,6 +4,7 @@ use std::io::Write;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use crate::account;
 use crate::files;
 use crate::guide;
 use crate::home::FridayHome;
@@ -49,6 +50,7 @@ impl Registry {
         let mut registry = Self::new();
         registry.register("files", |_| Box::pin(async { files::selftest() }));
         registry.register("guide", |_| Box::pin(async { guide::selftest() }));
+        registry.register("sealed", |_| Box::pin(account::sealed_selftest()));
         registry
     }
 

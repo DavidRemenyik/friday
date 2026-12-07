@@ -36,7 +36,7 @@ The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.
 | startup | Skeleton | - | - | - | |
 | permissions | Skeleton | - | - | - | |
 | secrets | Skeleton | - | - | - | |
-| sealed | Skeleton | - | - | - | |
+| sealed | Skeleton | PASS | PASS | PASS | Live checks (released gateway trusted, empty and unlisted digests refused with `UnreleasedDigest`, unsealed server refused) pass via `friday --selftest sealed` on Windows, Linux and macOS. Hermetic post-attestation TLS key-rotation check awaits exposing `friday-cloud`'s `test_server`/`with_test_roots` (currently proven in `friday-cloud` `cargo test`). |
 | onboarding | Skeleton | - | - | - | |
 | guide | Skeleton | PASS | PASS | PASS | |
 | issue | Skeleton | - | - | - | |

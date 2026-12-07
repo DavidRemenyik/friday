@@ -1,3 +1,4 @@
+pub mod account;
 pub mod env;
 pub mod error;
 pub mod files;
@@ -9,6 +10,7 @@ pub mod selftest;
 pub mod services;
 pub mod settings;
 
+pub use account::{Account, AccountError, AccountState, BrowserOpener, SecretString};
 pub use error::{CoreError, FridayError};
 pub use home::FridayHome;
 pub use log::{Log, Logger};
