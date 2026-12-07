@@ -51,8 +51,9 @@ final class Account: ObservableObject {
     }
 
     private let file: URL
+    nonisolated static var file: URL { Config.home.appendingPathComponent("account.json") }
 
-    private init(file: URL = Config.home.appendingPathComponent("account.json")) {
+    private init(file: URL = Account.file) {
         self.file = file
         if let data = try? Data(contentsOf: file),
            let saved = try? JSONDecoder().decode(Credentials.self, from: data) {
@@ -88,6 +89,7 @@ final class Account: ObservableObject {
         invitesLeft = nil
         sentInvites = []
         CloudContext.shared.accountChanged()
+        CloudCoding.accountChanged()
     }
 
     func loadInvites() async throws {
@@ -148,6 +150,7 @@ final class Account: ObservableObject {
             refreshToken = token
             self.email = email
             CloudContext.shared.accountChanged()
+            CloudCoding.accountChanged()
             checkAccess()
             return true
         } catch {

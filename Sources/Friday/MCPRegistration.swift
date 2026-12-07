@@ -128,6 +128,21 @@ enum MCPRegistration {
                 }
             } catch { errors.append("\(client.name): \(error.localizedDescription)") }
         }
+        let omoModels = home.appendingPathComponent(".omo/agent/models.json")
+        let coding = register && CloudCoding.signedIn && files.fileExists(atPath: omoModels.deletingLastPathComponent().path)
+        if coding || records[CloudCoding.provider] != nil {
+            do {
+                var config = try object(read(omoModels))
+                var providers = try dictionary(config["providers"])
+                let original = try providers[CloudCoding.provider].map { try json($0) }
+                try change(CloudCoding.provider, url: omoModels, oldFile: original,
+                           replacement: coding ? try json(CloudCoding.providerEntry()) : nil) { value in
+                    providers[CloudCoding.provider] = try value.map { try JSONSerialization.jsonObject(with: $0) }
+                    config["providers"] = providers
+                    return try json(config)
+                }
+            } catch { errors.append("omo models: \(error.localizedDescription)") }
+        }
         for path in skills {
             let url = home.appendingPathComponent(path)
             if !register && records[path] == nil { continue }

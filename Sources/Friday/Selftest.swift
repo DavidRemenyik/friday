@@ -30,6 +30,7 @@ final class Selftest {
         case "startup": passed = LaunchAtLogin.selftest()
         case "updater": passed = await Updater.selftest()
         case "provider": passed = await Provider.selftest()
+        case "cloud-coding": passed = await CloudCoding.selftest()
         case "skills": passed = await Skills.selftest()
         case "plugins": passed = await Plugins.selftest()
         case "plugins-store": passed = await Plugins.storeSelftest()

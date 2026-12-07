@@ -22,6 +22,8 @@ extension Config {
     static let defaultRepoURL = "https://github.com/kristianvast/friday"
     static let defaultTeamID = "CVJWS3US42"
     static let defaultFirebaseAPIKey = "AIzaSyBOFFWj9kmKo8rGsPKNRG9eu3t_eOhTa54"
+    /// Loopback port of `CloudCoding`, written into omo's models.json as the friday-cloud provider.
+    static let codingPort: UInt16 = 47219
 }
 
 // MARK: - Environment switches (set when launching Friday from a shell, mostly for selftests)

@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             self.perform(.chat)
                         })
 
+        if Account.shared.isSignedIn { CloudCoding.start() }
         do { try MCPRegistration.registerAll() } catch { Log.write("mcp registration: \(error.localizedDescription)") }
         Skills.shared.$enabledIDs
             .map { $0.contains("claude-code") }
