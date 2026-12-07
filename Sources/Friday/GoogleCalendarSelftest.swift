@@ -349,7 +349,6 @@ extension GoogleCalendar {
         let rows = await calendar.rows()
         check(rows == [Row(email: pp, domain: "example.com", connected: true), Row(email: nil, domain: "example.org", connected: false)], "rows: \(rows)")
 
-        // Uses the selftest Keychain item only.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("friday-google-client.json")
         try? encodeJSON(["installed": ["client_id": "id-example", "client_secret": "secret-example"]]).write(to: file)
         let status = setClient([file.path, "Example.org"])

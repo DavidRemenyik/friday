@@ -10,9 +10,9 @@ enum UserTurns {
     static func heard() { last = Date() }
 }
 
-/// Google Calendar through the Calendar API. Sign-in is a Desktop OAuth client on an Internal Workspace app, scope
-/// calendar.events only. One client per Workspace domain (`google-client-id:<domain>`), one sign-in per email
-/// (`google-calendar-refresh:<email>`), listed in `google-calendar-accounts`; all in the Keychain via `Secrets`.
+/// Google Calendar through the Calendar API. Sign-in is a Desktop OAuth client (Internal app for a Workspace, External
+/// for gmail.com), scope calendar.events only. One client per domain (`google-client-id:<domain>`), one sign-in per
+/// email (`google-calendar-refresh:<email>`), listed in `google-calendar-accounts`; all in `Secrets`.
 @MainActor
 final class GoogleCalendar {
     static let shared = GoogleCalendar()
@@ -23,6 +23,7 @@ final class GoogleCalendar {
     static let refreshKey = "google-calendar-refresh"
     static let accountsKey = "google-calendar-accounts"
     static let domainsKey = "google-client-domains"
+    static let personalDomain = "gmail.com"
     static func scoped(_ key: String, _ suffix: String) -> String { key + ":" + suffix }
 
     var http: (URLRequest) async throws -> (Data, Int) = { request in
@@ -405,7 +406,7 @@ final class GoogleCalendar {
         let workspace = account.map(Self.domain) ?? domain
             ?? { let open = clientDomains.filter { d in !signedIn.contains { Self.domain($0) == d } }; return open.count == 1 ? open[0] : nil }()
         guard let client = client(for: workspace ?? "") else {
-            return ["error": "Friday has no Google sign-in client\(workspace.map { " for \($0)" } ?? "") yet. Set one up first: Friday --set-google-client <downloaded client file> <Workspace domain>."]
+            return ["error": "Friday has no Google sign-in client\(workspace.map { " for \($0)" } ?? "") yet. Set one up first: Friday --set-google-client <downloaded client file> <Workspace domain, or gmail.com>."]
         }
         let verifier = Self.randomString(64)
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
@@ -420,7 +421,7 @@ final class GoogleCalendar {
                            URLQueryItem(name: "access_type", value: "offline"), URLQueryItem(name: "prompt", value: "consent"),
                            URLQueryItem(name: "state", value: state)]
         if let account { link.queryItems?.append(URLQueryItem(name: "login_hint", value: account)) }
-        if let workspace { link.queryItems?.append(URLQueryItem(name: "hd", value: workspace)) }
+        if let workspace, workspace != Self.personalDomain { link.queryItems?.append(URLQueryItem(name: "hd", value: workspace)) }
         NSWorkspace.shared.open(link.url!)
         guard let code = await codeTask.value else { return ["error": "Google sign-in didn't finish within 3 minutes."] }
         do {
@@ -545,18 +546,18 @@ final class GoogleCalendar {
         value.addingPercentEncoding(withAllowedCharacters: Self.unreserved) ?? value
     }
 
-    /// `Friday --set-google-client <client json> <domain>`: saves a Workspace's Desktop client into the Keychain.
+    /// `Friday --set-google-client <client json> <domain>`: saves a Workspace's (or gmail.com's) Desktop client.
     static func setClient(_ arguments: [String]) -> Int32 {
         guard arguments.count >= 2, let data = FileManager.default.contents(atPath: arguments[0]),
               let installed = decodeJSON(data)?["installed"] as? JSON, let id = installed["client_id"] as? String, !id.isEmpty else {
-            print("Give the Desktop client file from Google Cloud and the Workspace domain, for example: client_secret_....json example.com")
+            print("Give the Desktop client file from Google Cloud and the Workspace domain (or gmail.com), for example: client_secret_....json example.com")
             return 2
         }
         let domain = arguments[1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
         guard domain.contains("."), !domain.contains("@") else { print("The second argument is the Workspace domain, for example example.com"); return 2 }
         let domains = csv(Secrets.read(domainsKey) ?? "").filter { $0 != domain } + [domain]
         guard Secrets.write(id, scoped(clientIDKey, domain)), Secrets.write((installed["client_secret"] as? String) ?? "", scoped(clientSecretKey, domain)),
-              Secrets.write(domains.joined(separator: ","), domainsKey) else { print("Could not save to the Keychain."); return 1 }
+              Secrets.write(domains.joined(separator: ","), domainsKey) else { print("Could not save \(Secrets.file.path)."); return 1 }
         print("Saved the Google client for \(domain).")
         return 0
     }
