@@ -20,6 +20,7 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 ├── Tests/FridayUITests/  # swift test
 ├── FridayChat/           # own SwiftPM package (macOS 14, iOS 17): chat engine, Sealed.swift, Released/ digests
 ├── server/               # Bun gateway + context service (sealed boxes)
+├── rust/                 # Friday for Windows and Linux (Tauri 2, Rust core + React UI)
 ├── connectors/           # omo Agent Bridge connector (contract also in docs/agent-bridge.md)
 ├── Vendor/WebRTCAEC3/    # vendored echo canceller
 ├── scripts/              # bundle.sh (local app), release.sh (maintainers), dmg.json, Friday.entitlements
@@ -39,6 +40,7 @@ User docs: README.md. Contributing: CONTRIBUTING.md, CLA.md. Release, signing an
 | Shared chat, sealed-cloud verification | `FridayChat/AGENTS.md` | `FridayChat/Sources/FridayChat/Released/` is written only by `server/deploy-box.sh` |
 | iPhone app, launch args, QA harness | `../friday-chat/apps/mobile` | `bun qa/harness.mjs` imports `server/` (`cd server && bun install`) |
 | Gateway, context service, routes, budget | `server/AGENTS.md` | |
+| Windows and Linux app, installers, updater | `rust/AGENTS.md` | `rust/PARITY.md` tracks each Mac selftest per OS; a `Setup.swift` change needs the same change in `rust/crates/friday-setup` |
 | Agent Bridge connector | `connectors/AGENTS.md` | spans `connectors/omo/`, `Sources/Friday/AgentBridge.swift`, `Sources/Friday/ClaudeConnector/`, `docs/agent-bridge.md` |
 | Landing pages | `site/AGENTS.md`, `site-v2/AGENTS.md` | change `site/` in place, never rebuild it from scratch |
 | Showcase clips / film / sizzle | `clips-v2/AGENTS.md`, `film-v2/AGENTS.md`, `sizzle/AGENTS.md` | `film/AGENTS.md` is HyperFrames boilerplate |

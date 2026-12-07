@@ -1,0 +1,41 @@
+# rust/ - FRIDAY FOR WINDOWS AND LINUX
+
+Tauri 2 app: Rust core plus the React/TypeScript UI in `ui/`. The Mac app stays Swift. Plan: `.omo/plans/friday-windows-linux.md`. Evidence per milestone: `.omo/evidence/rust-port/<milestone>/`.
+
+## STRUCTURE
+```
+rust/
+├── crates/friday-core/         # everything platform-neutral: account, sealed cloud, memory, agent + tool registry, voice, chat, mcp, capture, plugins host
+├── crates/friday-setup/        # mirror of Sources/Friday/Setup.swift (tools, tool sets, prompts)
+├── crates/friday-platform*/    # trait + Windows (Win32/UIA/SendInput) and Linux (Wayland, AT-SPI, KWin, Hyprland IPC) backends
+├── crates/friday-audio, friday-speech, friday-plugin-abi, friday-updater
+├── app/                        # Tauri shell: island, overlays, tray, links, bridges to the UI, GUI selftests
+├── ui/                         # React UI; reuses ../friday-chat's ChatEngine, face.js and the ink engine
+├── installer/windows, linux/   # FridaySetup.exe; install.sh + build-tarball.sh; release-key.pub.pem
+├── scripts/                    # remote.sh, linux-session.sh, windows-session.sh, check-setup-parity.sh
+└── PARITY.md                   # one row per Mac selftest, PASS per OS only where actually run
+```
+
+## RULES THAT BITE
+- `Setup.swift` is the source. A change there needs the same change in `friday-setup`, or `scripts/check-setup-parity.sh` (CI) fails. A new Swift helper in Setup.swift needs a branch in `check-setup-parity.ts` (`coordinate` was added 2026-12-07).
+- Every voice tool declared in `friday-setup` needs an entry in the agent registry (`friday-core/src/agent/`); a test fails otherwise. Tools a system cannot do yet return an explicit "not available on this system yet", never a silent success.
+- Tauri on Windows: create windows and webviews on the main thread (`run_on_main_thread`) and only after `RunEvent::Ready`. Off the main thread `build()` returns `Ok` while the window is never created and the error is only logged. Each scratch `FRIDAY_HOME` gets its own WebView2 folder (`$FRIDAY_HOME/webview`), or an orphaned `msedgewebview2.exe` locks the shared one.
+- Tests that need built fixtures build them with `cargo build --message-format=json`; never derive paths from `current_exe()`.
+- Pinned TLS only for the sealed boxes; plain ws only to localhost.
+
+## RELEASE KEY AND UPDATER
+- Ed25519 release key. Private half: login Keychain item `friday-release-ed25519` and the Actions secret `FRIDAY_RELEASE_SIGNING_KEY`. Public half: `installer/release-key.pub.pem`, copied into `installer/linux/install.sh` and embedded by `friday-updater/build.rs` (a test fails if they differ). Rotating means changing all three together.
+- The updater reads `<base>/releases/<os>/latest.json` + `.sig` (raw Ed25519, same as the tarball's), then checks the artifact's `.sig` and SHA-256 before writing anything. On Windows the downloaded `FridaySetup.exe` must also be Authenticode-signed by AGROINTEL AS.
+
+## MACHINES
+- Windows: `orbit-winqa-west` (slow standard disk, 16 GB). `scripts/remote.sh windows <dir> "<cmd.exe>"` mirrors sources into `C:\friday\<dir>` and runs one build at a time behind `C:\friday\build.lock`. GUI checks run in the `friday-qa` desktop session via `FRIDAY_WINDOWS_GUI_USER=friday-qa scripts/windows-session.sh`; that session reaches the VM through an SSH tunnel and a remote-desktop container on the Arch PC, and drops when the tunnel does. Delete `C:\friday\<dir>\rust\target` when done. The VM's mic is VB-CABLE.
+- Linux: `ssh arch`. `scripts/remote.sh linux <dir> '<cmd>'`; screen, input and mic checks only inside `scripts/linux-session.sh hyprland|kde|kde-nested` (headless outputs), never on the real desktop. Hyprland's front window comes from `hyprctl -j activewindow`.
+- CI: `.github/workflows/release-desktop.yml` runs on pushes to the `rust-ci` branch (not `main`); it builds both systems and signs the Linux tarball with the release key.
+
+## COMMANDS
+```bash
+cd rust && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+bash rust/scripts/check-setup-parity.sh
+cd rust/ui && bun run typecheck && bun test
+FRIDAY_HOME=$(mktemp -d) rust/target/debug/friday --selftest <name>
+```
