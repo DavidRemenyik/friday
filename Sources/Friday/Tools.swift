@@ -133,9 +133,13 @@ enum Tools {
         case "open_agent_thread": return await Subagents.shared.openAgentThread(text("id"))
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
+            if !text("url").isEmpty { return await Saved.save(text("url"), note: text("text")) }
             let kind = text("kind")
             let title = text("title")
-            let added = Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text("text"), title: title.isEmpty ? nil : title)
+            let value = { (key: String) in text(key).isEmpty ? nil : text(key) }
+            let origin = Memory.Origin(source: value("source"), collection: value("collection"))
+            let added = Memory.shared.add(kind: kind.isEmpty ? (origin == Memory.Origin() ? "fact" : "saved") : kind, text: text("text"),
+                                          title: title.isEmpty ? nil : title, origin: origin == Memory.Origin() ? nil : origin)
             return ["ok": true, "stored": added]
         case "recall":
             let scope = text("scope")

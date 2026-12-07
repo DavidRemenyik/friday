@@ -498,7 +498,7 @@ final class GoogleCalendar {
         let video = ((event["conferenceData"] as? JSON)?["entryPoints"] as? [JSON])?.first { $0["entryPointType"] as? String == "video" }?["uri"] as? String
         if let link = event["hangoutLink"] as? String ?? video { result["call_link"] = link }
         if let description = event["description"] as? String {
-            let plain = Self.plainText(description)
+            let plain = plainText(fromHTML: description)
             if !plain.isEmpty { result["description"] = plain.count > 1500 ? String(plain.prefix(1500)) + "…" : plain }
         }
         if lastEvent?.id == event["id"] as? String && lastEvent?.account == account { result["last_touched"] = true }
@@ -510,15 +510,6 @@ final class GoogleCalendar {
         let reply = ["accepted": "accepted", "declined": "declined", "tentative": "maybe"][attendee["responseStatus"] as? String ?? ""] ?? "no reply"
         let name = (attendee["displayName"] as? String).map { "\($0) (\(email))" } ?? email
         return name + ", " + reply + (attendee["organizer"] as? Bool == true ? ", organizer" : "")
-    }
-
-    private static func plainText(_ html: String) -> String {
-        var text = html.replacingOccurrences(of: "<br\\s*/?>|</p>|</div>|</li>", with: "\n", options: [.regularExpression, .caseInsensitive])
-        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        for (entity, character) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
-            text = text.replacingOccurrences(of: entity, with: character)
-        }
-        return text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func others(_ event: JSON) -> [JSON] {

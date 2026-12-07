@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 import FridayChat
 import FridayUI
 
@@ -34,6 +35,7 @@ final class CloudContext: ObservableObject {
         var digest: String?
         var synced: Double?
         var hashes: [String: String] = [:]
+        var files: [String]?
     }
 
     private struct Record: Sendable {
@@ -304,6 +306,7 @@ final class CloudContext: ObservableObject {
             size += cost
         }
         if !batch.isEmpty { try await send(batch) }
+        try await uploadFiles()
         let now = Date()
         state?.synced = now.timeIntervalSince1970
         try save()
@@ -355,7 +358,11 @@ final class CloudContext: ObservableObject {
                 guard let text = entry["text"] as? String else { continue }
                 let kind = (entry["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let title = (entry["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if Memory.shared.add(kind: kind.isEmpty ? "fact" : kind, text: text, title: title.isEmpty ? nil : title) {
+                let value = { (key: String) in (entry[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+                let origin = Memory.Origin(source: value("source"), collection: value("collection"), file: value("file"))
+                if let file = origin.file { await download(file) }
+                if Memory.shared.add(kind: kind.isEmpty ? (origin == Memory.Origin() ? "fact" : "saved") : kind, text: text,
+                                     title: title.isEmpty ? nil : title, origin: origin == Memory.Origin() ? nil : origin) {
                     Log.write("cloud context: remembered a note from \(entry["client"] as? String ?? "an agent")")
                 }
             default:
@@ -364,6 +371,56 @@ final class CloudContext: ObservableObject {
         }
         guard !handled.isEmpty else { return }
         _ = try await Account.shared.contextRequest("context/inbox/ack", method: "POST", body: encodeJSON(["ids": handled]))
+    }
+
+    private func uploadFiles() async throws {
+        var done = Set(state?.files ?? [])
+        for note in Memory.shared.allNotes() {
+            guard let id = note.origin?.file, !done.contains(id), let url = Memory.shared.fileURL(id),
+                  let data = try? Data(contentsOf: url) else { continue }
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            do {
+                _ = try await Account.shared.contextRequest("context/files/\(id)", method: "PUT", body: data, contentType: mime)
+            } catch let error as FridayError where error.status == 404 {
+                Log.write("cloud context: file storage not available on server yet")
+                return
+            } catch let error as FridayError where error.status == 413 {
+                Log.write("cloud context: \(url.lastPathComponent) is too large to sync")
+            }
+            done.insert(id)
+            state?.files = done.sorted()
+            try save()
+        }
+    }
+
+    private func download(_ id: String) async {
+        guard Memory.shared.fileURL(id) == nil else { return }
+        do {
+            let data = try await Account.shared.contextRequest("context/files/\(id)")
+            guard Memory.shared.storeFile(data, ext: Self.fileExtension(data)) == id else {
+                return Log.write("cloud context: \(id) did not match its hash")
+            }
+            let kept = state?.files ?? []
+            state?.files = Set(kept + [id]).sorted()
+            try? save()
+        } catch {
+            Log.write("cloud context: could not fetch \(id): \(error.localizedDescription)")
+        }
+    }
+
+    private nonisolated static func fileExtension(_ data: Data) -> String {
+        let head = [UInt8](data.prefix(12))
+        let ascii = { (range: Range<Int>) in head.count >= range.upperBound ? String(decoding: head[range], as: UTF8.self) : "" }
+        if head.starts(with: [0xFF, 0xD8]) { return "jpg" }
+        if head.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if ascii(0..<4) == "%PDF" { return "pdf" }
+        if ascii(0..<4) == "GIF8" { return "gif" }
+        if ascii(0..<4) == "caff" { return "caf" }
+        if ascii(4..<8) == "ftyp" {
+            let brand = ascii(8..<12)
+            return ["heic", "heix", "mif1"].contains(brand) ? "heic" : brand.hasPrefix("M4A") ? "m4a" : "mp4"
+        }
+        return ""
     }
 
     private func save() throws {
@@ -417,8 +474,11 @@ final class CloudContext: ObservableObject {
         if let link = agentsLink() { items.append(("relay", link, nil)) }
         for note in Memory.shared.allNotes() {
             let opaque = SHA256.hash(data: Data(note.id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-            items.append(("note:\(opaque)", ["id": note.id, "kind": note.kind, "title": note.title,
-                                             "text": note.text, "updated": Int(note.updated)], nil))
+            var record: JSON = ["id": note.id, "kind": note.kind, "title": note.title, "text": note.text, "updated": Int(note.updated)]
+            if let source = note.origin?.source { record["source"] = source }
+            if let collection = note.origin?.collection { record["collection"] = collection }
+            if let file = note.origin?.file { record["file"] = file }
+            items.append(("note:\(opaque)", record, nil))
         }
         for row in ActivityStore.shared.rows("SELECT level,period_key,summary_text FROM chronicle WHERE level='day' AND is_dirty=0") {
             guard let key = row["period_key"] as? Double else { continue }
@@ -504,6 +564,30 @@ final class CloudContext: ObservableObject {
                 return fail("the friday_remember note was not merged into memory")
             }
             print("Cloud context selftest: friday_remember merged into memory")
+            let photo = Data("\(marker) photo".utf8)
+            guard let photoID = Memory.shared.storeFile(photo, ext: "jpg") else { return fail("could not keep a saved original") }
+            Memory.shared.add(kind: "saved", text: "A \(marker) jacket photo.", origin: Memory.Origin(collection: "Fashion inspo", file: photoID))
+            try await cloud.sync()
+            guard try await Account.shared.contextRequest("context/files/\(photoID)") == photo,
+                  try await mcp(base, reader, "friday_recall", ["query": "\(marker) jacket", "scope": "memory"]).contains(photoID) else {
+                return fail("a saved original did not reach the cloud with its note")
+            }
+            let voice = Data("\(marker) voice note".utf8)
+            let voiceID = "file:" + SHA256.hash(data: voice).map { String(format: "%02x", $0) }.joined()
+            var upload = URLRequest(url: base.appendingPathComponent("v1/context/files/\(voiceID)"))
+            upload.httpMethod = "PUT"
+            upload.setValue("Bearer \(writer)", forHTTPHeaderField: "Authorization")
+            upload.setValue("audio/x-caf", forHTTPHeaderField: "Content-Type")
+            guard (try await URLSession.shared.upload(for: upload, from: voice).1 as? HTTPURLResponse)?.statusCode == 200 else {
+                return fail("an agent token could not upload a file")
+            }
+            _ = try await mcp(base, writer, "friday_remember", ["text": "A \(marker) voice note about the trip.", "collection": "Voice notes", "file": voiceID])
+            try await cloud.sync()
+            guard let voiceURL = Memory.shared.fileURL(voiceID), (try? Data(contentsOf: voiceURL)) == voice,
+                  Memory.shared.search("\(marker) voice", limit: 5).contains(where: { $0.origin?.file == voiceID && $0.kind == "saved" }) else {
+                return fail("a file saved by an agent did not land in local memory")
+            }
+            print("Cloud context selftest: saved originals sync both ways")
             let chat = UUID().uuidString.lowercased()
             _ = try await Account.shared.contextRequest("context/chats/\(chat)", method: "PUT",
                                                         body: encodeJSON(["title": marker, "updated": 1, "messages": [JSON]()]))

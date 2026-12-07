@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -11,6 +12,13 @@ final class Memory: @unchecked Sendable {
         let text: String
         let updated: Double
         var links: [String] = []
+        var origin: Origin?
+    }
+
+    struct Origin: Equatable, Sendable {
+        var source: String?
+        var collection: String?
+        var file: String?
     }
 
     struct Commit: Identifiable, Equatable, Sendable {
@@ -25,7 +33,12 @@ final class Memory: @unchecked Sendable {
         var lastDreamAt: Double = 0
     }
 
-    private struct IndexedDoc {
+    private struct RecallState: Codable {
+        var since: Double
+        var last: [String: Double] = [:]
+    }
+
+    struct IndexedDoc {
         let item: Item
         let titleTerms: [String: Int]
         let bodyTerms: [String: Int]
@@ -41,6 +54,9 @@ final class Memory: @unchecked Sendable {
     private let coreFile: URL
     private let archiveFile: URL
     private let dreamStateFile: URL
+    private let recallFile: URL
+    let filesDir: URL
+    private var recallState: RecallState?
     private let lock = NSRecursiveLock()
     private let gitQueue = DispatchQueue(label: "friday.memory.git", qos: .utility)
     private var cachedDocs: [IndexedDoc]?
@@ -48,7 +64,7 @@ final class Memory: @unchecked Sendable {
 
     private static let coreLimit = 2000
     private static let dreamInterval: TimeInterval = 24 * 3600
-    private static let validKinds: Set<String> = ["fact", "preference", "procedure", "person", "meeting"]
+    private static let validKinds: Set<String> = ["fact", "preference", "procedure", "person", "meeting", "saved"]
 
     init(home: URL) {
         self.home = home
@@ -60,17 +76,22 @@ final class Memory: @unchecked Sendable {
         coreFile = root.appendingPathComponent("core.md")
         archiveFile = root.appendingPathComponent("ARCHIVE.md")
         dreamStateFile = root.appendingPathComponent(".dream-state.json")
+        recallFile = root.appendingPathComponent(".recall-state.json")
+        filesDir = root.appendingPathComponent("files", isDirectory: true)
         bootstrap()
     }
 
     private func bootstrap() {
         let fm = FileManager.default
-        for dir in [root, notesDir, peopleDir, sessionsDir, inboxDir] {
+        for dir in [root, notesDir, peopleDir, sessionsDir, inboxDir, filesDir] {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         let gitignore = root.appendingPathComponent(".gitignore")
-        if !fm.fileExists(atPath: gitignore.path) {
-            try? ".dream-state.json\n".write(to: gitignore, atomically: true, encoding: .utf8)
+        let ignored = (try? String(contentsOf: gitignore, encoding: .utf8)) ?? ""
+        let missing = [".dream-state.json", ".recall-state.json", "files/"].filter { !ignored.components(separatedBy: .newlines).contains($0) }
+        if !missing.isEmpty {
+            let sep = ignored.isEmpty || ignored.hasSuffix("\n") ? "" : "\n"
+            try? (ignored + sep + missing.joined(separator: "\n") + "\n").write(to: gitignore, atomically: true, encoding: .utf8)
         }
         let gitDir = root.appendingPathComponent(".git")
         let freshRepo = !fm.fileExists(atPath: gitDir.path)
@@ -168,7 +189,7 @@ final class Memory: @unchecked Sendable {
     }
 
     @discardableResult
-    func add(kind: String, text: String, title: String? = nil, inbox: Bool = false) -> Bool {
+    func add(kind: String, text: String, title: String? = nil, inbox: Bool = false, origin: Origin? = nil) -> Bool {
         let normalizedKind = kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if normalizedKind == "core" {
             let cleaned = Self.cleanText(text)
@@ -179,7 +200,7 @@ final class Memory: @unchecked Sendable {
             return true
         }
         lock.lock()
-        let saved = writeNoteLocked(kind: normalizedKind, title: title, text: text, at: Date().timeIntervalSince1970, inbox: inbox)
+        let saved = writeNoteLocked(kind: normalizedKind, title: title, text: text, at: Date().timeIntervalSince1970, inbox: inbox, origin: origin)
         if saved != nil { cachedDocs = nil }
         lock.unlock()
         guard let item = saved else { return false }
@@ -198,7 +219,7 @@ final class Memory: @unchecked Sendable {
         }
         let nextTitle = title.map { Self.cleanTitle($0) }.flatMap { $0.isEmpty ? nil : $0 } ?? existing.title
         let now = Date().timeIntervalSince1970
-        let content = Self.renderMarkdown(kind: existing.kind, title: nextTitle, updated: now, body: cleaned, links: existing.links)
+        let content = Self.renderMarkdown(kind: existing.kind, title: nextTitle, updated: now, body: cleaned, links: existing.links, origin: existing.origin)
         let ok = (try? content.write(to: url, atomically: true, encoding: .utf8)) != nil
         if ok { cachedDocs = nil }
         lock.unlock()
@@ -271,16 +292,20 @@ final class Memory: @unchecked Sendable {
         let noteHits = scoredSearch(trimmed, limit: limit + excluding.count)
             .filter { $0.score >= 0.9 && !excluding.contains($0.item.id) }
             .prefix(limit)
+        var recalled: [String] = []
         for hit in noteHits {
             excluding.insert(hit.item.id)
+            recalled.append(hit.item.id)
             let snippet = String(hit.item.text.prefix(220))
-            lines.append("- [\(hit.item.kind) · \(hit.item.id)] \(hit.item.title): \(snippet)")
+            lines.append("- [\(hit.item.kind) · \(hit.item.id)] \(hit.item.title): \(snippet)\(Self.originNote(hit.item))")
         }
         var linkedLines: [String] = []
         for (item, label) in linkedNotes(from: noteHits.map(\.item), excluding: excluding, surprise: surprise) {
             excluding.insert(item.id)
-            linkedLines.append("- [\(label) · \(item.kind) · \(item.id)] \(item.title): \(String(item.text.prefix(160)))")
+            recalled.append(item.id)
+            linkedLines.append("- [\(label) · \(item.kind) · \(item.id)] \(item.title): \(String(item.text.prefix(160)))\(Self.originNote(item))")
         }
+        markRecalled(recalled)
 
         let remaining = limit - lines.count
         if remaining > 0 {
@@ -338,6 +363,7 @@ final class Memory: @unchecked Sendable {
         switch kind {
         case "memory":
             let matches = search(trimmed, limit: trimmed.isEmpty || trimmed == "*" ? 50 : 10)
+            if !trimmed.isEmpty, trimmed != "*" { markRecalled(matches.map(\.id)) }
             return ["memories": matches.map(Self.itemJSON)]
         case "recent":
             let minutes = Int(trimmed) ?? 30
@@ -349,12 +375,14 @@ final class Memory: @unchecked Sendable {
             guard !trimmed.isEmpty else { return Chronicle.recentActivity(minutes: 30) }
             return Chronicle.searchActivity(query: trimmed, days: days)
         default:
-            let memories = search(trimmed, limit: trimmed.isEmpty || trimmed == "*" ? 20 : 8).map(Self.itemJSON)
+            let found = search(trimmed, limit: trimmed.isEmpty || trimmed == "*" ? 20 : 8)
+            let memories = found.map(Self.itemJSON)
             if trimmed.isEmpty || trimmed == "*" {
                 var result: JSON = ["memories": memories]
                 if let recent = Chronicle.recentActivity(minutes: 30)["activity"] { result["activity"] = recent }
                 return result
             }
+            markRecalled(found.map(\.id))
             let activity = Chronicle.searchActivity(query: trimmed, days: days)
             var result: JSON = ["memories": memories]
             if let snaps = activity["snapshots"] { result["snapshots"] = snaps }
@@ -449,8 +477,12 @@ final class Memory: @unchecked Sendable {
             lock.withLock { dreaming = false }
         }
 
+        let now = Date().timeIntervalSince1970
+        let recalls = lock.withLock { recallStateLocked() }
         let line: (Item) -> String = { item in
-            "\(item.id) [\(item.kind)] (\(item.title)): \(item.text)" + (item.links.isEmpty ? "" : " -> links: \(item.links.joined(separator: ", "))")
+            let age = Int((now - item.updated) / 86_400)
+            let seen = recalls.last[item.id].map { "\(Int((now - $0) / 86_400))d ago" } ?? (item.updated < recalls.since ? "unknown" : "never")
+            return "\(item.id) [\(item.kind)] (\(item.title)) {age \(age)d, recalled \(seen)}: \(item.text)" + (item.links.isEmpty ? "" : " -> links: \(item.links.joined(separator: ", "))")
         }
         let notes = existing.filter { !$0.id.hasPrefix("inbox/") && $0.kind != "meeting" }
         let inbox = Array(existing.filter { $0.id.hasPrefix("inbox/") }.prefix(60))
@@ -519,7 +551,7 @@ final class Memory: @unchecked Sendable {
             let cleaned = Self.cleanText(text)
             guard !cleaned.isEmpty, let url = resolveSafeURL(id), let item = readItem(at: url, relPath: id) else { continue }
             let title = (change["title"] as? String).map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? item.title
-            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned, links: item.links)
+            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned, links: item.links, origin: item.origin)
             if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
         }
         if changed { cachedDocs = nil }
@@ -567,7 +599,7 @@ final class Memory: @unchecked Sendable {
             let cleaned = Self.cleanText(text)
             guard !cleaned.isEmpty, let url = resolveSafeURL(id), FileManager.default.fileExists(atPath: url.path) else { continue }
             let title = (change["title"] as? String).map(Self.cleanTitle).flatMap { $0.isEmpty ? nil : $0 } ?? item.title
-            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned, links: item.links)
+            let md = Self.renderMarkdown(kind: item.kind, title: title, updated: Date().timeIntervalSince1970, body: cleaned, links: item.links, origin: item.origin)
             if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
         }
         let inboxSet = Set(inbox)
@@ -580,7 +612,7 @@ final class Memory: @unchecked Sendable {
             cachedDocs = nil
             changed = true
             if writeNoteLocked(kind: (entry["kind"] as? String)?.lowercased() ?? item.kind, title: (entry["title"] as? String) ?? item.title,
-                               text: text, at: Date().timeIntervalSince1970) != nil {
+                               text: text, at: Date().timeIntervalSince1970, origin: item.origin) != nil {
                 promoted.insert(id)
             }
         }
@@ -604,7 +636,7 @@ final class Memory: @unchecked Sendable {
                 if next.count == 4 { break }
             }
             guard next != item.links else { continue }
-            let md = Self.renderMarkdown(kind: item.kind, title: item.title, updated: item.updated, body: item.text, links: next)
+            let md = Self.renderMarkdown(kind: item.kind, title: item.title, updated: item.updated, body: item.text, links: next, origin: item.origin)
             if (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil { changed = true }
         }
         cachedDocs = nil
@@ -621,7 +653,7 @@ final class Memory: @unchecked Sendable {
         return true
     }
 
-    private func writeNoteLocked(kind rawKind: String, title rawTitle: String?, text rawText: String, at timestamp: Double, inbox: Bool = false) -> Item? {
+    private func writeNoteLocked(kind rawKind: String, title rawTitle: String?, text rawText: String, at timestamp: Double, inbox: Bool = false, origin: Origin? = nil) -> Item? {
         let cleaned = Self.cleanText(rawText)
         guard !cleaned.isEmpty else { return nil }
         let kind = Self.validKinds.contains(rawKind) ? rawKind : "fact"
@@ -641,9 +673,9 @@ final class Memory: @unchecked Sendable {
         }
         let rel = "\(folder)/\(slug).md"
         let url = dir.appendingPathComponent("\(slug).md")
-        let md = Self.renderMarkdown(kind: kind, title: title, updated: timestamp, body: cleaned)
+        let md = Self.renderMarkdown(kind: kind, title: title, updated: timestamp, body: cleaned, origin: origin)
         guard (try? md.write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
-        return Item(id: rel, kind: kind, title: title, text: cleaned, updated: timestamp)
+        return Item(id: rel, kind: kind, title: title, text: cleaned, updated: timestamp, origin: origin)
     }
 
     private func appendSessionLocked(_ summary: String, at date: Date) {
@@ -666,10 +698,7 @@ final class Memory: @unchecked Sendable {
             for file in files where file.pathExtension == "md" {
                 let rel = "\(folder)/\(file.lastPathComponent)"
                 guard let item = readItem(at: file, relPath: rel) else { continue }
-                let titleTokens = Self.termCounts(item.title)
-                let bodyTokens = Self.termCounts(item.text)
-                let length = bodyTokens.values.reduce(0, +) + titleTokens.values.reduce(0, +) * 3
-                docs.append(IndexedDoc(item: item, titleTerms: titleTokens, bodyTerms: bodyTokens, length: max(1, length)))
+                docs.append(Self.indexed(item))
             }
         }
         cachedDocs = docs
@@ -677,12 +706,22 @@ final class Memory: @unchecked Sendable {
     }
 
     private func scoredSearch(_ query: String, limit: Int) -> [(item: Item, score: Double)] {
-        let queryTerms = Self.tokenize(query)
-        guard !queryTerms.isEmpty else { return [] }
         lock.lock()
         let docs = loadIndexLocked()
         lock.unlock()
-        guard !docs.isEmpty else { return [] }
+        return Self.rank(docs, query: query, limit: limit)
+    }
+
+    static func indexed(_ item: Item) -> IndexedDoc {
+        let titleTokens = termCounts(item.title)
+        let bodyTokens = termCounts(item.text)
+        let length = bodyTokens.values.reduce(0, +) + titleTokens.values.reduce(0, +) * 3
+        return IndexedDoc(item: item, titleTerms: titleTokens, bodyTerms: bodyTokens, length: max(1, length))
+    }
+
+    static func rank(_ docs: [IndexedDoc], query: String, limit: Int) -> [(item: Item, score: Double)] {
+        let queryTerms = tokenize(query)
+        guard !queryTerms.isEmpty, !docs.isEmpty else { return [] }
 
         let n = Double(docs.count)
         let safeAvgLen = max(1.0, Double(docs.reduce(0) { $0 + $1.length }) / n)
@@ -692,7 +731,7 @@ final class Memory: @unchecked Sendable {
         var idfByTerm: [String: Double] = [:]
         for term in Set(queryTerms) {
             var count = 0
-            for doc in docs where Self.docMatches(doc, term: term) { count += 1 }
+            for doc in docs where docMatches(doc, term: term) { count += 1 }
             if count > 0 {
                 let docFreq = Double(count)
                 idfByTerm[term] = log((n - docFreq + 0.5) / (docFreq + 0.5) + 1.0)
@@ -705,7 +744,7 @@ final class Memory: @unchecked Sendable {
             var score = 0.0
             for term in queryTerms {
                 guard let idf = idfByTerm[term] else { continue }
-                let tf = Self.termFreq(doc.titleTerms, term: term) * 3.0 + Self.termFreq(doc.bodyTerms, term: term)
+                let tf = termFreq(doc.titleTerms, term: term) * 3.0 + termFreq(doc.bodyTerms, term: term)
                 guard tf > 0 else { continue }
                 score += idf * (tf * (k1 + 1.0) / (tf + lengthNorm))
             }
@@ -741,7 +780,10 @@ final class Memory: @unchecked Sendable {
         let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
         let updated = meta["updated"].flatMap(Self.parseTimestamp) ?? mtime
         let links = (meta["links"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return Item(id: relPath, kind: kind, title: title, text: cleanedBody, updated: updated, links: links)
+        let value: (String) -> String? = { meta[$0].flatMap { $0.isEmpty ? nil : $0 } }
+        let origin = Origin(source: value("source"), collection: value("collection"), file: value("file"))
+        return Item(id: relPath, kind: kind, title: title, text: cleanedBody, updated: updated, links: links,
+                    origin: origin == Origin() ? nil : origin)
     }
 
     private func resolveSafeURL(_ relPath: String) -> URL? {
@@ -749,6 +791,58 @@ final class Memory: @unchecked Sendable {
         let candidate = root.appendingPathComponent(relPath).standardizedFileURL
         guard candidate.path.hasPrefix(root.standardizedFileURL.path + "/") else { return nil }
         return candidate
+    }
+
+    func storeFile(_ data: Data, ext: String) -> String? {
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let id = "file:\(hash)"
+        if fileURL(id) != nil { return id }
+        let name = ext.isEmpty ? hash : "\(hash).\(ext.lowercased())"
+        return (try? data.write(to: filesDir.appendingPathComponent(name), options: .atomic)) == nil ? nil : id
+    }
+
+    func fileURL(_ id: String) -> URL? {
+        guard id.hasPrefix("file:") else { return nil }
+        let hash = String(id.dropFirst(5))
+        guard hash.count == 64, hash.allSatisfy(\.isHexDigit) else { return nil }
+        let files = (try? FileManager.default.contentsOfDirectory(at: filesDir, includingPropertiesForKeys: nil)) ?? []
+        return files.first { $0.deletingPathExtension().lastPathComponent == hash }
+    }
+
+    func resurface(near query: String) -> Item? {
+        let now = Date().timeIntervalSince1970
+        let recalls = lock.withLock { recallStateLocked() }
+        let notes = allNotes().filter { !$0.id.hasPrefix("inbox/") && $0.kind != "meeting" && now - $0.updated > 2 * 86_400 }
+        let pool = notes.contains { $0.kind == "saved" } ? notes.filter { $0.kind == "saved" } : notes
+        let fresh = pool.filter { now - (recalls.last[$0.id] ?? 0) > 14 * 86_400 }
+        guard !fresh.isEmpty else { return nil }
+        let ids = Set(fresh.map(\.id))
+        let pick = scoredSearch(query, limit: 40).map(\.item).first { ids.contains($0.id) }
+            ?? fresh.min { (recalls.last[$0.id] ?? 0, $0.updated) < (recalls.last[$1.id] ?? 0, $1.updated) }
+        if let pick { markRecalled([pick.id]) }
+        return pick
+    }
+
+    private func markRecalled(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        lock.withLock {
+            var state = recallStateLocked()
+            let now = Date().timeIntervalSince1970
+            for id in ids { state.last[id] = now }
+            recallState = state
+            if let data = try? JSONEncoder().encode(state) { try? data.write(to: recallFile, options: .atomic) }
+        }
+    }
+
+    private func recallStateLocked() -> RecallState {
+        if let recallState { return recallState }
+        let state = (try? Data(contentsOf: recallFile)).flatMap { try? JSONDecoder().decode(RecallState.self, from: $0) }
+            ?? RecallState(since: Date().timeIntervalSince1970)
+        if (try? Data(contentsOf: recallFile)) == nil, let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: recallFile, options: .atomic)
+        }
+        recallState = state
+        return state
     }
 
     private func readDreamStateLocked() -> DreamState {
@@ -795,18 +889,29 @@ final class Memory: @unchecked Sendable {
         }
     }
 
-    private static func itemJSON(_ item: Item) -> JSON {
-        ["id": item.id, "kind": item.kind, "title": item.title, "text": item.text, "updated": Int(item.updated), "links": item.links]
+    static func itemJSON(_ item: Item) -> JSON {
+        var json: JSON = ["id": item.id, "kind": item.kind, "title": item.title, "text": item.text, "updated": Int(item.updated), "links": item.links]
+        if let source = item.origin?.source { json["source"] = source }
+        if let collection = item.origin?.collection { json["collection"] = collection }
+        if let file = item.origin?.file { json["file"] = file }
+        return json
     }
 
-    private static func renderMarkdown(kind: String, title: String, updated: Double, body: String, links: [String] = []) -> String {
-        let safeTitle = title.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "'")
+    private static func originNote(_ item: Item) -> String {
+        let parts = [item.origin?.collection, item.origin?.source.map { "source: \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
+    }
+
+    private static func renderMarkdown(kind: String, title: String, updated: Double, body: String, links: [String] = [], origin: Origin? = nil) -> String {
+        let flat: (String) -> String = { $0.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "'") }
         let linkLine = links.isEmpty ? "" : "\nlinks: \(links.joined(separator: ", "))"
+        let originLines = [("source", origin?.source), ("collection", origin?.collection), ("file", origin?.file)]
+            .compactMap { key, value in value.map { "\n\(key): \(flat($0))" } }.joined()
         return """
             ---
             kind: \(kind)
-            title: \(safeTitle)
-            updated: \(Int(updated))\(linkLine)
+            title: \(flat(title))
+            updated: \(Int(updated))\(linkLine)\(originLines)
             ---
             \(body)
             """
@@ -997,6 +1102,26 @@ final class Memory: @unchecked Sendable {
         guard plain.contains("[linked"), plain.contains("London"), !plain.contains("swift test"),
               surprising.contains("[surprise"), surprising.contains("swift test"), surprising.hasSuffix("</recalled-memory>") else {
             print("memfs: linked recall failed:\nplain=\(plain)\nsurprise=\(surprising)")
+            return false
+        }
+        let origin = Origin(source: "https://example.com/lasagne", collection: "Recipes", file: memory.storeFile(Data("fake-jpeg".utf8), ext: "jpg"))
+        guard let fileID = origin.file, memory.fileURL(fileID)?.pathExtension == "jpg",
+              memory.add(kind: "saved", text: "Grandma's lasagne recipe with ricotta and nutmeg.", title: "Lasagne recipe", origin: origin),
+              let saved = Memory(home: dir).allNotes().first(where: { $0.kind == "saved" }), saved.origin == origin,
+              memory.update(id: saved.id, text: "Lasagne with ricotta, nutmeg and fresh basil."),
+              Memory(home: dir).allNotes().first(where: { $0.id == saved.id })?.origin == origin,
+              ((try? String(contentsOf: dir.appendingPathComponent("memory/.gitignore"), encoding: .utf8)) ?? "").contains("files/") else {
+            print("memfs: saved item origin round trip failed: \(memory.allNotes().filter { $0.kind == "saved" })")
+            return false
+        }
+        var savedSeen = Set<String>()
+        let savedRecall = memory.passiveRecall(for: "lasagne recipe", excluding: &savedSeen, limit: 2)
+        try? "---\nkind: saved\ntitle: Kyoto tea house\nupdated: 1700000000\ncollection: Places to go\n---\nA quiet tea house in Kyoto."
+            .write(to: dir.appendingPathComponent("memory/notes/kyoto-tea-house.md"), atomically: true, encoding: .utf8)
+        let reloaded = Memory(home: dir)
+        guard savedRecall.contains("Recipes, source: https://example.com/lasagne"),
+              reloaded.resurface(near: "tea")?.title == "Kyoto tea house", reloaded.resurface(near: "tea") == nil else {
+            print("memfs: saved recall/resurface failed: \(savedRecall)")
             return false
         }
         print("memfs: \(commits.count) git commits: \(commits.map(\.message))")

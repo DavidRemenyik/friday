@@ -75,8 +75,11 @@ enum Guide {
         "memory": """
             Friday keeps a local Git-backed Markdown memory under memory/ (core.md for standing notes and your profile, \
             plus notes/, people/, sessions/, and ARCHIVE.md). Ask Friday to remember a fact, preference, procedure, or \
-            person, or to recall what she knows. Relevant memories surface automatically on each turn, and a periodic \
-            shrink pass deduplicates and archives stale notes. Edit core.md, browse notes, or view git history in \
+            person, or to recall what she knows. To keep something for later, drag a link, image, PDF or file onto the \
+            island, paste a link and say save it, or send it in chat or by text message: Friday reads it, files it in a \
+            collection with a short summary and its source, and keeps the original in memory/files/ (synced encrypted \
+            with Cloud Context). Relevant memories surface automatically on each turn with where they came from, the \
+            morning brief brings back one saved thing, and a periodic shrink pass lets old, unused notes fade. Edit core.md, browse notes, or view git history in \
             Dashboard > Memory. Meeting notes: when a call app or browser starts using the microphone, Friday asks \
             "Take notes on this call?" (or use Take Meeting Notes in the menu). She records you and the call, \
             transcribes both on this Mac, tells voices apart, and when the call ends saves a summary with decisions and \

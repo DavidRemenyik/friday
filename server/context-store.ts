@@ -1,14 +1,14 @@
-import { day, decodeId, encodeId } from "./context-index";
+import { day, decodeId, encodeId, hex } from "./context-index";
 import type { AuditEvent, Client, Clients, Grant, Grants, Sealed, Stored, Vault } from "./context-index";
 import { googleHeaders } from "./quota";
 
 export class MemoryVault implements Vault {
-  private readonly spaces = new Map<string, { records: Map<string, Stored>; inbox: Map<string, string>; audit: AuditEvent[] }>();
+  private readonly spaces = new Map<string, { records: Map<string, Stored>; inbox: Map<string, string>; audit: AuditEvent[]; files: Map<string, Uint8Array> }>();
 
   private space(user: string) {
     let space = this.spaces.get(user);
     if (!space) {
-      space = { records: new Map(), inbox: new Map(), audit: [] };
+      space = { records: new Map(), inbox: new Map(), audit: [], files: new Map() };
       this.spaces.set(user, space);
     }
     return space;
@@ -16,7 +16,8 @@ export class MemoryVault implements Vault {
 
   dump() {
     return JSON.stringify([...this.spaces].map(([user, space]) => ({ user, records: [...space.records.values()],
-      inbox: [...space.inbox], audit: space.audit })));
+      inbox: [...space.inbox], audit: space.audit,
+      files: [...space.files].map(([id, data]) => [id, Buffer.from(data).toString("base64")]) })));
   }
 
   raw(user: string) {
@@ -38,6 +39,9 @@ export class MemoryVault implements Vault {
   async ack(user: string, ids: readonly string[]) { for (const id of ids) this.space(user).inbox.delete(id); }
   async audit(user: string, event: AuditEvent) { this.space(user).audit.push(event); }
   async events(user: string, limit: number) { return [...this.space(user).audit].sort((a, b) => b.at - a.at).slice(0, limit); }
+  async putFile(user: string, id: string, data: Uint8Array) { this.space(user).files.set(hex(id), new Uint8Array(data)); }
+  async getFile(user: string, id: string) { return this.space(user).files.get(hex(id)) ?? null; }
+  async deleteFile(user: string, id: string) { this.space(user).files.delete(hex(id)); }
   async wipe(user: string) { this.spaces.delete(user); }
 }
 
@@ -134,11 +138,23 @@ class Firestore {
   }
 }
 
+const gcsAPI = "https://storage.googleapis.com";
+
 export class FirestoreVault implements Vault {
   private readonly store: Firestore;
+  private readonly bucket: string;
 
   constructor(project: string) {
     this.store = new Firestore(project);
+    this.bucket = `${project}-friday-vault`;
+  }
+
+  private object(user: string, id: string) {
+    return `fridayVault/${user}/files/${hex(id)}`;
+  }
+
+  private async gcsAuth() {
+    return { authorization: (await googleHeaders()).authorization };
   }
 
   private doc(user: string, collection?: string, id?: string) {
@@ -204,12 +220,66 @@ export class FirestoreVault implements Vault {
       tool: doc.fields?.tool?.stringValue ?? "" }));
   }
 
+  async putFile(user: string, id: string, data: Uint8Array) {
+    const name = encodeURIComponent(this.object(user, id));
+    const response = await fetch(`${gcsAPI}/upload/storage/v1/b/${encodeURIComponent(this.bucket)}/o?uploadType=media&name=${name}`, {
+      method: "POST",
+      headers: { ...await this.gcsAuth(), "content-type": "application/octet-stream" },
+      body: data,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`GCS upload failed (${response.status})`);
+  }
+
+  async getFile(user: string, id: string) {
+    const name = encodeURIComponent(this.object(user, id));
+    const response = await fetch(`${gcsAPI}/storage/v1/b/${encodeURIComponent(this.bucket)}/o/${name}?alt=media`, {
+      headers: await this.gcsAuth(),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`GCS read failed (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  async deleteFile(user: string, id: string) {
+    const name = encodeURIComponent(this.object(user, id));
+    const response = await fetch(`${gcsAPI}/storage/v1/b/${encodeURIComponent(this.bucket)}/o/${name}`, {
+      method: "DELETE",
+      headers: await this.gcsAuth(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok && response.status !== 404) throw new Error(`GCS delete failed (${response.status})`);
+  }
+
   async wipe(user: string) {
     const names: string[] = [];
     for (const collection of ["records", "inbox", "audit"]) {
       names.push(...(await this.store.list(`fridayVault/${user}/${collection}`, ["deleteAfter"])).map((doc) => doc.name));
     }
     await this.store.write([...names, this.doc(user)].map((name) => ({ delete: name })));
+    const prefix = `fridayVault/${user}/files/`;
+    let page = "";
+    do {
+      const query = new URLSearchParams({ prefix, fields: "items(name),nextPageToken" });
+      if (page) query.set("pageToken", page);
+      const response = await fetch(`${gcsAPI}/storage/v1/b/${encodeURIComponent(this.bucket)}/o?${query}`, {
+        headers: await this.gcsAuth(),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status === 404) break;
+      if (!response.ok) throw new Error(`GCS list failed (${response.status})`);
+      const body = await response.json() as { items?: { name: string }[]; nextPageToken?: string };
+      for (const item of body.items ?? []) {
+        const del = await fetch(`${gcsAPI}/storage/v1/b/${encodeURIComponent(this.bucket)}/o/${encodeURIComponent(item.name)}`, {
+          method: "DELETE",
+          headers: await this.gcsAuth(),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!del.ok && del.status !== 404) throw new Error(`GCS delete failed (${del.status})`);
+      }
+      page = body.nextPageToken ?? "";
+    } while (page);
   }
 }
 

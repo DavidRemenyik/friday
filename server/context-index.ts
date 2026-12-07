@@ -21,6 +21,9 @@ export interface Vault {
   ack(user: string, ids: readonly string[]): Promise<void>;
   audit(user: string, event: AuditEvent): Promise<void>;
   events(user: string, limit: number): Promise<AuditEvent[]>;
+  putFile(user: string, id: string, data: Uint8Array): Promise<void>;
+  getFile(user: string, id: string): Promise<Uint8Array | null>;
+  deleteFile(user: string, id: string): Promise<void>;
   wipe(user: string): Promise<void>;
 }
 
@@ -75,7 +78,7 @@ export class ContextError extends Error {}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-export const hex = (data: string) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
+export const hex = (data: string | Uint8Array) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
 export const random = (size = 32) => b64url(crypto.getRandomValues(new Uint8Array(size)));
 export const encodeId = (id: string) => Buffer.from(id).toString("base64url");
 export const decodeId = (name: string) => Buffer.from(name.split("/").at(-1) ?? "", "base64url").toString();
@@ -94,6 +97,11 @@ export const readText = async (request: Request, limit: number) => {
   if (Number(request.headers.get("content-length") ?? 0) > limit) return null;
   const text = await request.text();
   return text.length > limit ? null : text;
+};
+export const readBytes = async (request: Request, limit: number) => {
+  if (Number(request.headers.get("content-length") ?? 0) > limit) return null;
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  return bytes.byteLength > limit ? null : bytes;
 };
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
@@ -122,8 +130,11 @@ export const tools: readonly Tool[] = [
     description: "Save a durable note to Friday's Markdown memory, or kind 'core' to add a standing core note.",
     fields: {
       text: "One self-contained note",
-      kind: "fact, preference, procedure, person, or core; defaults to fact",
+      kind: "fact, preference, procedure, person, saved, or core; defaults to fact",
       title: "Optional short title",
+      source: "Optional URL or origin description",
+      collection: "Optional short label such as Recipes, Ideas, Reads",
+      file: "Optional file:<sha256> id previously uploaded",
     },
     required: ["text"] },
   { name: "friday_today", description: "Read Friday's current Today list, including done items." },
@@ -155,7 +166,7 @@ type Cell = string | number | null;
 export type Row = Record<string, unknown>;
 
 const indexed = {
-  note: { table: "notes", columns: ["id", "kind", "title", "text", "updated"], text: ["title", "text"] },
+  note: { table: "notes", columns: ["id", "kind", "title", "text", "updated", "source", "collection", "file"], text: ["title", "text", "collection"] },
   snapshot: { table: "snapshots", columns: ["id", "app", "title", "url", "focused_role", "focused_name", "captured_at", "last_seen_at", "content"],
     text: ["app", "title", "url", "content"] },
   chronicle: { table: "chronicle", columns: ["level", "period_key", "summary_text"], text: ["summary_text"] },
@@ -288,7 +299,40 @@ export async function unseal(key: CryptoKey, uid: string, id: string, data: stri
   return JSON.parse(decoder.decode(plain));
 }
 
+export async function sealBytes(key: CryptoKey, uid: string, id: string, type: string, body: Uint8Array): Promise<Uint8Array> {
+  const typeBytes = encoder.encode(type);
+  const plain = new Uint8Array(2 + typeBytes.byteLength + body.byteLength);
+  plain[0] = (typeBytes.byteLength >> 8) & 0xff;
+  plain[1] = typeBytes.byteLength & 0xff;
+  plain.set(typeBytes, 2);
+  plain.set(body, 2 + typeBytes.byteLength);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(`${uid}|${id}`) },
+    key,
+    plain,
+  ));
+  const out = new Uint8Array(12 + sealed.byteLength);
+  out.set(iv, 0);
+  out.set(sealed, 12);
+  return out;
+}
+
+export async function unsealBytes(key: CryptoKey, uid: string, id: string, data: Uint8Array): Promise<{ type: string; body: Uint8Array }> {
+  const plain = new Uint8Array(await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: data.subarray(0, 12), additionalData: encoder.encode(`${uid}|${id}`) },
+    key,
+    data.subarray(12),
+  ));
+  const length = (plain[0]! << 8) | plain[1]!;
+  return {
+    type: decoder.decode(plain.subarray(2, 2 + length)),
+    body: plain.subarray(2 + length),
+  };
+}
+
 export const recordShape = /^(meta|core|today|preferences|relay|(note|snapshot|chronicle|chat|event):[^\x00-\x1f]{1,200})$/;
+export const fileIdShape = /^file:[0-9a-f]{64}$/;
 export const chatPath = /^\/v1\/context\/chats\/([0-9a-f-]{36})$/;
 export const eventIdShape = /^[A-Za-z0-9._:-]{1,128}$/;
 export const eventPath = /^\/v1\/context\/events\/([A-Za-z0-9._:-]{1,128})$/;

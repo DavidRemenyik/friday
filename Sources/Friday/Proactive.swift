@@ -138,10 +138,12 @@ final class Proactive {
                 ? dayFormatter.string(from: Calendar.current.startOfDay(for: now).addingTimeInterval(-1))
                 : day
             let summary = Self.activity(period)
-            guard let message = await generated(
-                Prompts.brief(morning: morning),
-                "Activity for \(period) (JSON): \(summary)"
-            ), due() else { continue }
+            var context = "Activity for \(period) (JSON): \(summary)"
+            if morning, let item = Memory.shared.resurface(near: summary) {
+                let from = [item.origin?.collection, item.origin?.source].compactMap { $0 }.joined(separator: ", ")
+                context += "\nSaved item: \(item.title): \(item.text)\(from.isEmpty ? "" : " (\(from))")"
+            }
+            guard let message = await generated(Prompts.brief(morning: morning), context), due() else { continue }
             let words = message.split(whereSeparator: \.isWhitespace)
             let text = words.count <= 90 ? message : words.prefix(90).joined(separator: " ")
             var next = store

@@ -729,7 +729,15 @@ public final class IslandController {
                 self?.closeCompose(dismissViewedFinished: false)
             } : nil
         )
-        let hostingView = NSHostingView(rootView: rootView)
+        let hostingView = NSHostingView(rootView: rootView.onDrop(of: [.fileURL, .url], isTargeted: nil) { [weak state] providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    DispatchQueue.main.async { state?.saveDropped(url) }
+                }
+            }
+            return !providers.isEmpty
+        })
         hostingView.sizingOptions = []
         hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true

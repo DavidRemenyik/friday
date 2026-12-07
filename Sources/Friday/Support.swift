@@ -21,6 +21,17 @@ func decodeJSON(_ data: Data) -> JSON? {
     (try? JSONSerialization.jsonObject(with: data)) as? JSON
 }
 
+func plainText(fromHTML html: String) -> String {
+    var text = html.replacingOccurrences(of: "<(script|style|noscript|svg)[^>]*>[\\s\\S]*?</\\1>", with: "", options: [.regularExpression, .caseInsensitive])
+    text = text.replacingOccurrences(of: "<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>", with: "\n", options: [.regularExpression, .caseInsensitive])
+    text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+    for (entity, character) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+        text = text.replacingOccurrences(of: entity, with: character)
+    }
+    text = text.replacingOccurrences(of: "[ \t]+", with: " ", options: .regularExpression)
+    return text.replacingOccurrences(of: "\\s*\n\\s*\n\\s*", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
 enum Config {
 
     static var gatewayURL: URL? {

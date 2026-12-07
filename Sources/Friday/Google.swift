@@ -63,8 +63,10 @@ enum Vertex {
         return nil
     }
 
-    static func structured(model: String, instruction: String, prompt: String, images: [Data] = [], tools: [JSON] = [], timeout: Double = 120) async throws -> JSON {
-        let parts: [JSON] = [["text": prompt]] + images.map { ["inlineData": ["mimeType": "image/jpeg", "data": $0.base64EncodedString()]] }
+    static func structured(model: String, instruction: String, prompt: String, images: [Data] = [], files: [(data: Data, mime: String)] = [],
+                           tools: [JSON] = [], timeout: Double = 120) async throws -> JSON {
+        let inline = images.map { ($0, "image/jpeg") } + files.map { ($0.data, $0.mime) }
+        let parts: [JSON] = [["text": prompt]] + inline.map { ["inlineData": ["mimeType": $0.1, "data": $0.0.base64EncodedString()]] }
         var contents: [JSON] = [["role": "user", "parts": parts]]
         let names = Set(tools.compactMap { $0["name"] as? String })
         for round in 0...2 {

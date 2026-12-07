@@ -352,6 +352,7 @@ public final class AppState: ObservableObject {
     @Published public var chatAction: String = ""
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }
+    public var saveDropped: (URL) -> Void = { _ in }
     public var refreshProjects: () -> Void = {}
     public var createProject: (String) -> Void = { _ in }
     public var newChat: () -> Void = {}

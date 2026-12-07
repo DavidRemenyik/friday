@@ -75,6 +75,7 @@ final class MacTools: ChatTools {
             guard let jpeg = await Chat.screenshot() else { return ["status": "error", "message": Agent.noScreen] }
             return ["status": "ok", "image": jpeg.base64EncodedString()]
         }
+        if name == "remember", arguments["attachment"] as? Bool == true { return await Chat.shared.keepAttachment(arguments) }
         var result = await Tools.run(name, arguments)
         if Tools.showsScreen.contains(name), result["status"] as? String == "ok" {
             await Screen.settle()
@@ -107,6 +108,17 @@ final class Chat {
         watch = engine.$replying.removeDuplicates().dropFirst().filter { !$0 }.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.learn() }
         failures = engine.$failure.compactMap { $0 }.sink { Log.write("chat: failed: \($0)") }
+    }
+
+    func keepAttachment(_ arguments: [String: Any]) async -> [String: Any] {
+        let message = engine.chat.messages.last { $0.role == .user }
+        let file = message?.files.first { !$0.data.isEmpty }
+        let original = file.flatMap { file in Data(base64Encoded: file.data).map { Saved.Original(data: $0, mime: file.mime, name: file.name) } }
+            ?? message?.images.first.flatMap { Data(base64Encoded: $0) }.map { Saved.Original(data: $0, mime: "image/jpeg", name: "image.jpg") }
+        guard let original else { return ["error": "The latest message has no image or file to keep. Pass url for a link."] }
+        let value = { (key: String) in (arguments[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        return await Saved.keep(original, source: value("source") ?? "Friday chat", title: value("title"), text: value("text"),
+                                collection: value("collection"))
     }
 
     static func screenshot(maxWidth: Double = 1440) async -> Data? {

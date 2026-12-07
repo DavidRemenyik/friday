@@ -184,12 +184,12 @@ final class Account: ObservableObject {
         try await send(gatewayRequest(path, body, timeout, method: method))
     }
 
-    func contextRequest(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
+    func contextRequest(_ path: String, method: String = "GET", body: Data? = nil, contentType: String = "application/json") async throws -> Data {
         guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
         guard let base = Config.contextURL else { throw FridayError("Cloud context is not configured") }
         let token = try await idToken()
         guard !Provider.shared.usesLocal else { throw FridayError("Cloud context is paused while using a local model.") }
-        return try await send(makeRequest(base, path, token, method, body, 60), service: "Cloud context")
+        return try await send(makeRequest(base, path, token, method, body, 60, contentType: contentType), service: "Cloud context")
     }
 
     private func send(_ request: URLRequest, service: String = "Friday gateway") async throws -> Data {
@@ -240,7 +240,7 @@ final class Account: ObservableObject {
     }
 
     private func makeRequest(_ base: URL, _ path: String, _ token: String, _ method: String, _ body: Data?,
-                             _ timeout: Double) throws -> URLRequest {
+                             _ timeout: Double, contentType: String = "application/json") throws -> URLRequest {
         let root = base.absoluteString.hasSuffix("/") ? base.absoluteString : base.absoluteString + "/"
         guard let url = URL(string: root + "v1/" + path) else { throw FridayError("Invalid service address") }
         var request = URLRequest(url: url)
@@ -248,7 +248,7 @@ final class Account: ObservableObject {
         request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
         return request

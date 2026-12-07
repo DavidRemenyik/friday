@@ -541,3 +541,132 @@ test("device-only friday_agent_reply tool queues sealed agent_reply in inbox and
   expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [body.inboxId] })).status).toBe(200);
 });
 
+test("encrypted file routes validate hash and size, seal at rest, enforce auth/key, audit agents, and wipe on DELETE /v1/context", async () => {
+  const bytes = new TextEncoder().encode("secret-recipe-photo-bytes");
+  const digestHex = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  const id = `file:${digestHex}`;
+  const putRaw = (path: string, token: string | undefined, body: Uint8Array, type = "image/jpeg") =>
+    service.fetch(new Request(base + path, {
+      method: "PUT",
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": type },
+      body,
+    }));
+
+  // 409 without vault key in RAM
+  expect((await putRaw(`/v1/context/files/${id}`, "test:dave-uid:alice@example.com", bytes)).status).toBe(409);
+  expect((await call("GET", `/v1/context/files/${id}`, "test:dave-uid:alice@example.com")).status).toBe(409);
+
+  // Bad id and hash mismatch -> 400
+  expect((await putRaw("/v1/context/files/not-a-file", users.alice.id, bytes)).status).toBe(400);
+  expect((await putRaw(`/v1/context/files/file:${"0".repeat(64)}`, users.alice.id, bytes)).status).toBe(400);
+
+  // >20 MB -> 413
+  const tooBig = new Uint8Array(20 * 1024 * 1024 + 1);
+  const bigId = `file:${new Bun.CryptoHasher("sha256").update(tooBig).digest("hex")}`;
+  expect((await putRaw(`/v1/context/files/${bigId}`, users.alice.id, tooBig, "application/octet-stream")).status).toBe(413);
+
+  // Device upload, idempotency, ciphertext-only storage, fetch, missing 404
+  const uploaded = await putRaw(`/v1/context/files/${id}`, users.alice.id, bytes, "image/jpeg");
+  expect(uploaded.status).toBe(200);
+  expect(await uploaded.json()).toEqual({ id, size: bytes.byteLength, type: "image/jpeg" });
+  expect((await putRaw(`/v1/context/files/${id}`, users.alice.id, bytes, "image/jpeg")).status).toBe(200);
+  expect(vault.dump()).not.toContain("secret-recipe-photo-bytes");
+  expect(vault.dump()).not.toContain("image/jpeg");
+
+  const fetched = await call("GET", `/v1/context/files/${id}`, users.alice.id);
+  expect(fetched.status).toBe(200);
+  expect(fetched.headers.get("content-type")).toBe("image/jpeg");
+  expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(bytes);
+  expect((await call("GET", `/v1/context/files/file:${"1".repeat(64)}`, users.alice.id)).status).toBe(404);
+
+  // Agent tokens: read-only may GET but not PUT; write token may PUT and GET, both audited
+  const reader = await alice.token([], false);
+  const writer = await alice.token([], true);
+  expect((await putRaw(`/v1/context/files/${id}`, reader.token, bytes, "image/jpeg")).status).toBe(403);
+  const readerGet = await call("GET", `/v1/context/files/${id}`, reader.token);
+  expect(readerGet.status).toBe(200);
+  expect(new Uint8Array(await readerGet.arrayBuffer())).toEqual(bytes);
+
+  const pdfBytes = new TextEncoder().encode("%PDF-1.7-secret-doc");
+  const pdfId = `file:${new Bun.CryptoHasher("sha256").update(pdfBytes).digest("hex")}`;
+  const agentPut = await putRaw(`/v1/context/files/${pdfId}`, writer.token, pdfBytes, "application/pdf");
+  expect(agentPut.status).toBe(200);
+  expect(await agentPut.json()).toEqual({ id: pdfId, size: pdfBytes.byteLength, type: "application/pdf" });
+  expect((await call("DELETE", `/v1/context/files/${pdfId}`, writer.token)).status).toBe(403);
+
+  const { events } = await (await call("GET", "/v1/context/audit", users.alice.id)).json();
+  expect(events).toContainEqual({ at: seconds(), client: "agent", tool: "file_get" });
+  expect(events).toContainEqual({ at: seconds(), client: "agent", tool: "file_put" });
+
+  // Device DELETE removes the file
+  expect((await call("DELETE", `/v1/context/files/${pdfId}`, users.alice.id)).status).toBe(200);
+  expect((await call("GET", `/v1/context/files/${pdfId}`, users.alice.id)).status).toBe(404);
+
+  // DELETE /v1/context removes the user's files
+  const carolUid = "carol-files-uid";
+  const carolToken = `test:${carolUid}:alice@example.com`;
+  const carol = await mac(carolUid, carolToken);
+  expect((await putRaw(`/v1/context/files/${id}`, carolToken, bytes, "image/png")).status).toBe(200);
+  expect((await call("GET", `/v1/context/files/${id}`, carolToken)).status).toBe(200);
+  expect((await call("DELETE", "/v1/context", carolToken)).status).toBe(200);
+  expect((await release(call, carolToken, carol.key)).status).toBe(200);
+  expect((await call("GET", `/v1/context/files/${id}`, carolToken)).status).toBe(404);
+  expect((await call("GET", `/v1/context/files/${id}`, users.alice.id)).status).toBe(200);
+});
+
+test("friday_remember round-trips source, collection and file into inbox, and friday_recall returns them from synced notes", async () => {
+  const writer = await alice.token([], true);
+  const fileId = `file:${"b".repeat(64)}`;
+  expect((await tool(writer.token, "friday_remember", {
+    text: "Sourdough focaccia with rosemary and olive oil",
+    kind: "saved",
+    title: "Rosemary focaccia",
+    source: "https://example.com/focaccia",
+    collection: "Recipes",
+    file: fileId,
+  })).body.result.structuredContent).toEqual({ stored: true });
+
+  const { items } = await (await call("GET", "/v1/context/inbox", users.alice.id)).json();
+  expect(items).toHaveLength(1);
+  expect(await alice.unseal(items[0].id, items[0].data)).toEqual({
+    tool: "friday_remember",
+    kind: "saved",
+    title: "Rosemary focaccia",
+    text: "Sourdough focaccia with rosemary and olive oil",
+    source: "https://example.com/focaccia",
+    collection: "Recipes",
+    file: fileId,
+    client: "agent",
+    at: seconds(),
+  });
+  expect((await call("POST", "/v1/context/inbox/ack", users.alice.id, { ids: [items[0].id] })).status).toBe(200);
+
+  expect((await alice.sync({
+    "note:saved-1": {
+      id: "saved-1",
+      kind: "saved",
+      title: "Rosemary focaccia",
+      text: "Sourdough focaccia with rosemary and olive oil",
+      updated: updated + 50,
+      source: "https://example.com/focaccia",
+      collection: "Recipes",
+      file: fileId,
+    },
+  })).status).toBe(200);
+
+  const recalled = (await tool(writer.token, "friday_recall", { query: "focaccia", scope: "memory" })).body.result.structuredContent.memories;
+  expect(recalled).toEqual([{
+    id: "saved-1",
+    kind: "saved",
+    title: "Rosemary focaccia",
+    text: "Sourdough focaccia with rosemary and olive oil",
+    updated: updated + 50,
+    source: "https://example.com/focaccia",
+    collection: "Recipes",
+    file: fileId,
+  }]);
+  const byCollection = (await tool(writer.token, "friday_recall", { query: "Recipes", scope: "memory" })).body.result.structuredContent.memories;
+  expect(byCollection[0].id).toBe("saved-1");
+});
+
+

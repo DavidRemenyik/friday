@@ -60,6 +60,8 @@ final class Selftest {
         case "screen": passed = await Screen.selftest()
         case "memory": passed = await Memory.selftest()
         case "memory-dream": passed = await Memory.dreamSelftest()
+        case "memory-bench": passed = await Memory.benchSelftest()
+        case "memory-save": passed = await Saved.selftest()
         case "reminders": passed = await Proactive.selftest()
         case "meeting": passed = await Meeting.selftest()
         case "meeting-tap": passed = await Meeting.tapSelftest()

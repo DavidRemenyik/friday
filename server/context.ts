@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { ContextError, calendarOf, chatPath, clamp, clip, cors, createIndex, day, eventIdShape, eventPath, eventReplyPath, faceAvatars, faceColors, faceMoods, fail, hex, index, isObject, json, parse, periodRange, random, readText, recordOf, recordShape, rows, seal, textOf, toolNames, toolSchema, tools, unindex, unseal, validAnswers, validArguments, whole, words } from "./context-index";
+import { ContextError, calendarOf, chatPath, clamp, clip, cors, createIndex, day, eventIdShape, eventPath, eventReplyPath, faceAvatars, faceColors, faceMoods, fail, fileIdShape, hex, index, isObject, json, parse, periodRange, random, readBytes, readText, recordOf, recordShape, rows, seal, sealBytes, textOf, toolNames, toolSchema, tools, unindex, unseal, unsealBytes, validAnswers, validArguments, whole, words } from "./context-index";
 import type { Client, ContextConfig, Grant, Row, Stored } from "./context-index";
 import { consentPage, page } from "./context-consent";
 import { MemoryClients, MemoryGrants, MemoryVault, FirestoreClients, FirestoreGrants, FirestoreVault } from "./context-store";
@@ -20,6 +20,7 @@ const wire = {
 };
 const idle = 30 * 60_000;
 const syncLimit = 4 * 1024 * 1024;
+const fileLimit = 20 * 1024 * 1024;
 const accessLifetime = 3600;
 const refreshLifetime = 30 * day;
 
@@ -131,14 +132,21 @@ export function contextService(config: ContextConfig) {
       if (!range) throw new ContextError("Use today, yesterday, this week, last week, this month, last month, or YYYY-MM-DD.");
       return { period, summaries: summaries(db, range) };
     };
+    const noteRow = (row: Row): Row => {
+      const out: Row = { id: row.id, kind: row.kind, title: row.title, text: row.text, updated: row.updated };
+      if (typeof row.source === "string" && row.source) out.source = row.source;
+      if (typeof row.collection === "string" && row.collection) out.collection = row.collection;
+      if (typeof row.file === "string" && row.file) out.file = row.file;
+      return out;
+    };
     const searchNotes = (query: string, limit: number) => {
       if (!query || query === "*") {
-        return rows(db, "SELECT id,kind,title,text,updated FROM notes ORDER BY updated DESC,n DESC LIMIT ?", limit);
+        return rows(db, "SELECT id,kind,title,text,updated,source,collection,file FROM notes ORDER BY updated DESC,n DESC LIMIT ?", limit).map(noteRow);
       }
       const terms = words(query.toLowerCase()).filter((word) => [...word].length > 1).map((word) => `"${clip(word, 60)}"*`);
       if (!terms.length) return [];
-      return rows(db, `SELECT n.id,n.kind,n.title,n.text,n.updated FROM notes_fts JOIN notes n ON n.n=notes_fts.rowid
-        WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,3,1) LIMIT ?`, terms.join(" OR "), limit);
+      return rows(db, `SELECT n.id,n.kind,n.title,n.text,n.updated,n.source,n.collection,n.file FROM notes_fts JOIN notes n ON n.n=notes_fts.rowid
+        WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts,3,1,2) LIMIT ?`, terms.join(" OR "), limit).map(noteRow);
     };
     const recentActivity = (minutes?: number) => {
       const window = clamp(minutes, 1, 720, 30);
@@ -184,9 +192,18 @@ export function contextService(config: ContextConfig) {
         };
       }
       case "friday_remember": {
-        const kind = args.kind?.trim() || "fact";
         const title = args.title?.trim() || "";
-        await deliverInbox(current, { tool: name, kind, title, text: args.text ?? "", client: grant.name });
+        const source = args.source?.trim() || "";
+        const collection = args.collection?.trim() || "";
+        const file = args.file?.trim() || "";
+        const kind = args.kind?.trim() || (source || collection || file ? "saved" : "fact");
+        if (file && !fileIdShape.test(file)) throw new ContextError("file must match file:<64 hex>");
+        await deliverInbox(current, {
+          tool: name, kind, title, text: args.text ?? "", client: grant.name,
+          ...(source ? { source } : {}),
+          ...(collection ? { collection } : {}),
+          ...(file ? { file } : {}),
+        });
         return { stored: true };
       }
       case "friday_snapshots": {
@@ -261,7 +278,7 @@ export function contextService(config: ContextConfig) {
     { error: invalid ? "invalid_token" : "unauthorized" }, 401,
     { "www-authenticate": `Bearer resource_metadata="${metadataURL}"${invalid ? ', error="invalid_token"' : ""}` },
   );
-  const agent = async (request: Request) => {
+  const authenticateAgent = async (request: Request): Promise<Grant | Response> => {
     const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     if (!bearer) return unauthorized(false);
     const grant = await config.grants.get(hex(bearer));
@@ -274,7 +291,72 @@ export function contextService(config: ContextConfig) {
         console.error(`context: token use: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    return mcp(request, grant);
+    return grant;
+  };
+  const agent = async (request: Request) => {
+    const grant = await authenticateAgent(request);
+    return grant instanceof Response ? grant : mcp(request, grant);
+  };
+
+  const fileRoutes = async (request: Request, path: string) => {
+    const method = request.method;
+    if (method !== "PUT" && method !== "GET" && method !== "DELETE") return fail("Not found", 404);
+    const id = path.slice("/v1/context/files/".length);
+    if (!id || id.includes("/")) return fail("Not found", 404);
+    const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    let uid: string;
+    let grant: Grant | null = null;
+    if (bearer?.startsWith("fri_")) {
+      const checked = await authenticateAgent(request);
+      if (checked instanceof Response) return checked;
+      grant = checked;
+      if (method === "DELETE" || (method === "PUT" && !grant.write)) return fail("This token cannot modify files", 403);
+      uid = grant.uid;
+    } else {
+      const caller = await config.verify(request);
+      if (!caller) return fail("Invalid or missing Firebase ID token", 401);
+      if (!caller.email) return fail("Sign in with a verified email address", 403);
+      if (!await allowed(caller.email)) return fail("Friday Cloud is invite-only and you're on the list. We'll email you when you're in.", 403);
+      uid = caller.uid;
+    }
+    if (!fileIdShape.test(id)) return fail("File id must match file:<64 hex>", 400);
+    const key = keys.get(uid);
+    if (!key) return fail("Hand over the memory key first", 409);
+    const user = hex(uid);
+    const auditFile = async (tool: string) => {
+      if (!grant) return;
+      try {
+        await config.vault.audit(user, { at: seconds(), client: grant.name, tool });
+      } catch (error) {
+        console.error(`context: audit: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    };
+    if (method === "PUT") {
+      const bytes = await readBytes(request, fileLimit);
+      if (bytes === null) return fail("Files are limited to 20 MB", 413);
+      if (`file:${hex(bytes)}` !== id) return fail("File id does not match SHA-256 of body", 400);
+      const type = (request.headers.get("content-type") ?? "").trim().slice(0, 200) || "application/octet-stream";
+      await config.vault.putFile(user, id, await sealBytes(key, uid, id, type, bytes));
+      await auditFile("file_put");
+      return json({ id, size: bytes.byteLength, type });
+    }
+    if (method === "GET") {
+      const sealed = await config.vault.getFile(user, id);
+      if (!sealed) return fail("No such file", 404);
+      let opened: { type: string; body: Uint8Array };
+      try {
+        opened = await unsealBytes(key, uid, id, sealed);
+      } catch {
+        return fail("File did not open under the vault key", 500);
+      }
+      await auditFile("file_get");
+      return new Response(opened.body, {
+        status: 200,
+        headers: { "content-type": opened.type || "application/octet-stream", "cache-control": "no-store" },
+      });
+    }
+    await config.vault.deleteFile(user, id);
+    return json({ ok: true });
   };
 
   const attest = attestation(base, config.attest, config.tls, config.key);
@@ -725,6 +807,7 @@ export function contextService(config: ContextConfig) {
     if (method === "POST" && path === "/oauth/token") return cors(await token(request));
     if (path === "/mcp") return cors(method === "POST" ? await agent(request) : json({ error: "Use POST" }, 405, { allow: "POST" }));
     if (method === "GET" && path === "/v1/attest") return attest(url);
+    if (path.startsWith("/v1/context/files/")) return fileRoutes(request, path);
     if (path === "/v1/context" || path.startsWith("/v1/context/")) return signedIn(request, path);
     return fail("Not found", 404);
   };
@@ -745,7 +828,7 @@ export function contextService(config: ContextConfig) {
 if (import.meta.main) {
   const env = process.env;
   const owners = new Set((env.OWNER_EMAILS ?? "").split(/[,;]/).map((email) => email.trim().toLowerCase()).filter(Boolean));
-  const limits = { idleTimeout: 120, maxRequestBodySize: syncLimit + 1024 * 1024 };
+  const limits = { idleTimeout: 120, maxRequestBodySize: fileLimit + 1024 * 1024 };
   const firebase = { projectId: env.FIREBASE_PROJECT_ID ?? "", apiKey: env.FIREBASE_API_KEY ?? "", authDomain: env.FIREBASE_AUTH_DOMAIN ?? "friday.vastveit.dev" };
   if (env.CONTEXT_LOCAL === "1") {
     const hostname = env.HOST ?? "127.0.0.1";

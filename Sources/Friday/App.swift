@@ -128,6 +128,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         onDefault({ FaceSettings.hidesDuringVideo }) { [weak self] in self?.watchVideo($0) }
         state.perform = { [weak self] action in self?.perform(action) }
+        state.saveDropped = { [weak state] url in
+            state?.nudge = "Saving \(url.isFileURL ? url.lastPathComponent : url.host() ?? "link")…"
+            Task { @MainActor in
+                let result = await Saved.save(url.isFileURL ? url.path : url.absoluteString)
+                state?.nudge = (result["saved"] as? String).map { "Saved: \($0)" } ?? (result["error"] as? String ?? "Could not save that")
+            }
+        }
         state.sendChat = { [weak state] text in
             if let kind = state?.dropChatKind {
                 Subagents.shared.direct(text, casual: kind == .casual, folder: state?.dropProjectPath)
