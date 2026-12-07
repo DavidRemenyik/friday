@@ -5,16 +5,57 @@ use std::sync::mpsc::Sender;
 
 use friday_platform::{Input, Listening, PlatformError, Screen, TalkKey, TalkKeyEvent, TextField};
 
+mod evdev;
 mod field;
 mod frame;
 mod hyprland;
 mod kde;
 mod output;
+mod shortcut;
+
+pub use evdev::EvdevTalkKey;
+pub use kde::KdeShortcutTalkKey;
+pub use shortcut::{InvalidShortcut, ShortcutKey, ShortcutModifiers, ShortcutTrigger};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Desktop {
     Hyprland,
     Kde,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum TalkKeyChoice {
+    #[default]
+    DesktopDefault,
+    Shortcut(ShortcutTrigger),
+    KeyboardDevice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedTalkKey {
+    desktop: Desktop,
+    choice: TalkKeyChoice,
+}
+
+impl TalkKey for SelectedTalkKey {
+    fn listen(&self, events: Sender<TalkKeyEvent>) -> Result<Box<dyn Listening>, PlatformError> {
+        match (&self.choice, self.desktop) {
+            (TalkKeyChoice::DesktopDefault, Desktop::Hyprland) => hyprland::listen(events),
+            (TalkKeyChoice::DesktopDefault, Desktop::Kde) => {
+                KdeShortcutTalkKey::default().listen(events)
+            }
+            (TalkKeyChoice::Shortcut(trigger), Desktop::Kde) => {
+                KdeShortcutTalkKey::new(*trigger).listen(events)
+            }
+            (TalkKeyChoice::Shortcut(_), Desktop::Hyprland) => Err(PlatformError::unsupported(
+                "talk key",
+                "global shortcut trigger is only supported on KDE Plasma",
+            )),
+            (TalkKeyChoice::KeyboardDevice, Desktop::Hyprland | Desktop::Kde) => {
+                EvdevTalkKey::system().listen(events)
+            }
+        }
+    }
 }
 
 impl Desktop {
@@ -54,7 +95,14 @@ impl Desktop {
     }
 
     pub fn talk_key(self) -> impl TalkKey {
-        self
+        self.talk_key_with(TalkKeyChoice::DesktopDefault)
+    }
+
+    pub fn talk_key_with(self, choice: TalkKeyChoice) -> SelectedTalkKey {
+        SelectedTalkKey {
+            desktop: self,
+            choice,
+        }
     }
 
     pub fn text_field(self) -> impl TextField {
@@ -64,13 +112,8 @@ impl Desktop {
 
 impl TalkKey for Desktop {
     fn listen(&self, events: Sender<TalkKeyEvent>) -> Result<Box<dyn Listening>, PlatformError> {
-        match self {
-            Self::Hyprland => hyprland::listen(events),
-            Self::Kde => Err(PlatformError::unsupported(
-                "talk key",
-                "Plasma shortcuts do not provide passive bare right Ctrl press/release",
-            )),
-        }
+        self.talk_key_with(TalkKeyChoice::DesktopDefault)
+            .listen(events)
     }
 }
 

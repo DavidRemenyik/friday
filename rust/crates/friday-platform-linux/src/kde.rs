@@ -14,6 +14,9 @@ use crate::output::Outputs;
 
 mod fake_input;
 mod input;
+mod talk;
+
+pub use talk::KdeShortcutTalkKey;
 
 const SCREENSHOT_SERVICE: &str = "org.kde.KWin.ScreenShot2";
 const SCREENSHOT_PATH: &str = "/org/kde/KWin/ScreenShot2";

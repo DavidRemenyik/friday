@@ -7,7 +7,9 @@ use friday_platform::{
     Action, Button, CaptureRequest, Display, GridPoint, Key, PlatformError, TalkKey, TalkKeyEvent,
     TextField, WriteMode,
 };
-use friday_platform_linux::Desktop;
+use friday_platform_linux::{
+    Desktop, ShortcutKey, ShortcutModifiers, ShortcutTrigger, TalkKeyChoice,
+};
 
 mod checks;
 
@@ -151,23 +153,25 @@ fn input(desktop: Desktop, dir: &Path) -> Proof {
 }
 
 fn talk_key(desktop: Desktop) -> Proof {
+    match desktop {
+        Desktop::Hyprland => hyprland_talk_key(desktop),
+        Desktop::Kde => kde_talk_key(desktop),
+    }
+}
+
+fn hyprland_talk_key(desktop: Desktop) -> Proof {
     let dir = fixture()?;
-    let before = if desktop == Desktop::Hyprland {
-        let present = hyprland_has_talk_bind()?;
-        if present {
-            return Err(failed(
-                "friday:talk bind was already present before listen()",
-            ));
-        }
-        Some(present)
-    } else {
-        None
-    };
+    let before = hyprland_has_talk_bind()?;
+    if before {
+        return Err(failed(
+            "friday:talk bind was already present before listen()",
+        ));
+    }
 
     let (tx, rx) = std::sync::mpsc::channel();
     let listening = desktop.talk_key().listen(tx)?;
 
-    if desktop == Desktop::Hyprland && !hyprland_has_talk_bind()? {
+    if !hyprland_has_talk_bind()? {
         return Err(failed("friday:talk bind was not installed by listen()"));
     }
 
@@ -194,18 +198,47 @@ fn talk_key(desktop: Desktop) -> Proof {
     )?;
     drop(listening);
 
-    if let Some(before) = before {
-        let after = hyprland_has_talk_bind()?;
-        let proof = format!(
-            "before_listen_has_bind={before}\nduring_listen_has_bind=true\nafter_drop_has_bind={after}\n"
-        );
-        write(dir.join("talk-binds.log"), proof).map_err(|error| error_at(WHAT, error))?;
-        if after {
-            return Err(failed("friday:talk bind remained after Listening dropped"));
-        }
+    let after = hyprland_has_talk_bind()?;
+    let proof = format!(
+        "before_listen_has_bind={before}\nduring_listen_has_bind=true\nafter_drop_has_bind={after}\n"
+    );
+    write(dir.join("talk-binds.log"), proof).map_err(|error| error_at(WHAT, error))?;
+    if after {
+        return Err(failed("friday:talk bind remained after Listening dropped"));
     }
 
     Ok("runtime bind installed, listener and GTK fixture received right Ctrl down/up, bind removed on drop".into())
+}
+
+fn kde_talk_key(desktop: Desktop) -> Proof {
+    let display = first(desktop)?.id;
+    let (default_tx, _default_rx) = std::sync::mpsc::channel();
+    drop(desktop.talk_key().listen(default_tx)?);
+    let trigger = ShortcutTrigger::new(ShortcutModifiers::NONE, ShortcutKey::Function(13));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let listening = desktop
+        .talk_key_with(TalkKeyChoice::Shortcut(trigger))
+        .listen(tx)?;
+    desktop.input().act(
+        &Action::Hotkey {
+            keys: vec![Key::Function(13)],
+        },
+        display,
+    )?;
+    let timeout = Duration::from_secs(2);
+    match (rx.recv_timeout(timeout), rx.recv_timeout(timeout)) {
+        (Ok(TalkKeyEvent::Down(down)), Ok(TalkKeyEvent::Up(up))) if down <= up => {}
+        (a, b) => {
+            return Err(failed(&format!(
+                "KDE shortcut missed Down/Up ({a:?}, {b:?})"
+            )));
+        }
+    }
+    drop(listening);
+    Ok(
+        "KGlobalAccel default Pause registered; F13 shortcut delivered Down then Up via KDE input"
+            .into(),
+    )
 }
 
 fn field(desktop: Desktop, dir: &Path) -> Proof {
