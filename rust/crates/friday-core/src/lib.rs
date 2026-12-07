@@ -20,6 +20,7 @@ pub mod voice;
 
 pub use account::{Account, AccountError, AccountState, BrowserOpener, SecretString};
 pub use error::{CoreError, FridayError};
+pub use friday_updater as updater;
 pub use home::FridayHome;
 pub use log::{Log, Logger};
 pub use settings::{Settings, SpeechEngine, WakeChange};

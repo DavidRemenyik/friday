@@ -93,6 +93,9 @@ impl Registry {
         registry.register("talk-over", |ctx| {
             Box::pin(agent::selftest::talk_over(ctx.home))
         });
+        registry.register("updater", |_| {
+            Box::pin(friday_updater::selftest::run_selftest())
+        });
         registry.register("voice", |ctx| Box::pin(agent::selftest::voice(ctx.home)));
         registry.register("talk-gestures", |_| {
             Box::pin(crate::talk::selftest::gestures())

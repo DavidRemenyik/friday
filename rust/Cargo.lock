@@ -1554,6 +1554,7 @@ dependencies = [
  "friday-plugin-abi",
  "friday-setup",
  "friday-speech",
+ "friday-updater",
  "futures-util",
  "getrandom 0.3.4",
  "gix",
@@ -1656,6 +1657,29 @@ dependencies = [
  "thiserror 2.0.21",
  "ureq 3.6.0",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "friday-updater"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "hex",
+ "reqwest",
+ "ring",
+ "rustls",
+ "scopeguard",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "webpki-roots 1.0.12",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -110,7 +110,7 @@ Evidence in `.omo/evidence/rust-port/`: overlay `m0-overlay/`; talk key `m0-talk
 | calendar-accounts | Background features | - | - | - | |
 | google-calendar-live | Background features | - | - | - | |
 | github | Background features | - | - | - | |
-| updater | Install and update | - | - | - | |
+| updater | Install and update | PASS | PASS | PASS | Headless (`friday-updater`, registered in `friday-core::selftest` as `updater`). Verified on macOS (`friday --selftest updater`), Arch Linux (same binary for Hyprland/KDE), and Windows Server 2022 against a loopback mock server with throwaway Ed25519 keys: valid atomic `~/.local` install + rollback, refusal of wrong manifest signature, wrong artifact signature, tampered manifest, wrong SHA-256 hash, downgrade, oversized streamed download, and (on Windows) real `WinVerifyTrust` refusal of unsigned `FridaySetup.exe` plus deferred silent setup after PID exit. Release builds fail closed without `FRIDAY_RELEASE_PUBKEY` (or `FRIDAY_RELEASE_PUBKEY_FILE`). App tray/dashboard/link wiring and the production release key are follow-ups. |
 
 ## Not on the Mac list
 
