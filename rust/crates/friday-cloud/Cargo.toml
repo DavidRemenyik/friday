@@ -1,0 +1,29 @@
+[package]
+name = "friday-cloud"
+description = "Sealed Friday Cloud attestation verification and TLS-pinned HTTP client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "charset", "json"] }
+rsa = { version = "0.9", default-features = false, features = ["std", "sha2", "getrandom"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+url = "2"
+webpki-roots = "1"
+
+[dev-dependencies]
+rcgen = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[lints]
+workspace = true
