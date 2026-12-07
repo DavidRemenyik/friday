@@ -2,6 +2,8 @@
 
 mod console;
 mod island;
+mod platform;
+mod selftest;
 
 use tauri::Listener;
 
@@ -28,7 +30,7 @@ fn maybe_run_selftest() -> Option<i32> {
             forwarded.push(arg.clone());
         }
     }
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
@@ -39,16 +41,17 @@ fn maybe_run_selftest() -> Option<i32> {
             return Some(1);
         }
     };
-    let registry = friday_core::selftest::Registry::with_builtins();
+    let mut registry = friday_core::selftest::Registry::with_builtins();
+    selftest::register(&mut registry);
     Some(runtime.block_on(registry.run(name, &forwarded)))
 }
 
 fn main() -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    disable_nvidia_explicit_sync();
     if let Some(code) = maybe_run_selftest() {
         std::process::exit(code);
     }
-    #[cfg(target_os = "linux")]
-    disable_nvidia_explicit_sync();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![island::set_interactive])
         .setup(|app| {

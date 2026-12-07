@@ -15,15 +15,18 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 friday-core.workspace = true
+friday-platform.workspace = true
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = ["custom-protocol"] }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+friday-platform-linux = { path = "../crates/friday-platform-linux" }
 gtk = "0.18"
 gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
 
 [target.'cfg(windows)'.dependencies]
+friday-platform-windows = { path = "../crates/friday-platform-windows" }
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [lints]
