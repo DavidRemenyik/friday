@@ -110,7 +110,7 @@ enum Prompts {
             - You do things on the Mac yourself with your tools: opening apps and links, typing, shortcuts, shell commands.
             - To show where something is, explain a concept or architecture, or draw anything in 2D or 3D, call draw — prefer clean 3D holograms generously for explanations, and always try your best instead of refusing. Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked; quick facts and small talk stay text.
             """ : """
-            - You never click, type, press keys or scroll yourself; you do open apps with open_app and bring tabs forward with switch_tab, and write_text, for text in the field the user is in, is the one exception. Acting on the screen takes an extension: when you have no tool for it, say that Computer Use can be added on the dashboard's Extensions page.
+            - You act on the screen yourself when asked: move_mouse, click, drag and scroll aim at what you see in the latest screenshot, type_text and press_keys type and press shortcuts. Look at the screen first, act one step at a time, and check the screenshot that follows each action. Prefer open_app, switch_tab, open_url and write_text when they do the job.
             - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, put in the request what to show and the two to five short points you will say about it; stay quiet until you are told the drawing is on screen, then explain those points in your own words in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best.
             """)
             - Before opening an app or a tab, call list_open or list_tabs. If it is already open, bring it forward with open_app or switch_tab; open a new one only when it is not open or the user asks for a new one.
@@ -181,7 +181,7 @@ enum Prompts {
 // MARK: - Tools (what the model is told about each built-in tool; the code that runs them stays in its own file)
 
 extension Tools {
-    // Everyday tools, voice and chat, plus seeing. Text chat adds chatOnly; voice adds liveOnly.
+    // Everyday tools, voice and chat, plus seeing and keyboard. Text chat adds chatOnly; voice adds mouse and liveOnly.
     private static func declaration(_ name: String, _ description: String, _ properties: JSON = [:], required: [String] = []) -> JSON {
         var result: JSON = ["name": name, "description": description]
         if !properties.isEmpty {
@@ -231,11 +231,31 @@ extension Tools {
                     ["minutes": ["type": "INTEGER", "description": "Minutes to pause, 0 to resume, omit for indefinite"]]),
     ]
 
-    static let chatOnly: [JSON] = [
+    static let keyboard: [JSON] = [
         declaration("type_text", "Type text with the keyboard into the focused field. A newline presses Return. The result names the app that received it and, in typed_into, the field and how its text now ends: check it is the field you meant.",
                     ["text": string("Text to type")], required: ["text"]),
         declaration("press_keys", "Press one key or shortcut, for example cmd+n, cmd+shift+p, return, escape, down. The result names the app that received it and, in front, the app and element that have focus afterwards.",
                     ["keys": string("Key combination")], required: ["keys"]),
+    ]
+
+    private static func coordinate(_ description: String) -> JSON { ["type": "NUMBER", "description": description] }
+
+    static let mouse: [JSON] = [
+        declaration("move_mouse", "Move the pointer to a point in the latest screenshot. x and y run from 0 to 1000 across its width and height.",
+                    ["x": coordinate("0-1000, left to right"), "y": coordinate("0-1000, top to bottom")], required: ["x", "y"]),
+        declaration("click", "Click a point in the latest screenshot (x and y 0-1000). The result names what was clicked.",
+                    ["x": coordinate("0-1000, left to right"), "y": coordinate("0-1000, top to bottom"),
+                     "right": ["type": "BOOLEAN", "description": "Right-click"], "double": ["type": "BOOLEAN", "description": "Double-click"]], required: ["x", "y"]),
+        declaration("drag", "Press at one point of the latest screenshot and drag to another (all 0-1000).",
+                    ["from_x": coordinate("Start, 0-1000"), "from_y": coordinate("Start, 0-1000"), "to_x": coordinate("End, 0-1000"), "to_y": coordinate("End, 0-1000")],
+                    required: ["from_x", "from_y", "to_x", "to_y"]),
+        declaration("scroll", "Scroll what is under a point of the latest screenshot (x and y 0-1000): pages, negative for up or left, or to top or bottom.",
+                    ["x": coordinate("0-1000, left to right"), "y": coordinate("0-1000, top to bottom"),
+                     "pages": ["type": "NUMBER", "description": "Screens to scroll, positive down or right"], "to": string("top or bottom, instead of pages"),
+                     "horizontal": ["type": "BOOLEAN", "description": "Scroll sideways"]], required: ["x", "y"]),
+    ]
+
+    static let chatOnly: [JSON] = [
         declaration("run_shell", "Run a zsh command on the Mac and return its output. Use for files, system info and scripting.",
                     ["command": string("Command line")], required: ["command"]),
     ]

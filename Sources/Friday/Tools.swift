@@ -6,13 +6,13 @@ enum Tools {
         if !Addon.agents.added { agentTools = [] }
         else { agentTools = live ? agentSessions : agentSessionsChat }
         let handoff = FridayAgents.omoInstalled ? [listProjects, handOff, listThreads, openThread] : []
-        let list = shared + seeing + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
+        let list = shared + seeing + keyboard + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
-        return (list + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
+        return (list + mouse + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
-    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "open_agent_thread"]
+    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "open_agent_thread", "move_mouse", "click", "drag", "scroll", "type_text", "press_keys"]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
@@ -31,6 +31,10 @@ enum Tools {
         case "github_read": return "Reading \(text("ref"))"
         case "github_comment": return "Commenting on GitHub"
         case "github_connect": return "Connecting GitHub"
+        case "move_mouse": return "Moving the pointer"
+        case "click": return "Clicking"
+        case "drag": return "Dragging"
+        case "scroll": return "Scrolling"
         case "type_text": return "Typing"
         case "press_keys": return "Pressing \(text("keys"))"
         case "list_open": return "Checking what is open"
@@ -112,6 +116,10 @@ enum Tools {
         case "open_url": return await input { computer.openURL(text("url")) }
         case "calendar_event": return await GoogleCalendar.shared.book(arguments)
         case "calendar_day": return await CalendarEvent.openDay(arguments)
+        case "move_mouse": return await input { computer.move(x: number("x"), y: number("y")) }
+        case "click": return await input { computer.click(x: number("x"), y: number("y"), right: arguments["right"] as? Bool ?? false, double: arguments["double"] as? Bool ?? false) }
+        case "drag": return await input { computer.drag(fromX: number("from_x"), fromY: number("from_y"), toX: number("to_x"), toY: number("to_y")) }
+        case "scroll": return await input { computer.scroll(x: number("x"), y: number("y"), pages: number("pages"), to: text("to"), horizontal: arguments["horizontal"] as? Bool ?? false) }
         case "type_text": return await input { computer.typeText(text("text")) }
         case "press_keys": return await input { computer.pressKeys(text("keys")) }
         case "list_open": return await offMain { computer.listOpen() }
