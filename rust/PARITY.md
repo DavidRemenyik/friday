@@ -13,14 +13,19 @@ Status: `-` not started, `WIP`, `PASS`, `FAIL`, `N/A` (with the reason in Notes)
 
 Each risky platform part, proven on the real machines before anything is built on it.
 Windows is Windows Server 2022 in a remote-desktop session; nothing has run on Windows 11 yet.
+Linux rows were proven in private nested sessions on an Arch PC (Hyprland 0.55, KWin 6.7, NVIDIA);
+only the island has also run on the live Hyprland screen.
+
+The KDE desktop entry must carry `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2` and
+`X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`, with `Exec` pointing at the installed binary.
 
 | Part | Windows | Hyprland | KDE | Notes |
 |---|---|---|---|---|
 | Island overlay window (transparent, on top, click-through) | PASS | WIP | WIP | Windows: pixels and real clicks. Linux: on the overlay layer above a full-screen window in a nested session; clicks and the live NVIDIA screen still to prove. NVIDIA needs `__NV_DISABLE_EXPLICIT_SYNC=1` (set at startup). |
-| Talk key (right Ctrl down and up) | PASS | - | - | Windows: low-level hook, also reports another key pressed while held. |
-| Screenshot | PASS | - | - | Windows: GDI capture, proven inside a remote-desktop session. |
-| Read and write the focused text field | PASS | - | - | Windows: UI Automation; password fields are never read. |
-| Clicks and typing | PASS | - | - | Windows: SendInput, Unicode typing. |
+| Talk key (right Ctrl down and up) | PASS | PASS | WIP | Windows: low-level hook, also reports another key pressed while held. Hyprland: its global-shortcut protocol, with the rule set at runtime and removed on exit (no config edit). KDE cannot report a bare right Ctrl without taking it from other apps: a normal shortcut by default, right Ctrl as an opt-in that reads the keyboard device (needs one admin step). |
+| Screenshot | PASS | PASS | PASS | Windows: GDI capture, proven inside a remote-desktop session. Hyprland: screencopy through `grim`. KDE: KWin's screenshot interface, granted by the installed desktop entry and refused without it. |
+| Read and write the focused text field | PASS | PASS | PASS | Windows: UI Automation. Linux: AT-SPI. Password fields are never read. |
+| Clicks and typing | PASS | PASS | PASS | Windows: SendInput. Hyprland: virtual pointer and keyboard protocols. KDE: KWin's input interface for trusted apps, granted by the same desktop entry. Unicode typing on all three. |
 | Microphone, speaker, echo removal | WIP | PASS | PASS | Echo removal: 46.7 dB on both systems (the Mac measures 25 to 44). Device input and output proven on Linux through PipeWire with virtual devices; the Windows VM has no sound device, so WASAPI input and output are unproven. |
 | On-device speech (Parakeet, Kokoro) | PASS | PASS | PASS | Kokoro speaks, Parakeet transcribes it back exactly (English). Parakeet's multilingual model has no Norwegian, as on the Mac. About 1 GB of models, downloaded on first use with a checksum. |
 
