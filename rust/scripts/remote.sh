@@ -26,9 +26,13 @@ linux)
   ;;
 windows)
   host=${FRIDAY_WINDOWS_HOST:?set FRIDAY_WINDOWS_HOST}
+  ssh() { command ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$@"; }
   COPYFILE_DISABLE=1 tar -C "$repo" --exclude rust/target --exclude node_modules \
     -cf - rust Vendor/WebRTCAEC3 "$released" |
-    ssh "$host" "(if not exist C:\\friday\\$workdir mkdir C:\\friday\\$workdir) & tar -xf - -C C:\\friday\\$workdir"
+    ssh "$host" "(if exist C:\\friday\\$workdir\\.incoming rmdir /s /q C:\\friday\\$workdir\\.incoming) & mkdir C:\\friday\\$workdir\\.incoming && tar -xf - -C C:\\friday\\$workdir\\.incoming"
+  for part in rust Vendor\\WebRTCAEC3 FridayChat\\Sources\\FridayChat\\Released; do
+    ssh "$host" "robocopy C:\\friday\\$workdir\\.incoming\\$part C:\\friday\\$workdir\\$part /MIR /XD target node_modules /NFL /NDL /NJH /NJS /NP >nul & if errorlevel 8 (exit 1) else (exit 0)"
+  done
   lock='C:\friday\build.lock'
   until ssh "$host" "mkdir $lock" >/dev/null 2>&1; do
     since=$(ssh "$host" "type $lock\\since 2>nul" | tr -dc 0-9 || true)
