@@ -2,6 +2,7 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use url::Url;
 
 use crate::services::{context_url, gateway_url};
 
@@ -14,8 +15,16 @@ use super::state::{AccessStatus, InvitesState, LiveRequest, SentInvite};
 impl Account {
     pub async fn request(&self, req: &CloudRequest<'_>) -> Result<Vec<u8>, AccountError> {
         let gateway = gateway_url(&self.settings).ok_or(AccountError::GatewayNotConfigured)?;
-        let url = cloud::build_service_url(&gateway, req.path)?;
-        self.sealed.ensure_sealed_host(&url)?;
+        self.request_at(&gateway, req).await
+    }
+
+    pub async fn request_at(
+        &self,
+        base: &Url,
+        req: &CloudRequest<'_>,
+    ) -> Result<Vec<u8>, AccountError> {
+        let url = cloud::build_service_url(base, req.path)?;
+        self.sealed.ensure_allowed_host(&url, &self.settings)?;
         let token = self.id_token().await?;
         let sealed_req = SealedRequest {
             url,
@@ -24,7 +33,7 @@ impl Account {
             timeout: req.timeout,
             service_name: "Friday gateway",
         };
-        self.sealed.send(&sealed_req, &token).await
+        self.sealed.send(&sealed_req, &token, &self.settings).await
     }
 
     pub async fn context_request(
@@ -37,7 +46,7 @@ impl Account {
         }
         let base = context_url(&self.settings).ok_or(AccountError::ContextNotConfigured)?;
         let url = cloud::build_service_url(&base, req.path)?;
-        self.sealed.ensure_sealed_host(&url)?;
+        self.sealed.ensure_allowed_host(&url, &self.settings)?;
         let token = self.id_token().await?;
         let sealed_req = SealedRequest {
             url,
@@ -46,7 +55,7 @@ impl Account {
             timeout: req.timeout,
             service_name: "Cloud context",
         };
-        self.sealed.send(&sealed_req, &token).await
+        self.sealed.send(&sealed_req, &token, &self.settings).await
     }
 
     pub async fn stream(
@@ -57,7 +66,7 @@ impl Account {
     ) -> Result<reqwest::Response, AccountError> {
         let gateway = gateway_url(&self.settings).ok_or(AccountError::GatewayNotConfigured)?;
         let url = cloud::build_service_url(&gateway, path)?;
-        self.sealed.ensure_sealed_host(&url)?;
+        self.sealed.ensure_allowed_host(&url, &self.settings)?;
         let token = self.id_token().await?;
         let sealed_req = SealedRequest {
             url,
@@ -66,12 +75,14 @@ impl Account {
             timeout,
             service_name: "Friday gateway",
         };
-        self.sealed.stream(&sealed_req, &token).await
+        self.sealed
+            .stream(&sealed_req, &token, &self.settings)
+            .await
     }
 
     pub async fn live_request(&self) -> Result<LiveRequest, AccountError> {
         let gateway = gateway_url(&self.settings).ok_or(AccountError::GatewayNotConfigured)?;
-        self.sealed.ensure_sealed_host(&gateway)?;
+        self.sealed.ensure_allowed_host(&gateway, &self.settings)?;
         let url = cloud::build_live_url(&gateway)?;
         let token = self.id_token().await?;
         Ok(LiveRequest {

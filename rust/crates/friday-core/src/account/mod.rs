@@ -18,17 +18,17 @@ use url::Url;
 
 use crate::home::FridayHome;
 use crate::log::Log;
-use crate::services::{firebase_api_key, gateway_url};
+use crate::services::{firebase_api_key, gateway_url, valid_service_url};
 use crate::settings::Settings;
 
 pub use auth::{Clock, SystemClock, TokenExchanger};
-pub use cloud::{CloudRequest, SealedTransport};
+pub use cloud::{CloudRequest, HostTrust, SealedTransport};
 pub use credentials::{Credentials, SecretString};
 pub use error::AccountError;
 pub use sealed_selftest::sealed_selftest;
 pub use state::{
-    AccessStatus, AccountChangeHook, AccountState, BrowserOpener, InvitesState, LiveRequest,
-    Readiness, SentInvite, USAGE_SPENT,
+    AccessStatus, AccountChangeHook, AccountState, BrowserOpener, GatewayMode, InvitesState,
+    LiveRequest, Readiness, SentInvite, USAGE_SPENT,
 };
 
 use refresh::{RefreshContext, RefreshSlot, acquire_id_token};
@@ -138,6 +138,24 @@ impl Account {
     pub fn refresh_gateway_state(&self) {
         let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         self.publish(&guard);
+    }
+
+    // Mirrors `AccountPage.saveGateway()` in `Sources/Friday/DashboardAccountPage.swift` L471-482:
+    // updates the custom gateway/API key without signing out or clearing cached credentials.
+    pub fn set_custom_gateway(
+        &self,
+        gateway_input: &str,
+        firebase_api_key: &str,
+    ) -> Result<(), AccountError> {
+        let trimmed = gateway_input.trim();
+        if !trimmed.is_empty() && valid_service_url(trimmed).is_none() {
+            return Err(AccountError::InvalidGatewayAddress);
+        }
+        self.settings.set_custom_gateway_url(trimmed)?;
+        self.settings
+            .set_custom_firebase_api_key(firebase_api_key.trim())?;
+        self.refresh_gateway_state();
+        Ok(())
     }
 
     pub fn sealed(&self) -> &SealedTransport {

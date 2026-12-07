@@ -8,7 +8,7 @@ const UNSEALED_GATEWAY_URL: &str = "https://friday-gateway-620690384067.europe-w
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(20);
 
 // Mirrors `Account.sealedSelftest()` in `Sources/Friday/Account.swift` L295-311,
-// plus explicit unlisted-digest verification that fails closed on any error.
+// plus live unlisted-digest and hermetic offline pinning checks that fail closed.
 pub async fn sealed_selftest() -> bool {
     let Ok(gateway) = Url::parse(DEFAULT_GATEWAY_URL) else {
         println!("Sealed selftest: invalid default gateway URL: FAILED");
@@ -30,7 +30,7 @@ pub async fn sealed_selftest() -> bool {
     let unlisted_refused = check_digest_refused(&gateway, unlisted).await;
     let unsealed_refused = !reaches_health(&unsealed, &released).await;
 
-    let cases = [
+    let mut cases = vec![
         ("released gateway build is trusted", trusted),
         ("gateway with no released digests is refused", empty_refused),
         (
@@ -40,10 +40,17 @@ pub async fn sealed_selftest() -> bool {
         ("a server that does not attest is refused", unsealed_refused),
     ];
 
-    for (name, passed) in cases {
+    let hermetic = friday_cloud::selftest::hermetic_checks().await;
+    if hermetic.is_empty() {
+        println!("Sealed selftest: hermetic checks ran: FAILED");
+        return false;
+    }
+    cases.extend(hermetic);
+
+    for (name, passed) in &cases {
         println!(
             "Sealed selftest: {name}: {}",
-            if passed { "ok" } else { "FAILED" }
+            if *passed { "ok" } else { "FAILED" }
         );
     }
     cases.iter().all(|(_, passed)| *passed)

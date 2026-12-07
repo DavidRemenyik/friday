@@ -19,6 +19,14 @@ pub(crate) fn build_services_from_settings(
     settings: &Settings,
     test_overrides: bool,
 ) -> (Vec<SealedService>, Option<Url>) {
+    let jwks = if test_overrides {
+        settings
+            .raw_string("attestationJWKS")
+            .and_then(|raw| Url::parse(raw.trim()).ok())
+    } else {
+        None
+    };
+
     let mut services = Vec::new();
     let specs = [
         ServiceSpec {
@@ -33,17 +41,21 @@ pub(crate) fn build_services_from_settings(
         },
     ];
     for spec in specs {
-        push_service_pair(&mut services, spec, settings, test_overrides);
+        push_service_pair(
+            &mut services,
+            spec,
+            settings,
+            test_overrides && jwks.is_some(),
+        );
     }
 
-    let jwks = if test_overrides {
-        settings
-            .raw_string("attestationJWKS")
-            .and_then(|raw| Url::parse(raw.trim()).ok())
-    } else {
-        None
-    };
     (services, jwks)
+}
+
+pub(crate) fn same_origin(lhs: &Url, rhs: &Url) -> bool {
+    lhs.scheme() == rhs.scheme()
+        && normalized_host(lhs) == normalized_host(rhs)
+        && lhs.port_or_known_default() == rhs.port_or_known_default()
 }
 
 pub(crate) fn normalized_host(url: &Url) -> Option<String> {
@@ -59,23 +71,27 @@ fn push_service_pair(
     out: &mut Vec<SealedService>,
     spec: ServiceSpec,
     settings: &Settings,
-    test_overrides: bool,
+    has_test_jwks: bool,
 ) {
-    let digests = if test_overrides {
-        parse_override_digests(settings, spec.name)
-            .unwrap_or_else(|| SealedService::released(spec.name))
+    let override_digests = parse_override_digests(settings, spec.name);
+    let register_override = has_test_jwks
+        || override_digests.is_some()
+        || spec
+            .override_url
+            .as_ref()
+            .is_some_and(|u| u.scheme() == "http" && cfg!(debug_assertions));
+    let digests = if cfg!(debug_assertions) {
+        override_digests.unwrap_or_else(|| SealedService::released(spec.name))
     } else {
         SealedService::released(spec.name)
     };
     if let Some(default_url) = valid_service_url(spec.default_raw) {
         out.push(SealedService::new(default_url, digests.clone()));
     }
-    if test_overrides && let Some(extra) = spec.override_url {
-        let duplicate = out.iter().any(|existing| {
-            existing.base().scheme() == extra.scheme()
-                && normalized_host(existing.base()) == normalized_host(&extra)
-                && existing.base().port_or_known_default() == extra.port_or_known_default()
-        });
+    if register_override && let Some(extra) = spec.override_url {
+        let duplicate = out
+            .iter()
+            .any(|existing| same_origin(existing.base(), &extra));
         if !duplicate {
             out.push(SealedService::new(extra, digests));
         }

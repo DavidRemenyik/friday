@@ -56,6 +56,19 @@ pub(crate) fn build_webpki_verifier(
 pub(crate) fn build_rustls_config(
     verifier: Arc<dyn ServerCertVerifier>,
 ) -> Result<ClientConfig, SealedError> {
+    build_rustls_config_with_alpn(verifier, vec![b"h2".to_vec(), b"http/1.1".to_vec()])
+}
+
+pub(crate) fn build_websocket_rustls_config(
+    verifier: Arc<dyn ServerCertVerifier>,
+) -> Result<ClientConfig, SealedError> {
+    build_rustls_config_with_alpn(verifier, vec![b"http/1.1".to_vec()])
+}
+
+fn build_rustls_config_with_alpn(
+    verifier: Arc<dyn ServerCertVerifier>,
+    alpn: Vec<Vec<u8>>,
+) -> Result<ClientConfig, SealedError> {
     let mut config = ClientConfig::builder_with_provider(ring_provider())
         .with_safe_default_protocol_versions()
         .map_err(|err| SealedError::TlsConfig {
@@ -64,7 +77,7 @@ pub(crate) fn build_rustls_config(
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config.alpn_protocols = alpn;
     // Disable TLS session resumption so every new connection verifies the server leaf SPKI.
     config.resumption = Resumption::disabled();
     Ok(config)

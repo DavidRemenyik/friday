@@ -4,7 +4,8 @@ use rsa::pkcs1::DecodeRsaPublicKey as _;
 use rsa::rand_core::OsRng;
 use rsa::sha2::Sha256;
 use rsa::{Oaep, RsaPublicKey};
-use rustls::RootCertStore;
+use rustls::client::danger::ServerCertVerifier;
+use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
 use crate::der;
@@ -21,6 +22,7 @@ pub struct SealedCloud {
     roots: Arc<RootCertStore>,
     state: Arc<Mutex<PinState>>,
     client: reqwest::Client,
+    ws_tls_config: Arc<ClientConfig>,
 }
 
 impl SealedCloud {
@@ -32,7 +34,7 @@ impl SealedCloud {
         Self::build(services, jwks, tls::default_root_store())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "selftest"))]
     pub(crate) fn with_test_roots(
         services: Vec<SealedService>,
         jwks: Option<Url>,
@@ -73,13 +75,14 @@ impl SealedCloud {
             .flatten()
         });
 
-        let pinned_verifier = Arc::new(PinnedVerifier::new(
+        let pinned_verifier: Arc<dyn ServerCertVerifier> = Arc::new(PinnedVerifier::new(
             inner_verifier,
             Arc::clone(&services),
             Arc::clone(&state),
             reattest,
         ));
-        let tls_config = tls::build_rustls_config(pinned_verifier)?;
+        let tls_config = tls::build_rustls_config(Arc::clone(&pinned_verifier))?;
+        let ws_tls_config = Arc::new(tls::build_websocket_rustls_config(pinned_verifier)?);
 
         // Only HTTP client exposed by this crate; every sealed HTTPS host is TLS-pinned.
         let client = reqwest::Client::builder()
@@ -96,11 +99,28 @@ impl SealedCloud {
             roots,
             state,
             client,
+            ws_tls_config,
         })
     }
 
     pub fn client(&self) -> &reqwest::Client {
         &self.client
+    }
+
+    pub fn pinned_tls_config(&self) -> Arc<ClientConfig> {
+        Arc::clone(&self.ws_tls_config)
+    }
+
+    pub fn is_sealed_host(&self, url: &Url) -> bool {
+        let Some(host_key) = normalized_host(url) else {
+            return false;
+        };
+        let port = url.port_or_known_default();
+        self.services.iter().any(|candidate| {
+            candidate.base().scheme() == url.scheme()
+                && candidate.host_key().as_deref() == Some(host_key.as_str())
+                && candidate.base().port_or_known_default() == port
+        })
     }
 
     // Mirrors `SealedCloud.attest(_:)` in `Sealed.swift` L41-48.

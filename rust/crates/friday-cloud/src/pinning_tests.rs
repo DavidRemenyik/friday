@@ -8,6 +8,10 @@ use rsa::pkcs8::EncodePublicKey as _;
 use rsa::rand_core::OsRng;
 use rsa::sha2::Sha256;
 use rsa::{Oaep, RsaPrivateKey, RsaPublicKey};
+use rustls_pki_types::ServerName;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
 use url::Url;
 
 use crate::cloud::SealedCloud;
@@ -168,4 +172,92 @@ fn embeds_released_digests_and_filters_by_prefix_and_length() {
     let parsed =
         SealedService::parse_released(&format!("{valid}\n{short}\nmd5:{}\n", "b".repeat(64)));
     assert_eq!(parsed, BTreeSet::from([valid]));
+}
+
+#[test]
+fn is_sealed_host_matches_scheme_host_and_port() -> TestResult {
+    let cloud = SealedCloud::new(vec![
+        SealedService::default_gateway(),
+        SealedService::default_context(),
+    ])?;
+    assert!(cloud.is_sealed_host(&Url::parse(
+        "https://gateway.friday.vastveit.dev/v1/access"
+    )?));
+    assert!(cloud.is_sealed_host(&Url::parse(
+        "https://GATEWAY.FRIDAY.VASTVEIT.DEV:443/health"
+    )?));
+    assert!(cloud.is_sealed_host(&Url::parse(
+        "https://context.friday.vastveit.dev/v1/context"
+    )?));
+    assert!(!cloud.is_sealed_host(&Url::parse("http://gateway.friday.vastveit.dev/v1/access")?));
+    assert!(!cloud.is_sealed_host(&Url::parse("https://gateway.friday.vastveit.dev:8443/")?));
+    assert!(!cloud.is_sealed_host(&Url::parse("https://unsealed.example.com/v1/access")?));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_tls_handshake_is_refused_after_unattested_key_change() -> TestResult {
+    let ca = TestCa::new()?;
+    let (cert_a, key_a, leaf_a) = ca.issue_localhost()?;
+    let (cert_b, key_b, _leaf_b) = ca.issue_localhost()?;
+    let (signer, jwks_json) = new_rsa_signer()?;
+    let (jwks_url, _stop_jwks) = spawn_jwks_server(jwks_json).await?;
+
+    let box_private = RsaPrivateKey::new(&mut OsRng, 2048)?;
+    let box_pub_der = RsaPublicKey::from(&box_private)
+        .to_public_key_der()?
+        .as_bytes()
+        .to_vec();
+    let box_pub_pem = format!(
+        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----\n",
+        STANDARD.encode(&box_pub_der)
+    );
+    let digest = format!("sha256:{}", "d".repeat(64));
+
+    let server = spawn_tls_server(ServerConfig {
+        cert: cert_a,
+        key: key_a,
+        leaf_hash: leaf_a,
+        signer,
+        digest: digest.clone(),
+        box_pub_pem,
+        box_pub_der,
+    })
+    .await?;
+    let base = Url::parse(&format!("https://127.0.0.1:{}", server.addr.port()))?;
+    let service = SealedService::new(base.clone(), BTreeSet::from([digest]));
+    let cloud = SealedCloud::with_test_roots(vec![service], Some(jwks_url), ca.roots)?;
+
+    let connector = TlsConnector::from(cloud.pinned_tls_config());
+    let server_name = ServerName::try_from("127.0.0.1")?;
+    let tcp = TcpStream::connect(server.addr).await?;
+    let mut tls = connector.connect(server_name.clone(), tcp).await?;
+    let upgrade = format!(
+        "GET /v1/live HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        server.addr.port()
+    );
+    tls.write_all(upgrade.as_bytes()).await?;
+    let mut reply = [0u8; 256];
+    let n = tls.read(&mut reply).await?;
+    assert!(
+        String::from_utf8_lossy(reply.get(..n).unwrap_or_default()).starts_with("HTTP/1.1 101")
+    );
+
+    let hits_before = {
+        let mut guard = server.state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.acceptor = make_acceptor(cert_b, key_b)?;
+        guard.fail_attest = true;
+        guard.health_hits.load(Ordering::SeqCst)
+    };
+    let tcp_after = TcpStream::connect(server.addr).await?;
+    let rejected = connector.connect(server_name, tcp_after).await;
+    assert!(rejected.is_err());
+    let hits_after = server
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .health_hits
+        .load(Ordering::SeqCst);
+    assert_eq!(hits_before, hits_after);
+    Ok(())
 }

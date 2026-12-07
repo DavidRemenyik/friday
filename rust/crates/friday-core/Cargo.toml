@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dirs = "6"
-friday-cloud = { path = "../friday-cloud" }
+friday-cloud = { path = "../friday-cloud", features = ["selftest"] }
 friday-setup = { path = "../friday-setup" }
 getrandom = "0.3"
 gix = { version = "0.91", default-features = false, features = ["sha1", "index", "revision"] }

@@ -67,4 +67,7 @@ pub enum AccountError {
 
     #[error("Could not serialize account credentials: {0}")]
     Json(#[from] serde_json::Error),
+
+    #[error("Could not update settings: {0}")]
+    Settings(#[from] crate::error::CoreError),
 }

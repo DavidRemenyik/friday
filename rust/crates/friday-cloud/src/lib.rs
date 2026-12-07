@@ -7,9 +7,18 @@ mod service;
 mod tls;
 mod verify;
 
+#[cfg(feature = "selftest")]
+pub mod selftest;
+
 #[cfg(test)]
 mod pinning_tests;
 #[cfg(test)]
+mod rotation_tests;
+#[cfg(all(test, feature = "selftest"))]
+mod selftest_tests;
+#[cfg(any(test, feature = "selftest"))]
+mod test_ca;
+#[cfg(any(test, feature = "selftest"))]
 mod test_server;
 #[cfg(test)]
 mod verify_fixture;

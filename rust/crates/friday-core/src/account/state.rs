@@ -36,6 +36,12 @@ pub enum Readiness {
     Ready,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GatewayMode {
+    FridayCloudSealed,
+    CustomGatewayUnsealed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvitesState {
     pub left: Option<u64>,
@@ -45,6 +51,7 @@ pub struct InvitesState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountState {
     pub readiness: Readiness,
+    pub gateway_mode: GatewayMode,
     pub has_credentials: bool,
     pub email: Option<String>,
     pub invites: Option<InvitesState>,
@@ -65,6 +72,14 @@ impl AccountState {
 
     pub const fn gateway_configured(&self) -> bool {
         !matches!(self.readiness, Readiness::GatewayNotConfigured)
+    }
+
+    pub const fn using_custom_gateway(&self) -> bool {
+        matches!(self.gateway_mode, GatewayMode::CustomGatewayUnsealed)
+    }
+
+    pub const fn is_sealed_gateway(&self) -> bool {
+        matches!(self.gateway_mode, GatewayMode::FridayCloudSealed)
     }
 
     // Mirrors `Account.usageText` in `Sources/Friday/Account.swift` L21-26.
@@ -125,8 +140,14 @@ pub(crate) fn compute_state(
     } else {
         Readiness::Ready
     };
+    let gateway_mode = if settings.using_custom_gateway() {
+        GatewayMode::CustomGatewayUnsealed
+    } else {
+        GatewayMode::FridayCloudSealed
+    };
     AccountState {
         readiness,
+        gateway_mode,
         has_credentials,
         email: inner.email.clone(),
         invites: inner.invites.clone(),

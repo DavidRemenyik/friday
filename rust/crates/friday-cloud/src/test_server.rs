@@ -3,15 +3,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, SanType};
 use rsa::pkcs1v15::SigningKey;
 use rsa::rand_core::OsRng;
 use rsa::sha2::Sha256;
 use rsa::signature::{RandomizedSigner as _, SignatureEncoding as _};
-use rsa::traits::PublicKeyParts as _;
-use rsa::{RsaPrivateKey, RsaPublicKey};
-use rustls::RootCertStore;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -20,50 +16,14 @@ use tokio_rustls::TlsAcceptor;
 use url::Url;
 
 use crate::der;
+#[cfg(feature = "selftest")]
+pub(crate) use crate::test_ca::cached_box_public_key;
+pub(crate) use crate::test_ca::{TestCa, new_rsa_signer};
 use crate::tls;
 use crate::verify::ISSUER;
 
+#[cfg(test)]
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
-pub(crate) type SignerFixture = (Arc<SigningKey<Sha256>>, String);
-
-pub(crate) struct TestCa {
-    issuer: Issuer<'static, KeyPair>,
-    pub(crate) roots: RootCertStore,
-}
-
-impl TestCa {
-    pub(crate) fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let mut params = CertificateParams::new(Vec::new())?;
-        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        params
-            .distinguished_name
-            .push(DnType::CommonName, "Friday Test CA");
-        let key = KeyPair::generate()?;
-        let cert = params.self_signed(&key)?;
-        let mut roots = RootCertStore::empty();
-        roots.add(cert.der().clone())?;
-        Ok(Self {
-            issuer: Issuer::new(params, key),
-            roots,
-        })
-    }
-
-    pub(crate) fn issue_localhost(
-        &self,
-    ) -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>, String), Box<dyn std::error::Error>>
-    {
-        let mut params = CertificateParams::new(vec!["localhost".to_owned()])?;
-        params
-            .subject_alt_names
-            .push(SanType::IpAddress("127.0.0.1".parse()?));
-        let key = KeyPair::generate()?;
-        let cert = params.signed_by(&key, &self.issuer)?;
-        let der_cert = cert.der().clone();
-        let leaf_hash = der::spki_hash(der_cert.as_ref()).ok_or("missing test SPKI hash")?;
-        let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-        Ok((der_cert, key_der, leaf_hash))
-    }
-}
 
 pub(crate) struct ServerConfig {
     pub(crate) cert: CertificateDer<'static>,
@@ -79,6 +39,7 @@ pub(crate) struct AttestServerState {
     pub(crate) acceptor: TlsAcceptor,
     pub(crate) leaf_for_token: String,
     pub(crate) fail_attest: bool,
+    pub(crate) attest_hits: AtomicUsize,
     pub(crate) health_hits: AtomicUsize,
 }
 
@@ -90,9 +51,9 @@ pub(crate) struct LocalSealedServer {
 
 impl Drop for LocalSealedServer {
     fn drop(&mut self) {
-        if let Some(tx) = self.stop.take()
-            && tx.send(()).is_err()
-        {}
+        if let Some(tx) = self.stop.take() {
+            let _stopped = tx.send(());
+        }
     }
 }
 
@@ -105,21 +66,6 @@ pub(crate) fn make_acceptor(
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)?;
     Ok(TlsAcceptor::from(Arc::new(config)))
-}
-
-pub(crate) fn new_rsa_signer() -> Result<SignerFixture, Box<dyn std::error::Error>> {
-    let private = RsaPrivateKey::new(&mut OsRng, 2048)?;
-    let public = RsaPublicKey::from(&private);
-    let jwks = json!({
-        "keys": [{
-            "kty": "RSA",
-            "kid": "k1",
-            "n": der::base64url_encode(&public.n().to_bytes_be()),
-            "e": der::base64url_encode(&public.e().to_bytes_be()),
-        }]
-    })
-    .to_string();
-    Ok((Arc::new(SigningKey::<Sha256>::new(private)), jwks))
 }
 
 fn http_json(status: &str, body: &str) -> String {
@@ -170,6 +116,11 @@ impl Responder {
         leaf_for_token: &str,
     ) -> (&'static str, String) {
         if let Some(nonce) = path.strip_prefix("/v1/attest?nonce=") {
+            self.state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .attest_hits
+                .fetch_add(1, Ordering::SeqCst);
             if fail_attest {
                 return (
                     "500 Internal Server Error",
@@ -181,11 +132,8 @@ impl Responder {
                 .map_or(0, |d| d.as_secs());
             let head = der::base64url_encode(br#"{"alg":"RS256","kid":"k1"}"#);
             let claims = json!({
-                "iss": ISSUER,
-                "aud": self.base_aud,
-                "exp": now + 600,
-                "swname": "CONFIDENTIAL_SPACE",
-                "dbgstat": "disabled-since-boot",
+                "iss": ISSUER, "aud": self.base_aud, "exp": now + 600,
+                "swname": "CONFIDENTIAL_SPACE", "dbgstat": "disabled-since-boot",
                 "submods": { "container": { "image_digest": self.digest } },
                 "eat_nonce": [nonce, leaf_for_token, der::sha256_base64url(&self.box_pub_der)],
             });
@@ -199,13 +147,16 @@ impl Responder {
                 "200 OK",
                 json!({ "token": jwt, "publicKey": self.box_pub_pem }).to_string(),
             )
-        } else if path == "/health" {
+        } else if path == "/health" || path == "/v1/live" {
             self.state
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .health_hits
                 .fetch_add(1, Ordering::SeqCst);
-            ("200 OK", json!({ "ok": true }).to_string())
+            match path {
+                "/v1/live" => ("101 Switching Protocols", String::new()),
+                _ => ("200 OK", json!({ "ok": true }).to_string()),
+            }
         } else {
             ("404 Not Found", json!({ "error": "not found" }).to_string())
         }
@@ -221,10 +172,12 @@ pub(crate) async fn spawn_tls_server(
         acceptor: make_acceptor(cfg.cert, cfg.key)?,
         leaf_for_token: cfg.leaf_hash,
         fail_attest: false,
+        attest_hits: AtomicUsize::new(0),
         health_hits: AtomicUsize::new(0),
     }));
+    let base_aud = format!("https://127.0.0.1:{}", addr.port());
     let responder = Arc::new(Responder {
-        base_aud: format!("https://127.0.0.1:{}", addr.port()),
+        base_aud,
         digest: cfg.digest,
         box_pub_pem: cfg.box_pub_pem,
         box_pub_der: cfg.box_pub_der,

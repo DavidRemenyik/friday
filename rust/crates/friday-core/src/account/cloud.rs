@@ -5,12 +5,19 @@ use friday_cloud::{SealedCloud, SealedService};
 use serde_json::Value;
 use url::Url;
 
+use crate::services::valid_service_url;
 use crate::settings::Settings;
 
 use super::auth::with_trailing_slash;
-use super::cloud_config::{build_services_from_settings, normalized_host};
+use super::cloud_config::{build_services_from_settings, same_origin};
 use super::credentials::SecretString;
 use super::error::AccountError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostTrust {
+    Sealed,
+    UserConfiguredCustom,
+}
 
 #[derive(Debug, Clone)]
 pub struct CloudRequest<'a> {
@@ -52,7 +59,6 @@ pub struct SealedRequest<'a> {
 #[derive(Debug, Clone)]
 pub struct SealedTransport {
     cloud: Arc<SealedCloud>,
-    services: Vec<SealedService>,
 }
 
 impl SealedTransport {
@@ -65,10 +71,9 @@ impl SealedTransport {
         services: Vec<SealedService>,
         jwks: Option<Url>,
     ) -> Result<Self, AccountError> {
-        let cloud = SealedCloud::with_jwks(services.clone(), jwks)?;
+        let cloud = SealedCloud::with_jwks(services, jwks)?;
         Ok(Self {
             cloud: Arc::new(cloud),
-            services,
         })
     }
 
@@ -76,25 +81,21 @@ impl SealedTransport {
         &self.cloud
     }
 
-    pub fn services(&self) -> &[SealedService] {
-        &self.services
-    }
-
     pub fn is_sealed_host(&self, url: &Url) -> bool {
-        let Some(host) = normalized_host(url) else {
-            return false;
-        };
-        let port = url.port_or_known_default();
-        self.services.iter().any(|service| {
-            service.base().scheme() == url.scheme()
-                && normalized_host(service.base()).as_deref() == Some(host.as_str())
-                && service.base().port_or_known_default() == port
-        })
+        self.cloud.is_sealed_host(url)
     }
 
-    pub fn ensure_sealed_host(&self, url: &Url) -> Result<(), AccountError> {
-        if self.is_sealed_host(url) {
-            return Ok(());
+    // Allows tokens only for (a) sealed Friday Cloud hosts or (b) the user's stored custom gateway/context URL.
+    pub fn ensure_allowed_host(
+        &self,
+        url: &Url,
+        settings: &Settings,
+    ) -> Result<HostTrust, AccountError> {
+        if self.cloud.is_sealed_host(url) {
+            return Ok(HostTrust::Sealed);
+        }
+        if matches_user_custom_host(url, settings) {
+            return Ok(HostTrust::UserConfiguredCustom);
         }
         Err(AccountError::UnsealedHost {
             host: url.host_str().unwrap_or("unknown").to_owned(),
@@ -105,8 +106,9 @@ impl SealedTransport {
         &self,
         req: &SealedRequest<'_>,
         token: &SecretString,
+        settings: &Settings,
     ) -> Result<Vec<u8>, AccountError> {
-        self.ensure_sealed_host(&req.url)?;
+        self.ensure_allowed_host(&req.url, settings)?;
         let response = self.dispatch(req, token).await?;
         let status = response.status().as_u16();
         let bytes = read_bytes(response, req.service_name).await?;
@@ -118,8 +120,9 @@ impl SealedTransport {
         &self,
         req: &SealedRequest<'_>,
         token: &SecretString,
+        settings: &Settings,
     ) -> Result<reqwest::Response, AccountError> {
-        self.ensure_sealed_host(&req.url)?;
+        self.ensure_allowed_host(&req.url, settings)?;
         let response = self.dispatch(req, token).await?;
         let status = response.status().as_u16();
         if status != 200 {
@@ -157,6 +160,15 @@ impl SealedTransport {
             detail: err.to_string(),
         })
     }
+}
+
+fn matches_user_custom_host(url: &Url, settings: &Settings) -> bool {
+    let custom_gw = valid_service_url(&settings.custom_gateway_url());
+    if custom_gw.as_ref().is_some_and(|gw| same_origin(gw, url)) {
+        return true;
+    }
+    let custom_ctx = valid_service_url(&settings.custom_context_url());
+    custom_ctx.as_ref().is_some_and(|ctx| same_origin(ctx, url))
 }
 
 // Mirrors `Account.makeRequest` URL join in `Sources/Friday/Account.swift` L235-236.

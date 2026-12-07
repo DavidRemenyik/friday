@@ -145,12 +145,8 @@ async fn refuses_to_send_token_to_unsealed_host() -> TestResult {
     let dir = TempDir::new()?;
     let home = FridayHome::resolve_with(dir.path().to_str(), None)?;
     fs::write(home.join("account.json"), r#"{"refreshToken":"tok"}"#)?;
-
-    let overrides = BTreeMap::from([
-        ("gatewayURL".to_owned(), format!("http://{}", honeypot.addr)),
-        ("contextURL".to_owned(), format!("http://{}", honeypot.addr)),
-    ]);
-    let settings = Arc::new(Settings::load(&home, overrides)?);
+    let settings = Arc::new(Settings::load(&home, BTreeMap::new())?);
+    let honeypot_url = Url::parse(&format!("http://{}", honeypot.addr))?;
 
     let account = Account::with_config(
         Arc::clone(&settings),
@@ -169,27 +165,21 @@ async fn refuses_to_send_token_to_unsealed_host() -> TestResult {
 
     assert!(matches!(
         account
-            .request(&CloudRequest::post("access", None, Duration::from_secs(5)))
-            .await,
-        Err(AccountError::UnsealedHost { .. })
-    ));
-    assert!(matches!(
-        account
-            .context_request(
-                &CloudRequest::get("context/ids", Duration::from_secs(5)),
-                false
+            .request_at(
+                &honeypot_url,
+                &CloudRequest::post("access", None, Duration::from_secs(5))
             )
             .await,
         Err(AccountError::UnsealedHost { .. })
     ));
+    let unrelated_https = Url::parse("https://unsealed.example.com")?;
     assert!(matches!(
         account
-            .stream("generate", b"{}", Duration::from_secs(5))
+            .request_at(
+                &unrelated_https,
+                &CloudRequest::post("access", None, Duration::from_secs(5))
+            )
             .await,
-        Err(AccountError::UnsealedHost { .. })
-    ));
-    assert!(matches!(
-        account.live_request().await,
         Err(AccountError::UnsealedHost { .. })
     ));
     assert_eq!(honeypot_hits.load(Ordering::SeqCst), 0);
