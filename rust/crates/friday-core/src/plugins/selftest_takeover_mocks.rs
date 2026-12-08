@@ -25,6 +25,10 @@ pub(super) fn build_platform_gui_services()
 }
 
 #[cfg(target_os = "windows")]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the Linux and macOS versions, which can return None"
+)]
 pub(super) fn build_platform_gui_services()
 -> Option<(Arc<ScreenService>, Arc<dyn friday_platform::Input>)> {
     let screen = Arc::new(ScreenService::new(
