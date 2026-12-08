@@ -1,6 +1,7 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -8,6 +9,10 @@ use std::time::{Duration, Instant};
 use friday_core::writer::{WriterFixtureHarness, WriterTarget, deliver::snapshot_focused};
 use friday_platform::{CharRange, Rect, TextField};
 use serde_json::{Value, json};
+
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
+const CMD_TIMEOUT: Duration = Duration::from_secs(5);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 
 const WINFORMS_SCRIPT: &str = r#"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
@@ -18,34 +23,36 @@ $view.Add_KeyDown({ param($s,$e); if ($e.Control -and $e.KeyCode -eq 'A') { $s.S
 $field = New-Object System.Windows.Forms.TextBox -Property @{ Font=(New-Object System.Drawing.Font('Segoe UI',10)); Location='24,210'; Size='490,28' }
 $secure = New-Object System.Windows.Forms.TextBox -Property @{ UseSystemPasswordChar=$true; Font=(New-Object System.Drawing.Font('Segoe UI',10)); Location='24,250'; Size='490,28' }
 $form.Controls.AddRange(@($lbl,$view,$field,$secure))
-$queue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
-$null = [System.Threading.Tasks.Task]::Run([Action]{ while ($null -ne ($l = [Console]::In.ReadLine())) { $queue.Enqueue($l) }; $queue.Enqueue('{"op":"close"}') })
+$script:reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$script:readTask = $null
 $timer = New-Object System.Windows.Forms.Timer -Property @{ Interval=15 }
 $timer.Add_Tick({
-    $l = $null
-    while ($queue.TryDequeue([ref]$l)) {
+    while ($null -ne $script:readTask -and $script:readTask.IsCompleted) {
+        $l = $script:readTask.GetAwaiter().GetResult()
+        if ($null -eq $l) { $timer.Stop(); $form.Close(); return }
         $c = $l | ConvertFrom-Json
         switch ($c.op) {
-            'set_view' { $view.Text=[string]$c.text; $form.Activate(); $null=$view.Focus(); $view.Select([int]$c.start,[int]$c.len); [Console]::Out.WriteLine('{"ok":true}') }
-            'focus_secondary' { $field.Text=''; $form.Activate(); $null=$field.Focus(); [Console]::Out.WriteLine('{"ok":true}') }
-            'focus_secure' { $secure.Text=[string]$c.secret; $form.Activate(); $null=$secure.Focus(); [Console]::Out.WriteLine('{"ok":true}') }
+            'set_view' { $view.Text=[string]$c.text; $form.TopMost=$true; $form.Activate(); $form.TopMost=$false; $null=$view.Focus(); $view.Select([int]$c.start,[int]$c.len); [Console]::Out.WriteLine('{"ok":true}') }
+            'focus_secondary' { $field.Text=''; $form.TopMost=$true; $form.Activate(); $form.TopMost=$false; $null=$field.Focus(); [Console]::Out.WriteLine('{"ok":true}') }
+            'focus_secure' { $secure.Text=[string]$c.secret; $form.TopMost=$true; $form.Activate(); $form.TopMost=$false; $null=$secure.Focus(); [Console]::Out.WriteLine('{"ok":true}') }
             'read' {
                 $pt = $view.PointToScreen([System.Drawing.Point]::new(0,0))
                 [Console]::Out.WriteLine((@{ view=($view.Text -replace "`r`n","`n"); field=$field.Text; secure=$secure.Text; x=$pt.X; y=$pt.Y; w=$view.Width; h=$view.Height } | ConvertTo-Json -Compress))
             }
-            'close' { $timer.Stop(); $form.Close() }
+            'close' { $timer.Stop(); $form.Close(); return }
         }
         [Console]::Out.Flush()
+        $script:readTask = $script:reader.ReadLineAsync()
     }
 })
-$form.Add_Shown({ $form.Activate(); $null=$view.Focus(); $timer.Start(); [Console]::Out.WriteLine('{"ready":true}'); [Console]::Out.Flush() })
+$form.Add_Shown({ $form.TopMost=$true; $form.Activate(); $form.TopMost=$false; $null=$view.Focus(); $script:readTask=$script:reader.ReadLineAsync(); $timer.Start(); [Console]::Out.WriteLine('{"ready":true}'); [Console]::Out.Flush() })
 [System.Windows.Forms.Application]::Run($form)
 "#;
 
 struct Pipe {
     child: Child,
     stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    lines: Receiver<io::Result<String>>,
     script_path: PathBuf,
 }
 
@@ -61,53 +68,41 @@ impl WindowsWriterFixture {
         std::fs::write(&script_path, WINFORMS_SCRIPT)
             .map_err(|err| format!("write windows fixture script: {err}"))?;
         let mut child = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-STA",
-                "-File",
-            ])
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy"])
+            .args(["Bypass", "-STA", "-File"])
             .arg(&script_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|err| format!("spawn windows writer fixture: {err}"))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "windows fixture stdin missing".to_owned())?;
+        let stdin = child.stdin.take().ok_or("windows fixture stdin missing")?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| "windows fixture stdout missing".to_owned())?;
-        let mut reader = BufReader::new(stdout);
-        let mut line = String::new();
-        reader
-            .read_line(&mut line)
-            .map_err(|err| format!("read windows fixture ready: {err}"))?;
-        if !line.contains("ready") {
-            let _killed = child.kill();
-            let _removed = std::fs::remove_file(&script_path);
-            return Err(format!("unexpected windows fixture ready line: {line}"));
+            .ok_or("windows fixture stdout missing")?;
+        let (tx, lines) = mpsc::channel();
+        thread::spawn(move || read_stdout_lines(stdout, &tx));
+        match lines.recv_timeout(READY_TIMEOUT) {
+            Ok(Ok(line)) if line.contains("ready") => {}
+            other => {
+                kill_child(&mut child, &script_path);
+                return Err(format!("windows fixture ready failed: {other:?}"));
+            }
         }
         let fixture = Self {
             field,
             pipe: Mutex::new(Pipe {
                 child,
                 stdin,
-                stdout: reader,
+                lines,
                 script_path,
             }),
         };
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while Instant::now() < deadline {
-            if matches!(fixture.field.focused(), Ok(Some(_))) {
-                return Ok(fixture);
-            }
-            thread::sleep(Duration::from_millis(50));
+        if wait_until(Duration::from_secs(8), Duration::from_millis(50), || {
+            matches!(fixture.field.focused(), Ok(Some(_)))
+        }) {
+            return Ok(fixture);
         }
         fixture.close();
         Err("windows writer fixture never exposed a UIA focused field".to_owned())
@@ -118,9 +113,20 @@ impl WindowsWriterFixture {
         let line = format!("{payload}\n");
         pipe.stdin.write_all(line.as_bytes()).ok()?;
         pipe.stdin.flush().ok()?;
-        let mut resp = String::new();
-        pipe.stdout.read_line(&mut resp).ok()?;
-        serde_json::from_str(&resp).ok()
+        match pipe.lines.recv_timeout(CMD_TIMEOUT) {
+            Ok(Ok(resp)) => serde_json::from_str(&resp).ok(),
+            Ok(Err(err)) => {
+                eprintln!("writer: windows fixture read failed: {err}");
+                None
+            }
+            Err(err) => {
+                eprintln!(
+                    "writer: windows fixture command timed out after {}s: {err}",
+                    CMD_TIMEOUT.as_secs()
+                );
+                None
+            }
+        }
     }
 
     pub(super) fn view_bounds(&self) -> Option<Rect> {
@@ -137,7 +143,12 @@ impl WindowsWriterFixture {
         let mut pipe = self.pipe.lock().unwrap_or_else(PoisonError::into_inner);
         let _w = pipe.stdin.write_all(b"{\"op\":\"close\"}\n");
         let _f = pipe.stdin.flush();
-        let _waited = pipe.child.wait();
+        if !wait_until(CLOSE_TIMEOUT, Duration::from_millis(25), || {
+            matches!(pipe.child.try_wait(), Ok(Some(_)))
+        }) {
+            let _killed = pipe.child.kill();
+            let _waited = pipe.child.wait();
+        }
         let _removed = std::fs::remove_file(&pipe.script_path);
     }
 
@@ -146,6 +157,31 @@ impl WindowsWriterFixture {
             .and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_owned))
             .unwrap_or_default()
     }
+}
+
+fn read_stdout_lines(stdout: std::process::ChildStdout, tx: &mpsc::Sender<io::Result<String>>) {
+    for line in BufReader::new(stdout).lines() {
+        if tx.send(line).is_err() {
+            break;
+        }
+    }
+}
+
+fn wait_until(timeout: Duration, step: Duration, mut pred: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if pred() {
+            return true;
+        }
+        thread::sleep(step);
+    }
+    false
+}
+
+fn kill_child(child: &mut Child, script_path: &std::path::Path) {
+    let _killed = child.kill();
+    let _waited = child.wait();
+    let _removed = std::fs::remove_file(script_path);
 }
 
 fn adjust_crlf_range(text: &str, sel: CharRange) -> CharRange {
@@ -191,27 +227,20 @@ impl WriterFixtureHarness for WindowsWriterFixture {
 
     fn focus_secondary(&self) {
         let _ok = self.send_cmd(&json!({ "op": "focus_secondary" }));
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if let Ok(Some(f)) = self.field.focused()
-                && !f.secure
-                && f.text.is_empty()
-            {
-                break;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
+        let _focused = wait_until(
+            Duration::from_secs(2),
+            Duration::from_millis(25),
+            || matches!(self.field.focused(), Ok(Some(f)) if !f.secure && f.text.is_empty()),
+        );
     }
 
     fn focus_secure(&self, secret: &str) {
         let _ok = self.send_cmd(&json!({ "op": "focus_secure", "secret": secret }));
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if matches!(self.field.focused(), Ok(Some(f)) if f.secure) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
+        let _focused = wait_until(
+            Duration::from_secs(2),
+            Duration::from_millis(25),
+            || matches!(self.field.focused(), Ok(Some(f)) if f.secure),
+        );
     }
 
     fn view_text(&self) -> String {

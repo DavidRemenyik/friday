@@ -36,8 +36,8 @@ pub(super) fn run(ctx: &SelftestContext) -> bool {
         }
     };
     let started = AtomicBool::new(false);
-    let _exit = app.run_return(move |handle, event| {
-        if matches!(event, RunEvent::Ready) && !started.swap(true, Ordering::AcqRel) {
+    let _exit = app.run_return(move |handle, event| match event {
+        RunEvent::Ready if !started.swap(true, Ordering::AcqRel) => {
             let worker_handle = handle.clone();
             let flag = Arc::clone(&worker_passed);
             let dir = out_dir.clone();
@@ -47,6 +47,10 @@ pub(super) fn run(ctx: &SelftestContext) -> bool {
                 worker_handle.exit(i32::from(!ok));
             });
         }
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
+            api.prevent_exit();
+        }
+        _ => {}
     });
     passed.load(Ordering::Acquire)
 }

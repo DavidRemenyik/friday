@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use friday_platform::CharRange;
 use serde_json::{Value, json};
@@ -199,14 +200,23 @@ async fn run_live_check(
         window_context: Arc::new(NullWindowContext),
         dictation: Arc::new(NullDictationTranscriber),
     });
-    match live_writer.run_direct(target, None, false).await {
-        Ok(WriterOutcome::Applied { .. }) => {
+    match tokio::time::timeout(
+        Duration::from_secs(30),
+        live_writer.run_direct(target, None, false),
+    )
+    .await
+    {
+        Ok(Ok(WriterOutcome::Applied { .. })) => {
             let result = harness.view_text();
             println!("writer live: {result}");
             !result.trim().is_empty() && result != draft
         }
-        other => {
+        Ok(other) => {
             eprintln!("writer live failed: {other:?}");
+            false
+        }
+        Err(_) => {
+            eprintln!("writer live timed out after 30s");
             false
         }
     }

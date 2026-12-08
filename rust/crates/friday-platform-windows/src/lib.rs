@@ -6,6 +6,7 @@ pub mod capture_visibility;
 mod desktop;
 mod display;
 mod field;
+mod field_sel;
 mod input;
 mod screen;
 mod tabs;

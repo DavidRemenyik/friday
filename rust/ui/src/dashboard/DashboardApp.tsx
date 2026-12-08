@@ -69,10 +69,6 @@ export function DashboardApp({
   }, []);
 
   useEffect(() => {
-    void emitDashboardReady(page);
-  }, [page]);
-
-  useEffect(() => {
     void dashboardInvokeSafe<StoreSnapshot>("dashboard_store_get").then((snap) => {
       const agents = snap?.addons.find((a) => a.id === "agents");
       if (agents) setAgentsAdded(agents.added);
@@ -83,6 +79,18 @@ export function DashboardApp({
       },
     );
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void emitDashboardReady(page).catch((err: unknown) => {
+      if (!cancelled) {
+        console.error("emitDashboardReady failed:", err);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [page]);
 
   const meta = DASHBOARD_PAGES[page];
 

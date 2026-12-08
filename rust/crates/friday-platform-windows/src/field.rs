@@ -200,7 +200,9 @@ fn read_text(element: &a::IUIAutomationElement) -> Result<(String, CharRange), P
     let text = unsafe { value.CurrentValue() }
         .map_err(field_error)?
         .to_string();
-    Ok((text, CharRange { start: 0, len: 0 }))
+    let range =
+        crate::field_sel::edit_selection(element, &text).unwrap_or(CharRange { start: 0, len: 0 });
+    Ok((text, range))
 }
 
 fn range_text(range: &a::IUIAutomationTextRange) -> Result<String, PlatformError> {

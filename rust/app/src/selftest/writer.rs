@@ -21,7 +21,7 @@ mod gui {
     use friday_core::account::Account;
     use friday_core::selftest::SelftestContext;
     use friday_core::writer::{WriterFixtureHarness, run_writer_scenarios};
-    use tauri::{AppHandle, Manager};
+    use tauri::{AppHandle, Manager, RunEvent};
 
     use super::super::writer_shots;
     use super::native_fixture;
@@ -37,6 +37,8 @@ mod gui {
         let settings = Arc::clone(&ctx.settings);
         let args = ctx.args.clone();
 
+        let setup_home = home.clone();
+        let setup_settings = Arc::clone(&settings);
         let builder = tauri::Builder::default()
             .invoke_handler(tauri::generate_handler![
                 writer_bridge::writer_state,
@@ -47,31 +49,17 @@ mod gui {
             ])
             .setup(move |app| {
                 let account = Arc::new(
-                    Account::from_home_and_settings(&home, Arc::clone(&settings))
+                    Account::from_home_and_settings(&setup_home, Arc::clone(&setup_settings))
                         .map_err(std::io::Error::other)?,
                 );
-                let initial = AppState::from_settings(&settings);
-                let _svc = writer_bridge::init_service(app.handle(), &home, &settings, &account)?;
+                let initial = AppState::from_settings(&setup_settings);
+                let _svc = writer_bridge::init_service(
+                    app.handle(),
+                    &setup_home,
+                    &setup_settings,
+                    &account,
+                )?;
                 app.manage(AppStateStore::new(initial));
-
-                let handle = app.handle().clone();
-                let flag = Arc::clone(&worker_passed);
-                let worker_home = home.clone();
-                let worker_settings = Arc::clone(&settings);
-                let worker_args = args.clone();
-                let worker_shots = shot_dir.clone();
-                thread::spawn(move || {
-                    let ok = run_worker(
-                        &handle,
-                        &worker_home,
-                        &worker_settings,
-                        &worker_args,
-                        worker_shots.as_deref(),
-                    );
-                    flag.store(ok, Ordering::Release);
-                    writer_overlay::close_all(&handle);
-                    handle.exit(i32::from(!ok));
-                });
                 Ok(())
             });
 
@@ -82,7 +70,29 @@ mod gui {
                 return false;
             }
         };
-        let _exit = app.run_return(|_, _| {});
+        let started = AtomicBool::new(false);
+        let _exit = app.run_return(move |handle, event| {
+            if matches!(event, RunEvent::Ready) && !started.swap(true, Ordering::AcqRel) {
+                let worker_handle = handle.clone();
+                let flag = Arc::clone(&worker_passed);
+                let worker_home = home.clone();
+                let worker_settings = Arc::clone(&settings);
+                let worker_args = args.clone();
+                let worker_shots = shot_dir.clone();
+                thread::spawn(move || {
+                    let ok = run_worker(
+                        &worker_handle,
+                        &worker_home,
+                        &worker_settings,
+                        &worker_args,
+                        worker_shots.as_deref(),
+                    );
+                    flag.store(ok, Ordering::Release);
+                    writer_overlay::close_all(&worker_handle);
+                    worker_handle.exit(i32::from(!ok));
+                });
+            }
+        });
         passed.load(Ordering::Acquire)
     }
 
