@@ -237,7 +237,6 @@ public final class AgentZooController {
         let hidden = onFullScreen && !isPointerOver && !model.isHovered && !model.isLifted
         guard hidden != tucked else { return }
         tucked = hidden
-        let edge = AgentZooLayout.normalizedEdge(model.placement.edge)
         let home = restFrame(count: model.jobs.count, placement: model.placement)
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || model.isExpanded {
