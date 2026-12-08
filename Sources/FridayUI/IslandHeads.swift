@@ -42,6 +42,10 @@ extension IslandController {
         Self.heads.contains { $0 !== self && $0.showsCard && $0.cardPinned }
     }
 
+    static func headIndex(for controller: IslandController) -> Int? {
+        heads.firstIndex(where: { $0 === controller })
+    }
+
     @discardableResult
     private static func restackHeads(holding held: IslandController? = nil) -> DropPlacement {
         guard let first = heads.first else { return held?.placement ?? .init(edge: .right, fraction: 0.5, screenID: "") }

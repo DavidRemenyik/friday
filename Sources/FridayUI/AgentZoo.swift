@@ -17,6 +17,9 @@ public final class AgentZooController {
     private var hoverCloseTimer: Timer?
     private var forcedHover = false
     private var installed = false
+    private var tucked = false
+    private var isPointerOver = false
+    private let tuckDriver = IslandTuckDriver()
     private var follows = AgentZooLayout.followsScreen
     private var travelTimer: Timer?
     private var knownIDs: Set<String> = []
@@ -74,6 +77,9 @@ public final class AgentZooController {
 
     public var currentFrame: CGRect {
         guard let zooPanel, zooPanel.isVisible else { return .zero }
+        if let model, model.isTuckAnimating, !model.jobs.isEmpty {
+            return restFrame(count: model.jobs.count, placement: model.placement)
+        }
         return zooPanel.frame
     }
 
@@ -115,11 +121,12 @@ public final class AgentZooController {
             }
             .store(in: &cancellables)
 
-        state.$fullScreenVideo
-            .removeDuplicates()
-            .dropFirst()
+        Publishers.Merge(
+            state.$fullScreenVideo.removeDuplicates().map { _ in () },
+            state.$fullScreenScreenIDs.removeDuplicates().map { _ in () }
+        )
             .receive(on: RunLoop.main)
-            .sink { [weak self] hidden in self?.tuck(hidden) }
+            .sink { [weak self] in self?.updateVisibility() }
             .store(in: &cancellables)
 
         observers = [
@@ -130,6 +137,7 @@ public final class AgentZooController {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.layoutZoo(animated: false)
+                    self?.updateVisibility()
                 }
             },
             NotificationCenter.default.addObserver(
@@ -146,16 +154,17 @@ public final class AgentZooController {
         eventMonitors = [
             NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.followPointer(to: NSEvent.mouseLocation)
+                    self?.handleMouseMoved(to: NSEvent.mouseLocation)
                 }
             },
             NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-                self?.followPointer(to: NSEvent.mouseLocation)
+                self?.handleMouseMoved(to: NSEvent.mouseLocation)
                 return event
             }
         ].compactMap { $0 }
 
         reconcile(animated: false)
+        updateVisibility(immediate: true)
     }
 
     private func makePanel(frame: CGRect) -> AgentZooPanel {
@@ -186,39 +195,111 @@ public final class AgentZooController {
         panel.contentView = hosting
     }
 
-    private func tuck(_ hidden: Bool) {
-        guard let model, let zooPanel else { return }
-        guard !model.jobs.isEmpty, !model.isLifted else {
-            zooPanel.alphaValue = hidden ? 0 : 1
-            return
-        }
-        let home = restFrame(count: model.jobs.count, placement: model.placement)
-        let wall = IslandController.wallFrame(home, edge: AgentZooLayout.normalizedEdge(model.placement.edge))
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            zooPanel.alphaValue = hidden ? 0 : 1
-            return
-        }
-        if hidden {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                zooPanel.animator().setFrame(wall, display: true)
-            }, completionHandler: { [weak self, weak zooPanel] in
-                MainActor.assumeIsolated {
-                    guard self?.state?.fullScreenVideo == true, let zooPanel else { return }
-                    zooPanel.alphaValue = 0
-                    zooPanel.setFrame(home, display: false)
-                }
-            })
-        } else {
-            zooPanel.setFrame(wall, display: false)
-            zooPanel.alphaValue = 1
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                zooPanel.animator().setFrame(home, display: true)
+    private func handleMouseMoved(to point: CGPoint) {
+        followPointer(to: point)
+        guard let model, let zooPanel, zooPanel.isVisible, !model.jobs.isEmpty, !model.isLifted, travelTimer == nil else {
+            if isPointerOver {
+                isPointerOver = false
+                updateVisibility(immediate: true)
             }
+            return
         }
+        let hit = restFrame(count: model.jobs.count, placement: model.placement).insetBy(dx: -4, dy: -4)
+        let inside = hit.contains(point)
+        if inside != isPointerOver {
+            isPointerOver = inside
+            updateVisibility(immediate: true)
+        }
+    }
+
+    private func cancelTuck(visible: Bool) {
+        tuckDriver.snap(hidden: !visible)
+        tucked = !visible
+        if let model {
+            model.isTuckAnimating = false
+            model.tuckAmount = visible ? 0 : 1
+            model.tuckHiding = !visible
+            model.tuckGaze = nil
+        }
+        zooPanel?.alphaValue = visible ? 1 : 0
+    }
+
+    private func updateVisibility(immediate: Bool = false) {
+        guard let state, let model, let zooPanel else { return }
+        if model.jobs.isEmpty || model.isLifted || travelTimer != nil {
+            if tucked || model.isTuckAnimating {
+                cancelTuck(visible: true)
+            }
+            return
+        }
+        let screen = ScreenMetrics.resolve(screenID: model.placement.screenID)
+        let onFullScreen = state.isFullScreen(on: screen.screenID)
+        let hidden = onFullScreen && !isPointerOver && !model.isHovered && !model.isLifted
+        guard hidden != tucked else { return }
+        tucked = hidden
+        let edge = AgentZooLayout.normalizedEdge(model.placement.edge)
+        let home = restFrame(count: model.jobs.count, placement: model.placement)
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || model.isExpanded {
+            cancelTuck(visible: !hidden)
+            zooPanel.setFrame(home, display: !hidden)
+            return
+        }
+
+        let delay: TimeInterval = immediate ? 0 : 0.035
+        tuckDriver.animate(
+            to: hidden,
+            delay: delay,
+            onStart: { [weak self] in
+                guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
+                let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
+                let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
+                let anim = IslandTuckRender.animFrame(home: liveHome, edge: liveEdge, isHardwareNotch: false)
+                let initial = self.tuckDriver.physics.value
+                let hiding = self.tuckDriver.physics.hiding
+                model.tuckAmount = initial
+                model.tuckHiding = hiding
+                model.tuckGaze = IslandTuckRender.gazeVector(
+                    edge: liveEdge,
+                    isHardwareNotch: false,
+                    hiding: hiding,
+                    tuck: initial
+                )
+                model.isTuckAnimating = true
+                zooPanel.setFrame(anim, display: true)
+                zooPanel.contentView?.layoutSubtreeIfNeeded()
+                zooPanel.displayIfNeeded()
+                zooPanel.alphaValue = 1
+                zooPanel.orderFrontRegardless()
+            },
+            onFrame: { [weak self] value, hiding in
+                guard let self, let model = self.model else { return }
+                let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
+                model.tuckAmount = value
+                model.tuckHiding = hiding
+                model.tuckGaze = IslandTuckRender.gazeVector(
+                    edge: liveEdge,
+                    isHardwareNotch: false,
+                    hiding: hiding,
+                    tuck: value
+                )
+            },
+            onFinish: { [weak self] hiding in
+                guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
+                let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
+                model.isTuckAnimating = false
+                model.tuckAmount = hiding ? 1 : 0
+                model.tuckHiding = hiding
+                model.tuckGaze = nil
+                if hiding {
+                    zooPanel.alphaValue = 0
+                    zooPanel.setFrame(liveHome, display: false)
+                } else {
+                    zooPanel.alphaValue = 1
+                    zooPanel.setFrame(liveHome, display: true)
+                }
+            }
+        )
     }
 
     private func handleFollowSettingChange() {
@@ -256,10 +337,12 @@ public final class AgentZooController {
 
     private func travel(to placement: DropPlacement) {
         guard let model, let zooPanel else { return }
+        cancelTuck(visible: true)
         let start = CGPoint(x: zooPanel.frame.midX, y: zooPanel.frame.midY)
         model.placement = placement
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             layoutZoo(animated: false)
+            updateVisibility()
             return
         }
         let rest = restFrame(count: model.jobs.count, placement: placement)
@@ -274,6 +357,7 @@ public final class AgentZooController {
             self.travelTimer = nil
             model.isLifted = false
             self.layoutZoo(animated: true)
+            self.updateVisibility()
             self.returnToSavedScreen()
         })
     }
@@ -297,6 +381,9 @@ public final class AgentZooController {
     public func remove() {
         hoverCloseTimer?.invalidate()
         hoverCloseTimer = nil
+        tuckDriver.cancel()
+        tucked = false
+        isPointerOver = false
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         for monitor in eventMonitors { NSEvent.removeMonitor(monitor) }
@@ -403,6 +490,7 @@ public final class AgentZooController {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
             if !model.isHovered {
+                cancelTuck(visible: true)
                 model.isHovered = true
                 layoutZoo(animated: true)
                 handleAgentHover(model.hoveredAgentID)
@@ -417,6 +505,7 @@ public final class AgentZooController {
                     guard let self, let model = self.model, !self.forcedHover else { return }
                     model.isHovered = false
                     self.layoutZoo(animated: true)
+                    self.updateVisibility(immediate: true)
                 }
             }
         }
@@ -470,6 +559,7 @@ public final class AgentZooController {
 
     private func beginDrag(at point: CGPoint) {
         guard let model, let zooPanel, travelTimer == nil else { return }
+        cancelTuck(visible: true)
         hoverCloseTimer?.invalidate()
         hoverCloseTimer = nil
         tooltipWindow?.hide()
@@ -536,6 +626,7 @@ public final class AgentZooController {
             tooltipWindow?.hide()
             model.hoveredAgentID = nil
             model.isHovered = forcedHover
+            cancelTuck(visible: true)
             zooPanel.orderOut(nil)
             return
         }
@@ -543,6 +634,7 @@ public final class AgentZooController {
         if !zooPanel.isVisible {
             zooPanel.orderFrontRegardless()
         }
+        updateVisibility()
     }
 
     private func layoutZoo(animated: Bool) {
@@ -550,6 +642,19 @@ public final class AgentZooController {
         let screen = ScreenMetrics.resolve(screenID: model.placement.screenID)
         let size = AgentZooLayout.pillSize(count: model.jobs.count, edge: model.placement.edge, expanded: model.isExpanded, dragging: false)
         let target = AgentZooLayout.panelFrame(size: size, placement: model.placement, screen: screen)
+        if model.isTuckAnimating {
+            let anim = IslandTuckRender.animFrame(home: target, edge: AgentZooLayout.normalizedEdge(model.placement.edge), isHardwareNotch: false)
+            if zooPanel.frame != anim {
+                zooPanel.setFrame(anim, display: false)
+            }
+            return
+        }
+        if tucked {
+            if zooPanel.frame != target {
+                zooPanel.setFrame(target, display: false)
+            }
+            return
+        }
         guard zooPanel.frame != target else { return }
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { ctx in

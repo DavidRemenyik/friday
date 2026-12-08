@@ -54,8 +54,8 @@ enum Guide {
             """,
         "drop": """
             Friday lives in a small black drop. Drag it to any screen edge or corner and it latches there; drag it into \
-            the notch to dock it. It stays visible when Friday is idle, except during a full-screen video, where it fades out until you point at it \
-            (Appearance, Hide during full-screen video). It moves to whichever screen your pointer is on. \
+            the notch to dock it. It stays visible when Friday is idle, except in full-screen apps, where the heads tuck smoothly into their edge or notch until you point at them \
+            (Appearance, Hide in full screen). It moves to whichever screen your pointer is on. \
             Rest the pointer on it for Talk, Chat, and Dashboard, or click her eyes to open Agent Home. Chat \
             opens the drop into a line to type on; your messages and her replies appear as glass bubbles beside it, \
             and Esc or a click elsewhere closes it. While Friday works, the drop only shows a small animation. \

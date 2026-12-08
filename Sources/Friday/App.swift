@@ -8,8 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agent = Agent(headless: false)
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var watches: Set<AnyCancellable> = []
-    private var videoWatch: [NSObjectProtocol] = []
-    private var videoRetry: Timer?
+    private var fullScreenWatch: [NSObjectProtocol] = []
+    private var fullScreenScreenWatch: NSObjectProtocol?
+    private var fullScreenRetry: Timer?
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
     private var quitConfirmed = false
@@ -140,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !Onboarding.shared.isNeeded, !self.agent.isActive else { return }
             if state.nudge.isEmpty { state.nudge = message }
         }
-        onDefault({ FaceSettings.hidesDuringVideo }) { [weak self] in self?.watchVideo($0) }
+        onDefault({ FaceSettings.hidesDuringVideo }) { [weak self] in self?.watchFullScreen($0) }
         state.perform = { [weak self] action in self?.perform(action) }
         state.saveDropped = { [weak state] url in
             state?.nudge = "Saving \(url.isFileURL ? url.lastPathComponent : url.host() ?? "link")…"
@@ -233,38 +234,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .store(in: &watches)
     }
 
-    private func watchVideo(_ on: Bool) {
-        let center = NSWorkspace.shared.notificationCenter
-        videoWatch.forEach(center.removeObserver)
-        videoWatch = []
-        videoRetry?.invalidate()
+    private func watchFullScreen(_ on: Bool) {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        fullScreenWatch.forEach(workspaceCenter.removeObserver)
+        fullScreenWatch = []
+        if let observer = fullScreenScreenWatch {
+            NotificationCenter.default.removeObserver(observer)
+            fullScreenScreenWatch = nil
+        }
+        fullScreenRetry?.invalidate()
+        fullScreenRetry = nil
         guard on else {
-            showVideo(false)
+            applyFullScreenScreens([])
             return
         }
-        videoWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
-            center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.checkVideo()
-                    self?.videoRetry?.invalidate()
-                    self?.videoRetry = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in
-                        MainActor.assumeIsolated { self?.checkVideo() }
-                    }
-                }
+        let scheduleCheck: @MainActor () -> Void = { [weak self] in
+            self?.checkFullScreen()
+            self?.fullScreenRetry?.invalidate()
+            self?.fullScreenRetry = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { _ in
+                MainActor.assumeIsolated { self?.checkFullScreen() }
             }
         }
-        checkVideo()
+        fullScreenWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
+            workspaceCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { scheduleCheck() }
+            }
+        }
+        fullScreenScreenWatch = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { scheduleCheck() }
+        }
+        checkFullScreen()
     }
 
-    private func checkVideo() {
-        let frame = IslandController.shared.currentFrame
-        let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
-        showVideo(screen.map(Screen.fullScreenVideo) == true)
+    private func checkFullScreen() {
+        applyFullScreenScreens(Screen.fullScreenScreenIDs())
     }
 
-    private func showVideo(_ playing: Bool) {
-        if agent.state.fullScreenVideo != playing { agent.state.fullScreenVideo = playing }
-        Subagents.shared.fullScreenVideo = playing
+    private func applyFullScreenScreens(_ ids: Set<String>) {
+        if agent.state.fullScreenScreenIDs != ids { agent.state.fullScreenScreenIDs = ids }
+        Subagents.shared.fullScreenScreenIDs = ids
     }
 
     private static func eyes(awake: Bool) -> NSImage {

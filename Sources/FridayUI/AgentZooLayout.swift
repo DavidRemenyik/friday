@@ -151,6 +151,10 @@ final class AgentZooModel: ObservableObject {
     @Published var hoveredAgentID: String?
     @Published var pointer: CGFloat?
     @Published var isLifted = false
+    @Published var tuckAmount: CGFloat = 0
+    @Published var isTuckAnimating = false
+    @Published var tuckHiding = false
+    @Published var tuckGaze: CGPoint?
 
     var isExpanded: Bool {
         !isLifted && isHovered

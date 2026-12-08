@@ -303,8 +303,14 @@ public final class AppState: ObservableObject {
     public var fridayPrompts: [IslandPromptItem] {
         allPrompts.filter { $0.kind == .fridayQuestion }
     }
-    /// A full-screen video is playing on the drop's screen and the user chose to hide the idle eyes then.
+    /// A full-screen space or video is active and the user chose to hide idle heads then.
     @Published public var fullScreenVideo = false
+    /// Screen IDs currently displaying a full-screen space (per-display so multi-monitor setups stay accurate).
+    @Published public var fullScreenScreenIDs: Set<String> = []
+
+    public func isFullScreen(on screenID: String) -> Bool {
+        fullScreenVideo || (!screenID.isEmpty && fullScreenScreenIDs.contains(screenID))
+    }
 
     /// The text chat, mirrored from the app so the drop can show it.
     @Published public var chat: [ChatLine] = []

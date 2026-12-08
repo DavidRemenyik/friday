@@ -363,6 +363,9 @@ final class Subagents {
     var fullScreenVideo = false {
         didSet { for head in heads.values where head.state.fullScreenVideo != fullScreenVideo { head.state.fullScreenVideo = fullScreenVideo } }
     }
+    var fullScreenScreenIDs: Set<String> = [] {
+        didSet { for head in heads.values where head.state.fullScreenScreenIDs != fullScreenScreenIDs { head.state.fullScreenScreenIDs = fullScreenScreenIDs } }
+    }
     var zooState: AppState? = .shared
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)
@@ -1080,6 +1083,7 @@ final class Subagents {
     private func makeHead(_ id: String, outside: Bool = false) -> (state: AppState, island: IslandController?) {
         let state = AppState()
         state.fullScreenVideo = fullScreenVideo
+        state.fullScreenScreenIDs = fullScreenScreenIDs
         if outside {
             let bridge = AgentBridge.shared
             state.submitPrompt = { bridge.handleSubmission($0) }

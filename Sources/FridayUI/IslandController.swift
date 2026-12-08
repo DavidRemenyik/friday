@@ -58,6 +58,10 @@ final class IslandModel: ObservableObject {
     @Published var bounceNormal: CGVector = .zero
     @Published var throwCheer: Bool = false
     @Published var travel: CGPoint? = nil
+    @Published var tuckAmount: CGFloat = 0
+    @Published var isTuckAnimating: Bool = false
+    @Published var tuckHiding: Bool = false
+    @Published var tuckGaze: CGPoint? = nil
 
     var isOrb: Bool { isDragging || isFlying }
     @Published var showsBriefError: Bool = false
@@ -526,6 +530,7 @@ public final class IslandController {
 
     private var panel: DropPanel?
     private var tucked = false
+    private let tuckDriver = IslandTuckDriver()
     var panelFrame: CGRect { panel?.frame ?? .zero }
     private var state: AppState?
     private var model: IslandModel?
@@ -610,7 +615,10 @@ public final class IslandController {
     public var currentFrame: CGRect {
         guard let panel, let state, let model else { return panel?.frame ?? .zero }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        return dropScreenRect(panelFrame: panel.frame, layout: layout)
+        let baseFrame = model.isTuckAnimating
+            ? computeFrame(layout: layout, placement: model.placement, screen: model.screen)
+            : panel.frame
+        return dropScreenRect(panelFrame: baseFrame, layout: layout)
     }
 
     public func install(state: AppState) {
@@ -759,12 +767,14 @@ public final class IslandController {
         bindState(state, model: model)
         installMonitors()
         startDockTracking()
+        updateVisibility(immediate: true)
     }
 
     public func remove() {
         cancelTimers()
         stopSpring()
         stopFlight()
+        tuckDriver.cancel()
         dockTimer?.invalidate()
         noticeGlanceTask?.cancel()
         hoop.hide(animated: false)
@@ -1484,6 +1494,7 @@ public final class IslandController {
             state.$localAgentPrompts.map { _ in () }.eraseToAnyPublisher(),
             state.$runningAgents.map { _ in () }.eraseToAnyPublisher(),
             state.$fullScreenVideo.map { _ in () }.eraseToAnyPublisher(),
+            state.$fullScreenScreenIDs.map { _ in () }.eraseToAnyPublisher(),
             state.$errorText.map { _ in () }.eraseToAnyPublisher(),
             state.$actionText.map { _ in () }.eraseToAnyPublisher(),
             state.$chat.map { _ in () }.eraseToAnyPublisher(),
@@ -1734,7 +1745,9 @@ public final class IslandController {
         placement.screenID = updated.screenID
         model.placement = BallPhysics.normalizePlacement(placement, on: updated)
         relayout(animated: false)
-        panel?.orderFrontRegardless()
+        if !tucked || model.isTuckAnimating {
+            panel?.orderFrontRegardless()
+        }
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
@@ -1758,6 +1771,7 @@ public final class IslandController {
 
     private func fly(_ panel: DropPanel, from start: CGPoint, fromScreen: ScreenMetrics) {
         guard let state, let model else { return }
+        cancelTuck(visible: true)
         let home = model.placement
         let destination = model.screen
         let restLayout = IslandSurfaceLayout.resolve(state: state, model: model)
@@ -1833,6 +1847,7 @@ public final class IslandController {
                 } else {
                     self.animatePanel(panel, to: target)
                 }
+                self.updateVisibility()
             }
         }
     }
@@ -1979,13 +1994,16 @@ public final class IslandController {
         }
         guard let panel, let model, let state, !model.isOrb, model.travel == nil, !model.isComposing, !model.isAgentHome, !forcedHover else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
-        let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
+        let baseFrame = model.isTuckAnimating
+            ? computeFrame(layout: layout, placement: model.placement, screen: model.screen)
+            : panel.frame
+        let dropRect = dropScreenRect(panelFrame: baseFrame, layout: layout)
         let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
         let inside = hitRect.contains(mouse)
 
         if model.isPointerOver != inside {
             model.isPointerOver = inside
-            updateVisibility()
+            updateVisibility(immediate: true)
         }
 
         if inside {
@@ -2486,7 +2504,20 @@ public final class IslandController {
         guard let panel, let state, let model, !model.isOrb, model.travel == nil else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let target = computeFrame(layout: layout, placement: model.placement, screen: model.screen)
-        if animated {
+        if model.canvasMode != .compact {
+            cancelTuck(visible: true)
+        }
+        if model.isTuckAnimating {
+            let anim = IslandTuckRender.animFrame(home: target, edge: model.placement.edge, isHardwareNotch: layout.isHardwareNotch)
+            if panel.frame != anim {
+                panel.setFrame(anim, display: false)
+            }
+        } else if tucked {
+            stopSpring()
+            if panel.frame != target {
+                panel.setFrame(target, display: false)
+            }
+        } else if animated {
             animatePanel(panel, to: target)
         } else {
             stopSpring()
@@ -2513,50 +2544,99 @@ public final class IslandController {
         )
     }
 
-    private func updateVisibility() {
+    private func cancelTuck(visible: Bool) {
+        tuckDriver.snap(hidden: !visible)
+        tucked = !visible
+        if let model {
+            model.isTuckAnimating = false
+            model.tuckAmount = visible ? 0 : 1
+            model.tuckHiding = !visible
+            model.tuckGaze = nil
+        }
+        panel?.alphaValue = visible ? 1 : 0
+    }
+
+    private func tuckStaggerDelay() -> TimeInterval {
+        guard self !== Self.shared, let idx = Self.headIndex(for: self) else { return 0 }
+        return min(0.18, 0.045 * Double(idx + 1))
+    }
+
+    private func updateVisibility(immediate: Bool = false) {
         guard let panel, let state, let model else { return }
-        let hidden = state.fullScreenVideo && state.phase == .idle && desiredRestCanvasMode() == .compact
+        let onFullScreen = state.isFullScreen(on: model.screen.screenID)
+        let hidden = onFullScreen && state.phase == .idle && desiredRestCanvasMode() == .compact
             && !model.isPointerOver && !model.isHovered && !model.isComposing && !model.isAgentHome && !model.isOrb
         guard hidden != tucked else { return }
         tucked = hidden
+        let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let home = model.isOrb || model.travel != nil ? panel.frame
-            : computeFrame(layout: IslandSurfaceLayout.resolve(state: state, model: model), placement: model.placement, screen: model.screen)
-        let wall = Self.wallFrame(home, edge: model.placement.edge)
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            panel.alphaValue = hidden ? 0 : 1
+            : computeFrame(layout: layout, placement: model.placement, screen: model.screen)
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || model.canvasMode != .compact || model.isOrb || model.travel != nil {
+            cancelTuck(visible: !hidden)
+            if !model.isOrb && model.travel == nil {
+                panel.setFrame(home, display: !hidden)
+            }
             return
         }
-        stopSpring()
-        if hidden {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                panel.animator().setFrame(wall, display: true)
-            }, completionHandler: { [weak self, weak panel] in
-                MainActor.assumeIsolated {
-                    guard let self, self.tucked, let panel else { return }
-                    panel.alphaValue = 0
-                    panel.setFrame(home, display: false)
-                }
-            })
-        } else {
-            panel.setFrame(wall, display: false)
-            panel.alphaValue = 1
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().setFrame(home, display: true)
-            }
-        }
-    }
 
-    static func wallFrame(_ frame: CGRect, edge: DropEdge) -> CGRect {
-        switch edge {
-        case .left: return frame.offsetBy(dx: -frame.width, dy: 0)
-        case .right: return frame.offsetBy(dx: frame.width, dy: 0)
-        case .bottom: return frame.offsetBy(dx: 0, dy: -frame.height)
-        case .top, .notch: return frame.offsetBy(dx: 0, dy: frame.height)
-        }
+        stopSpring()
+        let delay = immediate ? 0 : tuckStaggerDelay()
+        tuckDriver.animate(
+            to: hidden,
+            delay: delay,
+            onStart: { [weak self] in
+                guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
+                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+                let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
+                let anim = IslandTuckRender.animFrame(home: liveHome, edge: model.placement.edge, isHardwareNotch: liveLayout.isHardwareNotch)
+                let initial = self.tuckDriver.physics.value
+                let hiding = self.tuckDriver.physics.hiding
+                model.tuckAmount = initial
+                model.tuckHiding = hiding
+                model.tuckGaze = IslandTuckRender.gazeVector(
+                    edge: model.placement.edge,
+                    isHardwareNotch: liveLayout.isHardwareNotch,
+                    hiding: hiding,
+                    tuck: initial
+                )
+                model.isTuckAnimating = true
+                panel.setFrame(anim, display: true)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                panel.alphaValue = 1
+                panel.orderFrontRegardless()
+            },
+            onFrame: { [weak self] value, hiding in
+                guard let self, let state = self.state, let model = self.model else { return }
+                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+                model.tuckAmount = value
+                model.tuckHiding = hiding
+                model.tuckGaze = IslandTuckRender.gazeVector(
+                    edge: model.placement.edge,
+                    isHardwareNotch: liveLayout.isHardwareNotch,
+                    hiding: hiding,
+                    tuck: value
+                )
+            },
+            onFinish: { [weak self] hiding in
+                guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
+                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+                let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
+                model.isTuckAnimating = false
+                model.tuckAmount = hiding ? 1 : 0
+                model.tuckHiding = hiding
+                model.tuckGaze = nil
+                if hiding {
+                    panel.alphaValue = 0
+                    panel.setFrame(liveHome, display: false)
+                } else {
+                    panel.alphaValue = 1
+                    panel.setFrame(liveHome, display: true)
+                    panel.invalidateShadow()
+                }
+            }
+        )
     }
 
     private func computeFrame(

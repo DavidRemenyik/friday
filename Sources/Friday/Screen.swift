@@ -47,6 +47,98 @@ enum Screen {
         return false
     }
 
+    static func fullScreenScreenIDs() -> Set<String> {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return [] }
+        let primaryMaxY = screens.first?.frame.maxY ?? 0
+        let screenEntries: [(id: String, cgFrame: CGRect, safeTop: CGFloat)] = screens.map { s in
+            let cgFrame = CGRect(
+                x: s.frame.minX,
+                y: primaryMaxY - s.frame.maxY,
+                width: s.frame.width,
+                height: s.frame.height
+            )
+            return (FridayScreen.identifier(for: s), cgFrame, s.safeAreaInsets.top)
+        }
+
+        let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let myPID = getpid()
+
+        var screensWithMenuBar: Set<String> = []
+        var layer0ByPID: [pid_t: [CGRect]] = [:]
+
+        for info in windows {
+            let layer = info[kCGWindowLayer as String] as? Int ?? -1
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else { continue }
+            if layer == 24, (info[kCGWindowOwnerName as String] as? String) == "Window Server",
+               bounds.height > 10, bounds.height <= 60, bounds.width >= 200 {
+                let probe = CGPoint(x: bounds.midX, y: bounds.midY)
+                if let match = screenEntries.first(where: { $0.cgFrame.contains(probe) }) {
+                    screensWithMenuBar.insert(match.id)
+                }
+                continue
+            }
+            guard layer == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != myPID,
+                  bounds.width >= 200, bounds.height >= 200 else { continue }
+            layer0ByPID[pid, default: []].append(bounds)
+        }
+
+        var result: Set<String> = []
+        let axTrusted = AXIsProcessTrusted()
+
+        for (pid, cgBoundsList) in layer0ByPID {
+            var determinedByAX = false
+            if axTrusted {
+                let app = AXUIElementCreateApplication(pid)
+                var rawWindows: CFTypeRef?
+                var elements: [AXUIElement] = []
+                if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &rawWindows) == .success,
+                   let arr = rawWindows as? [AXUIElement], !arr.isEmpty {
+                    elements = arr
+                } else {
+                    var focused: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+                       let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+                        elements = [focused as! AXUIElement]
+                    }
+                }
+                for element in elements {
+                    var fullScreen: CFTypeRef?
+                    guard AXUIElementCopyAttributeValue(element, "AXFullScreen" as CFString, &fullScreen) == .success,
+                          let isFS = fullScreen as? Bool else { continue }
+                    determinedByAX = true
+                    guard isFS, let frame = axFrame(element), frame.width >= 200, frame.height >= 200 else { continue }
+                    let onScreen = cgBoundsList.contains {
+                        abs($0.minX - frame.minX) <= 4 && abs($0.minY - frame.minY) <= 4
+                            && abs($0.width - frame.width) <= 4 && abs($0.height - frame.height) <= 4
+                    }
+                    guard onScreen else { continue }
+                    let probe = CGPoint(x: frame.midX, y: frame.midY)
+                    if let match = screenEntries.first(where: { $0.cgFrame.contains(probe) }) {
+                        result.insert(match.id)
+                    }
+                }
+            }
+
+            if !determinedByAX {
+                for bounds in cgBoundsList {
+                    let probe = CGPoint(x: bounds.midX, y: bounds.midY)
+                    guard let match = screenEntries.first(where: { $0.cgFrame.contains(probe) }),
+                          !screensWithMenuBar.contains(match.id) else { continue }
+                    let maxAllowedTopInset = max(match.safeTop, 2) + 2
+                    if bounds.width >= match.cgFrame.width - 2 && bounds.height >= match.cgFrame.height - maxAllowedTopInset {
+                        result.insert(match.id)
+                    }
+                }
+            }
+        }
+
+        return result
+    }
+
     static func fullScreenVideo(on screen: NSScreen) -> Bool {
         guard let front = NSWorkspace.shared.frontmostApplication,
               front.processIdentifier != getpid() else { return false }

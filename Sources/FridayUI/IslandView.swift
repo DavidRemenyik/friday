@@ -96,15 +96,30 @@ struct IslandRootView: View {
             outLevel: state.outLevel,
             dragging: model.isDragging,
             travel: model.travel,
-            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isAgentHome || model.isFlying || model.noticeGlanceStage != .none,
+            awake: model.isPointerOver || model.isHovered || model.isComposing || model.isAgentHome || model.isFlying || model.noticeGlanceStage != .none || (model.isTuckAnimating && !model.tuckHiding),
             cheer: model.throwCheer
+        )
+    }
+
+    private var activeTuckRender: IslandTuckRender {
+        IslandTuckRender.compute(
+            tuck: model.isTuckAnimating ? model.tuckAmount : 0,
+            edge: dropEdgeForShape,
+            isHardwareNotch: layout.isHardwareNotch,
+            homeSize: CGSize(width: layout.dropWidth, height: layout.dropHeight),
+            notchWidth: model.screen.notchWidth,
+            earRadius: layout.earRadius
         )
     }
 
     @ViewBuilder private func face() -> some View {
         let glanceStage = model.noticeGlanceStage
         let isNotch = layout.isHardwareNotch
+        let tuckGaze = model.tuckGaze
         let gaze: (CGRect) -> CGPoint = { local in
+            if let tuckGaze {
+                return tuckGaze
+            }
             switch glanceStage {
             case .dotFirst, .dotSecond:
                 return CGPoint(x: 1.0, y: isNotch ? 0.0 : -0.35)
@@ -229,7 +244,13 @@ struct IslandRootView: View {
     }
 
     var body: some View {
-        let morphAnimation: Animation? = (model.isOrb || model.travel != nil) ? nil : activeMorphAnimation
+        let morphAnimation: Animation? = (model.isOrb || model.travel != nil || model.isTuckAnimating) ? nil : activeMorphAnimation
+        let panelSize = model.isTuckAnimating
+            ? IslandTuckRender.animFrame(home: CGRect(origin: .zero, size: layout.panelSize), edge: dropEdgeForShape, isHardwareNotch: layout.isHardwareNotch).size
+            : layout.panelSize
+        let containerAlignment = model.isTuckAnimating
+            ? IslandTuckRender.alignment(edge: dropEdgeForShape, isHardwareNotch: layout.isHardwareNotch)
+            : dropContainerAlignment
         return ZStack(alignment: .topLeading) {
             if model.isComposing || model.isAgentHome {
                 Color.clear
@@ -247,11 +268,12 @@ struct IslandRootView: View {
                 bubbleStackOverlay
             }
 
-            ZStack(alignment: dropContainerAlignment) {
+            ZStack(alignment: containerAlignment) {
                 dropBodyView
                     .padding(dropEdgePadding)
             }
-            .frame(width: layout.panelSize.width, height: layout.panelSize.height, alignment: dropContainerAlignment)
+            .frame(width: panelSize.width, height: panelSize.height, alignment: containerAlignment)
+            .clipped()
             .animation(morphAnimation, value: layout.dropWidth)
             .animation(morphAnimation, value: layout.dropHeight)
 
@@ -261,7 +283,7 @@ struct IslandRootView: View {
                     .animation(.easeOut(duration: 0.12), value: model.visibleTooltipAction)
             }
         }
-        .frame(width: layout.panelSize.width, height: layout.panelSize.height, alignment: .topLeading)
+        .frame(width: panelSize.width, height: panelSize.height, alignment: .topLeading)
         .modifier(
             IslandShakeEffect(
                 amplitude: reduceMotion ? 0 : 6.0,
@@ -312,9 +334,13 @@ struct IslandRootView: View {
     }
 
     private var dropBodyView: some View {
+        let tuck = activeTuckRender
+        let ear = model.isOrb ? 0 : (model.isTuckAnimating ? tuck.earRadius : layout.earRadius)
+        let dropW = model.isTuckAnimating ? tuck.dropSize.width : layout.dropWidth
+        let dropH = model.isTuckAnimating ? tuck.dropSize.height : layout.dropHeight
         let clipShape = DockedDropShape(
             edge: dropEdgeForShape,
-            earRadius: model.isOrb ? 0 : layout.earRadius,
+            earRadius: ear,
             outerCornerRadius: layout.outerCornerRadius
         )
         let scale = orbScale
@@ -341,14 +367,19 @@ struct IslandRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dropContentAlignment)
         }
         .clipShape(clipShape)
-        .scaleEffect(x: scale.width, y: scale.height)
+        .frame(width: dropW, height: dropH, alignment: dropContentAlignment)
+        .scaleEffect(
+            x: scale.width * tuck.scaleX,
+            y: scale.height * tuck.scaleY,
+            anchor: tuck.scaleAnchor
+        )
+        .offset(x: tuck.offset.width, y: tuck.offset.height)
         .shadow(
             color: layout.isHardwareNotch ? .clear : Color.black.opacity(shadowOpacity),
             radius: shadowRadius,
             x: 0,
             y: shadowY
         )
-        .frame(width: layout.dropWidth, height: layout.dropHeight, alignment: dropContentAlignment)
     }
 
     @ViewBuilder
@@ -370,14 +401,15 @@ struct IslandRootView: View {
                         )
                 )
         } else {
+            let ear = model.isTuckAnimating ? activeTuckRender.earRadius : layout.earRadius
             let shape = DockedDropShape(
                 edge: dropEdgeForShape,
-                earRadius: layout.earRadius,
+                earRadius: ear,
                 outerCornerRadius: layout.outerCornerRadius
             )
             let contour = DockedDropContourShape(
                 edge: dropEdgeForShape,
-                earRadius: layout.earRadius,
+                earRadius: ear,
                 outerCornerRadius: layout.outerCornerRadius
             )
             ZStack {
@@ -865,29 +897,44 @@ struct IslandRootView: View {
     }
 
     private var hardwareNotchCompactContent: some View {
+        let tuck = activeTuckRender
         let notchW = model.screen.notchWidth
         let notchH = notchHeight
-        let bodyW = layout.dropWidth - layout.earRadius * 2
+        let dropW = model.isTuckAnimating ? tuck.dropSize.width : layout.dropWidth
+        let ear = model.isTuckAnimating ? tuck.earRadius : layout.earRadius
+        let bodyW = max(0, dropW - ear * 2)
         let wingW = max(0, (bodyW - notchW) * 0.5)
 
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                if wingW > 4 {
-                    face()
-                        .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
-                        .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
-                        .frame(width: wingW, height: notchH, alignment: .center)
+                if wingW > 0.5 {
+                    Color.clear
+                        .frame(width: wingW, height: notchH)
+                        .overlay {
+                            face()
+                                .frame(width: 34, height: notchH)
+                                .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
+                                .scaleEffect(x: tuck.eyeScaleX, y: tuck.eyeScaleY)
+                                .offset(tuck.contentOffset)
+                                .opacity(tuck.contentOpacity)
+                                .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
+                        }
+                        .clipped()
                 }
 
                 Color.clear.frame(width: min(notchW, bodyW))
 
-                if wingW > 4 {
+                if wingW > 0.5 {
                     Color.clear
                         .frame(width: wingW, height: notchH)
-                        .overlay { trailingWing }
+                        .overlay {
+                            trailingWing
+                                .opacity(tuck.contentOpacity)
+                        }
+                        .clipped()
                 }
             }
-            .padding(.horizontal, layout.earRadius)
+            .padding(.horizontal, ear)
             .frame(height: notchH)
 
             if state.phase == .error && model.showsBriefError && !trimmedError.isEmpty {
@@ -908,6 +955,7 @@ struct IslandRootView: View {
     }
 
     private var dockedCompactContent: some View {
+        let tuck = activeTuckRender
         let isVertical = layout.isVerticalEdge
         let padH: CGFloat = isVertical ? 0 : layout.earRadius
         let padV: CGFloat = isVertical ? layout.earRadius : 0
@@ -916,6 +964,9 @@ struct IslandRootView: View {
             face()
                 .frame(width: 32, height: 28)
                 .scaleEffect(model.isPointerOver ? 1.08 : 1.0)
+                .scaleEffect(x: tuck.eyeScaleX, y: tuck.eyeScaleY)
+                .offset(tuck.contentOffset)
+                .opacity(tuck.contentOpacity)
                 .animation(.spring(duration: 0.3, bounce: 0.2), value: model.isPointerOver)
                 .overlay(alignment: .bottom) {
                     if showsMeter {

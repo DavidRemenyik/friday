@@ -17,6 +17,12 @@ public struct DropPlacement: Equatable, Codable, Sendable {
     }
 }
 
+public enum FridayScreen {
+    public static func identifier(for screen: NSScreen) -> String {
+        ScreenMetrics.identifier(for: screen)
+    }
+}
+
 struct ScreenMetrics: Equatable {
     let screenID: String
     let hasNotch: Bool
