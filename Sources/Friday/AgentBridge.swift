@@ -346,6 +346,9 @@ final class AgentBridge: ObservableObject {
     func dismiss(id: String) {
         let item = forget(id)
         syncPrompts()
+        if item?.kind == .agentFinished, let threadID = sessions.first(where: { $0.sessionID == item?.sessionID })?.threadID, !threadID.isEmpty {
+            Task { _ = await (Subagents.shared.desk ?? .configured).thread(["read", threadID], timeout: 15) }
+        }
         if let cont = fridayQuestionContinuations.removeValue(forKey: id) {
             cont.resume(returning: ["status": "cancelled", "answers": [:]])
         } else if item?.kind == .fridayQuestion, Chat.shared.engine.pendingQuestion?.id == id {
@@ -465,6 +468,8 @@ final class AgentBridge: ObservableObject {
             handleQuestionOpened(fd: fd, payload: payload)
         case "question_resolved":
             handleQuestionResolved(payload: payload)
+        case "thread_read":
+            handleThreadRead(payload: payload)
         case "prompt_ack":
             if (payload["ok"] as? Bool) == false {
                 Log.write("agent bridge: prompt failed: \(payload["error"] as? String ?? "unknown")")
@@ -688,6 +693,16 @@ final class AgentBridge: ObservableObject {
         guard let requestID = payload["request_id"] as? String, !requestID.isEmpty else { return }
         forget(requestID)
         syncPrompts()
+    }
+
+    private func handleThreadRead(payload: JSON) {
+        guard let threadID = payload["thread_id"] as? String, !threadID.isEmpty else { return }
+        if payload["read"] as? Bool != false {
+            for session in sessions where session.threadID == threadID {
+                clearSessionPrompts(sessionID: session.sessionID, onlyFinished: true)
+            }
+        }
+        Task { await Subagents.shared.syncReads(thread: threadID) }
     }
 
     private func handleDisconnect(fd: Int32) {

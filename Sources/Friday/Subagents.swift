@@ -862,9 +862,9 @@ final class Subagents {
         }
     }
 
-    func syncReads() async {
+    func syncReads(thread: String? = nil) async {
         let desk = desk ?? .configured
-        for job in jobs where job.stage == .result && job.runner == nil && !job.threadID.isEmpty && !marking.contains(job.id) {
+        for job in jobs where (thread == nil || job.threadID == thread) && job.stage == .result && job.runner == nil && !job.threadID.isEmpty && !marking.contains(job.id) {
             guard let chat = await desk.readState(job.threadID),
                   let index = jobs.firstIndex(where: { $0.id == job.id }), jobs[index].stage == .result,
                   jobs[index].read == job.read, !marking.contains(job.id) else { continue }
