@@ -7,7 +7,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/__/auth/*", "/account", "/account/"],
+    "run_worker_first": ["/__/auth/*", "/account", "/account/", "/install", "/install/", "/releases/*"],
     "not_found_handling": "404-page"
   }
 }

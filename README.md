@@ -4,25 +4,28 @@
 
 # F R I D A Y
 
-**Talk to your Mac.**
+**A second pair of hands for any app.**
 
-A native macOS companion that hears you, sees your screen, writes anywhere,<br>
-teaches with live drawings, and works your apps.
+Friday sees what you're working on, remembers what matters, writes anywhere,<br>
+teaches with live drawings, and helps you get it done. On Mac, Windows, Linux, and iPhone.
 
 ### [🌐 friday.vastveit.dev](https://friday.vastveit.dev)
 
 <br>
 
 ![macOS](https://img.shields.io/badge/macOS-14%2B%20%C2%B7%2026%20for%20Liquid%20Glass-000000?style=for-the-badge&logo=apple&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-iPhone%20companion-000000?style=for-the-badge&logo=apple&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Wayland%20%28Hyprland%20%C2%B7%20KDE%29-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+![iOS](https://img.shields.io/badge/iOS-iPhone%20app-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-6.1-F05138?style=for-the-badge&logo=swift&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-Tauri%202-DEA584?style=for-the-badge&logo=rust&logoColor=black)
 ![Local first](https://img.shields.io/badge/memory-local%20first%20%2B%20E2EE%20sync-2ea44f?style=for-the-badge)
 ![MCP](https://img.shields.io/badge/Context%20API-MCP%20%2B%20Agent%20Bridge-8A2BE2?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 
 <br>
 
-<kbd>right ⌥</kbd> tap to talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> hold for push-to-talk &nbsp;·&nbsp; <kbd>right ⌥</kbd> double tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* &nbsp;·&nbsp; **circle &amp; ask**
+<kbd>right ⌥</kbd> / <kbd>right Ctrl</kbd> tap to talk &nbsp;·&nbsp; hold for push-to-talk &nbsp;·&nbsp; double tap in a text field to write &nbsp;·&nbsp; *"Hey Friday"* &nbsp;·&nbsp; **circle &amp; ask**
 
 </div>
 
@@ -35,19 +38,19 @@ teaches with live drawings, and works your apps.
 <td width="50%" valign="top">
 
 ### <a id="talk"></a>🎙️ Hear you &amp; see your screen
-Lives in your Mac's notch and menu bar. Tap <kbd>right ⌥</kbd> or say *"Hey Friday"* to talk naturally while you work. She sees your screen on demand, keeps local Git-backed Markdown memory of what matters, and remembers context across days.
+Lives at the top of your screen and in the menu bar or system tray (the hardware notch and Liquid Glass are Mac). Tap your talk key (<kbd>right ⌥</kbd> on Mac, <kbd>right Ctrl</kbd> on Windows and Linux) or say *"Hey Friday"* to talk while you work. She looks at your screen when you ask, so you don't have to explain, and keeps local Git-backed Markdown memory of what matters.
 
 ### <a id="write-anywhere"></a>✍️ Write anywhere
-Double tap <kbd>right ⌥</kbd> in any text field to open the edit bar. Tap once more with nothing typed and she drafts a reply from the surrounding thread and your memory, fixes a draft, or rewrites a selection. Type or speak a few words before that tap whenever you want to steer her.
+Double tap the talk key in any text box to open the edit bar. Tap once more with nothing typed and she writes the reply from the thread and your memory, fixes your draft, or rewrites what you've selected. Type or say a few words before that tap whenever you want to steer her.
 
 </td>
 <td width="50%" valign="top">
 
 ### <a id="teach"></a>✏️ Teach with live drawings
-Circle anything on your screen and ask (**circle &amp; ask**). Friday draws directly on a click-through overlay over your apps with 2D callouts, arrows, and live 3D shapes while talking you through each step, and saves lessons so you can replay them later.
+Circle anything on your screen and ask (**circle &amp; ask**). Friday draws directly on a click-through overlay over your apps with 2D callouts, arrows, and live 3D shapes while she walks you through it, and saves lessons so you can replay them later.
 
 ### <a id="run"></a>🖱️ Work your apps
-Install the **Computer Use** extension and Friday can take over mouse and keyboard with your consent, clicking, typing, scrolling, and driving any Mac app step by step while telling you what she's doing. Move the mouse or press <kbd>Esc</kbd> at any time to take back control.
+With the **Computer Use** extension, Friday clicks, types, scrolls, and works any app step by step while telling you what she's doing. Move the mouse or press <kbd>Esc</kbd> to take back control.
 
 </td>
 </tr>
@@ -57,18 +60,20 @@ Install the **Computer Use** extension and Friday can take over mouse and keyboa
 
 ## ⌨️ One key, every mode
 
+Your talk key is <kbd>right ⌥</kbd> on Mac and <kbd>right Ctrl</kbd> on Windows and Linux (on KDE Plasma Wayland the default is <kbd>Pause</kbd>, changeable in settings, or <kbd>right Ctrl</kbd> via an opt-in udev keyboard rule).
+
 | Gesture | What happens |
 | :-- | :-- |
-| <kbd>right ⌥</kbd> **tap** | Toggle open talk anywhere (text fields included); tap again to end the conversation. |
-| <kbd>right ⌥</kbd> **hold** | Push-to-talk: she hears you only while the key is down and keeps the half second before the press. |
-| <kbd>right ⌥</kbd> **double tap** in a text field | Open the edit bar so you can type or say what to change across as many rounds as you like. |
-| <kbd>right ⌥</kbd> **tap** inside the edit bar (nothing typed) | Write from context: draft a reply, fix or continue a draft, or rewrite the selection. A line starting with `/f` asks her a question instead. |
-| <kbd>right ⌥</kbd> + <kbd>esc</kbd> | Stop everything, background tasks included. |
-| *"Hey Friday"* | Hands-free wake phrase, transcribed on the Neural Engine. No audio leaves the Mac until she wakes. |
+| **Talk key tap** | Toggle open talk anywhere (text fields included); tap again to end the conversation. |
+| **Talk key hold** | Push-to-talk: she hears you only while the key is down and keeps the half second before the press. |
+| **Talk key double tap** in a text field | Open the edit bar so you can type or say what to change across as many rounds as you like. |
+| **Talk key tap** inside the edit bar (nothing typed) | Write from context: draft a reply, fix or continue a draft, or rewrite the selection. A line starting with `/f` asks her a question instead. |
+| **Talk key** + <kbd>esc</kbd> | Stop everything, background tasks included. |
+| *"Hey Friday"* | Hands-free wake phrase, run locally on device (Apple's speech engine on Mac, Silero VAD + Parakeet on Windows and Linux). No audio leaves your computer until she wakes. |
 | **Circle &amp; ask** | Circle anything on screen to ask about that exact spot and get a visual walkthrough. |
-| <kbd>⌘</kbd> <kbd>,</kbd> | Dashboard: Timeline, Wiki, About you, Reminders, Memory, Extensions, Privacy, Voice &amp; Keys. |
+| <kbd>⌘</kbd> <kbd>,</kbd> (Mac) · tray / island menu | Dashboard: Timeline, Wiki, About you, Reminders, Memory, Extensions, Privacy, Voice &amp; Keys. |
 
-Option shortcuts such as <kbd>⌥</kbd><kbd>2</kbd> for `@` keep typing normally. A conversation closes on its own after 30 seconds of quiet, or after three turns of only background speech.
+Option shortcuts such as <kbd>⌥</kbd><kbd>2</kbd> for `@` on Mac and <kbd>Ctrl</kbd> chords on Windows and Linux keep typing normally. A conversation closes on its own after 30 seconds of quiet, or after three turns of only background speech.
 
 ---
 
@@ -79,25 +84,25 @@ Option shortcuts such as <kbd>⌥</kbd><kbd>2</kbd> for `@` keep typing normally
 <td width="50%" valign="top">
 
 ### <a id="memory"></a>🧠 Context layer, MCP &amp; Agent Bridge
-Local Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `inbox/`, `sessions/`, `ARCHIVE.md`) plus `activity.sqlite` for passive activity capture, daily summaries, and your personal wiki. Friday serves that context locally over MCP (`--mcp`), connects interactive coding sessions to the notch island and iPhone through the [Agent Bridge](docs/agent-bridge.md) (`connectors/`), and offers opt-in end-to-end encrypted **Cloud Context** sync.
+Local Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `inbox/`, `sessions/`, `ARCHIVE.md`) plus `activity.sqlite` for passive activity capture, daily summaries, and your personal wiki. Friday serves that context locally over MCP (`--mcp`), connects interactive coding sessions to the island and iPhone through the [Agent Bridge](docs/agent-bridge.md) (`connectors/`), and offers opt-in end-to-end encrypted **Cloud Context** sync.
 
-### 📱 iPhone companion &amp; FridayChat
-iPhone app ([kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), `apps/mobile`) for voice, chat, browsing your synced context, Share sheet saves, widgets, App Intents, and your coding agents on the Mac, over Wi-Fi/Tailscale or the end-to-end encrypted Friday Cloud relay. The Mac's chat lives in the standalone [`FridayChat/`](FridayChat/) Swift package (chat streaming, rich Markdown, face rendering, cloud verification).
+### 📱 iPhone app &amp; FridayChat
+iPhone app ([public TestFlight beta](https://testflight.apple.com/join/wg38agYN); source in [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), `apps/mobile`) for voice, chat, browsing your synced context, Share sheet saves, widgets, Siri / App Intents, and your coding agents on your computer over Wi-Fi/Tailscale or the end-to-end encrypted Friday Cloud relay. The Mac app's shared chat lives in [`FridayChat/`](FridayChat/) (chat streaming, rich Markdown, face rendering, cloud verification), while the Windows and Linux app shares the web chat engine and face in [`rust/ui/`](rust/ui/).
 
-### 🧑‍💻 Friday Chat
-Hand off coding and multi-step project work by voice or from the notch composer to **Casual** and **Complex** coding agents in [Friday Chat](https://github.com/kristianvast/friday-chat), a separate MIT app that pairs with Friday's notch cards and Agent Bridge.
+### 🧑‍💻 Friday Chat &amp; the Rust port
+Hand off coding and multi-step project work by voice or from the island composer to **Casual** and **Complex** coding agents in [Friday Chat](https://github.com/kristianvast/friday-chat) (Mac, Windows, and Linux). **Friday Complex built Friday in Rust**: it ported the companion to Windows and Linux as the Tauri 2 app in [`rust/`](rust/), with 68 of 70 Mac selftests passing on Windows, Hyprland, and KDE Plasma in [`rust/PARITY.md`](rust/PARITY.md).
 
 </td>
 <td width="50%" valign="top">
 
 ### 🧩 Extensions
-Native signed dylibs installed from the reviewed index at [kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions):
-- **Computer Use**: full desktop driving (`click`, `type`, `hotkey`, `scroll`, `drag_and_drop`, `zoom`) with live spoken narration and instant mouse / <kbd>Esc</kbd> hand-back.
-- **Local Models**: fully offline text, vision, speech-to-text, and text-to-speech on Apple Silicon for **Incognito Mode**.
+Native libraries (`.dylib` on Mac, `.dll` on Windows, `.so` on Linux) from [kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions). The live store index currently publishes signed Mac binaries; the Rust ports of all six core extensions build and pass selftests on Windows and Linux while store binaries are being published:
+- **Computer Use**: full desktop driving (`click`, `type`, `hotkey`, `scroll`, `drag_and_drop`, `zoom`) with spoken narration and <kbd>Esc</kbd> hand-back (on Mac, moving the mouse also pauses her, and text chat shows an interactive consent card first).
+- **Local Models**: fully offline text and vision for **Incognito Mode** (MLX on Apple Silicon Mac; portable `llama-server` GGUF or Ollama in `~/.friday-local` on Windows and Linux, paired with on-device Parakeet STT and Kokoro TTS).
 - **Animations**: local lesson rendering engine.
 
 ### 🛡️ Sealed Friday Cloud
-**Friday Cloud** (`server/`) runs the gateway and the context service inside separate Confidential Space servers. Both the Mac and iPhone apps verify hardware attestation and check the server image digest against [`FridayChat/Sources/FridayChat/Released/`](FridayChat/Sources/FridayChat/Released/) before sending a byte, so the operator cannot inspect user traffic or memory keys. Full threat model in [SECURITY.md](SECURITY.md).
+**Friday Cloud** (`server/`) runs the gateway and the context service inside separate Confidential Space locked servers. Every Friday app (Mac, Windows, Linux, and iPhone) verifies hardware attestation and checks the server image digest against [`FridayChat/Sources/FridayChat/Released/`](FridayChat/Sources/FridayChat/Released/) before sending a byte, so we can't look into user traffic or memory keys. Full threat model in [SECURITY.md](SECURITY.md).
 
 </td>
 </tr>
@@ -109,15 +114,15 @@ Native signed dylibs installed from the reviewed index at [kristianvast/friday-e
 
 ```mermaid
 flowchart LR
-    subgraph Mac["🖥️  Your Mac"]
+    subgraph Computer["🖥️  Your Mac, Windows, or Linux PC"]
         direction TB
-        Key["⌨️ right ⌥ / Hey Friday<br/><sub>Neural Engine wake + dictation</sub>"]
+        Key["⌨️ right ⌥ / right Ctrl / Hey Friday<br/><sub>on-device wake + dictation</sub>"]
         Agent["🧠 Agent<br/><sub>voice, chat, writer, ink</sub>"]
         Ext["🧩 Extensions<br/><sub>Computer Use, Local Models, Animations</sub>"]
         Screen["📸 Screen<br/><sub>frames on demand</sub>"]
         Memory[("🗄️ memory/ (Git Markdown)<br/>activity.sqlite")]
         Capture["👁️ Capture + Chronicle<br/><sub>timeline, wiki</sub>"]
-        Island["🏝️ Notch island<br/>Dashboard"]
+        Island["🏝️ Island<br/>Dashboard"]
         MCP["🔌 MCP + Agent Bridge"]
     end
 
@@ -137,13 +142,25 @@ flowchart LR
     Clients <--> MCP
 ```
 
-Screen frames go to the live session only when a conversation opens, when speech resumes after quiet, after a tool changes the screen, and when she asks to look. There is no constant video stream, and voice never clicks or types on its own without the Computer Use extension.
+Screen frames go to the live session only when a conversation opens, when speech resumes after quiet, after a tool changes the screen, and when she asks to look. There is no constant video stream. Voice can run single direct clicks and keystrokes when you ask, while multi-step jobs run through the Computer Use extension.
 
 ---
 
 ## 🚀 Quick start
 
-**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1, and a Friday account (sign in from the app).
+### Download &amp; install
+
+- **Mac** (macOS 14+, macOS 26 for Liquid Glass): download [**Friday.dmg**](https://friday.vastveit.dev/download/Friday.dmg) and drag Friday to Applications.
+- **Windows** (Windows 10/11 x64, per user, no admin needed): download and run [**FridaySetup.exe**](https://friday.vastveit.dev/releases/windows/FridaySetup.exe).
+- **Linux** (Wayland: Hyprland or KDE Plasma, x86_64 / aarch64):
+  ```bash
+  curl -fsSL https://friday.vastveit.dev/install | sh
+  ```
+- **iPhone** (iOS 17+): join the public [**TestFlight beta**](https://testflight.apple.com/join/wg38agYN).
+
+### Build from source (Mac)
+
+**Requirements:** macOS 14 or later (macOS 26 for Liquid Glass and Apple's speech engine), Xcode 26 / Swift 6.1; or Windows 10/11 (x64) or Linux Wayland (Hyprland / KDE Plasma) with Rust 1.85+ and Bun for the `rust/` build; plus a Friday Cloud invite or your own model key.
 
 ```bash
 git clone https://github.com/kristianvast/friday.git
@@ -159,17 +176,31 @@ open /Applications/Friday.app
 
 Friday Chat (the Casual and Complex agent app that hand-offs run in) lives in its own repo, [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), cloned next to this one. `scripts/bundle.sh` builds it from `../friday-chat` (or `FRIDAY_AGENTS_SOURCE`) and installs it to `/Applications/Friday Chat.app`, the same place the Extensions page installs it, and stops if it can't; set `FRIDAY_SKIP_AGENTS=1` to build Friday without it.
 
-Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
+On Mac, Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
+
+### Build for Windows and Linux
+
+The Windows and Linux app lives in [`rust/`](rust/) (Tauri 2: Rust core + React/TypeScript UI). **Friday Complex built Friday in Rust**, porting the Mac app crate by crate and proving 68 of 70 Mac selftests across Windows, Hyprland, and KDE Plasma. Architecture notes live in [`rust/AGENTS.md`](rust/AGENTS.md) and per-system selftest status lives in [`rust/PARITY.md`](rust/PARITY.md).
+
+```bash
+cd rust && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+bash rust/scripts/check-setup-parity.sh
+cd rust/ui && bun run typecheck && bun test
+FRIDAY_HOME=$(mktemp -d) rust/target/debug/friday --selftest <name>
+```
 
 ### Sign in or bring your own key
 
-Sign in to **Friday Cloud** (invite only; sign in at [friday.vastveit.dev/account](https://friday.vastveit.dev/account) to join the waitlist), or click **Use your own key** in onboarding or **Dashboard → Account** to bring your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. For fully offline **Incognito Mode**, install the **Local Models** extension in **Dashboard → Extensions** (runs local MLX text and vision servers with Parakeet STT and Kokoro TTS on Apple Silicon; your cloud or API key stays active while models download and warm up, and takes over again when turned off). If you already signed in from the DMG and later build from source (`scripts/bundle.sh --debug --relaunch`), your session in `account.json` carries over automatically.
+Sign in to **Friday Cloud** (invite only; sign in at [friday.vastveit.dev/account](https://friday.vastveit.dev/account) to join the waitlist), or click **Use your own key** in onboarding or **Dashboard → Account** to bring your own **Gemini API key**, **OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible** endpoint, or a self-hosted [`server/`](server/) gateway. For fully offline **Incognito Mode**, install the **Local Models** extension in **Dashboard → Extensions** (runs local MLX text and vision servers on Apple Silicon Mac, or `llama-server` / Ollama in `~/.friday-local` on Windows and Linux, with on-device Parakeet STT and Kokoro TTS; your cloud or API key stays active while models download and warm up, and takes over again when turned off). If you already signed in from an installer and later build from source, your session in `account.json` carries over automatically.
 
 ---
 
 ## 🔒 Privacy
 
-Everything Friday remembers lives in `~/Library/Application Support/Friday`, on your Mac.
+Everything Friday remembers lives in one local folder on your computer:
+- **Mac:** `~/Library/Application Support/Friday`
+- **Windows:** `%APPDATA%\Friday`
+- **Linux:** `~/.local/share/Friday` (or `$XDG_DATA_HOME/Friday`)
 
 <details>
 <summary><b>What's in the folder</b></summary>
@@ -181,7 +212,7 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 | `activity.sqlite` | Front-window titles and text, foreground time, Chronicle summaries and the wiki. |
 | `profile.md` | Your "About you" profile, refreshed weekly while keeping your edits. |
 | `proactive.json` | Reminders, morning brief, evening wrap and nudges. |
-| `account.json` | Your Friday Cloud session (`0600`), separate from macOS Keychain so rebuilds don't prompt on every sign change. |
+| `account.json` | Your Friday Cloud session (owner-only permissions; separate from macOS Keychain on Mac so rebuilds don't prompt on every sign change). |
 | `frames/` | Opt-in extensive capture: screenshots and OCR text, kept 14 days. Off by default. |
 | `friday.log` | What she did, how long each step took, and why each conversation ended. |
 
@@ -192,19 +223,19 @@ Everything Friday remembers lives in `~/Library/Application Support/Friday`, on 
 - Pause capture or manage the ignore list in **Dashboard → Privacy**.
 
 > [!IMPORTANT]
-> **Friday Cloud can't see your data, and you can check that in the code.** Both Friday Cloud services run inside sealed Confidential Space VMs. Your Mac and iPhone refuse to send anything until each server proves it runs a released open-source build ([`FridayChat/Sources/FridayChat/Sealed.swift`](FridayChat/Sources/FridayChat/Sealed.swift), [released digests](FridayChat/Sources/FridayChat/Released/)). Your memory key (`vault.key`) stays yours and is never stored in the cloud. What is covered and what is not: [SECURITY.md](SECURITY.md#what-friday-cloud-can-and-cannot-see).
+> **Friday Cloud can't see your data, and you can check that in the code.** Both Friday Cloud services run inside sealed Confidential Space VMs. Every Friday app refuses to send anything until each server proves it runs a released open-source build ([`FridayChat/Sources/FridayChat/Sealed.swift`](FridayChat/Sources/FridayChat/Sealed.swift), [`rust/crates/friday-cloud/`](rust/crates/friday-cloud/), [released digests](FridayChat/Sources/FridayChat/Released/)). Your memory key (`vault.key`) stays yours and is never stored in the cloud. What is covered and what is not: [SECURITY.md](SECURITY.md#what-friday-cloud-can-and-cannot-see).
 
 ---
 
 ## 🔌 MCP, Agent Bridge &amp; Cloud Context
 
-Other AI apps on your Mac can call Friday's local MCP server (`Friday --mcp`):
+Other AI apps on your computer can call Friday's local MCP server (`Friday --mcp` on Mac, `friday --mcp` on Windows and Linux):
 
 `friday_core_memory` · `friday_recall` · `friday_remember` · `friday_snapshots` · `friday_chronicle`
 
-Interactive coding agents (omo, Claude Code, custom tools) also connect over the local [Agent Bridge](docs/agent-bridge.md) socket so turn finishes and questions show up right in Friday's notch island and on your iPhone.
+Interactive coding agents (omo, Claude Code, custom tools) also connect over the local [Agent Bridge](docs/agent-bridge.md) socket (Unix socket on Mac and Linux, Unix socket + named pipe on Windows) so turn finishes and questions show up right in Friday's island and on your iPhone.
 
-**Cloud Context** (off by default, **Dashboard → Account**) gives your iPhone and remote agents the same memory and tools with OAuth 2.1 and scoped tokens. Every 5 minutes Friday encrypts your memory, wiki, summaries, time reports, and the last 7 days of snapshots with a key that never leaves your Mac unwrapped. She hands that key only to a sealed Friday Cloud context server that proves its attestation digest matches a released Friday build. That server holds the key in RAM only and never writes it to disk. Turning Cloud Context off deletes the cloud copy.
+**Cloud Context** (off by default, **Dashboard → Account**) gives your iPhone and remote agents the same memory and tools with OAuth 2.1 and scoped tokens. Every 5 minutes Friday encrypts your memory, wiki, summaries, time reports, and the last 7 days of snapshots with a key that never leaves your computer unwrapped. She hands that key only to a sealed Friday Cloud context server that proves its attestation digest matches a released Friday build. That server holds the key in RAM only and never writes it to disk. Turning Cloud Context off deletes the cloud copy.
 
 ---
 
@@ -214,9 +245,9 @@ Friday is split across three public repositories:
 
 | Repository | What lives there | License |
 | :-- | :-- | :-- |
-| [github.com/kristianvast/friday](https://github.com/kristianvast/friday) | Mac companion app, `FridayChat`, sealed gateway + context service (`server/`), Agent Bridge connectors (`connectors/`), docs, and sites | [AGPL-3.0](LICENSE) + [CLA](CLA.md) |
-| [github.com/kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) | **Friday Chat** (Casual and Complex coding agents, a t3code fork), checked out as `../friday-chat` when bundling | MIT |
-| [github.com/kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions) | Reviewed extensions index and source (`../friday-extensions`): Computer Use, Local Models, Animations, and community extensions | First-party: AGPL-3.0 · Community: MIT |
+| [github.com/kristianvast/friday](https://github.com/kristianvast/friday) | Mac app (`Sources/`), Windows and Linux Rust app (`rust/`), `FridayChat`, sealed gateway + context service (`server/`), Agent Bridge connectors (`connectors/`), docs, and sites | [AGPL-3.0](LICENSE) + [CLA](CLA.md) |
+| [github.com/kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) | **Friday Chat** (Casual and Complex coding agents) and the **iPhone app** (`apps/mobile`), checked out as `../friday-chat` when bundling | MIT |
+| [github.com/kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions) | Reviewed extensions index and source (`../friday-extensions`, Swift + Rust): Computer Use, Local Models, Animations, and community extensions | First-party: AGPL-3.0 · Community: MIT |
 
 ---
 
@@ -226,14 +257,15 @@ Friday is split across three public repositories:
 Sources/
 ├── Friday/       the Mac app: voice, tools, writer, ink lessons, lasso, extensions host, memory, capture, dashboard, selftests
 ├── FridayUI/     notch island, drop composer, Agent Home/Zoo, InkOverlay + InkEngine, onboarding, Liquid Glass
-└── IslandDemo/   render any island, cursor, onboarding, or ink state without running the agent
+└── IslandDemo/   render any Mac island, cursor, onboarding, or ink state without running the agent
 Tests/            FridayUITests (island physics, mini chat, ink overlay)
 FridayChat/       standalone Swift package (macOS 14 + iOS 17): chat engine, face, markdown, Sealed.swift + Released/ digests
+rust/             Friday for Windows and Linux (Tauri 2: Rust core crates, Win32/Wayland platform backends, React UI, installers, PARITY.md)
 server/           Bun gateway and context service, each deployed in a sealed Confidential Space box
 connectors/       Agent Bridge connectors (omo extension; protocol in docs/agent-bridge.md)
 docs/             documentation index, Agent Bridge spec, and maintainer release/deploy notes
 Vendor/           vendored WebRTC AEC3 acoustic echo canceller
-scripts/          bundle.sh (local build, sign, install), release.sh (maintainers), entitlements
+scripts/          bundle.sh (local Mac build, sign, install), release.sh (maintainers), entitlements
 site/ site-v2/    original landing page and production 3D site on friday.vastveit.dev
 clips-v2/ film-v2/ film/  HyperFrames showcase clips and product films
 Assets/           app icon and DMG artwork
@@ -243,7 +275,7 @@ Assets/           app icon and DMG artwork
 
 ## 🤖 Working with an AI agent (or contributing)
 
-Every major directory carries a concise [`AGENTS.md`](AGENTS.md) knowledge base for contributors and coding agents: architecture, file maps, runtime invariants, and local traps, with a `CLAUDE.md` pointer beside each one so Claude Code loads it too. Start at the root [`AGENTS.md`](AGENTS.md), then check [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md), [`Sources/FridayUI/AGENTS.md`](Sources/FridayUI/AGENTS.md), [`FridayChat/AGENTS.md`](FridayChat/AGENTS.md), [`server/AGENTS.md`](server/AGENTS.md), [`connectors/AGENTS.md`](connectors/AGENTS.md), and [`docs/README.md`](docs/README.md).
+Every major directory carries a concise [`AGENTS.md`](AGENTS.md) knowledge base for contributors and coding agents: architecture, file maps, runtime invariants, and local traps, with a `CLAUDE.md` pointer beside each one so Claude Code loads it too. Start at the root [`AGENTS.md`](AGENTS.md), then check [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md), [`Sources/FridayUI/AGENTS.md`](Sources/FridayUI/AGENTS.md), [`FridayChat/AGENTS.md`](FridayChat/AGENTS.md), [`rust/AGENTS.md`](rust/AGENTS.md), [`server/AGENTS.md`](server/AGENTS.md), [`connectors/AGENTS.md`](connectors/AGENTS.md), and [`docs/README.md`](docs/README.md).
 
 Common newcomer commands from a fresh clone:
 
@@ -251,6 +283,7 @@ Common newcomer commands from a fresh clone:
 swift build --product Friday                   # build the Mac app target
 FRIDAY_SKIP_AGENTS=1 scripts/bundle.sh --debug # bundle + sign without ../friday-chat (drop the env var if cloned)
 scripts/bundle.sh --debug                      # bundle + sign with ../friday-chat into /Applications/Friday.app
+cd rust && cargo test --workspace              # test the Windows and Linux Rust workspace
 cd server && bun install && bun test           # install + test gateway and context service
 cd FridayChat && swift test                    # run shared chat + attestation package tests
 ```
@@ -261,17 +294,20 @@ Full contributor workflow, signing notes, and PR checklist: [CONTRIBUTING.md](CO
 
 ## 🧪 Checks
 
-Every selftest runs against the real app code and prints `SELFTEST PASS` or `SELFTEST FAIL` (always point `FRIDAY_HOME` at a scratch directory, never your real memory):
+Every selftest runs against the real app code and prints `SELFTEST PASS` or `SELFTEST FAIL` under the same names on Mac, Windows, and Linux (always point `FRIDAY_HOME` at a scratch directory, never your real memory):
 
 ```bash
 swift build --product Friday
 FRIDAY_HOME=$(mktemp -d) .build/debug/Friday --selftest onboarding
 swift test
+
+# Windows and Linux (Rust):
+FRIDAY_HOME=$(mktemp -d) rust/target/debug/friday --selftest onboarding
 ```
 
-Off-screen checks include `onboarding` · `startup` · `provider` · `skills` · `plugins` · `permissions` · `guide` · `chat` · `local-routing` · `capture` · `files` · `memory` · `reminders` · `sealed` · `agent-bridge` · `subagents` · `dashboard`. Live voice, screen, and extension selftests (`doctor`, `audio`, `live`, `voice`, `wake`, `dictation`, `push-to-talk`, `open-talk`, `talk-over`, `writer`, `lessons`, `lasso`, `memory-dream`, `takeover`, `local-models`) are documented in [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md).
+Off-screen checks include `onboarding` · `startup` · `provider` · `skills` · `plugins` · `permissions` · `guide` · `chat` · `local-routing` · `capture` · `files` · `memory` · `reminders` · `sealed` · `agent-bridge` · `subagents` · `dashboard`. Live voice, screen, and extension selftests (`doctor`, `audio`, `live`, `voice`, `wake`, `dictation`, `push-to-talk`, `open-talk`, `talk-over`, `writer`, `lessons`, `lasso`, `memory-dream`, `takeover`, `local-models`) are documented in [`Sources/Friday/AGENTS.md`](Sources/Friday/AGENTS.md) and tracked per OS in [`rust/PARITY.md`](rust/PARITY.md).
 
-Preview the notch island without starting the agent:
+Preview the Mac notch island without starting the agent:
 
 ```bash
 swift run IslandDemo --phase listening --edge notch --hover

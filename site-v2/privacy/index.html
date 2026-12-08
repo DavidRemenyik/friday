@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy | Friday</title>
-<meta name="description" content="What Friday keeps on your Mac, what leaves it, and what this site collects.">
+<meta name="description" content="What Friday keeps on your computer, what leaves it, and what this site collects.">
 <link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../styles.css">
@@ -16,12 +16,12 @@
 <main id="content" tabindex="-1">
 <div class="prose">
   <h1>Privacy policy</h1>
-  <p>This page explains what Friday keeps on your Mac, how optional encrypted Cloud Context works, what leaves your device, and what this website collects.</p>
-  <h2>What stays on your Mac</h2>
+  <p>This page explains what Friday keeps on your computer, how optional encrypted Cloud Context works, what leaves your devices, and what this website collects.</p>
+  <h2>What stays on your computer</h2>
   <ul>
-    <li>Everything Friday remembers lives in ~/Library/Application Support/Friday: Markdown memory (core.md, notes, people, sessions), activity.sqlite, proactive.json, lessons, and friday.log.</li>
-    <li>The wake word and dictation run locally on your Mac. No audio leaves it until you press the talk key or wake her.</li>
-    <li>Your Mac stays the source of truth for your context layer.</li>
+    <li>Everything Friday remembers lives in one local folder on your computer (~/Library/Application Support/Friday on Mac, %APPDATA%\Friday on Windows, ~/.local/share/Friday on Linux): Markdown memory (core.md, notes, people, sessions), activity.sqlite, proactive.json, lessons, and friday.log.</li>
+    <li>The wake word and dictation run locally on your computer (on-device speech models, downloaded on first use). No audio leaves your computer until you press the talk key or wake her.</li>
+    <li>Your computer stays the source of truth for your context layer.</li>
   </ul>
   <h2>What is never captured</h2>
   <ul>
@@ -29,10 +29,10 @@
     <li>Password fields: she never reads or writes them. Secrets in captured text are masked before storage.</li>
     <li>You can pause capture or edit your ignore list any time in Dashboard, Privacy.</li>
   </ul>
-  <h2>Optional Cloud Context &amp; what leaves your Mac</h2>
+  <h2>Optional Cloud Context &amp; what leaves your computer</h2>
   <ul>
     <li>During a voice call, chat, or on-screen drawing lesson, your prompt and the screen frames needed go to the model through your own model key or Friday Cloud.</li>
-    <li>Cloud Context is off by default. When you turn it on, records are encrypted on your Mac with a key you generate so your iPhone and authorized agents share your context without exposing plain data. Turning it off deletes the cloud copy.</li>
+    <li>Cloud Context is off by default. When you turn it on, records are encrypted on your computer with a key you generate so your iPhone and authorized agents share your context without exposing plain data. Turning it off deletes the cloud copy.</li>
     <li>Friday Cloud requires an invited account and applies a daily allowance.</li>
     <li>If you answer the optional "where did you hear about Friday" question, your answer is stored with your account on Friday Cloud.</li>
   </ul>

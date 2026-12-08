@@ -15,7 +15,16 @@ const el = (markup) => {
 const href = (path) => `${root}/${path}`;
 const REPO = "https://github.com/kristianvast/friday";
 const NAV = [["home", "", "Home"], ["about", "about/", "About"], ["contact", "contact/", "Contact"], ["guide", "guide/", "Guide"], ["tools", "tools/", "Tools"], ["credits", "credits/", "Credits"], ["account", "account", "Account"]];
-const LINKS = [["Download", href("download/Friday.dmg")], ["Source", REPO], ["Issues", `${REPO}/issues`]];
+const INSTALL = "curl -fsSL https://friday.vastveit.dev/install | sh";
+const SYSTEMS = {
+  mac: ["Mac", href("download/Friday.dmg"), "macOS 14 or later. Drag Friday to Applications."],
+  windows: ["Windows", href("releases/windows/FridaySetup.exe"), "Windows 10 or 11 (x64). Installs for you, no admin needed."],
+  linux: ["Linux", href("contact/"), "Paste in a terminal. Wayland: Hyprland or KDE Plasma."],
+  iphone: ["iPhone", "https://testflight.apple.com/join/wg38agYN", "Free beta on TestFlight."],
+};
+const ua = navigator.userAgent;
+const system = /iPhone|iPad|iPod|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iphone" : /Windows/.test(ua) ? "windows" : /Linux|X11|CrOS/.test(ua) ? "linux" : "mac";
+const LINKS = [[`Download for ${SYSTEMS[system][0]}`, SYSTEMS[system][1]], ["Source", REPO], ["Issues", `${REPO}/issues`]];
 
 const footer = () => el(`
   <footer class="footer">
@@ -46,6 +55,20 @@ const menu = el(`
 menu.append(footer());
 document.body.prepend(header, menu);
 $(".page-scroll")?.append(footer());
+
+const getSlot = $(".get-downloads")?.parentElement;
+if (getSlot) showSystem(getSlot, system);
+
+function showSystem(slot, os, focus) {
+  const [name, url, note] = SYSTEMS[os];
+  const main = os === "linux" ? `<code class="get-cmd">${INSTALL}</code><button class="get-copy" type="button">Copy</button>`
+    : `<a href="${url}"${os === "iphone" ? "" : " download"}>${os === "iphone" ? "Get the iPhone beta" : `Download for ${name}`}</a>`;
+  const others = Object.keys(SYSTEMS).filter((key) => key !== os).map((key) => `<button type="button" data-os="${key}">${SYSTEMS[key][0]}</button>`).join(" · ");
+  slot.replaceChildren(slot.firstElementChild, el(`<div class="get-downloads">${main}</div>`), el(`<span>${note}</span>`), el(`<span class="get-others">Also for ${others}</span>`));
+  $(".get-copy", slot)?.addEventListener("click", ({ target }) => navigator.clipboard.writeText(INSTALL).then(() => { target.textContent = "Copied"; }));
+  $$(".get-others button", slot).forEach((button) => button.addEventListener("click", () => showSystem(slot, button.dataset.os, true)));
+  if (focus) $(".get-downloads > a, .get-copy", slot).focus();
+}
 
 const toggle = $(".menu-toggle", header);
 const content = $("main");
@@ -162,7 +185,7 @@ function buildHome() {
         <strong>${$("#contact p").textContent}</strong>
         <span>Sign up to join the waitlist</span>
       </a>
-      <ul class="links">${LINKS.filter(([label]) => label !== "Download").map(([label, url]) => `<li><a class="arrow" href="${url}">${label}</a></li>`).join("")}</ul>
+      <ul class="links">${LINKS.filter(([label]) => label === "Source" || label === "Issues").map(([label, url]) => `<li><a class="arrow" href="${url}">${label}</a></li>`).join("")}</ul>
     </div>`);
   last.append(footer());
   const project = el(`

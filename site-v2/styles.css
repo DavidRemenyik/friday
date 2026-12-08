@@ -262,12 +262,17 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
 .form { position: relative; width: min(29.4rem, 100%); margin: 2.4rem auto 0; padding: 3rem 2.8rem 2.6rem; border: 1px solid var(--line); border-radius: 3.2rem / 2.6rem; text-align: left; }
 .get ol { display: grid; gap: 1.6rem; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .get li { display: grid; gap: .45rem; counter-increment: step; }
-.get li > a, .get li > b { justify-self: start; display: flex; gap: .6rem; align-items: center; min-height: 1.6rem; padding: .4rem .7rem; background: var(--ink); color: #000; border-radius: .3rem; font-size: .875rem; font-weight: 900; line-height: 1; }
+.get li > a, .get li > b, .get-downloads a, .get-copy { justify-self: start; display: flex; gap: .6rem; align-items: center; min-height: 1.6rem; padding: .4rem .7rem; background: var(--ink); color: #000; text-shadow: none; border-radius: .3rem; font-size: .875rem; font-weight: 900; line-height: 1; }
 .get li > a::before, .get li > b::before { content: counter(step); }
-.get li > b { background: none; color: var(--ink); padding-left: 0; }
-.get li > a:active { background: #cfcfcf; }
+.get li > b { background: none; color: var(--ink); text-shadow: var(--legible); padding-left: 0; }
+.get li > a:active, .get-downloads a:active, .get-copy:active { background: #cfcfcf; }
+.get-downloads { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .15rem; }
+.get-downloads .get-cmd { flex: 1 1 14rem; margin-top: 0; }
+.get-copy { border: 0; font-family: inherit; cursor: pointer; }
+.get-others button { padding: .3rem 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.get-cmd { display: block; margin-top: .45rem; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: .3rem; font: 700 .78rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: none; color: var(--ink); background: rgb(0 0 0 / .45); overflow-x: auto; user-select: all; }
 .get span { font-size: .75rem; font-weight: 700; line-height: 1.2; color: rgb(255 255 255 / .6); }
-@media (hover: hover) { .get li > a:hover { box-shadow: var(--glow); } }
+@media (hover: hover) { .get li > a:hover, .get-downloads a:hover, .get-copy:hover { box-shadow: var(--glow); } }
 .links { display: flex; justify-content: center; flex-wrap: wrap; gap: .4rem 1.9rem; margin-top: 3.6rem; font-size: .875rem; }
 .links a { display: flex; gap: .4rem; }
 
@@ -316,7 +321,7 @@ h1, h2, .intro-name strong, .entry b { letter-spacing: -.07em; word-spacing: -.1
   .split-head h1 { font-size: 2rem; }
   .split-body { grid-column: 1; margin: 0; gap: 3rem; }
   .form { padding: 2.6rem 1.2rem 2.6rem; border-radius: 2.4rem; }
-  .get li > a, .get li > b { min-height: 2.95rem; }
+  .get li > a, .get li > b, .get-downloads a, .get-copy { min-height: 2.95rem; }
   .get span { font-size: .87rem; }
   .links { font-size: 1.07rem; gap: 0 1.4rem; }
   .links a, .footer a, .story .arrow, .talk, .menu-toggle { min-height: 2.95rem; align-items: center; }

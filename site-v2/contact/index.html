@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Get Friday | Open source on Mac, iPhone, and Friday Cloud</title>
-<meta name="description" content="Download Friday for Mac, bring your own model key, or sign in with Google to join the Friday Cloud waitlist.">
+<title>Get Friday | Open source on Mac, Windows, Linux, and iPhone</title>
+<meta name="description" content="Download Friday for Mac, Windows, Linux, or iPhone, bring your own model key, or sign in to join the Friday Cloud waitlist.">
 <link rel="preload" href="../fonts/Doto-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../styles.css">
@@ -18,7 +18,16 @@
   <h1>Get Friday</h1>
   <section class="form get" aria-label="Get Friday in two steps">
     <ol>
-      <li><a href="../download/Friday.dmg" download>Download for Mac</a><span>macOS 14 or later. No website login needed — drag Friday to Applications.</span></li>
+      <li>
+        <b>Download Friday</b>
+        <div class="get-downloads">
+          <a href="../download/Friday.dmg" download>Mac</a>
+          <a href="../releases/windows/FridaySetup.exe" download>Windows</a>
+        </div>
+        <span>macOS 14+ or Windows 10/11 (x64). No website login needed.</span>
+        <code id="linux" class="get-cmd">curl -fsSL https://friday.vastveit.dev/install | sh</code>
+        <span>Linux (Wayland: Hyprland or KDE Plasma).</span>
+      </li>
       <li><b>Open Friday</b><span>Grant permissions, then sign in once inside Friday for Friday Cloud (or paste your own model key).</span></li>
     </ol>
   </section>

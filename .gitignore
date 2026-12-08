@@ -7,6 +7,7 @@ clips-v2/renders/
 clips-v2/.hyperframes/
 site-v2/.wrangler/
 site-v2/download/
+site-v2/releases/
 .omo/
 .wrangler/
 __pycache__/
@@ -21,3 +22,5 @@ films-onboarding/*/.hyperframes/
 /friday-chat/
 sizzle/renders/
 sizzle/.hyperframes/
+creator-film/renders/
+creator-film/.hyperframes/

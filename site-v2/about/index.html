@@ -17,15 +17,15 @@
 <div class="col">
   <span class="eyes"><canvas data-face data-phase="awake"></canvas></span>
   <h1>Meet Friday</h1>
-  <p>Friday is an open-source context layer between all your apps and devices — and a companion agent that lives in your Mac menu bar and on your iPhone.</p>
-  <p>She sees your screen, teaches you with live 2D drawings and 3D shapes, writes in any text field, does any task you can do, and plugs into every other agent you use through the Context API.</p>
+  <p>Friday is an open-source context layer across your apps and devices, and a companion that runs on Mac, Windows, Linux, and iPhone.</p>
+  <p>She sees your screen, teaches you with live 2D drawings and 3D shapes, writes in any text field, does any task you can do, and plugs into every other agent you use.</p>
 
   <h2>What she does</h2>
   <div class="pairs">
-    <div><h3>01 / One context layer</h3><p>Facts, preferences, Today, and what you worked on live in one local folder on your Mac, with optional end-to-end encrypted sync to your iPhone and outside agents.</p></div>
+    <div><h3>01 / One context layer</h3><p>Facts, preferences, Today, and what you worked on live in one local folder on your computer, with optional end-to-end encrypted sync to your iPhone and outside agents.</p></div>
     <div><h3>02 / Teach &amp; show on screen</h3><p>Circle anything to ask, or have Friday draw directly over your apps with 2D callouts and live 3D shapes while she explains.</p></div>
-    <div><h3>03 / Do any task you can</h3><p>Hold right Option to talk, tap in any text field to write, or let her take over mouse and keyboard with your permission. Move the mouse or press Esc to take back control.</p></div>
-    <div><h3>04 / Plug into any agent</h3><p>Share your memory, activity, and Today list with your coding agents and tools locally over MCP or remotely through the encrypted Context API.</p></div>
+    <div><h3>03 / Do any task you can</h3><p>Hold the talk key (right Option on Mac, right Ctrl on Windows and Linux), double tap in any text field to write, or let her take over mouse and keyboard with your permission. Press Esc to take back control.</p></div>
+    <div><h3>04 / Built on every desktop</h3><p>Native Swift on Mac, plus a Tauri 2 Rust port for Windows and Linux built by Friday Complex, Friday's own coding agent, with 68 of 70 Mac selftests passing per system.</p></div>
   </div>
 
   <h2>How to run Friday</h2>
@@ -37,7 +37,16 @@
   <h2>Get Friday</h2>
   <section class="form get" aria-label="Get Friday">
     <ol>
-      <li><a href="../download/Friday.dmg" download>Download for Mac</a><span>macOS 14 or later. No website login needed — drag Friday to Applications.</span></li>
+      <li>
+        <b>Download Friday</b>
+        <div class="get-downloads">
+          <a href="../download/Friday.dmg" download>Mac</a>
+          <a href="../releases/windows/FridaySetup.exe" download>Windows</a>
+        </div>
+        <span>macOS 14+ or Windows 10/11 (x64). No website login needed.</span>
+        <code class="get-cmd">curl -fsSL https://friday.vastveit.dev/install | sh</code>
+        <span>Linux (Wayland: Hyprland or KDE Plasma).</span>
+      </li>
       <li><b>Open Friday</b><span>Sign in once inside Friday for Friday Cloud and iPhone sync, or bring your own model key.</span></li>
     </ol>
   </section>
