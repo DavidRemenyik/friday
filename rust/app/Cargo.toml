@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 friday-core.workspace = true
 friday-platform.workspace = true
+friday-setup = { path = "../crates/friday-setup" }
+friday-updater = { path = "../crates/friday-updater" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["custom-protocol", "image-png", "tray-icon"] }

@@ -14,9 +14,10 @@ use crate::provider::{OPENAI_DRIVE_MODEL, Provider};
 use crate::screen::ScreenService;
 use crate::services::gateway_url;
 use crate::settings::Settings;
+use crate::subagents::{HandOffInput, Subagents};
 
 use super::act_adapter::execute_act;
-use super::services::{AccountCredentials, HostServices, ProviderInfo};
+use super::services::{AccountCredentials, HandoffRequest, HostServices, ProviderInfo};
 
 pub type TextHook = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -47,12 +48,14 @@ impl fmt::Debug for CoreHostConfig {
 pub struct CoreHostServices {
     cfg: CoreHostConfig,
     in_flight: Mutex<Option<AbortHandle>>,
+    subagents: Option<Arc<Subagents>>,
 }
 
 impl fmt::Debug for CoreHostServices {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CoreHostServices")
             .field("cfg", &self.cfg)
+            .field("has_subagents", &self.subagents.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -62,7 +65,14 @@ impl CoreHostServices {
         Self {
             cfg,
             in_flight: Mutex::new(None),
+            subagents: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_subagents(mut self, subagents: Arc<Subagents>) -> Self {
+        self.subagents = Some(subagents);
+        self
     }
 }
 
@@ -197,6 +207,39 @@ impl HostServices for CoreHostServices {
         if let Some(provider) = &self.cfg.provider {
             provider.clear_endpoint(lease);
         }
+    }
+
+    fn tasks_op(&self, op: &str, input: &Value) -> Result<Value, String> {
+        let Some(subagents) = &self.subagents else {
+            return Err("Tasks service is not available.".to_owned());
+        };
+        let mut req = input.clone();
+        if let Value::Object(ref mut map) = req {
+            map.insert("op".to_owned(), Value::String(op.to_owned()));
+        }
+        let sa = Arc::clone(subagents);
+        Ok(self
+            .cfg
+            .runtime
+            .block_on(async move { sa.serve(&req).await }))
+    }
+
+    fn handoff(&self, request: HandoffRequest) -> Result<Value, String> {
+        let Some(subagents) = &self.subagents else {
+            return Err("Hand-off service is not available.".to_owned());
+        };
+        let sa = Arc::clone(subagents);
+        let input = HandOffInput {
+            goal: request.goal,
+            folder: request.folder,
+            agent: request.agent,
+            runner: Some(request.runner),
+            ..HandOffInput::default()
+        };
+        Ok(self
+            .cfg
+            .runtime
+            .block_on(async move { sa.hand_off(input).await }))
     }
 
     fn account(&self) -> Result<AccountCredentials, String> {

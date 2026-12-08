@@ -143,7 +143,7 @@ impl Settings {
         }
     }
 
-    pub(crate) fn set_value(&self, key: &str, value: Option<Value>) -> Result<(), CoreError> {
+    pub fn set_value(&self, key: &str, value: Option<Value>) -> Result<(), CoreError> {
         let snapshot = {
             let mut guard = self
                 .stored

@@ -7,7 +7,7 @@ mod mock_turn;
 #[cfg(test)]
 mod tests;
 mod transport;
-mod wire;
+pub(crate) mod wire;
 
 use std::future::Future;
 use std::pin::Pin;

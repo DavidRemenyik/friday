@@ -5,10 +5,12 @@ use tauri::menu::{Menu, MenuBuilder, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Wry};
 
-use crate::{chat_bridge, links, signin};
+use crate::{chat_bridge, dashboard, links, onboarding_bridge, signin};
 
 pub(crate) const TRAY_ID: &str = "friday-tray";
 const ID_CHAT: &str = "tray-chat";
+const ID_DASHBOARD: &str = "tray-dashboard";
+const ID_ONBOARDING: &str = "tray-onboarding";
 const ID_STATUS: &str = "tray-account-status";
 const ID_SIGN_IN: &str = "tray-sign-in";
 const ID_SIGN_OUT: &str = "tray-sign-out";
@@ -60,6 +62,9 @@ impl TrayMenuModel {
 pub(crate) fn build_menu(app: &AppHandle, state: &AccountState) -> tauri::Result<Menu<Wry>> {
     let model = TrayMenuModel::from_account(state);
     let chat_item = MenuItem::with_id(app, ID_CHAT, "Chat", true, None::<&str>)?;
+    let dashboard_item = MenuItem::with_id(app, ID_DASHBOARD, "Dashboard", true, None::<&str>)?;
+    let onboarding_item =
+        MenuItem::with_id(app, ID_ONBOARDING, "Run Onboarding", true, None::<&str>)?;
     let status_item = MenuItem::with_id(app, ID_STATUS, &model.status_label, false, None::<&str>)?;
     let auth_item = MenuItem::with_id(
         app,
@@ -73,6 +78,8 @@ pub(crate) fn build_menu(app: &AppHandle, state: &AccountState) -> tauri::Result
 
     MenuBuilder::new(app)
         .item(&chat_item)
+        .item(&dashboard_item)
+        .item(&onboarding_item)
         .separator()
         .item(&status_item)
         .item(&auth_item)
@@ -128,6 +135,8 @@ pub(crate) fn update_menu(app: &AppHandle, state: &AccountState) {
 fn handle_menu_event(app: &AppHandle, id: &str) {
     match id {
         ID_CHAT => chat_bridge::open_chat_window(app),
+        ID_DASHBOARD => dashboard::open_dashboard_window(app, None),
+        ID_ONBOARDING => onboarding_bridge::replay(app),
         ID_SIGN_IN => signin::start_sign_in(app),
         ID_SIGN_OUT => signin::sign_out(app),
         ID_RESTART => links::restart_app(app),

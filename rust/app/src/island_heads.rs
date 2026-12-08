@@ -1,0 +1,264 @@
+use std::time::{Duration, Instant};
+
+pub(crate) const HEAD_GAP: f64 = 8.0;
+pub(crate) const HEAD_MARGIN: f64 = 8.0;
+pub(crate) const READ_AFTER: Duration = Duration::from_secs(5);
+pub(crate) const DEFAULT_HEAD_WIDTH: f64 = 48.0;
+pub(crate) const DEFAULT_HEAD_HEIGHT: f64 = 48.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DropEdge {
+    Left,
+    Right,
+    Top,
+}
+
+impl DropEdge {
+    pub(crate) const fn opposite_side(self) -> Self {
+        match self {
+            Self::Right => Self::Left,
+            Self::Left | Self::Top => Self::Right,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DropPlacement {
+    pub(crate) edge: DropEdge,
+    pub(crate) fraction: f64,
+    pub(crate) screen_id: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct ScreenRect {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+}
+
+impl ScreenRect {
+    pub(crate) fn is_empty(self) -> bool {
+        self.width <= 0.0 || self.height <= 0.0
+    }
+    pub(crate) fn max_x(self) -> f64 {
+        self.x + self.width
+    }
+    pub(crate) fn max_y(self) -> f64 {
+        self.y + self.height
+    }
+    pub(crate) fn contains(self, px: f64, py: f64) -> bool {
+        !self.is_empty() && px >= self.x && px < self.max_x() && py >= self.y && py < self.max_y()
+    }
+    pub(crate) fn intersects(self, other: Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.x < other.max_x()
+            && self.max_x() > other.x
+            && self.y < other.max_y()
+            && self.max_y() > other.y
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct HeadEntry {
+    pub(crate) id: String,
+    pub(crate) placement: DropPlacement,
+    pub(crate) surface_width: f64,
+    pub(crate) surface_height: f64,
+    pub(crate) shows_card: bool,
+    pub(crate) card_pinned: bool,
+    pub(crate) compose_opened_at: Option<Instant>,
+    pub(crate) frame: ScreenRect,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct StackContext {
+    pub(crate) friday_edge: DropEdge,
+    pub(crate) screen_id: String,
+    pub(crate) visible: ScreenRect,
+    pub(crate) zoo_edge: Option<DropEdge>,
+    pub(crate) zoo_frame: ScreenRect,
+    pub(crate) mouse: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CloseHeadCard {
+    pub(crate) id: String,
+    pub(crate) dismiss_viewed_finished: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct HeadStack {
+    heads: Vec<HeadEntry>,
+}
+
+impl HeadStack {
+    pub(crate) fn heads(&self) -> &[HeadEntry] {
+        &self.heads
+    }
+
+    pub(crate) fn install_head(&mut self, id: &str, ctx: &StackContext) -> DropPlacement {
+        if let Some(existing) = self.heads.iter().find(|h| h.id == id) {
+            return existing.placement.clone();
+        }
+        let edge = self
+            .heads
+            .first()
+            .map_or_else(|| ctx.friday_edge.opposite_side(), |h| h.placement.edge);
+        self.heads.push(HeadEntry {
+            id: id.to_owned(),
+            placement: DropPlacement {
+                edge,
+                fraction: 0.5,
+                screen_id: ctx.screen_id.clone(),
+            },
+            surface_width: DEFAULT_HEAD_WIDTH,
+            surface_height: DEFAULT_HEAD_HEIGHT,
+            shows_card: false,
+            card_pinned: false,
+            compose_opened_at: None,
+            frame: ScreenRect::default(),
+        });
+        self.restack(ctx, Some(id))
+    }
+
+    pub(crate) fn leave_head(&mut self, id: &str, ctx: &StackContext) -> bool {
+        let Some(pos) = self.heads.iter().position(|h| h.id == id) else {
+            return false;
+        };
+        self.heads.remove(pos);
+        self.restack(ctx, None);
+        true
+    }
+
+    pub(crate) fn claim_head_card(
+        &mut self,
+        id: &str,
+        explicit: bool,
+        now: Instant,
+    ) -> Option<Vec<CloseHeadCard>> {
+        if !self.heads.iter().any(|h| h.id == id) {
+            return Some(Vec::new());
+        }
+        if !explicit
+            && self
+                .heads
+                .iter()
+                .any(|h| h.id != id && h.shows_card && h.card_pinned)
+        {
+            return None;
+        }
+        let mut to_close = Vec::new();
+        for head in &mut self.heads {
+            if head.id != id && head.shows_card {
+                let viewed = head
+                    .compose_opened_at
+                    .is_some_and(|opened| now.saturating_duration_since(opened) >= READ_AFTER);
+                head.shows_card = false;
+                head.card_pinned = false;
+                head.compose_opened_at = None;
+                to_close.push(CloseHeadCard {
+                    id: head.id.clone(),
+                    dismiss_viewed_finished: viewed,
+                });
+            } else if head.id == id {
+                head.shows_card = true;
+                head.compose_opened_at = Some(now);
+            }
+        }
+        Some(to_close)
+    }
+
+    pub(crate) fn restack(&mut self, ctx: &StackContext, held_id: Option<&str>) -> DropPlacement {
+        let Some(first) = self.heads.first() else {
+            return DropPlacement {
+                edge: ctx.friday_edge.opposite_side(),
+                fraction: 0.5,
+                screen_id: ctx.screen_id.clone(),
+            };
+        };
+        let edge = first.placement.edge;
+        let room = ctx.visible.height.max(1.0);
+        let anchor = self
+            .heads
+            .iter()
+            .position(|h| {
+                held_id != Some(h.id.as_str())
+                    && ctx.mouse.is_some_and(|(mx, my)| h.frame.contains(mx, my))
+            })
+            .or_else(|| self.heads.iter().position(|h| h.shows_card));
+
+        let heights: Vec<f64> = self
+            .heads
+            .iter()
+            .map(|h| h.surface_height.max(1.0))
+            .collect();
+        let sum: f64 = heights.iter().sum();
+        let usable = (room - HEAD_MARGIN * 2.0).max(1.0);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "head count is small (< 100) and fits exactly in f64"
+        )]
+        let gaps_count = heights.len().saturating_sub(1) as f64;
+        let gap = if heights.len() > 1 && sum + HEAD_GAP * gaps_count > usable {
+            (usable - sum) / gaps_count
+        } else {
+            HEAD_GAP
+        };
+        let mut tops = Vec::with_capacity(heights.len());
+        let mut top = 0.0;
+        for &h in &heights {
+            tops.push(top);
+            top += h + gap;
+        }
+        let used = (top - gap).max(0.0);
+        let mut shift = (room - used) / 2.0;
+        if ctx.zoo_edge == Some(edge) && ctx.visible.intersects(ctx.zoo_frame) {
+            let zoo_top = (ctx.zoo_frame.y - ctx.visible.y).max(0.0);
+            let zoo_bottom = (ctx.zoo_frame.max_y() - ctx.visible.y).min(room);
+            shift = if zoo_top > room - zoo_bottom {
+                zoo_top - HEAD_GAP - used
+            } else {
+                zoo_bottom + HEAD_GAP
+            };
+        }
+        if let Some(a) = anchor
+            && let (Some(ah), Some(&atop), Some(&aheight)) =
+                (self.heads.get(a), tops.get(a), heights.get(a))
+        {
+            shift = ah.placement.fraction * room - atop - aheight / 2.0;
+        }
+        if used <= usable {
+            shift = shift.clamp(HEAD_MARGIN, room - HEAD_MARGIN - used);
+        }
+        let mut held_target = first.placement.clone();
+        for (i, head) in self.heads.iter_mut().enumerate() {
+            let top_i = tops.get(i).copied().unwrap_or(0.0);
+            let height_i = heights.get(i).copied().unwrap_or(DEFAULT_HEAD_HEIGHT);
+            let target = DropPlacement {
+                edge,
+                fraction: (shift + top_i + height_i / 2.0) / room,
+                screen_id: ctx.screen_id.clone(),
+            };
+            let frame_x = if edge == DropEdge::Left {
+                ctx.visible.x
+            } else {
+                ctx.visible.max_x() - head.surface_width
+            };
+            head.frame = ScreenRect {
+                x: frame_x,
+                y: ctx.visible.y + shift + top_i,
+                width: head.surface_width,
+                height: head.surface_height,
+            };
+            if held_id == Some(head.id.as_str()) {
+                head.placement = target.clone();
+                held_target = target;
+            } else if anchor != Some(i) {
+                head.placement = target;
+            }
+        }
+        held_target
+    }
+}

@@ -22,6 +22,7 @@ use crate::log::Log;
 use crate::mcp;
 use crate::meeting;
 use crate::memory;
+use crate::onboarding;
 use crate::permissions;
 use crate::plugins;
 use crate::proactive;
@@ -29,6 +30,7 @@ use crate::provider;
 use crate::secrets;
 use crate::settings::{Settings, parse_cli_overrides};
 use crate::skills;
+use crate::subagents;
 use crate::voice_preview;
 use crate::writer;
 
@@ -124,6 +126,7 @@ impl Registry {
             Box::pin(async move { provider::local_routing_selftest(&ctx.home).await })
         });
         plugins::register_selftests(&mut registry);
+        subagents::register_selftests(&mut registry);
         registry.register("talk-gestures", |_| {
             Box::pin(crate::talk::selftest::gestures())
         });
@@ -265,6 +268,14 @@ fn register_voice_and_settings(registry: &mut Registry) {
         Box::pin(async move {
             provider::omo_subscriptions_selftest(&ctx.home, &ctx.settings, &ctx.args).await
         })
+    });
+    registry.register("friday-onboarding", |ctx| {
+        Box::pin(async move {
+            onboarding::selftest::friday_onboarding_selftest(&ctx.home, &ctx.settings)
+        })
+    });
+    registry.register("onboarding", |ctx| {
+        Box::pin(async move { onboarding::selftest::onboarding_selftest(&ctx.home, &ctx.settings) })
     });
     registry.register("permissions", |ctx| {
         Box::pin(async move { permissions::selftest(&ctx.home) })

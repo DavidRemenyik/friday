@@ -1,0 +1,166 @@
+.dash-root {
+  --dash-accent: rgb(46, 166, 125);
+  --dash-accent-soft: rgba(46, 166, 125, 0.14);
+  --dash-bg: #18181b;
+  --dash-sidebar: #141417;
+  --dash-card: #202024;
+  --dash-editor: #141417;
+  --dash-subtle: rgba(255, 255, 255, 0.05);
+  --dash-border: rgba(255, 255, 255, 0.10);
+  --dash-text: rgba(255, 255, 255, 0.94);
+  --dash-text-secondary: rgba(255, 255, 255, 0.62);
+  --dash-status-ok: rgb(46, 184, 92);
+  --dash-status-warn: rgb(242, 148, 31);
+  --dash-status-error: rgb(230, 66, 66);
+  --dash-status-muted: rgba(255, 255, 255, 0.36);
+  --dash-selected: rgba(255, 255, 255, 0.10);
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--dash-bg);
+  color: var(--dash-text);
+  font-family: var(--island-font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: none;
+}
+
+.dash-root[data-appearance="light"] {
+  --dash-accent: rgb(8, 128, 89);
+  --dash-accent-soft: rgba(8, 128, 89, 0.14);
+  --dash-bg: #f5f5f7;
+  --dash-sidebar: #ececef;
+  --dash-card: #ffffff;
+  --dash-editor: #ffffff;
+  --dash-subtle: rgba(0, 0, 0, 0.05);
+  --dash-border: rgba(0, 0, 0, 0.10);
+  --dash-text: rgba(0, 0, 0, 0.90);
+  --dash-text-secondary: rgba(0, 0, 0, 0.56);
+  --dash-status-muted: rgba(0, 0, 0, 0.36);
+  --dash-selected: rgba(0, 0, 0, 0.08);
+}
+
+.dash-sidebar {
+  width: 234px;
+  flex-shrink: 0;
+  background: var(--dash-sidebar);
+  border-right: 1px solid var(--dash-border);
+  overflow-y: auto;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-sidebar-group {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dash-text-secondary);
+  padding: 12px 10px 2px;
+}
+
+.dash-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dash-text);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dash-nav-btn:hover { background: var(--dash-subtle); }
+.dash-nav-btn--active { background: var(--dash-selected); font-weight: 600; }
+.dash-nav-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--dash-accent);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dash-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.dash-header { padding: 12px 24px; flex-shrink: 0; }
+.dash-header-title { margin: 0; font-size: 20px; font-weight: 600; }
+.dash-header-subtitle { margin: 2px 0 0; font-size: 13px; color: var(--dash-text-secondary); }
+.dash-divider { height: 1px; background: var(--dash-border); width: 100%; flex-shrink: 0; }
+
+.dash-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dash-section { display: flex; flex-direction: column; gap: 8px; }
+.dash-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--dash-text);
+}
+
+.dash-collapse-btn {
+  border: 0;
+  background: transparent;
+  color: var(--dash-text-secondary);
+  cursor: pointer;
+  padding: 0;
+  width: 14px;
+  font-size: 11px;
+}
+
+.dash-card {
+  background: var(--dash-card);
+  border: 1px solid var(--dash-border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-row { display: flex; align-items: center; gap: 12px; }
+.dash-row--top { align-items: flex-start; }
+.dash-row--wrap { flex-wrap: wrap; }
+.dash-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dash-col--gap-sm { gap: 8px; }
+.dash-spacer { flex: 1 1 auto; }
+
+.dash-title { font-weight: 500; font-size: 13px; color: var(--dash-text); }
+.dash-caption { font-size: 11.5px; color: var(--dash-text-secondary); }
+.dash-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: text; }
+.dash-error { color: var(--dash-status-error); }
+.dash-ok { color: var(--dash-status-ok); }
+.dash-warn { color: var(--dash-status-warn); }
+
+.dash-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 28%, transparent);
+  background: currentColor;
+}

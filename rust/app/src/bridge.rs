@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::app_state::{AppState, AppStateStore, DropAction, DropChatKind, PromptReplyMode};
-use crate::{chat_bridge, island};
+use crate::{chat_bridge, dashboard, island};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -97,7 +97,7 @@ struct PromptIdPayload {
 }
 
 pub(crate) fn emit_state(app: &AppHandle, state: &AppState) {
-    if let Err(err) = app.emit("app-state", state) {
+    if let Err(err) = app.emit_to("island", "app-state", state) {
         Log::write(&format!("bridge: failed to emit app-state: {err}"));
     }
 }
@@ -146,6 +146,8 @@ pub(crate) fn install_listeners(app: &AppHandle) {
                 ));
                 if payload.action == DropAction::Chat {
                     island::set_composer_focus(&handle, true);
+                } else if payload.action == DropAction::Dashboard {
+                    dashboard::open_dashboard_window(&handle, None);
                 }
             }
             Err(err) => Log::write(&format!("bridge: invalid island-action payload: {err}")),

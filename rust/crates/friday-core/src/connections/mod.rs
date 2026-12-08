@@ -7,12 +7,14 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::account::BrowserOpener;
+use crate::agent_bridge::types::SubagentBridgeHooks;
 use crate::agent_bridge::{AgentBridge, AgentBridgeConfig};
 use crate::calendar::GoogleCalendar;
 use crate::github::GitHub;
 use crate::home::FridayHome;
 use crate::secrets::Secrets;
 use crate::settings::Settings;
+use crate::subagents::{HandOffInput, Subagents};
 
 pub use store::{ConnectionPhase, ConnectionStatus, ConnectionsStore, McpServer};
 pub use turns::{UnavailableBrowserOpener, UserTurns, plain_text_from_html, rfc3986_encode};
@@ -25,6 +27,7 @@ pub struct ConnectedServices {
     pub calendar: Arc<GoogleCalendar>,
     pub github: Arc<GitHub>,
     pub bridge: Arc<AgentBridge>,
+    pub subagents: Option<Arc<Subagents>>,
 }
 
 impl ConnectedServices {
@@ -46,7 +49,12 @@ impl ConnectedServices {
             Arc::clone(&turns),
             browser,
         ));
-        let bridge = Arc::new(AgentBridge::new(AgentBridgeConfig::new(home, settings)));
+        let subagents = Arc::new(Subagents::for_home(&home, Arc::clone(&settings)));
+        let mut bridge_cfg = AgentBridgeConfig::new(home, settings);
+        let hooks: Arc<dyn SubagentBridgeHooks> =
+            Arc::clone(&subagents) as Arc<dyn SubagentBridgeHooks>;
+        bridge_cfg.subagents = Some(hooks);
+        let bridge = Arc::new(AgentBridge::new(bridge_cfg));
         Self {
             secrets,
             turns,
@@ -54,6 +62,7 @@ impl ConnectedServices {
             calendar,
             github,
             bridge,
+            subagents: Some(subagents),
         }
     }
 
@@ -72,7 +81,14 @@ impl ConnectedServices {
             calendar,
             github,
             bridge,
+            subagents: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_subagents(mut self, subagents: Arc<Subagents>) -> Self {
+        self.subagents = Some(subagents);
+        self
     }
 
     pub fn note_user_turn(&self) {
@@ -94,6 +110,39 @@ impl ConnectedServices {
             | "agent_send_prompt"
             | "agent_stop"
             | "agent_answer_question" => self.bridge.run_tool(name, args).await,
+            "list_projects" => {
+                let sa = self.subagents.as_ref()?;
+                Some(sa.list_projects_tool().await)
+            }
+            "hand_off_task" => {
+                let sa = self.subagents.as_ref()?;
+                let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+                Some(
+                    sa.hand_off(HandOffInput {
+                        goal: text("goal"),
+                        folder: text("folder"),
+                        agent: text("agent"),
+                        casual: text("kind") == "casual",
+                        runner: None,
+                        new_project: text("new_project"),
+                        screenshot: args
+                            .get("screenshot")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                    .await,
+                )
+            }
+            "list_agent_threads" => {
+                let sa = self.subagents.as_ref()?;
+                let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
+                Some(sa.agent_threads(kind).await)
+            }
+            "open_agent_thread" => {
+                let sa = self.subagents.as_ref()?;
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                Some(sa.open_agent_thread(id))
+            }
             _ => None,
         }
     }

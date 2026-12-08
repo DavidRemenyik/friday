@@ -54,7 +54,7 @@ pub(super) fn setup(options: &LiveOptions, handle: Option<&str>, holds_turns: bo
     json!({"setup":setup})
 }
 
-fn speech_language(spoken: &str) -> Option<&'static str> {
+pub(crate) fn speech_language(spoken: &str) -> Option<&'static str> {
     const CATALOG: &str = "en af ak sq am ar hy as az eu be bn bs bg my ca ceb zh-Hans zh-Hant hr cs da nl et fo fil fi fr gl ka de el gu ha he hi hu is id ga it ja kn kk km rw ko ku ky lo lv lt mk ms ml mt mi mr mn ne no or om ps fa pl pt-BR pt-PT pa qu ro rm ru sr sd si sk sl so st es sw sv tg ta te th tn tr tk uk ur uz vi cy fy wo yo zu";
     match spoken.trim().to_ascii_lowercase().as_str() {
         "en" | "en-us" => Some("en-US"),

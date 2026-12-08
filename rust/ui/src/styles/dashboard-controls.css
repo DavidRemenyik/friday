@@ -1,0 +1,173 @@
+.dash-btn {
+  border: 1px solid var(--dash-border);
+  background: var(--dash-subtle);
+  color: var(--dash-text);
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dash-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.dash-btn:disabled { opacity: 0.45; cursor: default; }
+.dash-btn--primary { background: var(--dash-accent); border-color: var(--dash-accent); color: #ffffff; }
+.dash-btn--danger { color: var(--dash-status-error); border-color: rgba(230, 66, 66, 0.35); }
+.dash-btn--link { border: 0; background: transparent; color: var(--dash-accent); padding: 2px 4px; }
+
+.dash-input, .dash-textarea, .dash-select {
+  background: var(--dash-editor);
+  color: var(--dash-text);
+  border: 1px solid var(--dash-border);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.dash-textarea { width: 100%; min-height: 120px; resize: vertical; box-sizing: border-box; user-select: text; }
+.dash-input:focus, .dash-textarea:focus, .dash-select:focus { border-color: var(--dash-accent); }
+
+.dash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--dash-subtle);
+}
+
+.dash-keycap {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-border);
+  font-family: var(--island-font-rounded);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dash-switch {
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--dash-border);
+  background: var(--dash-subtle);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.dash-switch--on { background: var(--dash-accent); border-color: var(--dash-accent); }
+.dash-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.14s ease;
+}
+.dash-switch--on .dash-switch-thumb { transform: translateX(14px); }
+
+.dash-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dash-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--dash-subtle);
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+.dash-tile--selected { background: var(--dash-accent-soft); border-color: rgba(46, 166, 125, 0.55); }
+
+.dash-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--dash-subtle);
+  border: 1px solid var(--dash-border);
+  gap: 2px;
+}
+.dash-segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--dash-text-secondary);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dash-segmented button.active { background: var(--dash-card); color: var(--dash-text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16); }
+
+.dash-avatar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.dash-avatar-box {
+  width: 64px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dash-avatar-box--selected { border: 2px solid var(--dash-accent); }
+
+.dash-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.dash-swatch--selected { border-color: var(--dash-accent); }
+.dash-swatch-dot { display: block; width: 100%; height: 100%; border-radius: 50%; }
+
+.dash-glass-preview {
+  position: relative;
+  height: 174px;
+  border-radius: 14px;
+  border: 1px solid var(--dash-border);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: linear-gradient(135deg, #2461e0, #9e3dc7, #f57038, #fac233);
+}
+
+.dash-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+.dash-modal {
+  width: 460px;
+  max-width: 92vw;
+  background: var(--dash-card);
+  border: 1px solid var(--dash-border);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

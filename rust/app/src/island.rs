@@ -16,6 +16,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::bridge::{self, IslandInboundCommand};
+use crate::island_heads::ScreenRect;
 
 const LABEL: &str = "island";
 const WIDTH: f64 = 720.0;
@@ -104,6 +105,41 @@ pub(crate) fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             );
         }
     });
+    system::place(&window)?;
+    window.show()?;
+    Ok(window)
+}
+
+pub(crate) fn open_head(
+    app: &AppHandle,
+    label: &str,
+    frame: ScreenRect,
+) -> tauri::Result<WebviewWindow> {
+    if app.try_state::<Hits>().is_none() {
+        app.manage(Hits::default());
+    }
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Friday Agent")
+        .inner_size(WIDTH, HEIGHT)
+        .position(frame.x, frame.y)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false);
+    #[cfg(not(target_os = "macos"))]
+    let builder = {
+        let builder = builder.transparent(true);
+        if let Some(dir) = webview_data_dir() {
+            builder.data_directory(dir)
+        } else {
+            builder
+        }
+    };
+    let window = builder.build()?;
     system::place(&window)?;
     window.show()?;
     Ok(window)

@@ -5,12 +5,18 @@ mod bridge;
 mod chat_bridge;
 mod chat_commands;
 mod console;
+mod dashboard;
 mod ink_events;
 mod ink_overlay;
 mod island;
+mod island_head_windows;
+mod island_heads;
 mod lasso_overlay;
 mod launch_at_login;
 mod links;
+mod onboarding_actions;
+mod onboarding_bridge;
+mod onboarding_window;
 mod overlay_window;
 mod platform;
 mod selftest;
@@ -115,47 +121,115 @@ fn main() -> tauri::Result<()> {
             writer_bridge::writer_cancel,
             writer_bridge::writer_dictate_cancel,
             writer_bridge::writer_draft_changed,
+            onboarding_bridge::onboarding_state,
+            onboarding_bridge::onboarding_action,
+            onboarding_bridge::onboarding_voice_preview,
+            dashboard::commands_core::dashboard_home,
+            dashboard::commands_core::dashboard_timeline_get,
+            dashboard::commands_core::dashboard_reminders_get,
+            dashboard::commands_core::dashboard_reminders_cancel,
+            dashboard::commands_core::dashboard_reminders_update,
+            dashboard::commands_memory::dashboard_memory_get,
+            dashboard::commands_memory::dashboard_memory_save_core,
+            dashboard::commands_memory::dashboard_memory_update,
+            dashboard::commands_memory::dashboard_memory_delete,
+            dashboard::commands_memory::dashboard_memory_dream,
+            dashboard::commands_memory::dashboard_memory_open_folder,
+            dashboard::commands_friday::dashboard_voice_get,
+            dashboard::commands_friday::dashboard_voice_update,
+            dashboard::commands_friday::dashboard_appearance_get,
+            dashboard::commands_friday::dashboard_appearance_update,
+            dashboard::commands_store::dashboard_store_get,
+            dashboard::commands_store::dashboard_store_toggle_addon,
+            dashboard::commands_store::dashboard_store_refresh,
+            dashboard::commands_store::dashboard_store_install,
+            dashboard::commands_store::dashboard_store_set_enabled,
+            dashboard::commands_store::dashboard_store_uninstall,
+            dashboard::commands_store::dashboard_store_open_app,
+            dashboard::commands_connections::dashboard_connections_get,
+            dashboard::commands_connections::dashboard_connections_add_server,
+            dashboard::commands_connections::dashboard_connections_toggle_server,
+            dashboard::commands_connections::dashboard_connections_remove_server,
+            dashboard::commands_connections::dashboard_connections_toggle_skill,
+            dashboard::commands_connections::dashboard_connections_calendar_connect,
+            dashboard::commands_connections::dashboard_connections_calendar_disconnect,
+            dashboard::commands_connections::dashboard_connections_github_save,
+            dashboard::commands_connections::dashboard_connections_github_disconnect,
+            dashboard::commands_agents::dashboard_agents_get,
+            dashboard::commands_agents::dashboard_agents_update,
+            dashboard::commands_account::dashboard_account_get,
+            dashboard::commands_account::dashboard_account_update_provider,
+            dashboard::commands_account::dashboard_account_test_provider,
+            dashboard::commands_account::dashboard_account_sign_in,
+            dashboard::commands_account::dashboard_account_sign_out,
+            dashboard::commands_account::dashboard_account_check_access,
+            dashboard::commands_account::dashboard_account_save_gateway,
+            dashboard::commands_account::dashboard_account_cloud_context,
+            dashboard::commands_account::dashboard_account_create_token,
+            dashboard::commands_account::dashboard_account_send_invite,
+            dashboard::commands_system::dashboard_privacy_get,
+            dashboard::commands_system::dashboard_privacy_pause_capture,
+            dashboard::commands_system::dashboard_privacy_set_ignore_list,
+            dashboard::commands_system::dashboard_privacy_set_startup,
+            dashboard::commands_system::dashboard_updates_get,
+            dashboard::commands_system::dashboard_updates_check,
+            dashboard::commands_system::dashboard_updates_skip,
+            dashboard::commands_system::dashboard_updates_set_github_username,
+            dashboard::commands_system::dashboard_help_get,
+            dashboard::commands_system::dashboard_help_action,
+            dashboard::commands_system::dashboard_open_url,
         ])
-        .setup(|app| {
-            let home = FridayHome::resolve().map_err(std::io::Error::other)?;
-            Log::init(&home);
-            let cli_args: Vec<String> = std::env::args().skip(1).collect();
-            let overrides = parse_cli_overrides(&cli_args);
-            let settings =
-                Arc::new(Settings::load(&home, overrides).map_err(std::io::Error::other)?);
-            let account = Arc::new(
-                Account::from_home_and_settings(&home, Arc::clone(&settings))
-                    .map_err(std::io::Error::other)?,
-            );
-            let initial_state = app_state::AppState::from_settings(&settings);
-            chat_bridge::init(app.handle(), &home, &settings, &account)?;
-            writer_bridge::init(app.handle(), &home, &settings, &account)?;
-            app.manage(home);
-            app.manage(settings);
-            app.manage(Arc::clone(&account));
-            app.manage(app_state::AppStateStore::new(initial_state));
-
-            bridge::install_listeners(app.handle());
-            tray::install(app.handle(), &account.state());
-
-            let mut account_rx = account.subscribe_state();
-            let tray_app = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                while account_rx.changed().await.is_ok() {
-                    let next = account_rx.borrow_and_update().clone();
-                    tray::update_menu(&tray_app, &next);
-                }
-            });
-
-            let deep_link_app = app.handle().clone();
-            app.deep_link().on_open_url(move |event| {
-                links::handle_urls(&deep_link_app, &event.urls());
-            });
-
-            island::open(app.handle())?;
-            links::handle_startup_args(app.handle());
-            Log::write("app: launched (inactive)");
-            Ok(())
-        })
+        .setup(setup_app)
         .run(tauri::generate_context!())
+}
+
+fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let home = FridayHome::resolve().map_err(std::io::Error::other)?;
+    Log::init(&home);
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    let overrides = parse_cli_overrides(&cli_args);
+    let settings = Arc::new(Settings::load(&home, overrides).map_err(std::io::Error::other)?);
+    let account = Arc::new(
+        Account::from_home_and_settings(&home, Arc::clone(&settings))
+            .map_err(std::io::Error::other)?,
+    );
+    let initial_state = app_state::AppState::from_settings(&settings);
+    chat_bridge::init(app.handle(), &home, &settings, &account)?;
+    writer_bridge::init(app.handle(), &home, &settings, &account)?;
+    onboarding_bridge::init(app.handle(), &home, &settings, &account);
+    dashboard::init(app.handle(), &home, &settings, &account)?;
+    let subagents = Arc::new(friday_core::subagents::Subagents::for_home(
+        &home,
+        Arc::clone(&settings),
+    ));
+    let head_mgr = island_head_windows::IslandHeadManager::new(app.handle().clone(), &subagents);
+    subagents.start();
+    app.manage(head_mgr);
+    app.manage(home);
+    app.manage(settings);
+    app.manage(Arc::clone(&account));
+    app.manage(app_state::AppStateStore::new(initial_state));
+
+    bridge::install_listeners(app.handle());
+    tray::install(app.handle(), &account.state());
+
+    let mut account_rx = account.subscribe_state();
+    let tray_app = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        while account_rx.changed().await.is_ok() {
+            let next = account_rx.borrow_and_update().clone();
+            tray::update_menu(&tray_app, &next);
+        }
+    });
+
+    let deep_link_app = app.handle().clone();
+    app.deep_link().on_open_url(move |event| {
+        links::handle_urls(&deep_link_app, &event.urls());
+    });
+
+    island::open(app.handle())?;
+    onboarding_bridge::maybe_open_on_launch(app.handle(), &cli_args);
+    links::handle_startup_args(app.handle());
+    Log::write("app: launched (inactive)");
+    Ok(())
 }

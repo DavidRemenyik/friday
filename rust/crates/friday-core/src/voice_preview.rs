@@ -1,3 +1,5 @@
+use base64::Engine as _;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VoiceOption {
     pub id: &'static str,
@@ -144,6 +146,14 @@ fn read_u32_be(data: &[u8], offset: usize) -> Option<u32> {
 fn read_u64_be(data: &[u8], offset: usize) -> Option<u64> {
     let bytes: [u8; 8] = data.get(offset..offset + 8)?.try_into().ok()?;
     Some(u64::from_be_bytes(bytes))
+}
+
+pub fn preview_data_url(voice_id: &str) -> Option<String> {
+    let voice = VOICE_CATALOG
+        .iter()
+        .find(|v| v.id.eq_ignore_ascii_case(voice_id.trim()))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(voice.preview_m4a);
+    Some(format!("data:audio/mp4;base64,{encoded}"))
 }
 
 pub fn selftest() -> bool {

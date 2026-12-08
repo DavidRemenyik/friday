@@ -61,7 +61,7 @@ fn dispatch_link(app: &AppHandle, link: FridayLink) {
         FridayLink::Auth(raw) => signin::handle_auth_callback(app, &raw),
         FridayLink::Restart => restart_app(app),
         FridayLink::Updates => {
-            Log::write("links: updates link received (dashboard not wired yet)");
+            crate::dashboard::open_dashboard_window(app, Some("updates"));
         }
     }
 }

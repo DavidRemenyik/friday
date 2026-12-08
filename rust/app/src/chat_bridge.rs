@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::app_state::{AppStateStore, ChatLine, DropChatKind};
 use crate::bridge;
+use crate::island_head_windows::IslandHeadManager;
 
 pub(crate) const CHAT_WINDOW_LABEL: &str = "chat";
 
@@ -108,25 +109,19 @@ pub(crate) fn handle_drop_send(
         return;
     }
     if let Some(agent_kind) = kind {
-        Log::write(&format!(
-            "chat: agent hand-off ({agent_kind:?}) is not available on this system yet"
-        ));
-        if let Some(store) = app.try_state::<AppStateStore>() {
-            let next = store.update(|s| {
-                let id_base = s.chat.len();
-                s.chat.push(ChatLine {
-                    id: format!("user-handoff-{id_base}"),
-                    from_user: true,
-                    text: trimmed.to_owned(),
-                });
-                s.chat.push(ChatLine {
-                    id: format!("friday-handoff-{id_base}"),
-                    from_user: false,
-                    text: "Coding-agent hand-off is not available on this system yet.".to_owned(),
-                });
-            });
-            bridge::emit_state(app, &next);
+        let casual = agent_kind == DropChatKind::Casual;
+        if let Some(heads) = app.try_state::<Arc<IslandHeadManager>>() {
+            heads.subagents.direct(
+                trimmed.to_owned(),
+                casual,
+                project_path.map(str::to_owned),
+                false,
+            );
+            return;
         }
+        Log::write(&format!(
+            "chat: agent hand-off ({agent_kind:?}) unavailable: subagents manager not initialized"
+        ));
         return;
     }
 

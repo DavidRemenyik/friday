@@ -1543,6 +1543,8 @@ dependencies = [
  "friday-platform",
  "friday-platform-linux",
  "friday-platform-windows",
+ "friday-setup",
+ "friday-updater",
  "gtk",
  "gtk-layer-shell",
  "serde",
