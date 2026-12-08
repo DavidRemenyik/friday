@@ -47,9 +47,14 @@ enum Screen {
         return false
     }
 
-    static func fullScreenScreenIDs() -> Set<String> {
+    struct FullScreenState: Equatable {
+        let apps: Set<String>
+        let video: Set<String>
+    }
+
+    static func fullScreenState() -> FullScreenState {
         let screens = NSScreen.screens
-        guard !screens.isEmpty else { return [] }
+        guard !screens.isEmpty else { return FullScreenState(apps: [], video: []) }
         let primaryMaxY = screens.first?.frame.maxY ?? 0
         let screenEntries: [(id: String, cgFrame: CGRect, safeTop: CGFloat)] = screens.map { s in
             let cgFrame = CGRect(
@@ -86,11 +91,13 @@ enum Screen {
             layer0ByPID[pid, default: []].append(bounds)
         }
 
-        var result: Set<String> = []
+        var appScreens: Set<String> = []
+        var videoScreens: Set<String> = []
         let axTrusted = AXIsProcessTrusted()
 
         for (pid, cgBoundsList) in layer0ByPID {
             var determinedByAX = false
+            let runningApp = NSRunningApplication(processIdentifier: pid)
             if axTrusted {
                 let app = AXUIElementCreateApplication(pid)
                 var rawWindows: CFTypeRef?
@@ -118,7 +125,16 @@ enum Screen {
                     guard onScreen else { continue }
                     let probe = CGPoint(x: frame.midX, y: frame.midY)
                     if let match = screenEntries.first(where: { $0.cgFrame.contains(probe) }) {
-                        result.insert(match.id)
+                        appScreens.insert(match.id)
+                        if let runningApp, displayKeptAwake(by: runningApp) {
+                            if let page = webArea(in: element) {
+                                if let area = axFrame(page), area.width >= frame.width - 2 && area.height >= frame.height - 2 {
+                                    videoScreens.insert(match.id)
+                                }
+                            } else {
+                                videoScreens.insert(match.id)
+                            }
+                        }
                     }
                 }
             }
@@ -130,13 +146,16 @@ enum Screen {
                           !screensWithMenuBar.contains(match.id) else { continue }
                     let maxAllowedTopInset = max(match.safeTop, 2) + 2
                     if bounds.width >= match.cgFrame.width - 2 && bounds.height >= match.cgFrame.height - maxAllowedTopInset {
-                        result.insert(match.id)
+                        appScreens.insert(match.id)
+                        if let runningApp, displayKeptAwake(by: runningApp) {
+                            videoScreens.insert(match.id)
+                        }
                     }
                 }
             }
         }
 
-        return result
+        return FullScreenState(apps: appScreens, video: videoScreens)
     }
 
     static func fullScreenVideo(on screen: NSScreen) -> Bool {

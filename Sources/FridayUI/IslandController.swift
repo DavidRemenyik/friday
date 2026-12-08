@@ -1600,6 +1600,15 @@ public final class IslandController {
             }
             .store(in: &cancellables)
 
+        state.$fullScreenTransition
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] transition in
+                self?.pulseFullScreenTransition(for: transition.screenIDs)
+            }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -2646,6 +2655,20 @@ public final class IslandController {
         return min(0.18, 0.045 * Double(idx + 1))
     }
 
+    private func pulseFullScreenTransition(for screenIDs: Set<String>) {
+        guard let state, let model,
+              !tucked,
+              !state.isFullScreen(on: model.screen.screenID),
+              screenIDs.contains(model.screen.screenID),
+              state.phase == .idle,
+              model.canvasMode == .compact,
+              !model.isOrb, model.travel == nil,
+              !model.isHovered, !model.isComposing, !model.isAgentHome,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        stopSpring()
+        runTuckDriver(pulse: true, hidden: false, delay: tuckStaggerDelay())
+    }
+
     private func updateVisibility(immediate: Bool = false) {
         guard let panel, let state, let model else { return }
         let onFullScreen = state.isFullScreen(on: model.screen.screenID)
@@ -2666,62 +2689,66 @@ public final class IslandController {
         }
 
         stopSpring()
-        let delay = immediate ? 0 : tuckStaggerDelay()
-        tuckDriver.animate(
-            to: hidden,
-            delay: delay,
-            onStart: { [weak self] in
-                guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
-                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
-                let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
-                let anim = IslandTuckRender.animFrame(home: liveHome, edge: model.placement.edge, isHardwareNotch: liveLayout.isHardwareNotch)
-                let initial = self.tuckDriver.physics.value
-                let hiding = self.tuckDriver.physics.hiding
-                model.tuckAmount = initial
-                model.tuckHiding = hiding
-                model.tuckGaze = IslandTuckRender.gazeVector(
-                    edge: model.placement.edge,
-                    isHardwareNotch: liveLayout.isHardwareNotch,
-                    hiding: hiding,
-                    tuck: initial
-                )
-                model.isTuckAnimating = true
-                panel.setFrame(anim, display: true)
-                panel.contentView?.layoutSubtreeIfNeeded()
-                panel.displayIfNeeded()
+        runTuckDriver(pulse: false, hidden: hidden, delay: immediate ? 0 : tuckStaggerDelay())
+    }
+
+    private func runTuckDriver(pulse: Bool, hidden: Bool, delay: TimeInterval) {
+        let onStart: @MainActor () -> Void = { [weak self] in
+            guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
+            let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+            let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
+            let anim = IslandTuckRender.animFrame(home: liveHome, edge: model.placement.edge, isHardwareNotch: liveLayout.isHardwareNotch)
+            let initial = self.tuckDriver.physics.value
+            let isHiding = self.tuckDriver.physics.hiding
+            model.tuckAmount = initial
+            model.tuckHiding = isHiding
+            model.tuckGaze = IslandTuckRender.gazeVector(
+                edge: model.placement.edge,
+                isHardwareNotch: liveLayout.isHardwareNotch,
+                hiding: isHiding,
+                tuck: initial
+            )
+            model.isTuckAnimating = true
+            panel.setFrame(anim, display: true)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        }
+        let onFrame: @MainActor (CGFloat, Bool) -> Void = { [weak self] value, isHiding in
+            guard let self, let state = self.state, let model = self.model else { return }
+            let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+            model.tuckAmount = value
+            model.tuckHiding = isHiding
+            model.tuckGaze = IslandTuckRender.gazeVector(
+                edge: model.placement.edge,
+                isHardwareNotch: liveLayout.isHardwareNotch,
+                hiding: isHiding,
+                tuck: value
+            )
+        }
+        let onFinish: @MainActor (Bool) -> Void = { [weak self] isHiding in
+            guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
+            let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+            let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
+            model.isTuckAnimating = false
+            model.tuckAmount = isHiding ? 1 : 0
+            model.tuckHiding = isHiding
+            model.tuckGaze = nil
+            if isHiding {
+                panel.alphaValue = 0
+                panel.setFrame(liveHome, display: false)
+            } else {
                 panel.alphaValue = 1
-                panel.orderFrontRegardless()
-            },
-            onFrame: { [weak self] value, hiding in
-                guard let self, let state = self.state, let model = self.model else { return }
-                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
-                model.tuckAmount = value
-                model.tuckHiding = hiding
-                model.tuckGaze = IslandTuckRender.gazeVector(
-                    edge: model.placement.edge,
-                    isHardwareNotch: liveLayout.isHardwareNotch,
-                    hiding: hiding,
-                    tuck: value
-                )
-            },
-            onFinish: { [weak self] hiding in
-                guard let self, let panel = self.panel, let state = self.state, let model = self.model else { return }
-                let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
-                let liveHome = self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
-                model.isTuckAnimating = false
-                model.tuckAmount = hiding ? 1 : 0
-                model.tuckHiding = hiding
-                model.tuckGaze = nil
-                if hiding {
-                    panel.alphaValue = 0
-                    panel.setFrame(liveHome, display: false)
-                } else {
-                    panel.alphaValue = 1
-                    panel.setFrame(liveHome, display: true)
-                    panel.invalidateShadow()
-                }
+                panel.setFrame(liveHome, display: true)
+                panel.invalidateShadow()
             }
-        )
+        }
+        if pulse {
+            tuckDriver.pulse(delay: delay, onStart: onStart, onFrame: onFrame, onFinish: onFinish)
+        } else {
+            tuckDriver.animate(to: hidden, delay: delay, onStart: onStart, onFrame: onFrame, onFinish: onFinish)
+        }
     }
 
     private func computeFrame(

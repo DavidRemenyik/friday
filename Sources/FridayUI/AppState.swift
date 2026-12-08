@@ -247,6 +247,16 @@ public struct RunningAgentJob: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct FullScreenTransition: Equatable, Sendable {
+    public let screenIDs: Set<String>
+    public let nonce: Int
+
+    public init(screenIDs: Set<String>, nonce: Int) {
+        self.screenIDs = screenIDs
+        self.nonce = nonce
+    }
+}
+
 /// Single source of truth shared by the agent core (writer) and the UI (reader).
 @MainActor
 public final class AppState: ObservableObject {
@@ -303,10 +313,12 @@ public final class AppState: ObservableObject {
     public var fridayPrompts: [IslandPromptItem] {
         allPrompts.filter { $0.kind == .fridayQuestion }
     }
-    /// A full-screen space or video is active and the user chose to hide idle heads then.
+    /// A full-screen video is playing and the user chose to hide idle heads then.
     @Published public var fullScreenVideo = false
-    /// Screen IDs currently displaying a full-screen space (per-display so multi-monitor setups stay accurate).
+    /// Screen IDs currently playing full-screen video (per-display so multi-monitor setups stay accurate).
     @Published public var fullScreenScreenIDs: Set<String> = []
+    /// Fires when any display enters or leaves a full-screen space so visible heads play a liquid switch pulse.
+    @Published public var fullScreenTransition = FullScreenTransition(screenIDs: [], nonce: 0)
 
     public func isFullScreen(on screenID: String) -> Bool {
         fullScreenVideo || (!screenID.isEmpty && fullScreenScreenIDs.contains(screenID))

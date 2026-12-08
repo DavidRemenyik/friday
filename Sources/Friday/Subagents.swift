@@ -375,6 +375,9 @@ final class Subagents {
     var fullScreenScreenIDs: Set<String> = [] {
         didSet { for head in heads.values where head.state.fullScreenScreenIDs != fullScreenScreenIDs { head.state.fullScreenScreenIDs = fullScreenScreenIDs } }
     }
+    var fullScreenTransition = FullScreenTransition(screenIDs: [], nonce: 0) {
+        didSet { for head in heads.values where head.state.fullScreenTransition != fullScreenTransition { head.state.fullScreenTransition = fullScreenTransition } }
+    }
     var zooState: AppState? = .shared
     var zooController: AgentZooController = .shared
     var consent = Subagents.consent(through: .shared)

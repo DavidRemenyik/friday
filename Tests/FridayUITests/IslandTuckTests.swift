@@ -81,6 +81,36 @@ final class IslandTuckTests: XCTestCase {
         XCTAssertEqual(physics.value, 0.0, accuracy: 0.0001)
     }
 
+    func testPulseDipsIntoEdgeAndSpringsBackVisible() {
+        var physics = IslandTuckPhysics()
+        physics.startPulse()
+
+        let dt: CGFloat = 1.0 / 120.0
+        var maxDip: CGFloat = 0
+        var minOvershoot: CGFloat = 1
+        var sawReturnPhase = false
+        var settledAt: CGFloat?
+
+        for step in 1...180 {
+            let done = physics.step(dt: dt)
+            maxDip = max(maxDip, physics.value)
+            if !physics.hiding { sawReturnPhase = true }
+            if sawReturnPhase { minOvershoot = min(minOvershoot, physics.value) }
+            if done {
+                settledAt = CGFloat(step) * dt
+                break
+            }
+        }
+
+        XCTAssertGreaterThanOrEqual(maxDip, 0.80, "pulse should tuck cleanly into edge/notch")
+        XCTAssertTrue(sawReturnPhase, "pulse should automatically flip to spring pop-out")
+        XCTAssertLessThan(minOvershoot, -0.08, "pulse pop-out should overshoot elastically")
+        XCTAssertNotNil(settledAt, "pulse should settle cleanly back to visible rest")
+        XCTAssertLessThan(settledAt ?? 99, 1.0)
+        XCTAssertFalse(physics.hiding)
+        XCTAssertEqual(physics.value, 0.0, accuracy: 0.0001)
+    }
+
     func testRenderRestIsIdentity() {
         let homeSize = CGSize(width: 36, height: 66)
         for edge in DropEdge.allCases {

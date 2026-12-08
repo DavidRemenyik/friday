@@ -129,6 +129,15 @@ public final class AgentZooController {
             .sink { [weak self] in self?.updateVisibility() }
             .store(in: &cancellables)
 
+        state.$fullScreenTransition
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] transition in
+                self?.pulseFullScreenTransition(for: transition.screenIDs)
+            }
+            .store(in: &cancellables)
+
         observers = [
             NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification,
@@ -236,6 +245,16 @@ public final class AgentZooController {
         zooPanel?.alphaValue = visible ? 1 : 0
     }
 
+    private func pulseFullScreenTransition(for screenIDs: Set<String>) {
+        guard let state, let model, let zooPanel,
+              zooPanel.isVisible, !model.jobs.isEmpty,
+              !tucked, !model.isLifted, !model.isHovered, travelTimer == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let screen = ScreenMetrics.resolve(screenID: model.placement.screenID)
+        guard !state.isFullScreen(on: screen.screenID), screenIDs.contains(screen.screenID) else { return }
+        runTuckDriver(pulse: true, hidden: false, delay: 0.035)
+    }
+
     private func updateVisibility(immediate: Bool = false) {
         guard let state, let model, let zooPanel else { return }
         if model.jobs.isEmpty || model.isLifted || travelTimer != nil {
@@ -257,60 +276,64 @@ public final class AgentZooController {
             return
         }
 
-        let delay: TimeInterval = immediate ? 0 : 0.035
-        tuckDriver.animate(
-            to: hidden,
-            delay: delay,
-            onStart: { [weak self] in
-                guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
-                let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
-                let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
-                let anim = IslandTuckRender.animFrame(home: liveHome, edge: liveEdge, isHardwareNotch: false)
-                let initial = self.tuckDriver.physics.value
-                let hiding = self.tuckDriver.physics.hiding
-                model.tuckAmount = initial
-                model.tuckHiding = hiding
-                model.tuckGaze = IslandTuckRender.gazeVector(
-                    edge: liveEdge,
-                    isHardwareNotch: false,
-                    hiding: hiding,
-                    tuck: initial
-                )
-                model.isTuckAnimating = true
-                zooPanel.setFrame(anim, display: true)
-                zooPanel.contentView?.layoutSubtreeIfNeeded()
-                zooPanel.displayIfNeeded()
+        runTuckDriver(pulse: false, hidden: hidden, delay: immediate ? 0 : 0.035)
+    }
+
+    private func runTuckDriver(pulse: Bool, hidden: Bool, delay: TimeInterval) {
+        let onStart: @MainActor () -> Void = { [weak self] in
+            guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
+            let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
+            let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
+            let anim = IslandTuckRender.animFrame(home: liveHome, edge: liveEdge, isHardwareNotch: false)
+            let initial = self.tuckDriver.physics.value
+            let isHiding = self.tuckDriver.physics.hiding
+            model.tuckAmount = initial
+            model.tuckHiding = isHiding
+            model.tuckGaze = IslandTuckRender.gazeVector(
+                edge: liveEdge,
+                isHardwareNotch: false,
+                hiding: isHiding,
+                tuck: initial
+            )
+            model.isTuckAnimating = true
+            zooPanel.setFrame(anim, display: true)
+            zooPanel.contentView?.layoutSubtreeIfNeeded()
+            zooPanel.displayIfNeeded()
+            zooPanel.alphaValue = 1
+            zooPanel.orderFrontRegardless()
+        }
+        let onFrame: @MainActor (CGFloat, Bool) -> Void = { [weak self] value, isHiding in
+            guard let self, let model = self.model else { return }
+            let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
+            model.tuckAmount = value
+            model.tuckHiding = isHiding
+            model.tuckGaze = IslandTuckRender.gazeVector(
+                edge: liveEdge,
+                isHardwareNotch: false,
+                hiding: isHiding,
+                tuck: value
+            )
+        }
+        let onFinish: @MainActor (Bool) -> Void = { [weak self] isHiding in
+            guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
+            let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
+            model.isTuckAnimating = false
+            model.tuckAmount = isHiding ? 1 : 0
+            model.tuckHiding = isHiding
+            model.tuckGaze = nil
+            if isHiding {
+                zooPanel.alphaValue = 0
+                zooPanel.setFrame(liveHome, display: false)
+            } else {
                 zooPanel.alphaValue = 1
-                zooPanel.orderFrontRegardless()
-            },
-            onFrame: { [weak self] value, hiding in
-                guard let self, let model = self.model else { return }
-                let liveEdge = AgentZooLayout.normalizedEdge(model.placement.edge)
-                model.tuckAmount = value
-                model.tuckHiding = hiding
-                model.tuckGaze = IslandTuckRender.gazeVector(
-                    edge: liveEdge,
-                    isHardwareNotch: false,
-                    hiding: hiding,
-                    tuck: value
-                )
-            },
-            onFinish: { [weak self] hiding in
-                guard let self, let model = self.model, let zooPanel = self.zooPanel, !model.jobs.isEmpty else { return }
-                let liveHome = self.restFrame(count: model.jobs.count, placement: model.placement)
-                model.isTuckAnimating = false
-                model.tuckAmount = hiding ? 1 : 0
-                model.tuckHiding = hiding
-                model.tuckGaze = nil
-                if hiding {
-                    zooPanel.alphaValue = 0
-                    zooPanel.setFrame(liveHome, display: false)
-                } else {
-                    zooPanel.alphaValue = 1
-                    zooPanel.setFrame(liveHome, display: true)
-                }
+                zooPanel.setFrame(liveHome, display: true)
             }
-        )
+        }
+        if pulse {
+            tuckDriver.pulse(delay: delay, onStart: onStart, onFrame: onFrame, onFinish: onFinish)
+        } else {
+            tuckDriver.animate(to: hidden, delay: delay, onStart: onStart, onFrame: onFrame, onFinish: onFinish)
+        }
     }
 
     private func handleFollowSettingChange() {

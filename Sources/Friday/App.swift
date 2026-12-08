@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var fullScreenWatch: [NSObjectProtocol] = []
     private var fullScreenScreenWatch: NSObjectProtocol?
     private var fullScreenRetry: Timer?
+    private var hidesDuringVideo = true
+    private var lastFullScreenApps: Set<String>?
+    private var fullScreenTransitionNonce = 0
     private var launchedAtLogin = false
     private var registered: Set<Permissions.Kind> = []
     private var quitConfirmed = false
@@ -235,46 +238,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func watchFullScreen(_ on: Bool) {
-        let workspaceCenter = NSWorkspace.shared.notificationCenter
-        fullScreenWatch.forEach(workspaceCenter.removeObserver)
-        fullScreenWatch = []
-        if let observer = fullScreenScreenWatch {
-            NotificationCenter.default.removeObserver(observer)
-            fullScreenScreenWatch = nil
-        }
-        fullScreenRetry?.invalidate()
-        fullScreenRetry = nil
-        guard on else {
-            applyFullScreenScreens([])
-            return
-        }
-        let scheduleCheck: @MainActor () -> Void = { [weak self] in
-            self?.checkFullScreen()
-            self?.fullScreenRetry?.invalidate()
-            self?.fullScreenRetry = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { _ in
-                MainActor.assumeIsolated { self?.checkFullScreen() }
+        hidesDuringVideo = on
+        if fullScreenWatch.isEmpty {
+            let workspaceCenter = NSWorkspace.shared.notificationCenter
+            let scheduleCheck: @MainActor () -> Void = { [weak self] in
+                self?.checkFullScreen(initial: false)
+                self?.fullScreenRetry?.invalidate()
+                self?.fullScreenRetry = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { _ in
+                    MainActor.assumeIsolated { self?.checkFullScreen(initial: false) }
+                }
             }
-        }
-        fullScreenWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
-            workspaceCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
+            fullScreenWatch = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map {
+                workspaceCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { scheduleCheck() }
+                }
+            }
+            fullScreenScreenWatch = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
                 MainActor.assumeIsolated { scheduleCheck() }
             }
+            checkFullScreen(initial: true)
+        } else {
+            checkFullScreen(initial: false)
         }
-        fullScreenScreenWatch = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated { scheduleCheck() }
-        }
-        checkFullScreen()
     }
 
-    private func checkFullScreen() {
-        applyFullScreenScreens(Screen.fullScreenScreenIDs())
+    private func checkFullScreen(initial: Bool) {
+        let current = Screen.fullScreenState()
+        let videoHidden: Set<String> = hidesDuringVideo ? current.video : []
+        applyFullScreenVideoScreens(videoHidden)
+
+        defer { lastFullScreenApps = current.apps }
+        guard !initial, let previous = lastFullScreenApps else { return }
+        let changed = current.apps.symmetricDifference(previous).subtracting(videoHidden)
+        guard !changed.isEmpty else { return }
+        fullScreenTransitionNonce += 1
+        let transition = FullScreenTransition(screenIDs: changed, nonce: fullScreenTransitionNonce)
+        agent.state.fullScreenTransition = transition
+        Subagents.shared.fullScreenTransition = transition
     }
 
-    private func applyFullScreenScreens(_ ids: Set<String>) {
+    private func applyFullScreenVideoScreens(_ ids: Set<String>) {
         if agent.state.fullScreenScreenIDs != ids { agent.state.fullScreenScreenIDs = ids }
         Subagents.shared.fullScreenScreenIDs = ids
     }

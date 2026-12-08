@@ -95,7 +95,7 @@ struct AppearancePage: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Hide in full screen")
+                        Text("Hide during full-screen video")
                             .font(.body)
                         Text("While Friday is idle. Point at an edge or notch to bring the eyes back.")
                             .font(.caption)

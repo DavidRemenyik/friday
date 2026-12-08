@@ -7,6 +7,10 @@ struct IslandTuckPhysics {
     static let tuckTarget: CGFloat = 1.16
     static let tuckPull: CGFloat = 48.0
     static let tuckDamping: CGFloat = 5.0
+    static let pulseKick: CGFloat = -2.2
+    static let pulsePull: CGFloat = 68.0
+    static let pulseApex: CGFloat = 0.85
+    static let pulseReturnVelocity: CGFloat = -4.2
 
     static let popInitialVelocity: CGFloat = -4.6
     static let popDuration: CGFloat = 0.36
@@ -15,12 +19,14 @@ struct IslandTuckPhysics {
     var value: CGFloat = 0
     var velocity: CGFloat = 0
     var hiding: Bool = false
+    var pulsing: Bool = false
 
     private static var popOmega: CGFloat { 2 * .pi / popDuration }
     private static var popStiffness: CGFloat { popOmega * popOmega }
     private static var popDamping: CGFloat { 2 * (1 - popBounce) * popOmega }
 
     mutating func setTarget(hidden: Bool) {
+        pulsing = false
         hiding = hidden
         if hidden {
             if value < 0.15 && velocity >= -0.5 {
@@ -33,16 +39,29 @@ struct IslandTuckPhysics {
         }
     }
 
+    mutating func startPulse() {
+        pulsing = true
+        hiding = true
+        if value < 0.15 && velocity >= -0.5 {
+            velocity = Self.pulseKick
+        }
+    }
+
     @discardableResult
     mutating func step(dt rawDT: CGFloat) -> Bool {
         let dt = min(max(rawDT, 1.0 / 240.0), 1.0 / 30.0)
         let h = dt * 0.5
         for _ in 0..<2 {
             if hiding {
-                let a = (Self.tuckTarget - value) * Self.tuckPull - velocity * Self.tuckDamping
+                let pull = pulsing ? Self.pulsePull : Self.tuckPull
+                let a = (Self.tuckTarget - value) * pull - velocity * Self.tuckDamping
                 velocity += a * h
                 value += velocity * h
-                if value >= 1.0 {
+                if pulsing && value >= Self.pulseApex {
+                    pulsing = false
+                    hiding = false
+                    velocity = Self.pulseReturnVelocity
+                } else if !pulsing && value >= 1.0 {
                     value = 1.0
                     velocity = 0
                     return true
@@ -342,8 +361,66 @@ final class IslandTuckDriver {
         }
     }
 
+    func pulse(
+        delay: TimeInterval = 0,
+        onStart: @escaping @MainActor () -> Void,
+        onFrame: @escaping @MainActor (CGFloat, Bool) -> Void,
+        onFinish: @escaping @MainActor (Bool) -> Void
+    ) {
+        delayTimer?.invalidate()
+        delayTimer = nil
+
+        if timer != nil {
+            physics.startPulse()
+            onFrame(physics.value, physics.hiding)
+            return
+        }
+
+        let start: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            self.physics.startPulse()
+            self.lastTick = ProcessInfo.processInfo.systemUptime
+            onStart()
+            onFrame(self.physics.value, self.physics.hiding)
+            let t = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self, self.timer === timer else {
+                        timer.invalidate()
+                        return
+                    }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let dt = CGFloat(now - self.lastTick)
+                    self.lastTick = now
+                    let done = self.physics.step(dt: dt)
+                    onFrame(self.physics.value, self.physics.hiding)
+                    if done {
+                        self.timer?.invalidate()
+                        self.timer = nil
+                        onFinish(self.physics.hiding)
+                    }
+                }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            self.timer = t
+        }
+
+        if delay > 0 {
+            let d = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.delayTimer = nil
+                    start()
+                }
+            }
+            RunLoop.main.add(d, forMode: .common)
+            delayTimer = d
+        } else {
+            start()
+        }
+    }
+
     func snap(hidden: Bool) {
         cancel()
+        physics.pulsing = false
         physics.hiding = hidden
         physics.value = hidden ? 1 : 0
         physics.velocity = 0
