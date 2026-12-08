@@ -221,4 +221,32 @@ final class MiniChatTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(layout.panelSize.height, layout.dropHeight)
         }
     }
+
+    func testHandleDismissAllPromptsCancelsAllQueuedPrompts() {
+        let state = AppState()
+        let q = PromptQuestion(
+            id: "file",
+            header: "GitHub Issue",
+            question: "Open this GitHub issue?",
+            options: [PromptOption(label: "Open issue"), PromptOption(label: "Cancel")]
+        )
+        let first = IslandPromptItem(id: "issue-1", kind: .fridayQuestion, agent: "Friday", preview: "First", summary: "", questions: [q])
+        let second = IslandPromptItem(id: "issue-2", kind: .fridayQuestion, agent: "Friday", preview: "Second", summary: "", questions: [q])
+        let local = IslandPromptItem(id: "local-1", kind: .agentFinished, agent: "omo", preview: "Done", summary: "Done")
+
+        state.prompts = [first, second]
+        state.localAgentPrompts = [local]
+
+        var dismissed: [String] = []
+        state.dismissPrompt = { id in
+            dismissed.append(id)
+            state.prompts.removeAll { $0.id == id }
+        }
+
+        state.handleDismissAllPrompts()
+
+        XCTAssertEqual(dismissed, ["issue-1", "issue-2"])
+        XCTAssertTrue(state.prompts.isEmpty)
+        XCTAssertTrue(state.localAgentPrompts.isEmpty)
+    }
 }

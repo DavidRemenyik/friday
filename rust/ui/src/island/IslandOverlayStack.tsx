@@ -99,6 +99,7 @@ export function IslandOverlayStack({
       onTogglePromptOption={compose.togglePromptOptionAt}
       onHighlightPromptOption={compose.highlightPromptOption}
       onDismissPrompt={compose.dismissPromptById}
+      onDismissAllPrompts={compose.dismissAllPrompts}
       onLeavePromptUnread={
         state.canLeavePromptUnread ? compose.leavePromptUnreadById : undefined
       }

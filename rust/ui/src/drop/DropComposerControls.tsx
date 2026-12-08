@@ -206,6 +206,30 @@ export function ComposerTrailingControls({
           <span>Ask Friday</span>
           <DropIcon kind="sendArrow" size={11} lineWidth={2.0} />
         </button>
+      ) : hasQuestions ? (
+        <button
+          type="button"
+          className={
+            canSubmitPrompt
+              ? "drop-prompt-send-btn drop-prompt-send-btn--ready"
+              : "drop-prompt-send-btn"
+          }
+          style={
+            canSubmitPrompt
+              ? {
+                  backgroundColor: promptAccent,
+                  color: ISLAND_COLORS.composerSendReadyInk,
+                }
+              : undefined
+          }
+          disabled={!canSubmitPrompt}
+          aria-label="Send"
+          title="Send"
+          onClick={onPromptSubmit}
+        >
+          <span>Send</span>
+          <DropIcon kind="sendArrow" size={11} lineWidth={2.0} />
+        </button>
       ) : (
         <button
           type="button"

@@ -310,6 +310,7 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
     changePromptReplyMode: prompts.changePromptReplyMode,
     submitActivePrompt: prompts.submitActivePrompt,
     dismissPromptById: prompts.dismissPromptById,
+    dismissAllPrompts: prompts.dismissAllPrompts,
     leavePromptUnreadById: prompts.leavePromptUnreadById,
     focusPromptInput, toggleProjectPicker, closeProjectPicker, pickFirstOrCreateProject,
   };

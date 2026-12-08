@@ -205,12 +205,14 @@
 .drop-send-btn--ready:active,
 .drop-step-back-btn:active,
 .drop-step-next-btn:active,
-.drop-ask-friday-btn:active {
+.drop-ask-friday-btn:active,
+.drop-prompt-send-btn--ready:active {
   transform: scale(0.92);
 }
 
 .drop-step-next-btn,
-.drop-ask-friday-btn {
+.drop-ask-friday-btn,
+.drop-prompt-send-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -231,6 +233,16 @@
 .drop-ask-friday-btn {
   background: var(--island-accent-system);
   color: var(--island-composer-send-ink);
+}
+
+.drop-prompt-send-btn {
+  background: var(--island-composer-send-idle);
+  color: var(--island-composer-action-icon);
+  cursor: default;
+}
+
+.drop-prompt-send-btn--ready {
+  cursor: pointer;
 }
 
 .drop-prompt-mode-strip {
@@ -562,6 +574,29 @@
 .drop-prompt-mini-btn:not(:disabled):hover,
 .drop-prompt-dismiss:hover {
   background: var(--island-surface-button);
+}
+
+.drop-prompt-cancel-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6.5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cancel-bg, var(--island-surface-row));
+  color: var(--cancel-ink, var(--island-text-secondary));
+  font-family: var(--island-font-rounded);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.drop-prompt-cancel-all:hover {
+  background: var(--cancel-hover-bg, var(--island-surface-button));
+  color: var(--cancel-hover-ink, var(--island-text-primary));
 }
 
 .drop-prompt-tabs-bar {
@@ -910,10 +945,12 @@
 .drop-step-back-btn:focus-visible,
 .drop-step-next-btn:focus-visible,
 .drop-ask-friday-btn:focus-visible,
+.drop-prompt-send-btn:focus-visible,
 .drop-mode-pill:focus-visible,
 .drop-bubble-nudge-btn:focus-visible,
 .drop-bubble-dismiss:focus-visible,
 .drop-prompt-mini-btn:focus-visible,
+.drop-prompt-cancel-all:focus-visible,
 .drop-prompt-dismiss:focus-visible,
 .drop-prompt-tab:focus-visible,
 .drop-option-row:focus-visible,
@@ -933,6 +970,8 @@
   .drop-step-back-btn,
   .drop-step-next-btn,
   .drop-ask-friday-btn,
+  .drop-prompt-send-btn,
+  .drop-prompt-cancel-all,
   .drop-mode-pill,
   .drop-option-row {
     transition-duration: 0.01ms !important;

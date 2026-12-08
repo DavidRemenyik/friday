@@ -14,6 +14,7 @@ struct DropPromptBubbleRow: View {
     let reduceMotion: Bool
     let onSelectIndex: (Int) -> Void
     let onDismiss: () -> Void
+    let onDismissAll: () -> Void
     let onLeaveUnread: (() -> Void)?
     let onFocus: () -> Void
 
@@ -154,6 +155,28 @@ struct DropPromptBubbleRow: View {
                 .padding(.horizontal, 3)
                 .padding(.vertical, 1.5)
                 .background(Capsule(style: .continuous).fill(palette.surfaceRow))
+
+                Button(action: onDismissAll) {
+                    Text("Cancel all")
+                        .font(IslandTheme.Typography.badge)
+                        .foregroundStyle(hoveredControl == "dismissAll" ? primaryText : palette.textSecondary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(hoveredControl == "dismissAll" ? palette.surfaceButton : palette.surfaceRow)
+                        )
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside {
+                        hoveredControl = "dismissAll"
+                    } else if hoveredControl == "dismissAll" {
+                        hoveredControl = nil
+                    }
+                }
+                .help("Cancel all")
             }
 
             if let onLeaveUnread {

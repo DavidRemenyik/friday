@@ -177,6 +177,17 @@ export function usePromptController(options: UsePromptControllerOptions) {
     [activePrompt, onDismissPrompt, isComposing, forcedCompose, onCloseCompose],
   );
 
+  const dismissAllPrompts = useCallback(() => {
+    if (allPrompts.length === 0) return;
+    const ids = allPrompts.map((p) => p.id);
+    setPromptDraft(createPromptDraftState(null));
+    setComposeDraft("");
+    for (const id of ids) {
+      onDismissPrompt(id);
+    }
+    if (isComposing && !forcedCompose) onCloseCompose(false);
+  }, [allPrompts, setComposeDraft, onDismissPrompt, isComposing, forcedCompose, onCloseCompose]);
+
   const leavePromptUnreadById = useCallback(
     (id: string) => {
       onLeavePromptUnread(id);
@@ -205,6 +216,7 @@ export function usePromptController(options: UsePromptControllerOptions) {
     changePromptReplyMode,
     submitActivePrompt,
     dismissPromptById,
+    dismissAllPrompts,
     leavePromptUnreadById,
   };
 }

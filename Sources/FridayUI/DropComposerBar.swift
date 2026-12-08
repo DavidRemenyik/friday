@@ -270,6 +270,24 @@ struct DropComposerBar: View {
                     }
                     .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
                     .help("Ask Friday")
+                } else if isNoteStep {
+                    Button(action: onPromptSubmit) {
+                        HStack(spacing: 4) {
+                            Text("Send")
+                                .font(IslandTheme.Typography.actionButton)
+                            DropIcon(kind: .sendArrow, size: 11, lineWidth: 2.0)
+                        }
+                        .foregroundStyle(canSubmitPrompt ? IslandTheme.Colors.composerSendReadyInk : IslandTheme.Colors.composerActionIcon)
+                        .padding(.horizontal, 10)
+                        .frame(height: IslandTheme.Size.composerButton)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(canSubmitPrompt ? promptAccent : IslandTheme.Colors.composerSendIdleFill)
+                        )
+                    }
+                    .buttonStyle(PressScaleButtonStyle(pressedScale: 0.94))
+                    .disabled(!canSubmitPrompt)
+                    .help("Send")
                 } else {
                     sendCircleButton(enabled: canSubmitPrompt, action: onPromptSubmit)
                 }

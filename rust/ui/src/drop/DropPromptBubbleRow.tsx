@@ -43,6 +43,7 @@ export interface DropPromptBubbleRowProps {
   ) => void;
   readonly onHighlightOption: (index: number) => void;
   readonly onDismiss: () => void;
+  readonly onDismissAll: () => void;
   readonly onLeaveUnread?: () => void;
   readonly onFocus: () => void;
   readonly onLayoutChange?: () => void;
@@ -65,6 +66,7 @@ export function DropPromptBubbleRow({
   onToggleOption,
   onHighlightOption,
   onDismiss,
+  onDismissAll,
   onLeaveUnread,
   onFocus,
   onLayoutChange,
@@ -132,6 +134,7 @@ export function DropPromptBubbleRow({
         onSelectIndex={onSelectIndex}
         onLeaveUnread={onLeaveUnread}
         onDismiss={onDismiss}
+        onDismissAll={onDismissAll}
       />
 
       {hasQuestions ? (

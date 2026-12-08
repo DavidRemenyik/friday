@@ -414,5 +414,13 @@ public final class AppState: ObservableObject {
         dismissPrompt(id)
     }
 
+    public func handleDismissAllPrompts() {
+        let remoteIDs = prompts.map(\.id)
+        localAgentPrompts.removeAll()
+        for id in remoteIDs {
+            dismissPrompt(id)
+        }
+    }
+
     public init() {}
 }

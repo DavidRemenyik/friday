@@ -40,6 +40,7 @@ export interface DropBubbleStackProps {
   ) => void;
   readonly onHighlightPromptOption: (index: number) => void;
   readonly onDismissPrompt: (id: string) => void;
+  readonly onDismissAllPrompts: () => void;
   readonly onLeavePromptUnread?: (id: string) => void;
   readonly onPromptFocus: () => void;
   readonly onLayoutChange: () => void;
@@ -70,6 +71,7 @@ export function DropBubbleStack({
   onTogglePromptOption,
   onHighlightPromptOption,
   onDismissPrompt,
+  onDismissAllPrompts,
   onLeavePromptUnread,
   onPromptFocus,
   onLayoutChange,
@@ -162,6 +164,7 @@ export function DropBubbleStack({
               onToggleOption={onTogglePromptOption}
               onHighlightOption={onHighlightPromptOption}
               onDismiss={() => onDismissPrompt(prompt.id)}
+              onDismissAll={onDismissAllPrompts}
               onLeaveUnread={
                 onLeavePromptUnread
                   ? () => onLeavePromptUnread(prompt.id)

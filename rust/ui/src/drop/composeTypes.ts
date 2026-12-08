@@ -66,6 +66,7 @@ export interface DropComposeController {
   readonly changePromptReplyMode: (mode: PromptReplyMode) => void;
   readonly submitActivePrompt: () => void;
   readonly dismissPromptById: (id: string) => void;
+  readonly dismissAllPrompts: () => void;
   readonly leavePromptUnreadById: (id: string) => void;
   readonly focusPromptInput: () => void;
   readonly toggleProjectPicker: () => void;

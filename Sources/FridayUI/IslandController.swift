@@ -734,6 +734,9 @@ public final class IslandController {
             onPromptDismiss: { [weak self] id in
                 self?.dismissPrompt(id: id)
             },
+            onPromptDismissAll: { [weak self] in
+                self?.dismissAllPrompts()
+            },
             onPromptLeaveUnread: state.canLeavePromptUnread ? { [weak self] in
                 self?.closeCompose(dismissViewedFinished: false)
             } : nil
@@ -1427,6 +1430,21 @@ public final class IslandController {
         }
         state.handlePromptDismissal(id)
         if wasActive && model.isComposing && !forcedCompose {
+            closeCompose(dismissViewedFinished: false)
+        }
+    }
+
+    private func dismissAllPrompts() {
+        guard let state, let model else { return }
+        let items = state.allPrompts
+        guard !items.isEmpty else { return }
+        IslandHaptics.play(.optionSelected)
+        for item in items where item.isAgentPrompt {
+            AgentEyesController.shared.prepareDeparture(itemID: item.id, backToWork: false)
+        }
+        model.resetPromptDrafts(for: nil)
+        state.handleDismissAllPrompts()
+        if model.isComposing && !forcedCompose {
             closeCompose(dismissViewedFinished: false)
         }
     }
