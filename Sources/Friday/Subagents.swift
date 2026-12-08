@@ -9,8 +9,14 @@ struct FridayAgents: Sendable {
     static let checkInterval = Duration.milliseconds(1500)
     static let doneDelay = Duration.seconds(1)
     fileprivate static let ended: Set<String> = ["completed", "failed", "interrupted", "cancelled", "rolled_back"]
-    static var app: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
-    static var stagedApp: String { Config.home.appendingPathComponent("Pending/Friday Agents Chat.app").path }
+    static var primaryApp: String { Plugins.appsFolder.appendingPathComponent("Friday Chat.app").path }
+    static var legacyApp: String { Plugins.appsFolder.appendingPathComponent("Friday Agents Chat.app").path }
+    static var app: String {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: primaryApp) { return primaryApp }
+        return fm.fileExists(atPath: legacyApp) ? legacyApp : primaryApp
+    }
+    static var stagedApp: String { Config.home.appendingPathComponent("Pending/Friday Chat.app").path }
 
     static var installed: Bool { FileManager.default.fileExists(atPath: app) }
     static let bundleID = "com.kristianvastveit.friday.complex"
@@ -19,7 +25,7 @@ struct FridayAgents: Sendable {
     }
 
     @discardableResult
-    static func applyStagedUpdateIfNeeded(stagedPath: String = stagedApp, targetPath: String = app, isRunning: Bool = runningApp != nil) -> Bool {
+    static func applyStagedUpdateIfNeeded(stagedPath: String = stagedApp, targetPath: String = primaryApp, isRunning: Bool = runningApp != nil) -> Bool {
         guard !isRunning else { return false }
         let fm = FileManager.default
         guard fm.fileExists(atPath: (stagedPath as NSString).appendingPathComponent("Contents/Info.plist")) else { return false }
@@ -32,10 +38,13 @@ struct FridayAgents: Sendable {
                 try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try fm.moveItem(at: stagedURL, to: targetURL)
             }
-            Log.write("subagents: installed staged Friday Agents Chat")
+            if targetPath == primaryApp, fm.fileExists(atPath: legacyApp) {
+                try? fm.removeItem(atPath: legacyApp)
+            }
+            Log.write("subagents: installed staged Friday Chat")
             return true
         } catch {
-            Log.write("subagents: installing staged Friday Agents Chat failed: \(error.localizedDescription)")
+            Log.write("subagents: installing staged Friday Chat failed: \(error.localizedDescription)")
             return false
         }
     }
@@ -125,7 +134,7 @@ struct FridayAgents: Sendable {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch {
-            Log.write("subagents: starting Friday Agents Chat failed: \(error.localizedDescription)")
+            Log.write("subagents: starting Friday Chat failed: \(error.localizedDescription)")
             return false
         }
         return true
@@ -203,7 +212,7 @@ struct FridayAgents: Sendable {
 
     func ready() async -> Bool {
         guard FridayAgents.serverDown(await thread(["list", "--json"])) else { return true }
-        Log.write("subagents: starting Friday Agents Chat")
+        Log.write("subagents: starting Friday Chat")
         guard FridayAgents.spawn(launch) else { return false }
         for _ in 0..<180 {
             try? await Task.sleep(for: .milliseconds(500))
@@ -237,7 +246,7 @@ struct FridayAgents: Sendable {
         }
         guard result.succeeded, let json = decodeJSON(Data(result.stdout.utf8)) else {
             let error = (result.stderr.isEmpty ? result.stdout : result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
-            return Launch(error: error.isEmpty ? "Friday Agents Chat gave no answer." : String(error.prefix(600)))
+            return Launch(error: error.isEmpty ? "Friday Chat gave no answer." : String(error.prefix(600)))
         }
         return Launch(threadID: json["threadId"] as? String ?? "", runID: json["runId"] as? String ?? "")
     }
@@ -253,7 +262,7 @@ struct FridayAgents: Sendable {
         let result = await thread(["show", threadID, "--messages", "3", "--json"], timeout: 15)
         guard let json = decodeJSON(Data(result.stdout.utf8)), let thread = json["thread"] as? JSON else {
             guard FridayAgents.serverDown(result) else { return Progress() }
-            return Progress(turn: Turn(status: "failed", error: "Friday Agents Chat closed while this was running. Open it to see the thread."), closed: true)
+            return Progress(turn: Turn(status: "failed", error: "Friday Chat closed while this was running. Open it to see the thread."), closed: true)
         }
         let status = thread["status"] as? String ?? ""
         let run = thread["latestRunId"] as? String ?? ""
@@ -393,7 +402,7 @@ final class Subagents {
         for index in jobs.indices where jobs[index].stage == .working {
             if jobs[index].threadID.isEmpty || jobs[index].runner != nil {
                 jobs[index].stage = .problem
-                jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Agents Chat to see where it is, or tell it what to do next."
+                jobs[index].summary = "Friday restarted while this was running. Open the thread in Friday Chat to see where it is, or tell it what to do next."
             } else {
                 jobs[index].runID = nil
             }
@@ -419,7 +428,7 @@ final class Subagents {
         work.append(Task { [weak self] in
             guard let self else { return }
             if fromPhone, !Config.relayAutomatic {
-                guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Agents Chat.") else { return }
+                guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Chat.") else { return }
             }
             let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "")
             guard let error = result["error"] as? String else { return }
@@ -429,7 +438,7 @@ final class Subagents {
     }
 
     func projects() async -> Result<[DropProject], FridayError> {
-        guard desk != nil || FridayAgents.available else { return .failure(FridayError("Friday Agents Chat is not installed.")) }
+        guard desk != nil || FridayAgents.available else { return .failure(FridayError("Friday Chat is not installed.")) }
         return await (desk ?? .configured).projects()
     }
 
@@ -438,7 +447,7 @@ final class Subagents {
         let projects: [DropProject]
         switch await self.projects() {
         case .failure(let error):
-            return ["error": "Friday Agents Chat's threads could not be read: \(error.message) If it is not running, open it with open_app."]
+            return ["error": "Friday Chat's threads could not be read: \(error.message) If it is not running, open it with open_app."]
         case .success(let list): projects = list
         }
         let rows = await withTaskGroup(of: [JSON].self) { group in
@@ -469,7 +478,7 @@ final class Subagents {
             return thread
         }
         .sorted { ($0["updated"] as? String ?? "") > ($1["updated"] as? String ?? "") }
-        return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Agents Chat yet."] : ["threads": Array(threads.prefix(25))]
+        return threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Chat yet."] : ["threads": Array(threads.prefix(25))]
     }
 
     func runningAgentThreads() async -> Int {
@@ -483,7 +492,7 @@ final class Subagents {
 
     func openAgentThread(_ id: String) async -> JSON {
         guard let link = threadLinks[id] else { return ["error": "Unknown thread id; call list_agent_threads first."] }
-        guard FridayAgents.installed else { return ["error": "Friday Agents Chat is not installed."] }
+        guard FridayAgents.installed else { return ["error": "Friday Chat is not installed."] }
         let result = await Updater.runProcess("/usr/bin/open", ["-a", FridayAgents.app, link], env: FridayAgents.environment, timeout: 15)
         return result.succeeded ? ["ok": true] : ["error": "Could not open the thread: \(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))"]
     }
@@ -505,7 +514,7 @@ final class Subagents {
         let git = await Updater.runProcess("/usr/bin/git", ["init", "-q"], cwd: folder)
         guard git.succeeded else { return .failure(FridayError("git init failed in \(folder): \(git.stderr)")) }
         let added = await (desk ?? .configured).cli(["project", "add", folder])
-        guard added.succeeded else { return .failure(FridayError("Friday Agents Chat did not add \(folder): \(added.stderr)")) }
+        guard added.succeeded else { return .failure(FridayError("Friday Chat did not add \(folder): \(added.stderr)")) }
         Log.write("subagents: created project \(folder)")
         return .success(folder)
     }
@@ -518,7 +527,7 @@ final class Subagents {
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
-            guard runner == nil else { return ["error": "A new project can only be started in Friday Agents Chat."] }
+            guard runner == nil else { return ["error": "A new project can only be started in Friday Chat."] }
             switch await createProject(named: newProject) {
             case .success(let created): folder = created
             case .failure(let error): return ["error": error.message]
@@ -537,22 +546,22 @@ final class Subagents {
             if !agent.isEmpty { choice = ["--provider", agent] }
         } else {
             guard await desk.ready() else {
-                return ["error": "Friday Agents Chat did not start. Its folder is set in the dashboard under Connections."]
+                return ["error": "Friday Chat did not start. Its folder is set in the dashboard under Connections."]
             }
             if !agent.isEmpty {
                 let known = await desk.agents()
                 guard let model = known[agent] else {
-                    return ["error": "No agent named \(agent) in Friday Agents Chat. Available: \(known.keys.sorted().joined(separator: ", "))."]
+                    return ["error": "No agent named \(agent) in Friday Chat. Available: \(known.keys.sorted().joined(separator: ", "))."]
                 }
                 guard !model.isEmpty else {
-                    return ["error": "\(agent) has no default model in Friday Agents Chat. Leave the agent out to use Friday Agents Chat's own default."]
+                    return ["error": "\(agent) has no default model in Friday Chat. Leave the agent out to use Friday Chat's own default."]
                 }
                 choice = ["--provider", agent, "--model", model]
             } else {
                 choice = ["--provider", "omo", "--model", "default"]
             }
         }
-        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Agents") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
+        let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Chat") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
         jobs.append(job)
         save()
         show(job)
@@ -566,13 +575,13 @@ final class Subagents {
             if let shot { try? FileManager.default.removeItem(at: shot) }
             guard adopt(job.id, launched) else {
                 dismiss(job.id)
-                return ["error": "Friday Agents Chat did not start the thread: \(launched.error)"]
+                return ["error": "Friday Chat did not start the thread: \(launched.error)"]
             }
             work.append(Task { [weak self] in await self?.watch(job.id, desk) })
         }
         return ["started": true, "message": runner != nil
             ? "Running. A second Friday on the screen edge brings its questions and results."
-            : "Running in Friday Agents Chat. A second Friday on the screen edge brings its questions and results."]
+            : "Running in Friday Chat. A second Friday on the screen edge brings its questions and results."]
     }
 
     private static func screenshotFile(_ id: String) async -> URL? {
@@ -593,7 +602,7 @@ final class Subagents {
     static func label(_ agent: String) -> String {
         switch agent {
         case "casual": "Casual"
-        case "omo", "Friday Agents": "Complex"
+        case "omo", "Friday Agents", "Friday Chat": "Complex"
         default: agent
         }
     }

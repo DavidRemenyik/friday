@@ -158,48 +158,60 @@ fn installed_candidates() -> Vec<AgentsLocation> {
     let mut out = Vec::new();
     #[cfg(target_os = "macos")]
     {
-        let mut roots = vec![PathBuf::from("/Applications/Friday Agents Chat.app")];
-        if let Some(home) = dirs::home_dir() {
-            roots.push(home.join("Applications/Friday Agents Chat.app"));
-        }
-        for app in roots {
-            out.push(AgentsLocation {
-                executable: app.join("Contents/MacOS/Friday Agents Chat"),
-                bin_script: app.join("Contents/Resources/app.asar/apps/server/dist/bin.mjs"),
-                is_electron: true,
-            });
+        for (bundle, exe) in [
+            ("Friday Chat.app", "Friday Chat"),
+            ("Friday Agents Chat.app", "Friday Agents Chat"),
+        ] {
+            let mut roots = vec![PathBuf::from("/Applications").join(bundle)];
+            if let Some(home) = dirs::home_dir() {
+                roots.push(home.join("Applications").join(bundle));
+            }
+            for app in roots {
+                out.push(AgentsLocation {
+                    executable: app.join("Contents/MacOS").join(exe),
+                    bin_script: app.join("Contents/Resources/app.asar/apps/server/dist/bin.mjs"),
+                    is_electron: true,
+                });
+            }
         }
     }
     #[cfg(target_os = "windows")]
     {
-        let mut roots = Vec::new();
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            roots.push(PathBuf::from(local).join("Programs/Friday Agents Chat"));
-        }
-        if let Some(pf) = std::env::var_os("ProgramFiles") {
-            roots.push(PathBuf::from(pf).join("Friday Agents Chat"));
-        }
-        for dir in roots {
-            out.push(AgentsLocation {
-                executable: dir.join("Friday Agents Chat.exe"),
-                bin_script: dir.join("resources/app.asar/apps/server/dist/bin.mjs"),
-                is_electron: true,
-            });
+        for name in ["Friday Chat", "Friday Agents Chat"] {
+            let mut roots = Vec::new();
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                roots.push(PathBuf::from(local).join("Programs").join(name));
+            }
+            if let Some(pf) = std::env::var_os("ProgramFiles") {
+                roots.push(PathBuf::from(pf).join(name));
+            }
+            for dir in roots {
+                out.push(AgentsLocation {
+                    executable: dir.join(format!("{name}.exe")),
+                    bin_script: dir.join("resources/app.asar/apps/server/dist/bin.mjs"),
+                    is_electron: true,
+                });
+            }
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let mut roots = vec![PathBuf::from("/opt/Friday Agents Chat")];
-        if let Some(home) = dirs::home_dir() {
-            roots.push(home.join(".local/lib/friday-agents"));
-            roots.push(home.join(".local/share/friday-agents"));
-        }
-        for dir in roots {
-            out.push(AgentsLocation {
-                executable: dir.join("friday-agents-chat"),
-                bin_script: dir.join("resources/app.asar/apps/server/dist/bin.mjs"),
-                is_electron: true,
-            });
+        for (opt_name, exe) in [
+            ("Friday Chat", "friday-chat"),
+            ("Friday Agents Chat", "friday-agents-chat"),
+        ] {
+            let mut roots = vec![PathBuf::from("/opt").join(opt_name)];
+            if let Some(home) = dirs::home_dir() {
+                roots.push(home.join(".local/lib/friday-agents"));
+                roots.push(home.join(".local/share/friday-agents"));
+            }
+            for dir in roots {
+                out.push(AgentsLocation {
+                    executable: dir.join(exe),
+                    bin_script: dir.join("resources/app.asar/apps/server/dist/bin.mjs"),
+                    is_electron: true,
+                });
+            }
         }
     }
     out

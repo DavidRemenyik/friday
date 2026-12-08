@@ -898,7 +898,7 @@ final class AgentBridge: ObservableObject {
         let maxMessages = max(2, min(20, (arguments["max_messages"] as? Int) ?? 6))
         if let job = Subagents.shared.jobs.first(where: { $0.threadID == sid }) {
             guard let messages = await (Subagents.shared.desk ?? .configured).messages(sid, limit: maxMessages) else {
-                return ["error": "Couldn't read this sub-agent's thread from Friday Agents Chat."]
+                return ["error": "Couldn't read this sub-agent's thread from Friday Chat."]
             }
             guard !messages.isEmpty else { return ["error": "This sub-agent's thread has no messages yet."] }
             return ["session_id": sid, "agent": job.agent, "title": job.title, "cwd": job.folder, "messages": messages]
@@ -947,7 +947,7 @@ final class AgentBridge: ObservableObject {
         guard !threadID.isEmpty else {
             return ["error": session == nil
                 ? "No live connected session with id \(sid)."
-                : "This session runs outside Friday Agents Chat, so Friday can't stop it. Tell the user to stop it where it runs."]
+                : "This session runs outside Friday Chat, so Friday can't stop it. Tell the user to stop it where it runs."]
         }
         let result = await (Subagents.shared.desk ?? .configured).thread(["stop", threadID, "--json"], timeout: 15)
         guard result.status == 0, let stopped = decodeJSON(Data(result.stdout.utf8)) else {

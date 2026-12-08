@@ -84,8 +84,8 @@ Local Git-backed Markdown memory (`memory/core.md`, `notes/`, `people/`, `inbox/
 ### 📱 iPhone companion &amp; FridayChat
 iPhone app ([kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), `apps/mobile`) for voice, chat, browsing your synced context, Share sheet saves, widgets, App Intents, and your coding agents on the Mac, over Wi-Fi/Tailscale or the end-to-end encrypted Friday Cloud relay. The Mac's chat lives in the standalone [`FridayChat/`](FridayChat/) Swift package (chat streaming, rich Markdown, face rendering, cloud verification).
 
-### 🧑‍💻 Friday Agents Chat
-Hand off coding and multi-step project work by voice or from the notch composer to **Casual** and **Complex** coding agents in [Friday Agents Chat](https://github.com/kristianvast/friday-chat), a separate MIT app that pairs with Friday's notch cards and Agent Bridge.
+### 🧑‍💻 Friday Chat
+Hand off coding and multi-step project work by voice or from the notch composer to **Casual** and **Complex** coding agents in [Friday Chat](https://github.com/kristianvast/friday-chat), a separate MIT app that pairs with Friday's notch cards and Agent Bridge.
 
 </td>
 <td width="50%" valign="top">
@@ -123,7 +123,7 @@ flowchart LR
 
     Cloud["🛡️ Friday Cloud<br/><sub>sealed gateway + context boxes</sub>"]
     Phone["📱 iPhone app<br/><sub>FridayChat + Context</sub>"]
-    Clients["🤖 Coding agents<br/><sub>Friday Agents Chat · Claude Code · Codex · Cursor</sub>"]
+    Clients["🤖 Coding agents<br/><sub>Friday Chat · Claude Code · Codex · Cursor</sub>"]
 
     Key --> Agent
     Agent <--> Cloud
@@ -157,7 +157,7 @@ open /Applications/Friday.app
 > [!NOTE]
 > `scripts/bundle.sh` signs with your Developer ID or Apple Development certificate, or creates a local "Friday Local" one, so macOS keeps Friday's permissions across rebuilds. See [CONTRIBUTING.md](CONTRIBUTING.md#-setup).
 
-Friday Agents Chat (the Casual and Complex agent app that hand-offs run in) lives in its own repo, [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), cloned next to this one. `scripts/bundle.sh` builds it from `../friday-chat` (or `FRIDAY_AGENTS_SOURCE`) and installs it to `/Applications/Friday Agents Chat.app`, the same place the Extensions page installs it, and stops if it can't; set `FRIDAY_SKIP_AGENTS=1` to build Friday without it.
+Friday Chat (the Casual and Complex agent app that hand-offs run in) lives in its own repo, [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat), cloned next to this one. `scripts/bundle.sh` builds it from `../friday-chat` (or `FRIDAY_AGENTS_SOURCE`) and installs it to `/Applications/Friday Chat.app`, the same place the Extensions page installs it, and stops if it can't; set `FRIDAY_SKIP_AGENTS=1` to build Friday without it.
 
 Friday asks for three permissions on first launch: **Microphone**, **Screen Recording** and **Accessibility**. The menu bar icon shows which are still missing.
 
@@ -215,7 +215,7 @@ Friday is split across three public repositories:
 | Repository | What lives there | License |
 | :-- | :-- | :-- |
 | [github.com/kristianvast/friday](https://github.com/kristianvast/friday) | Mac companion app, `FridayChat`, sealed gateway + context service (`server/`), Agent Bridge connectors (`connectors/`), docs, and sites | [AGPL-3.0](LICENSE) + [CLA](CLA.md) |
-| [github.com/kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) | **Friday Agents Chat** (Casual and Complex coding agents, a t3code fork), checked out as `../friday-chat` when bundling | MIT |
+| [github.com/kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) | **Friday Chat** (Casual and Complex coding agents, a t3code fork), checked out as `../friday-chat` when bundling | MIT |
 | [github.com/kristianvast/friday-extensions](https://github.com/kristianvast/friday-extensions) | Reviewed extensions index and source (`../friday-extensions`): Computer Use, Local Models, Animations, and community extensions | First-party: AGPL-3.0 · Community: MIT |
 
 ---

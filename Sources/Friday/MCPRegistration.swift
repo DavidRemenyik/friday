@@ -141,6 +141,9 @@ enum MCPRegistration {
                     config["providers"] = providers
                     return try json(config)
                 }
+                if coding, files.fileExists(atPath: omoModels.path) {
+                    try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: omoModels.path)
+                }
             } catch { errors.append("omo models: \(error.localizedDescription)") }
         }
         for path in skills {

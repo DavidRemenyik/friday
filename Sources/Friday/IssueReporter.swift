@@ -10,6 +10,7 @@ final class IssueReporter {
     var logFile: URL = Config.home.appendingPathComponent("friday.log")
     var consent: @MainActor (String, String, String) async -> Bool = { await IssueReporter.defaultConsent($0, $1, $2) }
     var runGH: @Sendable ([String]) async -> ProcessResult = { await IssueReporter.defaultRunGH($0) }
+    private var inFlight = false
 
     static func parseRepo(_ urlString: String) -> String {
         guard let url = URL(string: urlString) else { return "kristianvast/friday" }
@@ -49,7 +50,16 @@ final class IssueReporter {
         guard !title.isEmpty else { return ["error": "Provide a short title for the issue."] }
         guard !description.isEmpty else { return ["error": "Describe what went wrong before opening an issue."] }
 
-        guard await consent(repo, title, description) else {
+        guard !Task.isCancelled else {
+            return ["created": false, "message": "Cancelled: did not open a GitHub issue."]
+        }
+        guard !inFlight else {
+            return ["created": false, "message": "An issue report is already waiting for your confirmation."]
+        }
+        inFlight = true
+        defer { inFlight = false }
+
+        guard await consent(repo, title, description), !Task.isCancelled else {
             return ["created": false, "message": "Cancelled: did not open a GitHub issue."]
         }
 
@@ -206,7 +216,38 @@ final class IssueReporter {
             print("issue: auth error mismatch: \(authErr)"); return false
         }
 
-        print("issue: validation, decline, diagnostics+redaction, label retry, and auth error passed")
+        box.calls.removeAll()
+        box.responses = [ProcessResult(status: 0, stdout: "https://github.com/kristianvast/friday/issues/101\n", stderr: "")]
+        var resumeConsent: CheckedContinuation<Bool, Never>?
+        var consentEntered: CheckedContinuation<Void, Never>?
+        reporter.consent = { _, _, _ in
+            await withCheckedContinuation { continuation in
+                resumeConsent = continuation
+                consentEntered?.resume()
+                consentEntered = nil
+            }
+        }
+        let firstTask = Task { @MainActor in
+            await reporter.report(title: "First report", description: "Pending consent")
+        }
+        if resumeConsent == nil {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                consentEntered = continuation
+            }
+        }
+        let overlapping = await reporter.report(title: "Duplicate report", description: "While pending")
+        guard overlapping["created"] as? Bool == false, box.calls.isEmpty else {
+            print("issue: overlapping call should not run gh: \(overlapping)"); return false
+        }
+        firstTask.cancel()
+        resumeConsent?.resume(returning: true)
+        resumeConsent = nil
+        let cancelledResult = await firstTask.value
+        guard cancelledResult["created"] as? Bool == false, box.calls.isEmpty else {
+            print("issue: cancelled task should not run gh: \(cancelledResult)"); return false
+        }
+
+        print("issue: validation, decline, diagnostics+redaction, label retry, auth error, overlap and cancellation passed")
         return true
     }
 }

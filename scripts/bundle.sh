@@ -70,8 +70,9 @@ fi
 PREV_AUTHORITY=""
 [ -d "$INSTALL" ] && PREV_AUTHORITY="$(cert_authority "$INSTALL" || true)"
 
-AGENTS_INSTALL="/Applications/Friday Agents Chat.app"
-AGENTS_STAGED="$HOME/Library/Application Support/Friday/Pending/Friday Agents Chat.app"
+AGENTS_INSTALL="/Applications/Friday Chat.app"
+AGENTS_LEGACY_INSTALL="/Applications/Friday Agents Chat.app"
+AGENTS_STAGED="$HOME/Library/Application Support/Friday/Pending/Friday Chat.app"
 
 swift build -c "$CONFIG" --product Friday
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Friday"
@@ -83,11 +84,11 @@ trap 'if [ -n "$AGENTS_STAGE" ]; then rm -rf "$AGENTS_STAGE"; fi' EXIT
 if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
     AGENTS_SOURCE="${FRIDAY_AGENTS_SOURCE:-../friday-chat}"
     if [ ! -f "$AGENTS_SOURCE/scripts/build-desktop-artifact.ts" ]; then
-        echo "Friday Agents Chat source not found at $AGENTS_SOURCE. Clone kristianvast/friday-chat there, set FRIDAY_AGENTS_SOURCE, or set FRIDAY_SKIP_AGENTS=1 to build Friday without it."
+        echo "Friday Chat source not found at $AGENTS_SOURCE. Clone kristianvast/friday-chat there, set FRIDAY_AGENTS_SOURCE, or set FRIDAY_SKIP_AGENTS=1 to build Friday without it."
         exit 1
     fi
     AGENTS_STAGE="$(mktemp -d)"
-    echo "Building Friday Agents Chat from $AGENTS_SOURCE at $(git -C "$AGENTS_SOURCE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "Building Friday Chat from $AGENTS_SOURCE at $(git -C "$AGENTS_SOURCE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     (
         cd "$AGENTS_SOURCE"
         if ! command -v pnpm >/dev/null; then
@@ -99,9 +100,9 @@ if [ -z "$AGENTS_APP" ] && [ "${FRIDAY_SKIP_AGENTS:-0}" != "1" ]; then
         CSC_NAME="${IDENTITY#*: }" PATH="$PWD/node_modules/.bin:$PATH" \
             node scripts/build-desktop-artifact.ts --platform mac --target dir --arch arm64 --signed --output-dir "$AGENTS_STAGE"
     )
-    AGENTS_APP="$(find "$AGENTS_STAGE" -maxdepth 3 -name 'Friday Agents Chat.app' -type d | head -1 || true)"
+    AGENTS_APP="$(find "$AGENTS_STAGE" -maxdepth 3 -name 'Friday Chat.app' -type d | head -1 || true)"
     if [ -z "$AGENTS_APP" ]; then
-        echo "The Friday Agents Chat build in $AGENTS_SOURCE produced no 'Friday Agents Chat.app'."
+        echo "The Friday Chat build in $AGENTS_SOURCE produced no 'Friday Chat.app'."
         exit 1
     fi
 fi
@@ -187,24 +188,24 @@ ditto "$APP" "$INSTALL"
 echo "INSTALLED $INSTALL"
 if [ -d "$AGENTS_APP" ]; then
     codesign --verify --deep --strict "$AGENTS_APP"
-    if pgrep -f "^$AGENTS_INSTALL/Contents/" >/dev/null; then
+    if pgrep -f "^($AGENTS_INSTALL|$AGENTS_LEGACY_INSTALL)/Contents/" >/dev/null; then
         PENDING_DIR="$(dirname "$AGENTS_STAGED")"
         mkdir -p "$PENDING_DIR"
         touch "$PENDING_DIR/.metadata_never_index"
-        STAGED_TMP="$PENDING_DIR/.Friday Agents Chat.app.tmp.$$"
+        STAGED_TMP="$PENDING_DIR/.Friday Chat.app.tmp.$$"
         rm -rf "$STAGED_TMP"
         ditto "$AGENTS_APP" "$STAGED_TMP"
         codesign --verify --deep --strict "$STAGED_TMP"
         rm -rf "$AGENTS_STAGED"
         mv "$STAGED_TMP" "$AGENTS_STAGED"
-        echo "STAGED $AGENTS_STAGED (Friday Agents Chat is running; will install on next quit or Restart Friday)"
+        echo "STAGED $AGENTS_STAGED (Friday Chat is running; will install on next quit or Restart Friday)"
     else
         rm -rf "$AGENTS_STAGED"
         INSTALL_TMP="$AGENTS_INSTALL.tmp.$$"
         rm -rf "$INSTALL_TMP"
         ditto "$AGENTS_APP" "$INSTALL_TMP"
         codesign --verify --deep --strict "$INSTALL_TMP"
-        rm -rf "$AGENTS_INSTALL"
+        rm -rf "$AGENTS_INSTALL" "$AGENTS_LEGACY_INSTALL"
         mv "$INSTALL_TMP" "$AGENTS_INSTALL"
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$AGENTS_INSTALL"
         echo "INSTALLED $AGENTS_INSTALL"

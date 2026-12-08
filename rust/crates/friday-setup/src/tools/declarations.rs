@@ -405,7 +405,7 @@ pub fn report_issue(platform: Platform) -> Value {
 pub fn list_projects() -> Value {
     json!({
         "name": "list_projects",
-        "description": "The user's coding projects from Friday Agents Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
+        "description": "The user's coding projects from Friday Chat (name and folder), most recently used first. Call it to find the folder for hand_off_task.",
         "parameters": {
             "type": "OBJECT",
             "properties": {}
@@ -417,7 +417,7 @@ pub fn hand_off(platform: Platform) -> Value {
     let p = platform.profile();
     json!({
         "name": "hand_off_task",
-        "description": "Start a coding job in a project as a thread in Friday Agents Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
+        "description": "Start a coding job in a project as a thread in Friday Chat: kind casual runs on the Casual agent, kind complex on omo. The goal is sent to the agent as the user's request: give the whole job in the user's words, plus one line of context from the conversation that the agent needs (for example what Friday just tried and what came back). A second Friday on the screen edge brings its questions and results. It starts at once: call it only after the user said yes.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -438,7 +438,7 @@ pub fn hand_off(platform: Platform) -> Value {
                 },
                 "agent": {
                     "type": "STRING",
-                    "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Agents Chat"
+                    "description": "Leave empty: kind picks Casual or Complex. Only when the user names another agent: its id from Friday Chat"
                 },
                 "screenshot": {
                     "type": "BOOLEAN",
@@ -458,7 +458,7 @@ pub fn hand_off(platform: Platform) -> Value {
 pub fn list_threads() -> Value {
     json!({
         "name": "list_agent_threads",
-        "description": "The user's Complex and Casual threads (sessions) in Friday Agents Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
+        "description": "The user's Complex and Casual threads (sessions) in Friday Chat across all projects, newest first, at most 25: id, agent (complex, casual or another agent), title, project, status and last update.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -475,7 +475,7 @@ pub fn list_threads() -> Value {
 pub fn open_thread() -> Value {
     json!({
         "name": "open_agent_thread",
-        "description": "Open a thread in the Friday Agents Chat window by its id from list_agent_threads.",
+        "description": "Open a thread in the Friday Chat window by its id from list_agent_threads.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -598,7 +598,7 @@ pub fn agent_sessions(platform: Platform) -> Vec<Value> {
         }),
         json!({
             "name": "agent_stop",
-            "description": "Stop a coding agent's running work, as its Stop button does: one of Friday's sub-agents or a Friday Agents Chat thread.",
+            "description": "Stop a coding agent's running work, as its Stop button does: one of Friday's sub-agents or a Friday Chat thread.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {

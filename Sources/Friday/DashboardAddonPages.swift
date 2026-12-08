@@ -13,7 +13,7 @@ struct AgentSessionsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("omo sub-agents")
                             .font(.body)
-                        Text(omo.status.isEmpty ? (FridayAgents.omoInstalled ? "Installed. Friday can hand jobs to sub-agents in Friday Agents Chat." : "Install omo sub-agents that work for you and Friday can monitor.") : omo.status)
+                        Text(omo.status.isEmpty ? (FridayAgents.omoInstalled ? "Installed. Friday can hand jobs to sub-agents in Friday Chat." : "Install omo sub-agents that work for you and Friday can monitor.") : omo.status)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -30,7 +30,7 @@ struct AgentSessionsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Developer copy")
                             .font(.body)
-                        Text("A Friday Agents Chat checkout. When set, hand-offs run there instead of the bundled app.")
+                        Text("A Friday Chat checkout. When set, hand-offs run there instead of the bundled app.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -134,7 +134,7 @@ enum Tools {
             case .failure(let error):
                 return ["error": "The project list could not be read: \(error.message) Tell the user the lookup failed; list_files on ~/projects still shows their folders."]
             case .success(let projects) where projects.isEmpty:
-                return ["projects": [JSON](), "message": "Friday Agents Chat has no projects yet."]
+                return ["projects": [JSON](), "message": "Friday Chat has no projects yet."]
             case .success(let projects):
                 return ["projects": projects.map { ["name": $0.title, "folder": $0.path] }]
             }

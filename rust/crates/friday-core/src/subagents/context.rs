@@ -24,7 +24,7 @@ pub fn title_from_goal(goal: &str) -> String {
 pub fn agent_label(agent: &str) -> String {
     match agent {
         "casual" => "Casual".to_owned(),
-        "omo" | "Friday Agents" => "Complex".to_owned(),
+        "omo" | "Friday Agents" | "Friday Chat" => "Complex".to_owned(),
         other => other.to_owned(),
     }
 }
