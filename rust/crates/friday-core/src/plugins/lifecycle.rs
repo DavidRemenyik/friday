@@ -14,7 +14,9 @@ use super::host::{PluginBinding, register_binding, unregister_binding};
 use super::index::{InstalledPlugin, Listing};
 use super::loader::LoadedLibrary;
 use super::services::{HostServices, SpeakerFn};
-use super::storage::library_path;
+use super::storage::{
+    library_path, remove_file_best_effort, write_installed_atomic, write_library_atomic,
+};
 use super::validate::validate_describe;
 
 pub(super) struct LoadedPlugin {
@@ -41,6 +43,34 @@ pub(super) struct ManagerState {
     pub problems: BTreeMap<String, String>,
     pub store: Vec<Listing>,
     pub store_problem: Option<String>,
+}
+
+pub(super) fn commit_library_install(
+    home: &FridayHome,
+    services: &Arc<dyn HostServices>,
+    state: &Mutex<ManagerState>,
+    listing: &Listing,
+    bytes: &[u8],
+) -> Result<(), PluginError> {
+    let dest = library_path(home, &listing.id, &listing.version)?;
+    let old_path =
+        unload_id_if_version_differs(home, services, state, &listing.id, &listing.version);
+    write_library_atomic(home, &dest, bytes)?;
+    if let Some(old) = old_path {
+        remove_file_best_effort(&old);
+    }
+    let snapshot = {
+        let mut guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.installed.retain(|item| item.listing.id != listing.id);
+        guard.installed.push(InstalledPlugin {
+            listing: listing.clone(),
+            enabled: true,
+        });
+        guard.installed.clone()
+    };
+    write_installed_atomic(home, &snapshot)?;
+    reload_plugins(home, services, state);
+    Ok(())
 }
 
 pub(super) fn unload_id_if_version_differs(

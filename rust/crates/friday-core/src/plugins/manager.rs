@@ -2,23 +2,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use friday_updater::{AuthenticodeVerifier, ReleasePublicKey, SystemAuthenticodeVerifier};
 use serde_json::Value;
 
 use crate::home::FridayHome;
 use crate::settings::Settings;
 
+use super::app_install::{AppInstallContext, install_app_artifact};
+use super::app_paths::{AppInstallRoots, installed_app_version_with, open_installed_app_with};
 use super::clock::{Clock, SystemClock};
 use super::download::{build_plugin_http_client, download_verified, fetch_index};
 use super::error::PluginError;
-use super::index::{DEFAULT_INDEX_URL, InstalledPlugin, Listing, TargetPlatform};
+use super::index::{DEFAULT_INDEX_URL, FRIDAY_CHAT_ID, InstalledPlugin, Listing, TargetPlatform};
 use super::lifecycle::{
-    LoadedPlugin, ManagerState, reload_plugins, unload_id_if_version_differs, unload_plugin,
+    LoadedPlugin, ManagerState, commit_library_install, reload_plugins, unload_plugin,
 };
 use super::runtime;
 use super::services::{HostServices, SpeakerFn};
 use super::storage::{
     library_path, read_installed, remove_file_best_effort, write_installed_atomic,
-    write_library_atomic,
 };
 
 pub struct PluginManager {
@@ -28,6 +30,9 @@ pub struct PluginManager {
     clock: Arc<dyn Clock>,
     http: reqwest::Client,
     target: TargetPlatform,
+    release_key: Option<ReleasePublicKey>,
+    authenticode: Arc<dyn AuthenticodeVerifier>,
+    app_roots: AppInstallRoots,
     state: Mutex<ManagerState>,
 }
 
@@ -70,13 +75,57 @@ impl PluginManager {
             clock,
             http,
             target,
+            release_key: ReleasePublicKey::embedded().ok(),
+            authenticode: Arc::new(SystemAuthenticodeVerifier),
+            app_roots: AppInstallRoots::from_env(),
             state: Mutex::new(ManagerState::default()),
         })
     }
 
+    #[must_use]
+    pub fn with_app_install_config(
+        mut self,
+        release_key: Option<ReleasePublicKey>,
+        authenticode: Arc<dyn AuthenticodeVerifier>,
+        app_roots: AppInstallRoots,
+    ) -> Self {
+        self.release_key = release_key;
+        self.authenticode = authenticode;
+        self.app_roots = app_roots;
+        self
+    }
+
+    pub const fn target(&self) -> TargetPlatform {
+        self.target
+    }
+
+    pub fn installed_app_version(&self, listing: &Listing) -> Option<String> {
+        installed_app_version_with(listing, self.target, &self.app_roots)
+    }
+
+    pub fn open_app(&self, listing: &Listing) -> Result<(), PluginError> {
+        open_installed_app_with(listing, self.target, &self.app_roots)
+    }
+
     pub fn start(&self) {
         let saved = read_installed(&self.home);
-        self.lock_state().installed = saved;
+        let mut kept = Vec::with_capacity(saved.len());
+        let mut pruned = false;
+        for item in saved {
+            if item.listing.id == FRIDAY_CHAT_ID && item.listing.app.is_some() {
+                if let Ok(path) = library_path(&self.home, &item.listing.id, &item.listing.version)
+                {
+                    remove_file_best_effort(&path);
+                }
+                pruned = true;
+            } else {
+                kept.push(item);
+            }
+        }
+        if pruned {
+            let _saved = write_installed_atomic(&self.home, &kept);
+        }
+        self.lock_state().installed = kept;
         reload_plugins(&self.home, &self.services, &self.state);
     }
 
@@ -131,40 +180,28 @@ impl PluginManager {
 
     async fn install_inner(&self, listing: &Listing) -> Result<(), PluginError> {
         let download = if listing.app.is_some() {
-            listing
-                .resolve_plugin_download(self.target)?
-                .ok_or_else(|| PluginError::UnsupportedPlatform {
-                    id: listing.id.clone(),
-                    target: self.target.key().to_owned(),
-                })?
+            let ctx = AppInstallContext {
+                http: &self.http,
+                target: self.target,
+                roots: &self.app_roots,
+                release_key: self.release_key.as_ref(),
+                authenticode: &self.authenticode,
+            };
+            install_app_artifact(&ctx, listing).await?;
+            self.lock_state().problems.remove(&listing.id);
+            if listing.id == FRIDAY_CHAT_ID {
+                return Ok(());
+            }
+            match listing.resolve_plugin_download(self.target) {
+                Ok(Some(plugin_dl)) => plugin_dl,
+                Ok(None) | Err(PluginError::UnsupportedPlatform { .. }) => return Ok(()),
+                Err(err) => return Err(err),
+            }
         } else {
             listing.resolve_download(self.target)?
         };
         let bytes = download_verified(&self.http, &download.url, &download.sha256).await?;
-        let dest = library_path(&self.home, &listing.id, &listing.version)?;
-        let old_path = unload_id_if_version_differs(
-            &self.home,
-            &self.services,
-            &self.state,
-            &listing.id,
-            &listing.version,
-        );
-        write_library_atomic(&self.home, &dest, &bytes)?;
-        if let Some(old) = old_path {
-            remove_file_best_effort(&old);
-        }
-        let snapshot = {
-            let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            guard.installed.retain(|item| item.listing.id != listing.id);
-            guard.installed.push(InstalledPlugin {
-                listing: listing.clone(),
-                enabled: true,
-            });
-            guard.installed.clone()
-        };
-        write_installed_atomic(&self.home, &snapshot)?;
-        reload_plugins(&self.home, &self.services, &self.state);
-        Ok(())
+        commit_library_install(&self.home, &self.services, &self.state, listing, &bytes)
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), PluginError> {

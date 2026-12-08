@@ -3,10 +3,11 @@ use std::sync::Arc;
 
 use friday_core::plugins::Listing;
 use tauri::{AppHandle, State};
+#[cfg(target_os = "macos")]
 use tauri_plugin_opener::OpenerExt;
 
+use super::DashboardState;
 use super::types::{AddonDto, StoreSnapshot};
-use super::{DashboardState, installed_app_version};
 
 pub(crate) fn build_store_snapshot(dash: &DashboardState) -> StoreSnapshot {
     let agents_added = dash.settings.agent_bridge_enabled();
@@ -21,7 +22,7 @@ pub(crate) fn build_store_snapshot(dash: &DashboardState) -> StoreSnapshot {
     let store = dash.plugins.store();
     let mut app_versions = BTreeMap::new();
     for listing in &store {
-        if let Some(version) = installed_app_version(listing) {
+        if let Some(version) = dash.plugins.installed_app_version(listing) {
             app_versions.insert(listing.id.clone(), version);
         }
     }
@@ -32,6 +33,7 @@ pub(crate) fn build_store_snapshot(dash: &DashboardState) -> StoreSnapshot {
         problems: dash.plugins.problems(),
         store_problem: dash.plugins.store_problem(),
         app_versions,
+        target_platform: dash.plugins.target().key().to_owned(),
     }
 }
 
@@ -96,13 +98,18 @@ pub(crate) fn dashboard_store_uninstall(
 }
 
 #[tauri::command]
-pub(crate) fn dashboard_store_open_app(app: AppHandle, listing: Listing) -> Result<(), String> {
+pub(crate) fn dashboard_store_open_app(
+    app: AppHandle,
+    dash: State<'_, Arc<DashboardState>>,
+    listing: Listing,
+) -> Result<(), String> {
     let app_name = listing
         .app
         .as_deref()
         .ok_or_else(|| "Extension has no desktop app bundle".to_owned())?;
     #[cfg(target_os = "macos")]
     {
+        let _ = dash;
         let path = format!("/Applications/{app_name}");
         app.opener()
             .open_path(path, None::<&str>)
@@ -110,14 +117,7 @@ pub(crate) fn dashboard_store_open_app(app: AppHandle, listing: Listing) -> Resu
     }
     #[cfg(not(target_os = "macos"))]
     {
-        if let Some(source) = listing.source.as_deref() {
-            return app
-                .opener()
-                .open_url(source, None::<&str>)
-                .map_err(|e| e.to_string());
-        }
-        Err(format!(
-            "Opening {app_name} is not available on this system yet."
-        ))
+        let _ = (app, app_name);
+        dash.plugins.open_app(&listing).map_err(|e| e.to_string())
     }
 }

@@ -1,4 +1,8 @@
 pub mod act_adapter;
+pub mod app_install;
+#[cfg(test)]
+mod app_install_tests;
+pub mod app_paths;
 pub mod clock;
 pub mod core_services;
 pub mod download;
@@ -26,14 +30,15 @@ pub mod storage;
 pub mod validate;
 
 pub use act_adapter::{execute_act, parse_action};
+pub use app_paths::{AppInstallRoots, installed_app_version, open_installed_app};
 pub use clock::{Clock, MIN_TICK_INTERVAL, ManualClock, SystemClock, TickTracker};
 pub use core_services::{CoreHostConfig, CoreHostServices, TextHook};
 pub use download::{download_verified, fetch_index};
 pub use error::PluginError;
 pub use host::{PluginBinding, dispatch_host_request};
 pub use index::{
-    DEFAULT_INDEX_URL, InstalledPlugin, Listing, PlatformDownload, StoreIndex, TargetPlatform,
-    parse_index, sha256_hex, verify_sha256,
+    DEFAULT_INDEX_URL, FRIDAY_CHAT_ID, InstalledPlugin, Listing, PlatformDownload, StoreIndex,
+    TargetPlatform, parse_index, sha256_hex, verify_sha256,
 };
 pub use manager::PluginManager;
 pub use permissions::{OpPermission, check_permission, required_permission};

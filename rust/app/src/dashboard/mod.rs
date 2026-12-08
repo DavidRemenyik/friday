@@ -38,7 +38,6 @@ pub(crate) mod types;
 pub(crate) mod types_system;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use friday_core::account::{Account, BrowserOpener};
@@ -48,7 +47,7 @@ use friday_core::connections::{ConnectedServices, ConnectionStatus, McpServer};
 use friday_core::home::FridayHome;
 use friday_core::log::Log;
 use friday_core::memory::Memory;
-use friday_core::plugins::{DefaultHostServices, Listing, PluginManager};
+use friday_core::plugins::{DefaultHostServices, PluginManager};
 use friday_core::proactive::ProactiveService;
 use friday_core::provider::Provider;
 use friday_core::settings::Settings;
@@ -218,46 +217,6 @@ pub(crate) fn open_dashboard_window(app: &AppHandle, page: Option<&str>) {
         }
         Err(err) => Log::write(&format!("dashboard: failed to open window: {err}")),
     }
-}
-
-pub(crate) fn installed_app_version(listing: &Listing) -> Option<String> {
-    let app_name = listing.app.as_deref()?;
-    let candidates = app_install_candidates(app_name);
-    for path in candidates {
-        if path.exists() {
-            let ver_file = path.join("VERSION");
-            if let Ok(text) = std::fs::read_to_string(&ver_file) {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_owned());
-                }
-            }
-            return Some(listing.version.clone());
-        }
-    }
-    None
-}
-
-fn app_install_candidates(app_name: &str) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    #[cfg(target_os = "macos")]
-    {
-        out.push(PathBuf::from("/Applications").join(app_name));
-    }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let h = PathBuf::from(home);
-        out.push(h.join(".local/share/friday/apps").join(app_name));
-        out.push(h.join(".friday/apps").join(app_name));
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        out.push(
-            PathBuf::from(local)
-                .join("Friday")
-                .join("apps")
-                .join(app_name),
-        );
-    }
-    out
 }
 
 pub(crate) fn platform_label() -> &'static str {

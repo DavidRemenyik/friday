@@ -123,6 +123,7 @@ fn app_listing_resolves_plugin_downloads_per_platform() -> TestResult {
         PlatformDownload {
             url: "https://example.invalid/fa-win.dll".to_owned(),
             sha256: "2".repeat(64),
+            sig_url: None,
         },
     )]));
     assert_eq!(

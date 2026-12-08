@@ -17,7 +17,7 @@ use super::selftest_ext_harness::{
     install_local_extension, resolve_extensions_repo,
 };
 use super::selftest_local_models::local_models_selftest;
-use super::selftest_store::plugins_store_selftest;
+use super::selftest_store::{agents_app_install_selftest, plugins_store_selftest};
 use super::selftest_takeover::takeover_selftest;
 use super::services::{DefaultHostServices, HostServices};
 
@@ -27,6 +27,11 @@ pub fn register_selftests(registry: &mut Registry) {
     });
     registry.register("plugins-store", |ctx| {
         Box::pin(async move { plugins_store_selftest(&ctx.home, &ctx.settings).await })
+    });
+    registry.register("agents-app-install", |ctx| {
+        Box::pin(
+            async move { agents_app_install_selftest(&ctx.home, &ctx.settings, &ctx.args).await },
+        )
     });
     registry.register("extension-call", |ctx| {
         Box::pin(async move { extension_call_selftest(&ctx.home, &ctx.settings, &ctx.args).await })

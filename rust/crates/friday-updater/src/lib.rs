@@ -1,3 +1,4 @@
+pub mod app_archive;
 mod atomic_swap;
 pub mod download;
 pub mod error;
@@ -21,6 +22,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+pub use app_archive::{DEFAULT_MAX_APP_UNPACKED_BYTES, unpack_app_tarball_safely};
 pub use download::{
     DEFAULT_MAX_DOWNLOAD_BYTES, DownloadProgress, VerifiedDownload, download_and_verify,
 };

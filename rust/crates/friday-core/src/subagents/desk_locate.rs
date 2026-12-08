@@ -49,7 +49,17 @@ pub(super) fn configured_desk(settings: &Settings) -> Option<FridayAgents> {
 pub fn installed_location() -> Option<AgentsLocation> {
     installed_candidates()
         .into_iter()
-        .find(|loc| loc.executable.is_file() && loc.bin_script.parent().is_some_and(Path::exists))
+        .find(|loc| loc.executable.is_file() && bin_script_available(&loc.bin_script))
+}
+
+fn bin_script_available(bin_script: &Path) -> bool {
+    if bin_script.is_file() {
+        return true;
+    }
+    bin_script
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "asar"))
+        .is_some_and(Path::is_file)
 }
 
 pub fn dev_bin_script(settings: &Settings) -> Option<PathBuf> {
@@ -177,7 +187,7 @@ fn installed_candidates() -> Vec<AgentsLocation> {
     }
     #[cfg(target_os = "windows")]
     {
-        for name in ["Friday Chat", "Friday Agents Chat"] {
+        for name in ["Friday Agents Chat", "Friday Chat"] {
             let mut roots = Vec::new();
             if let Some(local) = std::env::var_os("LOCALAPPDATA") {
                 roots.push(PathBuf::from(local).join("Programs").join(name));
@@ -186,25 +196,31 @@ fn installed_candidates() -> Vec<AgentsLocation> {
                 roots.push(PathBuf::from(pf).join(name));
             }
             for dir in roots {
-                out.push(AgentsLocation {
-                    executable: dir.join(format!("{name}.exe")),
-                    bin_script: dir.join("resources/app.asar/apps/server/dist/bin.mjs"),
-                    is_electron: true,
-                });
+                for asar in ["server.asar", "app.asar"] {
+                    out.push(AgentsLocation {
+                        executable: dir.join(format!("{name}.exe")),
+                        bin_script: dir
+                            .join("resources")
+                            .join(asar)
+                            .join("apps/server/dist/bin.mjs"),
+                        is_electron: true,
+                    });
+                }
             }
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         for (opt_name, exe) in [
-            ("Friday Chat", "friday-chat"),
             ("Friday Agents Chat", "friday-agents-chat"),
+            ("Friday Chat", "friday-chat"),
         ] {
-            let mut roots = vec![PathBuf::from("/opt").join(opt_name)];
+            let mut roots = Vec::new();
             if let Some(home) = dirs::home_dir() {
                 roots.push(home.join(".local/lib/friday-agents"));
                 roots.push(home.join(".local/share/friday-agents"));
             }
+            roots.push(PathBuf::from("/opt").join(opt_name));
             for dir in roots {
                 out.push(AgentsLocation {
                     executable: dir.join(exe),
@@ -215,4 +231,22 @@ fn installed_candidates() -> Vec<AgentsLocation> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bin_script_available;
+
+    #[test]
+    fn bin_script_available_recognizes_asar_archives() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let asar = dir.path().join("resources/server.asar");
+        let parent = asar.parent().ok_or("missing parent")?;
+        std::fs::create_dir_all(parent)?;
+        let bin = asar.join("apps/server/dist/bin.mjs");
+        assert!(!bin_script_available(&bin));
+        std::fs::write(&asar, b"asar")?;
+        assert!(bin_script_available(&bin));
+        Ok(())
+    }
 }

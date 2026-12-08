@@ -166,6 +166,7 @@ pub(crate) struct StoreSnapshot {
     pub(crate) problems: BTreeMap<String, String>,
     pub(crate) store_problem: Option<String>,
     pub(crate) app_versions: BTreeMap<String, String>,
+    pub(crate) target_platform: String,
 }
 
 #[derive(Debug, Deserialize)]

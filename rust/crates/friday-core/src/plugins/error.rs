@@ -16,6 +16,12 @@ pub enum PluginError {
     InvalidIndex(String),
     #[error("the download does not match the store's checksum, so nothing was installed")]
     ChecksumMismatch,
+    #[error("signature verification failed: {0}")]
+    SignatureInvalid(String),
+    #[error("invalid archive: {0}")]
+    ArchiveInvalid(String),
+    #[error("could not install {id}: {message}")]
+    AppInstallFailed { id: String, message: String },
     #[error("{id} has no download for this system ({target})")]
     UnsupportedPlatform { id: String, target: String },
     #[error("invalid plugin identifier or version: {0}")]

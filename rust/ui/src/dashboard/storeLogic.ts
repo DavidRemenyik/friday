@@ -1,5 +1,7 @@
 import type { InstalledPlugin, PluginListing, StoreSnapshot } from "./typesSystem";
 
+export const FRIDAY_CHAT_ID = "friday-agents";
+
 export const DEFAULT_STORE: StoreSnapshot = {
   addons: [
     {
@@ -52,6 +54,7 @@ export function resolveStoreAction(
   listing: PluginListing,
   installed: readonly InstalledPlugin[],
   appVersions: Readonly<Record<string, string>>,
+  targetPlatform?: string,
 ): {
   readonly label: "Install" | "Open" | "Update" | "Installed";
   readonly disabled: boolean;
@@ -64,8 +67,14 @@ export function resolveStoreAction(
 
   if (listing.app) {
     const haveVersion = appVersions[listing.id];
+    const expectsPlugin =
+      listing.id !== FRIDAY_CHAT_ID &&
+      (listing.pluginDownloads
+        ? targetPlatform !== undefined && targetPlatform in listing.pluginDownloads
+        : Boolean(listing.plugin) &&
+          (targetPlatform === undefined || targetPlatform.startsWith("macos-")));
     const upToDate =
-      haveVersion === listing.version && (!listing.plugin || samePlugin);
+      haveVersion === listing.version && (!expectsPlugin || samePlugin);
     if (!haveVersion) return { label: "Install", disabled: false };
     return { label: upToDate ? "Open" : "Update", disabled: false };
   }

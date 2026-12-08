@@ -10,6 +10,7 @@ export interface AddonDto {
 export interface PlatformDownload {
   readonly url: string;
   readonly sha256: string;
+  readonly sigUrl?: string;
 }
 
 export interface PluginListing {
@@ -44,6 +45,7 @@ export interface StoreSnapshot {
   readonly problems: Readonly<Record<string, string>>;
   readonly storeProblem: string | null;
   readonly appVersions: Readonly<Record<string, string>>;
+  readonly targetPlatform?: string;
 }
 
 export interface McpServerDto {

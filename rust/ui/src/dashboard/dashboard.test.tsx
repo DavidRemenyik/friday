@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DashboardApp } from "./DashboardApp";
+import { StorePage } from "./StorePage";
 import {
   describeListingPermissions,
   resolveStoreAction,
@@ -118,14 +119,58 @@ describe("Extensions store action resolution", () => {
       disabled: false,
     });
 
-    const installedMatch: InstalledPlugin = {
-      listing: agentsListing,
-      enabled: true,
-    };
     expect(
-      resolveStoreAction(agentsListing, [installedMatch], {
+      resolveStoreAction(agentsListing, [], {
         "friday-agents": "1.2.0",
       }),
+    ).toEqual({
+      label: "Open",
+      disabled: false,
+    });
+
+    const html = renderToStaticMarkup(
+      <StorePage
+        initialData={{
+          addons: [
+            {
+              id: "agents",
+              name: "Agent Sessions",
+              summary: "Open coding agents",
+              added: true,
+            },
+          ],
+          installed: [],
+          store: [agentsListing, pluginListing],
+          problems: {},
+          storeProblem: null,
+          appVersions: { "friday-agents": "1.2.0" },
+        }}
+      />,
+    );
+    expect(html.includes('data-builtin="friday-chat"')).toBe(true);
+    expect(html.includes("Computer Use")).toBe(true);
+    expect(html.includes("by Friday")).toBe(true);
+    expect(html.split("by Friday").length).toBe(2);
+
+    expect(
+      resolveStoreAction(
+        agentsListing,
+        [],
+        { "friday-agents": "1.2.0" },
+        "windows-x86_64",
+      ),
+    ).toEqual({
+      label: "Open",
+      disabled: false,
+    });
+
+    expect(
+      resolveStoreAction(
+        agentsListing,
+        [],
+        { "friday-agents": "1.2.0" },
+        "linux-x86_64",
+      ),
     ).toEqual({
       label: "Open",
       disabled: false,

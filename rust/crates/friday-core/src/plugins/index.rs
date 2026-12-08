@@ -8,6 +8,7 @@ use super::error::PluginError;
 
 pub const DEFAULT_INDEX_URL: &str =
     "https://raw.githubusercontent.com/kristianvast/friday-extensions/main/index.json";
+pub const FRIDAY_CHAT_ID: &str = "friday-agents";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetPlatform {
@@ -67,6 +68,8 @@ impl TargetPlatform {
 pub struct PlatformDownload {
     pub url: String,
     pub sha256: String,
+    #[serde(default, rename = "sigUrl", skip_serializing_if = "Option::is_none")]
+    pub sig_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +127,7 @@ impl Listing {
             return Ok(PlatformDownload {
                 url: self.url.clone(),
                 sha256: self.sha256.clone(),
+                sig_url: None,
             });
         }
         Err(PluginError::UnsupportedPlatform {
@@ -149,6 +153,7 @@ impl Listing {
                 return Ok(Some(PlatformDownload {
                     url: url.clone(),
                     sha256: self.plugin_sha256.clone().unwrap_or_default(),
+                    sig_url: None,
                 }));
             }
             return Err(PluginError::UnsupportedPlatform {

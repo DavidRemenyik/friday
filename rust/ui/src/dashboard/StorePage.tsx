@@ -8,7 +8,7 @@ import {
   ToggleSwitch,
 } from "./components";
 import { StoreConfirmModal } from "./StoreConfirmModal";
-import { DEFAULT_STORE, resolveStoreAction } from "./storeLogic";
+import { DEFAULT_STORE, FRIDAY_CHAT_ID, resolveStoreAction } from "./storeLogic";
 import type { PluginListing, StoreSnapshot } from "./typesSystem";
 
 export function StorePage({
@@ -55,6 +55,25 @@ export function StorePage({
       });
   };
 
+  const fridayChatListing = data.store.find((l) => l.id === FRIDAY_CHAT_ID);
+  const communityStore = data.store.filter((l) => l.id !== FRIDAY_CHAT_ID);
+  const fridayChatVersion = data.appVersions[FRIDAY_CHAT_ID];
+  const fridayChatProblem = data.problems[FRIDAY_CHAT_ID];
+  const fridayChatBusy = busyIds.includes(FRIDAY_CHAT_ID);
+  const fridayChatAction = fridayChatListing
+    ? resolveStoreAction(
+        fridayChatListing,
+        data.installed,
+        data.appVersions,
+        data.targetPlatform,
+      )
+    : { label: fridayChatVersion ? "Open" : "Install", disabled: !fridayChatVersion };
+  const fridayChatDot = fridayChatProblem
+    ? "error"
+    : fridayChatVersion
+      ? "ok"
+      : "muted";
+
   return (
     <DashboardScroll>
       {actionError && (
@@ -99,6 +118,42 @@ export function StorePage({
             </div>
           </div>
         ))}
+        <DashboardDivider />
+        <div className="dash-row" data-builtin="friday-chat">
+          <StatusDot color={fridayChatDot} />
+          <div className="dash-col" style={{ flex: 1 }}>
+            <div className="dash-row">
+              <span className="dash-title">Friday Chat</span>
+              {(fridayChatVersion ?? fridayChatListing?.version) && (
+                <span className="dash-caption">
+                  {fridayChatVersion ?? fridayChatListing?.version}
+                </span>
+              )}
+            </div>
+            <span className={`dash-caption${fridayChatProblem ? " dash-error" : ""}`}>
+              {fridayChatProblem ??
+                fridayChatListing?.summary ??
+                "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off."}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="dash-btn"
+            disabled={fridayChatBusy || fridayChatAction.disabled}
+            onClick={() => {
+              if (!fridayChatListing) return;
+              if (fridayChatAction.label === "Open") {
+                void dashboardInvokeSafe("dashboard_store_open_app", {
+                  listing: fridayChatListing,
+                });
+              } else {
+                installListing(fridayChatListing);
+              }
+            }}
+          >
+            {fridayChatBusy ? "Working…" : fridayChatAction.label}
+          </button>
+        </div>
       </DashboardSection>
 
       <DashboardSection title="Installed">
@@ -179,12 +234,13 @@ export function StorePage({
           <span className="dash-caption">Loading the reviewed extensions…</span>
         ) : null}
 
-        {data.store.map((listing, idx) => {
+        {communityStore.map((listing, idx) => {
           const isBusy = busyIds.includes(listing.id);
           const action = resolveStoreAction(
             listing,
             data.installed,
             data.appVersions,
+            data.targetPlatform,
           );
           const current = data.installed.find((i) => i.listing.id === listing.id);
           const problem = !current ? data.problems[listing.id] : undefined;

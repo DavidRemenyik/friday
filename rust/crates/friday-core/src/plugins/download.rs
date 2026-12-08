@@ -10,6 +10,7 @@ use super::index::{StoreIndex, parse_index, verify_sha256};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn build_plugin_http_client() -> Result<reqwest::Client, PluginError> {
     #[expect(
@@ -34,6 +35,21 @@ pub fn build_plugin_http_client() -> Result<reqwest::Client, PluginError> {
 }
 
 pub async fn fetch_bytes(client: &reqwest::Client, address: &str) -> Result<Vec<u8>, PluginError> {
+    fetch_bytes_with_timeout(client, address, REQUEST_TIMEOUT).await
+}
+
+pub async fn fetch_app_bytes(
+    client: &reqwest::Client,
+    address: &str,
+) -> Result<Vec<u8>, PluginError> {
+    fetch_bytes_with_timeout(client, address, APP_REQUEST_TIMEOUT).await
+}
+
+async fn fetch_bytes_with_timeout(
+    client: &reqwest::Client,
+    address: &str,
+    timeout: Duration,
+) -> Result<Vec<u8>, PluginError> {
     let url = Url::parse(address).map_err(|_| PluginError::InvalidUrl(address.to_owned()))?;
     match url.scheme() {
         "file" => {
@@ -45,6 +61,7 @@ pub async fn fetch_bytes(client: &reqwest::Client, address: &str) -> Result<Vec<
         "http" | "https" => {
             let response = client
                 .get(url)
+                .timeout(timeout)
                 .send()
                 .await
                 .map_err(|err| PluginError::Http {
@@ -85,6 +102,16 @@ pub async fn download_verified(
     expected_sha256: &str,
 ) -> Result<Vec<u8>, PluginError> {
     let data = fetch_bytes(client, address).await?;
+    verify_sha256(&data, expected_sha256)?;
+    Ok(data)
+}
+
+pub async fn download_app_verified(
+    client: &reqwest::Client,
+    address: &str,
+    expected_sha256: &str,
+) -> Result<Vec<u8>, PluginError> {
+    let data = fetch_app_bytes(client, address).await?;
     verify_sha256(&data, expected_sha256)?;
     Ok(data)
 }
