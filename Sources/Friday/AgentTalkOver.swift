@@ -12,46 +12,62 @@ extension Agent {
     }
 
     // While she speaks the microphone stays on the Mac, so her echo never reaches Live. Every 0.5 s that
-    // is not silence, Parakeet reads the last 3 s; only words that are not hers count, and only when two
-    // checks in a row agree (leftover echo is misheard in single bursts); pauses between words do not count as a check. A voice talking over her comes
-    // through the canceller at about 0.2, so the check must not wait for speech-loud audio.
+    // is not silence, Parakeet reads the last 3 s; only words that are not hers count. Speech-loud audio
+    // (> AudioIO.speechLevel) stops her on the first check so short commands ("open it") go straight through;
+    // quieter audio (where leftover echo lives) pauses her and waits for a second check in a row.
 
     struct TalkOverListener {
+        struct Check {
+            let samples: [Float]
+            let loud: Bool
+        }
+
         private(set) var held = Data()
         private var hop = Data()
+        private var hopPeak: Float = 0
+        private var previousHopPeak: Float = 0
         private(set) var lastTalkedOver = false
 
-        mutating func add(_ pcm: Data) -> [Float]? {
+        mutating func add(_ pcm: Data) -> Check? {
             held.append(pcm)
             if held.count > 16000 * 2 * 4 { held.removeFirst(held.count - 16000 * 2 * 4) }
             hop.append(pcm)
+            hopPeak = max(hopPeak, AudioIO.level(of: pcm))
             guard hop.count >= 16000 else { return nil }
-            defer { hop = Data() }
-            guard AudioIO.level(of: hop) > AudioIO.voiceLevel else { return nil }
-            return Parakeet.samples(held.suffix(16000 * 2 * 3))
+            let level = AudioIO.level(of: hop)
+            let peak = max(hopPeak, previousHopPeak)
+            previousHopPeak = hopPeak
+            hopPeak = 0
+            hop = Data()
+            guard level > AudioIO.voiceLevel else { return nil }
+            return Check(samples: Parakeet.samples(held.suffix(16000 * 2 * 3)), loud: peak > AudioIO.speechLevel)
         }
 
-        mutating func confirm(_ heard: String, spoken: String) -> Bool {
+        mutating func confirm(_ heard: String, spoken: String, loud: Bool = false) -> Bool {
             let now = Agent.talksOver(heard, spoken: spoken)
             defer { lastTalkedOver = now }
-            return now && lastTalkedOver
+            return now && (loud || lastTalkedOver)
+        }
+
+        mutating func resetConfirmation() {
+            lastTalkedOver = false
         }
     }
 
     func holdWhileSpeaking(_ pcm: Data) {
-        guard let window = talkOver.add(pcm), !checkingTalkOver else { return }
+        guard let check = talkOver.add(pcm), !checkingTalkOver else { return }
         checkingTalkOver = true
         let spoken = spokenAloud
         Task { [weak self] in
             var heard = ""
-            do { heard = try await Parakeet.shared.transcribe(window) } catch {
+            do { heard = try await Parakeet.shared.transcribe(check.samples) } catch {
                 Log.write("agent: talk-over check failed: \(error.localizedDescription)")
             }
             guard let self else { return }
             self.checkingTalkOver = false
             guard self.speakingAloud else { return }
-            let confirmed = self.talkOver.confirm(heard, spoken: spoken)
-            Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(self.talkOver.lastTalkedOver), stops her: \(confirmed))")
+            let confirmed = self.talkOver.confirm(heard, spoken: spoken, loud: check.loud)
+            Log.write("agent: while Friday spoke, Parakeet heard \"\(heard)\" (not hers: \(self.talkOver.lastTalkedOver), loud: \(check.loud), stops her: \(confirmed))")
             if confirmed {
                 self.talkedOver(heard: heard)
             } else if self.talkOver.lastTalkedOver {
@@ -62,7 +78,7 @@ extension Agent {
         }
     }
 
-    // One check that hears you pauses her; the next check stops her or lets her go on, and so does 1.5 s without one.
+    // One quiet check that hears you pauses her; the next check stops her or lets her go on, and so does 1.5 s without one.
 
     func pauseForTalkOver() {
         guard !audio.paused else { return }
@@ -80,6 +96,8 @@ extension Agent {
     func resumeAfterTalkOver() {
         guard pausedForTalkOverAt != nil else { return }
         pausedForTalkOverAt = nil
+        talkOver.resetConfirmation()
+        guard speakingAloud else { return }
         audio.resume()
         Log.write("agent: she goes on")
     }

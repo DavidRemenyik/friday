@@ -460,10 +460,10 @@ final class Selftest {
             var found: [String] = []
             var listener = Agent.TalkOverListener()
             for start in stride(from: 0, to: audio.count, by: 3200) {
-                guard let window = listener.add(audio.subdata(in: start..<min(start + 3200, audio.count))) else { continue }
+                guard let check = listener.add(audio.subdata(in: start..<min(start + 3200, audio.count))) else { continue }
                 do {
-                    let text = try await Parakeet.shared.transcribe(window)
-                    if listener.confirm(text, spoken: sentence) { found.append(text) }
+                    let text = try await Parakeet.shared.transcribe(check.samples)
+                    if listener.confirm(text, spoken: sentence, loud: check.loud) { found.append(text) }
                 } catch {
                     print("Parakeet failed: \(error.localizedDescription)")
                 }
@@ -651,7 +651,39 @@ final class Selftest {
             && !Agent.talksOver("weaving a mad", spoken: "weaving tales of mainframes, a mad symphony of logic gates")
             && !Agent.talksOver("And the money up button should not get up.", spoken: "I keep talking for several seconds, and the microphone should not hear me at all.")
             && Agent.talksOver("Stop, what's two plus two?", spoken: "The fjords of Norway were carved by glaciers over thousands of years")
-        print("her own words ignored, other words count: \(ownWords)")
+        func pcmChunk(amplitude: Int16, bytes: Int = 3200) -> Data {
+            var data = Data(capacity: bytes)
+            for _ in 0..<(bytes / 2) { withUnsafeBytes(of: amplitude.littleEndian) { data.append(contentsOf: $0) } }
+            return data
+        }
+        let silent = pcmChunk(amplitude: 0)
+        let quiet = pcmChunk(amplitude: 550)   // level ~0.10 (between voiceLevel 0.06 and speechLevel 0.15)
+        let loud = pcmChunk(amplitude: 1400)   // level ~0.26 (> speechLevel 0.15)
+        let spoken = "The fjords of Norway were carved by glaciers over thousands of years"
+        var quietListener = Agent.TalkOverListener()
+        var quietCheck: Agent.TalkOverListener.Check?
+        for _ in 0..<5 { quietCheck = quietListener.add(quiet) }
+        let quietNeedsTwo = (quietCheck?.loud == false)
+            && !quietListener.confirm("Open it please.", spoken: spoken, loud: quietCheck?.loud ?? true)
+            && quietListener.confirm("Open it please.", spoken: spoken, loud: quietCheck?.loud ?? true)
+        quietListener.resetConfirmation()
+        let resetWorks = !quietListener.confirm("Open it please.", spoken: spoken, loud: false)
+        var loudListener = Agent.TalkOverListener()
+        var loudCheck: Agent.TalkOverListener.Check?
+        for chunk in [silent, loud, loud, silent, silent] { loudCheck = loudListener.add(chunk) }
+        let loudStopsFirst = (loudCheck?.loud == true)
+            && loudListener.confirm("Open it please.", spoken: spoken, loud: loudCheck?.loud ?? false)
+        var straddleListener = Agent.TalkOverListener()
+        for chunk in [silent, silent, silent, silent, loud] { _ = straddleListener.add(chunk) }
+        var straddleCheck: Agent.TalkOverListener.Check?
+        for _ in 0..<5 { straddleCheck = straddleListener.add(quiet) }
+        let straddleLoud = straddleCheck?.loud == true
+        for _ in 0..<5 { _ = straddleListener.add(silent) }
+        var decayedCheck: Agent.TalkOverListener.Check?
+        for _ in 0..<5 { decayedCheck = straddleListener.add(quiet) }
+        let decayedQuiet = decayedCheck?.loud == false
+        let listenerRules = quietNeedsTwo && resetWorks && loudStopsFirst && straddleLoud && decayedQuiet
+        print("her own words ignored, other words count: \(ownWords), listener rules: \(listenerRules)")
         let logFile = Config.home.appendingPathComponent("friday.log")
         let cuts = { ((try? String(contentsOf: logFile, encoding: .utf8)) ?? "").components(separatedBy: "you talked over Friday").count }
         let cutsBefore = cuts()
@@ -677,7 +709,7 @@ final class Selftest {
         let cut = cuts() > cutsBefore
         print("talked over: \(cut), answered two plus two: \(answered)")
         agent.end()
-        return ownWords && cut && answered
+        return ownWords && listenerRules && cut && answered
     }
 
     private func openTalk() async -> Bool {
