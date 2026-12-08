@@ -14,12 +14,10 @@ enum CloudCoding {
     static var keyFile: URL { MCPRegistration.userHome.appendingPathComponent(".friday/cloud-coding.key") }
     static var signedIn: Bool { FileManager.default.fileExists(atPath: Account.file.path) }
 
-    static func providerEntry() throws -> JSON {
-        let secret = try key()
+    static func providerEntry() -> JSON {
         return [
             "baseUrl": "http://127.0.0.1:\(Config.codingPort)/v1beta",
             "api": "google-generative-ai",
-            "apiKey": secret,
             "models": models.map { model -> JSON in
                 ["id": model.id, "name": model.name, "reasoning": true, "input": ["text", "image"],
                  "contextWindow": 1_048_576, "maxTokens": 65_536,
@@ -73,7 +71,7 @@ enum CloudCoding {
         listener = nil
     }
 
-    private static func key() throws -> String {
+    static func key() throws -> String {
         if let saved = try? String(contentsOf: keyFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), saved.count == 64 {
             return saved
         }
@@ -218,7 +216,11 @@ enum CloudCoding {
         func providers() -> JSON { (decodeJSON((try? Data(contentsOf: models)) ?? Data()))?["providers"] as? JSON ?? [:] }
         do { try MCPRegistration.registerAll() } catch { check("registers", false) }
         let entry = providers()[provider] as? JSON
-        check("registers friday-cloud in omo's models.json", entry?["baseUrl"] as? String == "http://127.0.0.1:\(Config.codingPort)/v1beta" && entry?["apiKey"] as? String == secret && providers()["ollama"] != nil)
+        let credential = (decodeJSON((try? Data(contentsOf: agent.appendingPathComponent("auth.json"))) ?? Data()))?[provider] as? JSON
+        check("registers friday-cloud in omo's models.json and private auth.json",
+              entry?["baseUrl"] as? String == "http://127.0.0.1:\(Config.codingPort)/v1beta"
+                && entry?["apiKey"] == nil && credential?["key"] as? String == secret
+                && providers()["ollama"] != nil)
 
         let omo = Env.omoBin ?? NSHomeDirectory() + "/.local/bin/omo"
         if FileManager.default.isExecutableFile(atPath: omo), var local = entry {
@@ -226,6 +228,11 @@ enum CloudCoding {
             try? FileManager.default.createDirectory(at: engine, withIntermediateDirectories: true)
             local["baseUrl"] = "http://127.0.0.1:\(port)/v1beta"
             try? encodeJSON(["providers": [provider: local]]).write(to: engine.appendingPathComponent("models.json"))
+            if let credential {
+                let credentials = engine.appendingPathComponent("auth.json")
+                try? encodeJSON([provider: credential]).write(to: credentials)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credentials.path)
+            }
             var environment = ProcessInfo.processInfo.environment
             environment["OMO_CODING_AGENT_DIR"] = engine.path
             let run = await Updater.runProcess(omo, ["-p", "--model", "\(provider)/gemini-4-neon", "Reply with the single word OK."],
@@ -237,7 +244,9 @@ enum CloudCoding {
         }
 
         do { try MCPRegistration.unregisterAll() } catch { check("unregisters", false) }
-        check("removes friday-cloud and keeps the rest", providers()[provider] == nil && providers()["ollama"] != nil)
+        let remainingAuth = decodeJSON((try? Data(contentsOf: agent.appendingPathComponent("auth.json"))) ?? Data()) ?? [:]
+        check("removes friday-cloud and keeps the rest",
+              providers()[provider] == nil && providers()["ollama"] != nil && remainingAuth[provider] == nil)
         return passed
     }
 

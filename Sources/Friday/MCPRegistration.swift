@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 enum MCPRegistration {
@@ -64,21 +65,27 @@ enum MCPRegistration {
         var ledger = try object(read(record))
         var records = ledger[home.path] as? [String: JSON] ?? [:]
         var errors: [String] = []
-        func change(_ label: String, url: URL, oldFile: Data?, replacement: Data?, transform: (Data?) throws -> Data?) throws {
+        func change(_ label: String, url: URL, oldFile: Data?, replacement: Data?,
+                    storeOriginal: Bool = true, privateFile: Bool = false,
+                    transform: (Data?) throws -> Data?) throws {
             let previous = records[label]
             let hash = oldFile.map(digest)
             if let replacement {
                 let newHash = digest(replacement)
                 let original: Any
-                if let previous, previous["configHash"] as? String == hash { original = previous["original"] ?? NSNull() }
+                if !storeOriginal { original = NSNull() }
+                else if let previous, previous["configHash"] as? String == hash { original = previous["original"] ?? NSNull() }
                 else { original = oldFile?.base64EncodedString() as Any? ?? NSNull() }
                 let updated = try transform(replacement)
-                try write(updated, to: url)
+                if privateFile, let updated { try writePrivate(updated, to: url) }
+                else { try write(updated, to: url) }
                 records[label] = ["path": url.path, "command": command, "configHash": newHash, "original": original]
             } else if let previous {
                 if let hash, previous["configHash"] as? String == hash {
                     let original = (previous["original"] as? String).flatMap { Data(base64Encoded: $0) }
-                    try write(try transform(original), to: url)
+                    let updated = try transform(original)
+                    if privateFile, let updated { try writePrivate(updated, to: url) }
+                    else { try write(updated, to: url) }
                 }
                 records[label] = nil
             }
@@ -129,14 +136,36 @@ enum MCPRegistration {
             } catch { errors.append("\(client.name): \(error.localizedDescription)") }
         }
         let omoModels = home.appendingPathComponent(".omo/agent/models.json")
+        let omoAuth = home.appendingPathComponent(".omo/agent/auth.json")
+        let authLabel = "\(CloudCoding.provider)-auth"
         let coding = register && CloudCoding.signedIn && files.fileExists(atPath: omoModels.deletingLastPathComponent().path)
-        if coding || records[CloudCoding.provider] != nil {
+        func updateCodingAuth() -> Bool {
+            guard coding || records[authLabel] != nil else { return true }
+            do {
+                var auth = try object(read(omoAuth))
+                let original = try auth[CloudCoding.provider].map { try json($0) }
+                let credential: JSON? = coding ? ["type": "api_key", "key": try CloudCoding.key()] : nil
+                try change(authLabel, url: omoAuth, oldFile: original,
+                           replacement: try credential.map(json),
+                           storeOriginal: false, privateFile: true) { value in
+                    auth[CloudCoding.provider] = try value.map { try JSONSerialization.jsonObject(with: $0) }
+                    return try json(auth)
+                }
+                return true
+            } catch {
+                errors.append("omo auth: \(error.localizedDescription)")
+                return false
+            }
+        }
+        let authReady = !coding || updateCodingAuth()
+        if coding && authReady || !coding && records[CloudCoding.provider] != nil {
             do {
                 var config = try object(read(omoModels))
                 var providers = try dictionary(config["providers"])
                 let original = try providers[CloudCoding.provider].map { try json($0) }
                 try change(CloudCoding.provider, url: omoModels, oldFile: original,
-                           replacement: coding ? try json(CloudCoding.providerEntry()) : nil) { value in
+                           replacement: coding && authReady ? try json(CloudCoding.providerEntry()) : nil,
+                           storeOriginal: false) { value in
                     providers[CloudCoding.provider] = try value.map { try JSONSerialization.jsonObject(with: $0) }
                     config["providers"] = providers
                     return try json(config)
@@ -146,6 +175,7 @@ enum MCPRegistration {
                 }
             } catch { errors.append("omo models: \(error.localizedDescription)") }
         }
+        if !coding { _ = updateCodingAuth() }
         for path in skills {
             let url = home.appendingPathComponent(path)
             if !register && records[path] == nil { continue }
@@ -190,6 +220,17 @@ enum MCPRegistration {
             try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
         } else { try files.removeItem(at: url) }
+    }
+
+    private static func writePrivate(_ data: Data, to url: URL) throws {
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(".friday-auth-\(UUID().uuidString)")
+        guard files.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw FridayError("Could not write private OmO credentials")
+        }
+        defer { try? files.removeItem(at: temporary) }
+        guard rename(temporary.path, url.path) == 0 else {
+            throw FridayError("Could not replace private OmO credentials")
+        }
     }
 
     private static func jsonString(_ value: String) throws -> String {
