@@ -208,6 +208,121 @@ struct FridayAgents: Sendable {
         })
     }
 
+    private static let linkSegmentAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.!~*'()"))
+
+    private static func readStore<T>(_ work: (OpaquePointer, String) -> T?) -> T? {
+        let userdata = URL(fileURLWithPath: (Config.agentsHome as NSString).expandingTildeInPath).appendingPathComponent("userdata")
+        let dbPath = userdata.appendingPathComponent("statev2.sqlite").path
+        guard FileManager.default.fileExists(atPath: dbPath) else { return nil }
+        let envID = (try? String(contentsOf: userdata.appendingPathComponent("environment-id"), encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK, let db else {
+            if let db { sqlite3_close(db) }
+            return nil
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 1000)
+        return work(db, envID)
+    }
+
+    private static func columnText(_ stmt: OpaquePointer, _ index: Int32) -> String? {
+        guard let cstr = sqlite3_column_text(stmt, index) else { return nil }
+        return String(cString: cstr)
+    }
+
+    static func readProjectsFast() -> [DropProject]? {
+        readStore { db, _ in
+            let sql = """
+                SELECT title, workspace_root, favicon_path, project_icon_json
+                FROM projection_projects
+                WHERE deleted_at IS NULL AND archived_at IS NULL
+                ORDER BY updated_at DESC
+                """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return nil }
+            defer { sqlite3_finalize(stmt) }
+            var list: [DropProject] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let title = columnText(stmt, 0), let path = columnText(stmt, 1) else { continue }
+                let favicon = columnText(stmt, 2).flatMap { $0.isEmpty ? nil : $0 }
+                let iconJSON = columnText(stmt, 3).flatMap { decodeJSON(Data($0.utf8)) }
+                let kind = iconJSON?["kind"] as? String
+                let emoji = kind == "emoji" ? iconJSON?["emoji"] as? String : nil
+                let letters = kind == "monogram" ? iconJSON?["text"] as? String : nil
+                let color = iconJSON?["color"] as? String
+                let resolvedFavicon = favicon.map { $0.hasPrefix("/") ? $0 : (path as NSString).appendingPathComponent($0) }
+                list.append(DropProject(title: title, path: path, iconPath: resolvedFavicon, emoji: emoji, letters: letters, color: color))
+            }
+            return list
+        }
+    }
+
+    static func readThreadsFast(kind: String) -> (threads: [JSON], links: [String: String])? {
+        readStore { db, envID in
+            guard !envID.isEmpty else { return nil }
+            let encodedEnv = envID.addingPercentEncoding(withAllowedCharacters: linkSegmentAllowed) ?? envID
+            let sql = """
+                SELECT
+                    t.thread_id,
+                    t.title,
+                    COALESCE(t.provider_instance_id, t.default_provider, ''),
+                    t.updated_at,
+                    p.title,
+                    COALESCE(
+                        (SELECT r.status FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1),
+                        'idle'
+                    ),
+                    COALESCE(
+                        (SELECT group_concat(COALESCE(json_extract(s.payload_json, '$.description'), 'subagent'), char(31))
+                         FROM orchestration_v2_projection_subagents s
+                         WHERE s.thread_id = t.thread_id AND s.status IN ('queued', 'running', 'waiting')),
+                        ''
+                    )
+                FROM orchestration_v2_projection_threads t
+                JOIN projection_projects p ON p.project_id = t.project_id
+                WHERE t.deleted_at IS NULL
+                  AND t.archived_at IS NULL
+                  AND p.deleted_at IS NULL
+                  AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
+                ORDER BY t.updated_at DESC
+                LIMIT 200
+                """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return nil }
+            defer { sqlite3_finalize(stmt) }
+            var threads: [JSON] = []
+            var links: [String: String] = [:]
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let id = columnText(stmt, 0) else { continue }
+                let provider = columnText(stmt, 2) ?? ""
+                let agent = provider == "omo" ? "complex" : provider
+                guard kind.isEmpty || agent == kind else { continue }
+                let encodedID = id.addingPercentEncoding(withAllowedCharacters: linkSegmentAllowed) ?? id
+                links[id] = "https://app.t3.codes/threads/\(encodedEnv)/\(encodedID)"
+                var thread: JSON = [
+                    "id": id,
+                    "agent": agent,
+                    "title": columnText(stmt, 1) ?? "",
+                    "project": columnText(stmt, 4) ?? "",
+                    "status": columnText(stmt, 5) ?? "idle",
+                    "updated": columnText(stmt, 3) ?? "",
+                ]
+                let waitingRaw = columnText(stmt, 6) ?? ""
+                if !waitingRaw.isEmpty {
+                    let waiting = waitingRaw.split(separator: "\u{1f}").map(String.init)
+                    if !waiting.isEmpty {
+                        thread["status"] = "working"
+                        thread["waiting_on"] = waiting
+                    }
+                }
+                threads.append(thread)
+                if threads.count >= 25 { break }
+            }
+            return (threads, links)
+        }
+    }
+
     private static func serverDown(_ result: ProcessResult) -> Bool {
         !result.succeeded && (result.stderr + result.stdout).contains("No running")
     }

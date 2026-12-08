@@ -601,34 +601,80 @@ public final class ChatEngine: ObservableObject {
                 if calls.isEmpty { break }
                 var responses: [[String: Any]] = []
                 var images: [[String: Any]] = []
-                for call in calls {
-                    try Task.checkCancellation()
-                    let name = call["name"] as? String ?? ""
-                    let arguments = call["args"] as? [String: Any] ?? [:]
-                    var result: [String: Any]
-                    switch name {
-                    case "create_image":
-                        note(Self.creatingImage)
-                        result = try await createImage(arguments["prompt"] as? String ?? "")
-                    case "ask_question":
-                        note(Self.askingQuestion)
-                        result = await askQuestion(arguments)
-                    case "think_harder" where routes:
-                        note(Self.thinkingHarder)
-                        current = Self.deepModel
-                        deep = true
-                        result = ["status": "ok", "message": "You are the stronger model now. Answer the user's request yourself."]
-                    default:
-                        note(tools.label(name, arguments))
-                        result = await tools.run(name, arguments)
+                let runSequentially = calls.count == 1 || calls.contains {
+                    let name = $0["name"] as? String ?? ""
+                    return name == "ask_question" || (name == "think_harder" && routes)
+                }
+                if runSequentially {
+                    for call in calls {
+                        try Task.checkCancellation()
+                        let name = call["name"] as? String ?? ""
+                        let arguments = call["args"] as? [String: Any] ?? [:]
+                        var result: [String: Any]
+                        switch name {
+                        case "create_image":
+                            note(Self.creatingImage)
+                            result = try await createImage(arguments["prompt"] as? String ?? "")
+                        case "ask_question":
+                            note(Self.askingQuestion)
+                            result = await askQuestion(arguments)
+                        case "think_harder" where routes:
+                            note(Self.thinkingHarder)
+                            current = Self.deepModel
+                            deep = true
+                            result = ["status": "ok", "message": "You are the stronger model now. Answer the user's request yourself."]
+                        default:
+                            note(tools.label(name, arguments))
+                            result = await tools.run(name, arguments)
+                        }
+                        try Task.checkCancellation()
+                        if let image = result.removeValue(forKey: "image") as? String {
+                            images.append(["inlineData": ["mimeType": "image/jpeg", "data": image]])
+                        }
+                        var response: [String: Any] = ["name": name, "response": result]
+                        if let id = call["id"] { response["id"] = id }
+                        responses.append(["functionResponse": response])
                     }
-                    try Task.checkCancellation()
-                    if let image = result.removeValue(forKey: "image") as? String {
-                        images.append(["inlineData": ["mimeType": "image/jpeg", "data": image]])
+                } else {
+                    @MainActor final class Batch {
+                        var entries: [([String: Any], [String: Any]?)?]
+                        init(count: Int) { entries = Array(repeating: nil, count: count) }
                     }
-                    var response: [String: Any] = ["name": name, "response": result]
-                    if let id = call["id"] { response["id"] = id }
-                    responses.append(["functionResponse": response])
+                    let batch = Batch(count: calls.count)
+                    var tasks: [Task<Void, Error>] = []
+                    for (index, call) in calls.enumerated() {
+                        let name = call["name"] as? String ?? ""
+                        let arguments = call["args"] as? [String: Any] ?? [:]
+                        let callID = call["id"]
+                        note(name == "create_image" ? Self.creatingImage : tools.label(name, arguments))
+                        tasks.append(Task { @MainActor in
+                            try Task.checkCancellation()
+                            var result: [String: Any] = name == "create_image"
+                                ? try await self.createImage(arguments["prompt"] as? String ?? "")
+                                : await self.tools.run(name, arguments)
+                            try Task.checkCancellation()
+                            let image = (result.removeValue(forKey: "image") as? String).map {
+                                ["inlineData": ["mimeType": "image/jpeg", "data": $0]] as [String: Any]
+                            }
+                            var response: [String: Any] = ["name": name, "response": result]
+                            if let callID { response["id"] = callID }
+                            batch.entries[index] = (["functionResponse": response], image)
+                        })
+                    }
+                    try await withTaskCancellationHandler {
+                        do {
+                            for task in tasks { try await task.value }
+                        } catch {
+                            tasks.forEach { $0.cancel() }
+                            throw error
+                        }
+                    } onCancel: {
+                        tasks.forEach { $0.cancel() }
+                    }
+                    for entry in batch.entries.compactMap({ $0 }) {
+                        responses.append(entry.0)
+                        if let image = entry.1 { images.append(image) }
+                    }
                 }
                 contents.append(["role": "user", "parts": responses + images])
                 action = ""

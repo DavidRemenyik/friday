@@ -4,7 +4,7 @@ import type { Mail } from "./email";
 import { gateway } from "./index";
 import { MemoryDevices } from "./push";
 import type { ApnsSender, DeviceRegistration, PushPayload } from "./push";
-import { MemoryInvites, MemoryQuota, nextMonth, planBudgets } from "./quota";
+import { FirestoreQuota, MemoryInvites, MemoryQuota, nextMonth, planBudgets } from "./quota";
 import { attestationIssuer, localAttestor } from "./tee";
 import { createLocalJWKSet, jwtVerify } from "jose";
 
@@ -760,4 +760,64 @@ test("texting Friday: a signed-in user gets a one-time code, only the relay clai
   expect(await textQuota.spent("text-user")).toBe(1125);
   expect((await post(texting.url, "/v1/imessage/generate", "relay-secret", call)).status).toBe(429);
   texting.stop(true);
+});
+
+test("FirestoreQuota caches spent and account reads, updates spent on charge, invalidates account on setPlan, and refreshes after TTL", async () => {
+  let clock = 1_000;
+  let reads = 0;
+  let commits = 0;
+  let storedSpent = 500;
+  let storedPlan = "free";
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (init?.method === "POST" && url.endsWith(":commit")) {
+      commits++;
+      const parsed = JSON.parse(String(init.body)) as { writes: Array<{ update?: { fields?: { plan?: { stringValue?: string } } }; updateTransforms?: Array<{ increment?: { integerValue?: string } }> }> };
+      const write = parsed.writes[0];
+      const inc = Number(write?.updateTransforms?.[0]?.increment?.integerValue ?? 0);
+      if (inc) storedSpent += inc;
+      const nextPlan = write?.update?.fields?.plan?.stringValue;
+      if (nextPlan) storedPlan = nextPlan;
+      return Response.json({});
+    }
+    reads++;
+    if (url.endsWith("-account")) {
+      return Response.json({ fields: { plan: { stringValue: storedPlan } } });
+    }
+    return Response.json({ fields: { spent: { integerValue: String(storedSpent) } } });
+  }) as typeof fetch;
+
+  const cached = new FirestoreQuota("proj", {
+    cacheTtlMs: 60_000,
+    now: () => clock,
+    fetcher,
+    headers: async () => ({ authorization: "Bearer test", "content-type": "application/json" }),
+  });
+
+  expect(await cached.spent("u1")).toBe(500);
+  expect((await cached.account("u1")).plan).toBe("free");
+  expect(reads).toBe(2);
+
+  // Repeated lookups within TTL hit cache without calling Firestore.
+  expect(await cached.spent("u1")).toBe(500);
+  expect((await cached.account("u1")).plan).toBe("free");
+  expect(reads).toBe(2);
+
+  // charge() updates cached spent in place.
+  await cached.charge("u1", 250);
+  expect(commits).toBe(1);
+  expect(await cached.spent("u1")).toBe(750);
+  expect(reads).toBe(2);
+
+  // setPlan() invalidates cached account so the next read sees the new plan.
+  await cached.setPlan("u1", "pro");
+  expect(commits).toBe(2);
+  expect((await cached.account("u1")).plan).toBe("pro");
+  expect(reads).toBe(3);
+
+  // Expiry refreshes from Firestore.
+  storedSpent = 900;
+  clock += 60_001;
+  expect(await cached.spent("u1")).toBe(900);
+  expect(reads).toBe(4);
 });

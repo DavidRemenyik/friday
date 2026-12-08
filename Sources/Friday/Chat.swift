@@ -121,9 +121,9 @@ final class Chat {
                                 collection: value("collection"))
     }
 
-    static func screenshot(maxWidth: Double = 1440) async -> Data? {
+    static func screenshot(maxWidth: Double = 1440, quality: Double = 0.6) async -> Data? {
         do {
-            return try await Screen.capture(maxWidth: maxWidth)
+            return try await Screen.capture(maxWidth: maxWidth, quality: quality)
         } catch {
             Log.write("chat: no screenshot: \((error as? FridayError)?.message ?? error.localizedDescription)")
             await Permissions.shared.failed(.screen)
@@ -151,7 +151,7 @@ final class Chat {
             if !recalled.isEmpty { note += "\n" + recalled }
         }
         var parts: [[String: Any]] = [["text": note]]
-        if Screen.hasPermission, let jpeg = await Chat.screenshot(maxWidth: 1280) {
+        if Screen.hasPermission, let jpeg = await Chat.screenshot(maxWidth: 768, quality: 0.45) {
             parts += [["text": "[the user's screen when they sent this]"], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]
         }
         return parts

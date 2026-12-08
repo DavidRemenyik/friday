@@ -530,3 +530,66 @@ final class ScreenTools: ChatTools {
     let declared = ((turns.calls[0].body["tools"] as? [[String: Any]])?.last?["functionDeclarations"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
     #expect(declared?.contains("think_harder") == true)
 }
+
+@MainActor
+final class BarrierTools: ChatTools {
+    private var firstStarted: CheckedContinuation<Void, Never>?
+    private var secondStarted: CheckedContinuation<Void, Never>?
+    private(set) var overlapObserved = false
+
+    func declarations() async -> [[String: Any]] {
+        [["name": "first", "description": "First"], ["name": "second", "description": "Second"]]
+    }
+
+    func label(_ name: String, _ arguments: [String: Any]) -> String { name }
+
+    func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+        if name == "first" {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                if let waiting = secondStarted {
+                    secondStarted = nil
+                    overlapObserved = true
+                    waiting.resume()
+                    cont.resume()
+                } else {
+                    firstStarted = cont
+                }
+            }
+            return ["status": "ok", "order": 1]
+        }
+        if let waiting = firstStarted {
+            firstStarted = nil
+            overlapObserved = true
+            waiting.resume()
+        } else {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                secondStarted = cont
+            }
+        }
+        return ["status": "ok", "order": 2]
+    }
+}
+
+@MainActor
+@Test func multipleToolCallsRunConcurrentlyAndPreserveOrder() async throws {
+    let tools = BarrierTools()
+    let turns = ScriptedTurns([
+        [chunk([
+            ["functionCall": ["id": "c1", "name": "first", "args": [String: Any]()]],
+            ["functionCall": ["id": "c2", "name": "second", "args": [String: Any]()]],
+        ])],
+        [chunk([["text": "Both done."]])],
+    ])
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fridaychat-\(UUID().uuidString)")
+    let chatEngine = ChatEngine(folder: folder, turns: turns, tools: tools, context: { nil }, persona: { "You are Friday." })
+    chatEngine.send("Run both")
+    try await settle(chatEngine)
+
+    #expect(tools.overlapObserved == true)
+    #expect(chatEngine.chat.messages.last?.text == "Both done.")
+    let parts = (turns.calls.last?.body["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]] ?? []
+    let names = parts.compactMap { ($0["functionResponse"] as? [String: Any])?["name"] as? String }
+    let ids = parts.compactMap { ($0["functionResponse"] as? [String: Any])?["id"] as? String }
+    #expect(names == ["first", "second"])
+    #expect(ids == ["c1", "c2"])
+}

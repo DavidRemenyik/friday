@@ -214,17 +214,17 @@ type Fields = Record<string, { stringValue?: string; integerValue?: string; bool
 type Doc = { fields?: Fields; updateTime?: string };
 const contention = ["ABORTED", "ALREADY_EXISTS", "FAILED_PRECONDITION", "NOT_FOUND"];
 
-async function readDoc(name: string, errorMessage: string): Promise<Doc | null> {
-  const read = await fetch(`${firestore}/${name}`, { headers: await googleHeaders(), signal: AbortSignal.timeout(5000) });
+async function readDoc(name: string, errorMessage: string, fetcher: typeof fetch = fetch, headers?: () => Promise<Record<string, string>>): Promise<Doc | null> {
+  const read = await fetcher(`${firestore}/${name}`, { headers: await (headers ?? googleHeaders)(), signal: AbortSignal.timeout(5000) });
   if (read.status === 404) return null;
   if (!read.ok) throw new QuotaUnavailable(errorMessage);
   return await read.json() as Doc;
 }
 
-async function commitWrites(database: string, writes: unknown[]) {
-  return fetch(`${firestore}/${database}/documents:commit`, {
+async function commitWrites(database: string, writes: unknown[], fetcher: typeof fetch = fetch, headers?: () => Promise<Record<string, string>>) {
+  return fetcher(`${firestore}/${database}/documents:commit`, {
     method: "POST",
-    headers: await googleHeaders(),
+    headers: await (headers ?? googleHeaders)(),
     signal: AbortSignal.timeout(5000),
     body: JSON.stringify({ writes }),
   });
@@ -308,9 +308,33 @@ export class FirestoreInvites implements Invites {
 
 export class FirestoreQuota implements Quota {
   private readonly database: string;
+  private readonly cacheTtlMs: number;
+  private readonly now: () => number;
+  private readonly fetcher: typeof fetch;
+  private readonly headers: () => Promise<Record<string, string>>;
+  private readonly spentCache = new Map<string, { value: number; expiresAt: number }>();
+  private readonly accountCache = new Map<string, { value: AccountState; expiresAt: number }>();
 
-  constructor(project: string) {
+  constructor(
+    project: string,
+    options?: {
+      readonly cacheTtlMs?: number;
+      readonly now?: () => number;
+      readonly fetcher?: typeof fetch;
+      readonly headers?: () => Promise<Record<string, string>>;
+    },
+  ) {
     this.database = `projects/${project}/databases/(default)`;
+    this.cacheTtlMs = options?.cacheTtlMs ?? 60_000;
+    this.now = options?.now ?? Date.now;
+    this.fetcher = options?.fetcher ?? fetch;
+    this.headers = options?.headers ?? googleHeaders;
+  }
+
+  private remember<T>(cache: Map<string, { value: T; expiresAt: number }>, key: string, value: T) {
+    if (this.cacheTtlMs <= 0) return;
+    if (cache.size >= 5000) cache.clear();
+    cache.set(key, { value, expiresAt: this.now() + this.cacheTtlMs });
   }
 
   async take(uid: string, meter: Meter, limit: number) {
@@ -350,10 +374,13 @@ export class FirestoreQuota implements Quota {
   }
 
   async spent(uid: string, pot: Pot = "daily") {
-    const doc = await readDoc(this.usage(uid, pot).name, "Usage read failed");
-    if (!doc) return 0;
-    const spent = Number(doc.fields?.spent?.integerValue ?? 0);
+    const key = this.usage(uid, pot).name;
+    const cached = this.spentCache.get(key);
+    if (cached && cached.expiresAt > this.now()) return cached.value;
+    const doc = await readDoc(key, "Usage read failed", this.fetcher, this.headers);
+    const spent = doc ? Number(doc.fields?.spent?.integerValue ?? 0) : 0;
     if (!Number.isSafeInteger(spent) || spent < 0) throw new QuotaUnavailable("Invalid usage document");
+    this.remember(this.spentCache, key, spent);
     return spent;
   }
 
@@ -363,8 +390,10 @@ export class FirestoreQuota implements Quota {
       update: { name, fields: { deleteAfter: { timestampValue: deleteAfter } } },
       updateMask: { fieldPaths: ["deleteAfter"] },
       updateTransforms: [{ fieldPath: "spent", increment: { integerValue: String(microdollars) } }],
-    }]);
+    }], this.fetcher, this.headers);
     if (!write.ok) throw new QuotaUnavailable("Usage write failed");
+    const cached = this.spentCache.get(name);
+    if (cached && cached.expiresAt > this.now()) cached.value += microdollars;
   }
 
   private accountDoc(uid: string) {
@@ -372,21 +401,27 @@ export class FirestoreQuota implements Quota {
   }
 
   async account(uid: string): Promise<AccountState> {
-    const doc = await readDoc(this.accountDoc(uid), "Account read failed");
-    if (!doc) return { plan: "free" };
-    const rawPlan = doc.fields?.plan?.stringValue;
-    const plan: PlanKey = isPlanKey(rawPlan) ? rawPlan : "free";
-    const rawInterest = doc.fields?.planInterest?.stringValue;
-    const planInterest = isPaidPlanKey(rawInterest) ? rawInterest : undefined;
-    const channel = doc.fields?.discoveryChannel?.stringValue;
-    const detail = doc.fields?.discoveryDetail?.stringValue;
-    const at = doc.fields?.discoveryAt?.timestampValue;
-    const discovery = channel ? { channel, ...(detail ? { detail } : {}), ...(at ? { at } : {}) } : undefined;
-    return {
-      plan,
-      ...(planInterest ? { planInterest } : {}),
-      ...(discovery ? { discovery } : {}),
-    };
+    const cached = this.accountCache.get(uid);
+    if (cached && cached.expiresAt > this.now()) return cached.value;
+    const doc = await readDoc(this.accountDoc(uid), "Account read failed", this.fetcher, this.headers);
+    const state: AccountState = (() => {
+      if (!doc) return { plan: "free" };
+      const rawPlan = doc.fields?.plan?.stringValue;
+      const plan: PlanKey = isPlanKey(rawPlan) ? rawPlan : "free";
+      const rawInterest = doc.fields?.planInterest?.stringValue;
+      const planInterest = isPaidPlanKey(rawInterest) ? rawInterest : undefined;
+      const channel = doc.fields?.discoveryChannel?.stringValue;
+      const detail = doc.fields?.discoveryDetail?.stringValue;
+      const at = doc.fields?.discoveryAt?.timestampValue;
+      const discovery = channel ? { channel, ...(detail ? { detail } : {}), ...(at ? { at } : {}) } : undefined;
+      return {
+        plan,
+        ...(planInterest ? { planInterest } : {}),
+        ...(discovery ? { discovery } : {}),
+      };
+    })();
+    this.remember(this.accountCache, uid, state);
+    return state;
   }
 
   async setPlan(uid: string, plan: PlanKey, by?: string) {
@@ -398,8 +433,9 @@ export class FirestoreQuota implements Quota {
     const write = await commitWrites(this.database, [{
       update: { name: this.accountDoc(uid), fields },
       updateMask: { fieldPaths: Object.keys(fields) },
-    }]);
+    }], this.fetcher, this.headers);
     if (!write.ok) throw new QuotaUnavailable("Plan write failed");
+    this.accountCache.delete(uid);
   }
 
   async recordPlanInterest(uid: string, plan: PaidPlanKey) {
@@ -410,14 +446,15 @@ export class FirestoreQuota implements Quota {
     const write = await commitWrites(this.database, [{
       update: { name: this.accountDoc(uid), fields },
       updateMask: { fieldPaths: Object.keys(fields) },
-    }]);
+    }], this.fetcher, this.headers);
     if (!write.ok) throw new QuotaUnavailable("Plan interest write failed");
+    this.accountCache.delete(uid);
   }
 
   async recordDiscovery(uid: string, discovery: { readonly channel: string; readonly detail?: string }) {
     const name = this.accountDoc(uid);
     for (let attempt = 0; attempt < 6; attempt++) {
-      const doc = await readDoc(name, "Account read failed");
+      const doc = await readDoc(name, "Account read failed", this.fetcher, this.headers);
       if (doc?.fields?.discoveryChannel?.stringValue) return false;
       const fields: Fields = {
         discoveryChannel: { stringValue: discovery.channel },
@@ -428,8 +465,11 @@ export class FirestoreQuota implements Quota {
         update: { name, fields },
         updateMask: { fieldPaths: Object.keys(fields) },
         currentDocument: doc?.updateTime ? { updateTime: doc.updateTime } : { exists: false },
-      }]);
-      if (write.ok) return true;
+      }], this.fetcher, this.headers);
+      if (write.ok) {
+        this.accountCache.delete(uid);
+        return true;
+      }
       if (!contention.includes((await write.json()).error?.status)) throw new QuotaUnavailable("Discovery write failed");
       await Bun.sleep(10 * (attempt + 1) + Math.random() * 20);
     }

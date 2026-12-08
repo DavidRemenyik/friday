@@ -27,9 +27,12 @@ public struct TurnStream: TurnTransport {
                             resume.url = URL(string: resume.url!.absoluteString + "?after=\(last)")
                             request = resume
                         } else {
-                            let start = try JSONSerialization.data(withJSONObject: [
-                                "model": model, "body": try JSONSerialization.jsonObject(with: body),
-                            ])
+                            let encodedModel = try JSONEncoder().encode(model)
+                            var start = Data("{\"model\":".utf8)
+                            start.append(encodedModel)
+                            start.append(Data(",\"body\":".utf8))
+                            start.append(body)
+                            start.append(UInt8(ascii: "}"))
                             request = try await account.request(account.gatewayURL, "turns", method: "POST", body: start)
                         }
                         let (bytes, response) = try await session.bytes(for: request)
