@@ -19,6 +19,9 @@ impl AgentActor {
             VoiceEvent::Ready { resumed } => self.on_ready(resumed),
             VoiceEvent::Audio(pcm) => self.on_audio(&pcm),
             VoiceEvent::InputText(text) => {
+                if let Some(svc) = &self.deps.services {
+                    svc.note_user_turn();
+                }
                 self.rt.heard.push_str(&text);
                 self.last_activity_at = Instant::now();
                 self.state.caption = suffix_chars(&self.rt.heard, CAPTION_LIMIT);

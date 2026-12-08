@@ -1,8 +1,8 @@
-// allow: SIZE_OK — pure data table mirroring all 52 built-in tool declarations from Sources/Friday/Setup.swift
+// allow: SIZE_OK — pure data table mirroring all 56 built-in tool declarations from Sources/Friday/Setup.swift
 
 use serde_json::{Map, Value, json};
 
-use super::{declaration, props, simple, string, typed};
+use super::{coordinate, declaration, props, simple, string, typed};
 use crate::platform::Platform;
 
 pub fn writer(platform: Platform) -> Vec<Value> {
@@ -232,7 +232,7 @@ pub fn shared(platform: Platform) -> Vec<Value> {
     ]
 }
 
-pub fn chat_only(platform: Platform) -> Vec<Value> {
+pub fn keyboard(platform: Platform) -> Vec<Value> {
     let p = platform.profile();
     vec![
         declaration(
@@ -250,16 +250,71 @@ pub fn chat_only(platform: Platform) -> Vec<Value> {
             props(&[("keys", string("Key combination"))]),
             &["keys"],
         ),
+    ]
+}
+
+pub fn mouse() -> Vec<Value> {
+    vec![
         declaration(
-            "run_shell",
-            &format!(
-                "Run a {} command on the {} and return its output. Use for files, system info and scripting.",
-                p.shell_name, p.machine
-            ),
-            props(&[("command", string("Command line"))]),
-            &["command"],
+            "move_mouse",
+            "Move the pointer to a point in the latest screenshot. x and y run from 0 to 1000 across its width and height.",
+            props(&[
+                ("x", coordinate("0-1000, left to right")),
+                ("y", coordinate("0-1000, top to bottom")),
+            ]),
+            &["x", "y"],
+        ),
+        declaration(
+            "click",
+            "Click a point in the latest screenshot (x and y 0-1000). The result names what was clicked.",
+            props(&[
+                ("x", coordinate("0-1000, left to right")),
+                ("y", coordinate("0-1000, top to bottom")),
+                ("right", typed("Right-click", "BOOLEAN")),
+                ("double", typed("Double-click", "BOOLEAN")),
+            ]),
+            &["x", "y"],
+        ),
+        declaration(
+            "drag",
+            "Press at one point of the latest screenshot and drag to another (all 0-1000).",
+            props(&[
+                ("from_x", coordinate("Start, 0-1000")),
+                ("from_y", coordinate("Start, 0-1000")),
+                ("to_x", coordinate("End, 0-1000")),
+                ("to_y", coordinate("End, 0-1000")),
+            ]),
+            &["from_x", "from_y", "to_x", "to_y"],
+        ),
+        declaration(
+            "scroll",
+            "Scroll what is under a point of the latest screenshot (x and y 0-1000): pages, negative for up or left, or to top or bottom.",
+            props(&[
+                ("x", coordinate("0-1000, left to right")),
+                ("y", coordinate("0-1000, top to bottom")),
+                (
+                    "pages",
+                    typed("Screens to scroll, positive down or right", "NUMBER"),
+                ),
+                ("to", string("top or bottom, instead of pages")),
+                ("horizontal", typed("Scroll sideways", "BOOLEAN")),
+            ]),
+            &["x", "y"],
         ),
     ]
+}
+
+pub fn chat_only(platform: Platform) -> Vec<Value> {
+    let p = platform.profile();
+    vec![declaration(
+        "run_shell",
+        &format!(
+            "Run a {} command on the {} and return its output. Use for files, system info and scripting.",
+            p.shell_name, p.machine
+        ),
+        props(&[("command", string("Command line"))]),
+        &["command"],
+    )]
 }
 
 pub fn seeing() -> Vec<Value> {

@@ -1,4 +1,6 @@
+pub mod act_adapter;
 pub mod clock;
+pub mod core_services;
 pub mod download;
 pub mod error;
 pub mod host;
@@ -10,14 +12,22 @@ pub mod permissions;
 mod runtime;
 pub mod schema;
 pub mod selftest;
+mod selftest_ext_archive;
+mod selftest_ext_harness;
+pub mod selftest_extensions;
+mod selftest_local_models;
 mod selftest_provider;
 mod selftest_refusals;
 mod selftest_store;
+mod selftest_takeover;
+mod selftest_takeover_mocks;
 pub mod services;
 pub mod storage;
 pub mod validate;
 
+pub use act_adapter::{execute_act, parse_action};
 pub use clock::{Clock, MIN_TICK_INTERVAL, ManualClock, SystemClock, TickTracker};
+pub use core_services::{CoreHostConfig, CoreHostServices, TextHook};
 pub use download::{download_verified, fetch_index};
 pub use error::PluginError;
 pub use host::{PluginBinding, dispatch_host_request};
@@ -29,6 +39,7 @@ pub use manager::PluginManager;
 pub use permissions::{OpPermission, check_permission, required_permission};
 pub use schema::convert_schema;
 pub use selftest::plugins_selftest;
+pub use selftest_extensions::register_selftests;
 pub use selftest_store::plugins_store_selftest;
 pub use services::{
     AccountCredentials, DefaultHostServices, HandoffRequest, HostServices, ProviderInfo, SpeakerFn,

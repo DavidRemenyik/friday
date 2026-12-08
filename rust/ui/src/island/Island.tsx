@@ -38,6 +38,7 @@ export function Island() {
     inboundCommand: app.inboundCommand,
     clearInboundCommand: app.clearInboundCommand,
     onResetComposerOpen: app.resetComposerStateOnOpen,
+    onNewChat: app.newChat,
     onSetProjectPickerOpen: app.setProjectPickerOpen,
     onPickProject: app.pickProject,
     onCreateProject: app.createProject,

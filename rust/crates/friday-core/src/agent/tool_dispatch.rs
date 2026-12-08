@@ -2,13 +2,25 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::capture;
+use crate::chronicle;
+use crate::connections::ConnectedServices;
 use crate::files;
 use crate::guide;
+use crate::home::FridayHome;
+use crate::input_tools::{InputTools, ScreenTarget, is_direct_input_tool};
+use crate::mcp::tools::recall_with_activity;
 use crate::memory::Memory;
 use crate::plugins::PluginManager;
+use crate::proactive::{self, ProactiveService};
 use crate::provider::Provider;
 
 use super::tools::{ToolHandlerKind, ToolRegistry};
+
+pub(super) struct DispatchInput<'a> {
+    pub(super) tools: Option<&'a Arc<InputTools>>,
+    pub(super) screen: Option<ScreenTarget>,
+}
 
 pub(super) async fn dispatch_tool(
     name: &str,
@@ -16,7 +28,14 @@ pub(super) async fn dispatch_tool(
     memory: &Arc<Memory>,
     plugins: Option<&Arc<PluginManager>>,
     provider: Option<&Arc<Provider>>,
+    services: Option<&Arc<ConnectedServices>>,
+    input: DispatchInput<'_>,
 ) -> Value {
+    if let Some(svc) = services
+        && let Some(reply) = svc.dispatch_tool(name, args).await
+    {
+        return ToolRegistry::finished(reply);
+    }
     if let Some(manager) = plugins {
         let manager = Arc::clone(manager);
         let tool = name.to_owned();
@@ -52,6 +71,43 @@ pub(super) async fn dispatch_tool(
         }
         "friday_guide" => guide::run(args),
         "web_search" => run_web_search(provider, str_arg(args, "query")).await,
+        "read_snapshots" => run_with_home(memory, |home| {
+            chronicle::read_snapshots(&home, str_arg(args, "ids"))
+        }),
+        "pause_capture" => run_with_home(memory, |home| capture::run_pause_capture(&home, args)),
+        "report_issue" => match home_from_memory(memory) {
+            Some(home) => {
+                crate::issue::IssueReporter::for_home(&home)
+                    .report(
+                        str_arg(args, "title"),
+                        str_arg(args, "description"),
+                        str_arg(args, "labels"),
+                    )
+                    .await
+            }
+            None => json!({ "error": "Could not locate Friday home directory." }),
+        },
+        tool if is_direct_input_tool(tool) => match input.tools {
+            Some(tools) => {
+                let tools = Arc::clone(tools);
+                let tool_name = tool.to_owned();
+                let args_cloned = args.clone();
+                let latest_screen = input.screen;
+                tokio::task::spawn_blocking(move || {
+                    tools.call(&tool_name, &args_cloned, latest_screen)
+                })
+                .await
+                .unwrap_or_else(|err| json!({ "error": err.to_string() }))
+            }
+            None => json!({
+                "error": format!("Tool '{tool}' is not available: no input backend is configured.")
+            }),
+        },
+        tool if proactive::is_proactive_tool(tool) => run_with_home(memory, |home| {
+            ProactiveService::open(home)
+                .run_tool(tool, args, proactive::now_epoch())
+                .unwrap_or_else(|| json!({ "error": format!("Unknown tool {tool}") }))
+        }),
         other => match ToolRegistry::lookup(other) {
             Some(ToolHandlerKind::Later(milestone)) => json!({
                 "error": format!("Tool '{other}' is not available on this system yet (planned for {milestone}).")
@@ -88,7 +144,24 @@ fn run_recall(memory: &Memory, args: &Value) -> Value {
     } else {
         scope_raw
     };
+    let days = int_arg(args, "days");
+    let effective_days = if days > 0 { days } else { 30 };
+    if let Some(home) = home_from_memory(memory) {
+        return recall_with_activity(&home, memory, str_arg(args, "query"), scope, effective_days);
+    }
     memory.recall(str_arg(args, "query"), scope)
+}
+
+fn home_from_memory(memory: &Memory) -> Option<FridayHome> {
+    let parent = memory.root().parent()?;
+    FridayHome::resolve_with(Some(&parent.to_string_lossy()), None).ok()
+}
+
+fn run_with_home(memory: &Memory, f: impl FnOnce(FridayHome) -> Value) -> Value {
+    let Some(home) = home_from_memory(memory) else {
+        return json!({ "error": "Could not locate Friday home directory." });
+    };
+    f(home)
 }
 
 async fn run_web_search(provider: Option<&Arc<Provider>>, query: &str) -> Value {

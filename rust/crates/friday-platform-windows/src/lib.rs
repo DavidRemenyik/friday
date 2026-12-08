@@ -1,11 +1,18 @@
 #![cfg(target_os = "windows")]
 
+mod activity;
+mod activity_uia;
+pub mod capture_visibility;
+mod desktop;
 mod display;
 mod field;
 mod input;
 mod screen;
+mod tabs;
 mod talk_key;
 
+pub use activity::WindowsActivity;
+pub use desktop::WindowsDesktop;
 pub use field::WindowsField;
 pub use input::WindowsInput;
 pub use screen::WindowsScreen;

@@ -33,3 +33,20 @@ pub(super) fn set_interactive(window: &WebviewWindow, rects: Vec<HitRect>) -> ta
         Err(error) => eprintln!("island: {error}"),
     })
 }
+
+pub(super) fn set_keyboard_focus(window: &WebviewWindow, focus: bool) -> tauri::Result<()> {
+    let target = window.clone();
+    let mode = if focus {
+        KeyboardMode::OnDemand
+    } else {
+        KeyboardMode::None
+    };
+    window.run_on_main_thread(move || match target.gtk_window() {
+        Ok(gtk_window) => {
+            if gtk_layer_shell::is_supported() {
+                gtk_window.set_keyboard_mode(mode);
+            }
+        }
+        Err(error) => eprintln!("island: {error}"),
+    })
+}

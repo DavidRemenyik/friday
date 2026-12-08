@@ -7,6 +7,8 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
+use crate::connections::ConnectedServices;
+use crate::input_tools::InputTools;
 use crate::log::Log;
 use crate::memory::Memory;
 use crate::plugins::PluginManager;
@@ -15,7 +17,7 @@ use crate::voice::{ToolCall, ToolResponse, VoiceInput};
 
 use super::actor::AgentActor;
 use super::ports::{AudioDevice, ScreenCapture};
-use super::tool_dispatch::dispatch_tool;
+use super::tool_dispatch::{DispatchInput, dispatch_tool};
 use super::tools::{ToolRegistry, refusal, without_screen};
 use super::types::{AgentPhase, NOISE_LIMIT};
 
@@ -38,11 +40,22 @@ struct ToolBatchContext {
     memory: Arc<Memory>,
     plugins: Option<Arc<PluginManager>>,
     provider: Option<Arc<Provider>>,
+    services: Option<Arc<ConnectedServices>>,
+    input: Option<Arc<InputTools>>,
     screen: Arc<dyn ScreenCapture>,
     audio: Arc<dyn AudioDevice>,
     playback_notify: Arc<Notify>,
     headless: bool,
     action_tx: mpsc::Sender<(u64, String)>,
+}
+
+impl ToolBatchContext {
+    fn dispatch_input(&self) -> DispatchInput<'_> {
+        DispatchInput {
+            tools: self.input.as_ref(),
+            screen: self.screen.latest_screen(),
+        }
+    }
 }
 
 impl AgentActor {
@@ -94,6 +107,8 @@ impl AgentActor {
             memory: Arc::clone(&self.deps.memory),
             plugins: self.deps.plugins.clone(),
             provider: self.deps.provider.clone(),
+            services: self.deps.services.clone(),
+            input: self.deps.input.clone(),
             screen: Arc::clone(&self.deps.screen),
             audio: Arc::clone(&self.deps.audio),
             playback_notify: Arc::clone(&self.playback_notify),
@@ -189,6 +204,8 @@ async fn execute_tool_batch(
                         &ctx.memory,
                         ctx.plugins.as_ref(),
                         ctx.provider.as_ref(),
+                        ctx.services.as_ref(),
+                        ctx.dispatch_input(),
                     )
                     .await;
                     if SHOWS_SCREEN.contains(&name.as_str()) {

@@ -1,8 +1,13 @@
-use friday_platform::{Input, PlatformError, Screen};
+use std::sync::Arc;
+
+use friday_platform::{DesktopEnv, Input, PlatformError, Screen, TalkKey, TextField};
 
 pub(crate) struct Host {
-    screen: Box<dyn Screen>,
+    screen: Arc<dyn Screen>,
     input: Box<dyn Input>,
+    desktop: Arc<dyn DesktopEnv>,
+    field: Arc<dyn TextField>,
+    talk_key: Arc<dyn TalkKey>,
 }
 
 impl std::fmt::Debug for Host {
@@ -24,15 +29,21 @@ impl Host {
         {
             let desktop = friday_platform_linux::Desktop::detect()?;
             Ok(Self {
-                screen: desktop.screen(),
+                screen: Arc::from(desktop.screen()),
                 input: desktop.input(),
+                desktop: Arc::from(desktop.desktop_env()),
+                field: Arc::new(desktop.text_field()),
+                talk_key: Arc::new(desktop.talk_key()),
             })
         }
         #[cfg(windows)]
         {
             Ok(Self {
-                screen: Box::new(friday_platform_windows::WindowsScreen),
+                screen: Arc::new(friday_platform_windows::WindowsScreen),
                 input: Box::new(friday_platform_windows::WindowsInput),
+                desktop: Arc::new(friday_platform_windows::WindowsDesktop),
+                field: Arc::new(friday_platform_windows::WindowsField),
+                talk_key: Arc::new(friday_platform_windows::WindowsTalkKey),
             })
         }
         #[cfg(not(any(target_os = "linux", windows)))]
@@ -48,7 +59,23 @@ impl Host {
         &*self.screen
     }
 
+    pub(crate) fn screen_arc(&self) -> Arc<dyn Screen> {
+        Arc::clone(&self.screen)
+    }
+
     pub(crate) fn input(&self) -> &dyn Input {
         &*self.input
+    }
+
+    pub(crate) fn desktop_arc(&self) -> Arc<dyn DesktopEnv> {
+        Arc::clone(&self.desktop)
+    }
+
+    pub(crate) fn field_arc(&self) -> Arc<dyn TextField> {
+        Arc::clone(&self.field)
+    }
+
+    pub(crate) fn talk_key_arc(&self) -> Arc<dyn TalkKey> {
+        Arc::clone(&self.talk_key)
     }
 }

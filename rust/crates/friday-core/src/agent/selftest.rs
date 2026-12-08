@@ -5,11 +5,15 @@ use tokio::time::timeout;
 use crate::FridayHome;
 
 use super::selftest_flows::{run_end_mid_turn, run_isolated, run_noise, run_voice};
+use super::selftest_lasso::run_lasso_live;
+use super::selftest_memory::{run_memory_read, run_memory_write};
 use super::selftest_mock::{
     BOUND, MockError, accept_and_setup, audio_reply, check, expect_close, loud_pcm, recv_json,
     send_json, spawn_live_agent, wait_notice,
 };
+use super::selftest_soak::{run_soak, run_web_search};
 use super::selftest_timing::{run_idle, run_talk_over};
+use super::selftest_visual::run_draw_aloud;
 use super::tools::refusal_selftest;
 use super::types::AgentNotice;
 
@@ -80,6 +84,77 @@ pub(crate) async fn idle(home: FridayHome) -> bool {
 pub(crate) async fn noise(home: FridayHome) -> bool {
     tokio::task::spawn_blocking(move || {
         run_isolated(&home, "noise", |h| async move { run_noise(&h).await })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn memory_write(home: FridayHome) -> bool {
+    tokio::task::spawn_blocking(move || {
+        run_isolated(&home, "memory-write", |h| async move {
+            run_memory_write(&h).await
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn memory_read(home: FridayHome) -> bool {
+    tokio::task::spawn_blocking(move || {
+        run_isolated(&home, "memory-read", |h| async move {
+            run_memory_read(&h).await
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn web_search(home: FridayHome) -> bool {
+    tokio::task::spawn_blocking(move || {
+        run_isolated(
+            &home,
+            "web-search",
+            |h| async move { run_web_search(&h).await },
+        )
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn soak(home: FridayHome, args: Vec<String>) -> bool {
+    let seconds = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(160.0);
+    tokio::task::spawn_blocking(move || {
+        run_isolated(&home, "soak", move |h| async move {
+            run_soak(&h, seconds).await
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn draw_aloud(home: FridayHome) -> bool {
+    tokio::task::spawn_blocking(move || {
+        run_isolated(
+            &home,
+            "draw-aloud",
+            |h| async move { run_draw_aloud(&h).await },
+        )
+    })
+    .await
+    .unwrap_or(false)
+}
+
+pub(crate) async fn lasso_live(home: FridayHome) -> bool {
+    tokio::task::spawn_blocking(move || {
+        run_isolated(
+            &home,
+            "lasso-live",
+            |h| async move { run_lasso_live(&h).await },
+        )
     })
     .await
     .unwrap_or(false)

@@ -9,7 +9,14 @@ use crate::mask::mask_secrets;
 use crate::memory::error::Item;
 
 pub const CORE_LIMIT: usize = 2000;
-pub const VALID_KINDS: &[&str] = &["fact", "preference", "procedure", "person", "meeting"];
+pub const VALID_KINDS: &[&str] = &[
+    "fact",
+    "preference",
+    "procedure",
+    "person",
+    "meeting",
+    "saved",
+];
 
 pub fn is_valid_kind(kind: &str) -> bool {
     VALID_KINDS.contains(&kind)

@@ -77,6 +77,7 @@ export function IslandOverlayStack({
         state.chatReplying &&
         !state.chatStreaming
       }
+      streaming={!isNudgeOnly && state.chatStreaming}
       actionText={state.chatAction}
       isNudgeOnly={isNudgeOnly}
       visible={isNudgeOnly ? true : compose.bubblesVisible}

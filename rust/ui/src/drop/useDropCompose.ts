@@ -14,6 +14,25 @@ export type {
   UseDropComposeOptions,
 } from "./composeTypes";
 
+export const FRESH_CHAT_AFTER_MS = 60_000;
+
+export function shouldStartFreshDropChat(params: {
+  readonly isComposing: boolean;
+  readonly closedAtMs: number | null;
+  readonly nowMs: number;
+  readonly hasChat: boolean;
+  readonly chatReplying: boolean;
+  readonly hasFridayPrompts: boolean;
+}): boolean {
+  if (params.isComposing || params.closedAtMs === null) return false;
+  return (
+    params.nowMs - params.closedAtMs > FRESH_CHAT_AFTER_MS &&
+    params.hasChat &&
+    !params.chatReplying &&
+    !params.hasFridayPrompts
+  );
+}
+
 export function useDropCompose(options: UseDropComposeOptions): DropComposeController {
   const {
     state,
@@ -24,6 +43,8 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
     inboundCommand,
     clearInboundCommand,
     onResetComposerOpen,
+    onNewChat,
+    now = Date.now,
     onSetProjectPickerOpen,
     onPickProject,
     onCreateProject,
@@ -52,6 +73,7 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
 
   const revealTimer = useRef<number | null>(null);
   const shrinkTimer = useRef<number | null>(null);
+  const composeClosedAtRef = useRef<number | null>(null);
   const closeRef = useRef<(dismissViewedFinished?: boolean) => void>(() => {});
 
   const clearTimers = useCallback(() => {
@@ -86,6 +108,7 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
   const closeCompose = useCallback(
     (dismissViewedFinished = false) => {
       if (!isComposing || forcedCompose) return;
+      composeClosedAtRef.current = now();
       clearTimers();
       const viewedFinishedId =
         dismissViewedFinished &&
@@ -110,7 +133,7 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
         setComposeShowsPrompt(false);
       }, reduceMotion ? 240 : 480);
     },
-    [isComposing, forcedCompose, clearTimers, composeShowsPrompt, prompts, onDismissPrompt, reduceMotion],
+    [isComposing, forcedCompose, now, clearTimers, composeShowsPrompt, prompts, onDismissPrompt, reduceMotion],
   );
   closeRef.current = closeCompose;
 
@@ -133,6 +156,19 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
       if (showPrompt) prompts.activatePrompt(opts?.promptId);
       else {
         prompts.setActivePromptId(null);
+        const hasFridayPrompts = allPrompts.some((p) => p.kind === "fridayQuestion");
+        if (
+          shouldStartFreshDropChat({
+            isComposing,
+            closedAtMs: composeClosedAtRef.current,
+            nowMs: now(),
+            hasChat: state.chat.length > 0,
+            chatReplying: state.chatReplying,
+            hasFridayPrompts,
+          })
+        ) {
+          onNewChat();
+        }
         onResetComposerOpen();
         if (opts?.draft !== undefined) setComposeDraft(opts.draft);
       }
@@ -156,7 +192,18 @@ export function useDropCompose(options: UseDropComposeOptions): DropComposeContr
         }, ISLAND_MOTION.contentRevealDelayMs);
       }
     },
-    [clearTimers, allPrompts.length, prompts, onResetComposerOpen, reduceMotion],
+    [
+      clearTimers,
+      allPrompts,
+      prompts,
+      isComposing,
+      now,
+      state.chat.length,
+      state.chatReplying,
+      onNewChat,
+      onResetComposerOpen,
+      reduceMotion,
+    ],
   );
 
   useEffect(() => {

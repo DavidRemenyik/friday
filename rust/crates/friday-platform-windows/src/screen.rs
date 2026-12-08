@@ -1,6 +1,6 @@
 use std::mem::size_of;
 
-use friday_platform::{CaptureRequest, Display, Frame, PlatformError, Screen};
+use friday_platform::{CaptureOptions, Display, DisplayId, Frame, PlatformError, Screen};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC,
@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Error;
 
+use crate::capture_visibility::AffinityGuard;
 use crate::display::{DpiContext, Monitor, monitors, under_cursor};
 use crate::win_error;
 
@@ -27,17 +28,38 @@ impl Screen for WindowsScreen {
             .collect())
     }
 
-    fn capture(&self, request: CaptureRequest) -> Result<Frame, PlatformError> {
+    fn capture_with(&self, options: CaptureOptions) -> Result<Frame, PlatformError> {
         let _dpi = DpiContext::physical()?;
-        let cursor_monitor = request.display.is_none().then(under_cursor).transpose()?;
+        let cursor_monitor = options.display.is_none().then(under_cursor).transpose()?;
         let monitor = monitors()?
             .into_iter()
-            .find(|monitor| match request.display {
+            .find(|monitor| match options.display {
                 Some(id) => monitor.display.id == id,
                 None => cursor_monitor == Some(monitor.handle),
             })
             .ok_or_else(|| PlatformError::unsupported("capture", "display is not connected"))?;
-        capture(&monitor, request.cursor)
+        let _affinity = AffinityGuard::apply(options.own_windows);
+        capture(&monitor, options.cursor)
+    }
+
+    fn pointer_display(&self) -> Result<Option<DisplayId>, PlatformError> {
+        let _dpi = DpiContext::physical()?;
+        let cursor_monitor = under_cursor()?;
+        Ok(monitors()?
+            .into_iter()
+            .find(|monitor| monitor.handle == cursor_monitor)
+            .map(|monitor| monitor.display.id))
+    }
+
+    fn pointer_position(&self) -> Result<Option<(f64, f64)>, PlatformError> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let _dpi = DpiContext::physical()?;
+        let mut pt = POINT::default();
+        // SAFETY: [Buffer layout] GetCursorPos writes into an initialized POINT.
+        unsafe { GetCursorPos(&raw mut pt) }
+            .map_err(|error| win_error("read cursor position", error))?;
+        Ok(Some((f64::from(pt.x), f64::from(pt.y))))
     }
 }
 

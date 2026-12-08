@@ -6,8 +6,11 @@ use std::time::{Duration, Instant};
 use friday_platform::Display;
 use tauri::http::header::CONTENT_TYPE;
 use tauri::http::{Request, Response, StatusCode};
+use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::island;
 
 pub(crate) const FIXTURE_RGB: [u8; 3] = [255, 0, 255];
 pub(crate) const FIXTURE_SCHEME: &str = "fixture";
@@ -28,6 +31,10 @@ window.addEventListener('load',mark,{once:true});\
 pub(crate) struct Fixture {
     ready: Arc<AtomicBool>,
     clicks: Arc<AtomicUsize>,
+    requests: Arc<AtomicUsize>,
+    html_requests: Arc<AtomicUsize>,
+    page_started: Arc<AtomicUsize>,
+    page_finished: Arc<AtomicUsize>,
 }
 
 impl Fixture {
@@ -36,6 +43,7 @@ impl Fixture {
     }
 
     pub(crate) fn handle_request(&self, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+        self.requests.fetch_add(1, Ordering::AcqRel);
         let path = request.uri().path();
         let builder = if path.starts_with("/ready") {
             self.ready.store(true, Ordering::Release);
@@ -44,6 +52,7 @@ impl Fixture {
             self.clicks.fetch_add(1, Ordering::AcqRel);
             Response::builder().status(StatusCode::NO_CONTENT)
         } else {
+            self.html_requests.fetch_add(1, Ordering::AcqRel);
             return Response::builder()
                 .status(StatusCode::OK)
                 .header(CONTENT_TYPE, "text/html; charset=utf-8")
@@ -55,19 +64,39 @@ impl Fixture {
             .unwrap_or_else(|_| Response::new(Vec::new()))
     }
 
-    pub(crate) fn open_window(app: &AppHandle, display: &Display) -> Result<WebviewWindow, String> {
+    pub(crate) fn open_window(
+        &self,
+        app: &AppHandle,
+        display: &Display,
+    ) -> Result<WebviewWindow, String> {
         #[cfg(windows)]
         let raw_url = format!("http://{FIXTURE_SCHEME}.localhost/");
         #[cfg(not(windows))]
         let raw_url = format!("{FIXTURE_SCHEME}://localhost/");
         let url = Url::parse(&raw_url).map_err(|error| format!("fixture url: {error}"))?;
+        let started = Arc::clone(&self.page_started);
+        let finished = Arc::clone(&self.page_finished);
         let builder =
             WebviewWindowBuilder::new(app, FIXTURE_LABEL, WebviewUrl::CustomProtocol(url))
                 .title("Friday Overlay Fixture")
                 .decorations(false)
                 .shadow(false)
                 .skip_taskbar(true)
-                .background_color(Color(FIXTURE_RGB[0], FIXTURE_RGB[1], FIXTURE_RGB[2], 255));
+                .background_color(Color(FIXTURE_RGB[0], FIXTURE_RGB[1], FIXTURE_RGB[2], 255))
+                .on_page_load(move |_window, payload| match payload.event() {
+                    PageLoadEvent::Started => {
+                        started.fetch_add(1, Ordering::AcqRel);
+                    }
+                    PageLoadEvent::Finished => {
+                        finished.fetch_add(1, Ordering::AcqRel);
+                    }
+                });
+        #[cfg(not(target_os = "macos"))]
+        let builder = if let Some(dir) = island::webview_data_dir() {
+            builder.data_directory(dir)
+        } else {
+            builder
+        };
         #[cfg(target_os = "linux")]
         let builder = {
             let _ = display;
@@ -106,5 +135,17 @@ impl Fixture {
 
     pub(crate) fn clicks(&self) -> usize {
         self.clicks.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn diagnostics(&self) -> String {
+        format!(
+            "requests={} html={} page_started={} page_finished={} ready={} data_dir={:?}",
+            self.requests.load(Ordering::Acquire),
+            self.html_requests.load(Ordering::Acquire),
+            self.page_started.load(Ordering::Acquire),
+            self.page_finished.load(Ordering::Acquire),
+            self.ready.load(Ordering::Acquire),
+            island::webview_data_dir(),
+        )
     }
 }

@@ -3,14 +3,24 @@
 use std::io;
 use std::sync::mpsc::Sender;
 
-use friday_platform::{Input, Listening, PlatformError, Screen, TalkKey, TalkKeyEvent, TextField};
+use friday_platform::{
+    ActivitySource, DesktopEnv, Input, Listening, PlatformError, Screen, TalkKey, TalkKeyEvent,
+    TextField,
+};
 
+mod activity;
+mod activity_atspi;
+mod atspi_tabs;
+mod atspi_windows;
+pub mod capture_visibility;
+mod desktop;
 mod evdev;
 mod field;
 mod frame;
 mod hyprland;
 mod kde;
 mod output;
+mod screencopy;
 mod shortcut;
 
 pub use evdev::EvdevTalkKey;
@@ -92,6 +102,14 @@ impl Desktop {
             Self::Hyprland => Box::new(hyprland::Hyprland),
             Self::Kde => Box::new(kde::Kde),
         }
+    }
+
+    pub fn desktop_env(self) -> Box<dyn DesktopEnv> {
+        Box::new(desktop::LinuxDesktop::new(self))
+    }
+
+    pub fn activity_source(self) -> Box<dyn ActivitySource> {
+        Box::new(activity::LinuxActivity::new(self))
     }
 
     pub fn talk_key(self) -> impl TalkKey {

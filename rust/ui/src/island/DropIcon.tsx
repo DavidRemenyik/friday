@@ -17,7 +17,9 @@ export type DropIconKind =
   | "folder"
   | "envelopeBadge"
   | "checkCircle"
-  | "circleDashed";
+  | "circleDashed"
+  | "copy"
+  | "stop";
 
 export interface DropIconProps {
   readonly kind: DropIconKind;
@@ -132,6 +134,15 @@ export function DropIcon({
       ) : null}
       {kind === "circleDashed" ? (
         <circle cx="8" cy="8" r="5.6" strokeDasharray="2.4 2.2" />
+      ) : null}
+      {kind === "copy" ? (
+        <>
+          <rect x="5.6" y="5.2" width="7.4" height="8.4" rx="1.4" />
+          <path d="M 3.6 10.6 L 3.4 10.6 C 2.9 10.6 2.6 10.2 2.6 9.7 L 2.6 3.5 C 2.6 2.9 3 2.5 3.6 2.5 L 9.2 2.5 C 9.7 2.5 10.1 2.8 10.2 3.3" />
+        </>
+      ) : null}
+      {kind === "stop" ? (
+        <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />
       ) : null}
     </svg>
   );

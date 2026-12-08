@@ -6,6 +6,9 @@ use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, Interval, MissedTickBehavior};
 
+use crate::connections::ConnectedServices;
+use crate::home::FridayHome;
+use crate::input_tools::InputTools;
 use crate::memory::{Memory, MemoryModel};
 use crate::plugins::PluginManager;
 use crate::provider::Provider;
@@ -29,8 +32,10 @@ pub struct AgentDeps {
     pub transcriber: Arc<dyn TalkOverTranscriber>,
     pub plugins: Option<Arc<PluginManager>>,
     pub provider: Option<Arc<Provider>>,
+    pub services: Option<Arc<ConnectedServices>>,
     pub memory_model: Option<Arc<dyn MemoryModel>>,
     pub latency: Option<Arc<Mutex<LatencyTracker>>>,
+    pub input: Option<Arc<InputTools>>,
 }
 
 impl AgentDeps {
@@ -39,6 +44,12 @@ impl AgentDeps {
         memory: Arc<Memory>,
         session_factory: Arc<dyn SessionFactory>,
     ) -> Self {
+        let services = settings
+            .path()
+            .parent()
+            .and_then(|dir| dir.to_str())
+            .and_then(|dir| FridayHome::resolve_with(Some(dir), None).ok())
+            .map(|home| Arc::new(ConnectedServices::new(home, Arc::clone(&settings), None)));
         Self {
             settings,
             memory,
@@ -48,8 +59,10 @@ impl AgentDeps {
             transcriber: Arc::new(NullTranscriber),
             plugins: None,
             provider: None,
+            services,
             memory_model: None,
             latency: None,
+            input: None,
         }
     }
 }

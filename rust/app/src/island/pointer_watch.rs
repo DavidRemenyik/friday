@@ -40,6 +40,14 @@ pub(super) fn set_interactive(_window: &WebviewWindow, _rects: Vec<HitRect>) -> 
     Ok(())
 }
 
+pub(super) fn set_keyboard_focus(window: &WebviewWindow, focus: bool) -> tauri::Result<()> {
+    window.set_focusable(focus)?;
+    if focus {
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
 fn pointer_over(window: &WebviewWindow) -> tauri::Result<bool> {
     let pointer = window.cursor_position()?;
     let origin = window.outer_position()?;

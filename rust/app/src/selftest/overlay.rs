@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use friday_platform::{
     Action, Button, CaptureRequest, Display, DisplayId, Frame, GridPoint, Screen,
 };
-use tauri::{AppHandle, Listener};
+use tauri::{AppHandle, Listener, RunEvent};
 
 use super::fixture::{FIXTURE_RGB, FIXTURE_SCHEME, Fixture};
 use super::geometry::{SamplePoints, compute_sample_points, is_fixture_color, sample_rgb, to_grid};
@@ -24,24 +24,16 @@ pub(crate) fn run() -> bool {
     let fixture = Fixture::new();
     let protocol_fixture = fixture.clone();
 
+    let island_presses = Arc::new(AtomicUsize::new(0));
+    let listener_presses = Arc::clone(&island_presses);
     let builder = tauri::Builder::default()
         .register_uri_scheme_protocol(FIXTURE_SCHEME, move |_ctx, request| {
             protocol_fixture.handle_request(&request)
         })
         .invoke_handler(tauri::generate_handler![island::set_interactive])
         .setup(move |app| {
-            let handle = app.handle().clone();
-            let island_presses = Arc::new(AtomicUsize::new(0));
-            let listener_presses = Arc::clone(&island_presses);
             app.listen("island-pressed", move |_| {
                 listener_presses.fetch_add(1, Ordering::AcqRel);
-            });
-
-            let result_flag = Arc::clone(&worker_passed);
-            let worker_fixture = fixture.clone();
-            thread::spawn(move || {
-                let ok = run_worker(&handle, &worker_fixture, &island_presses, &result_flag);
-                handle.exit(i32::from(!ok));
             });
             Ok(())
         });
@@ -53,7 +45,24 @@ pub(crate) fn run() -> bool {
             return false;
         }
     };
-    let _exit_code = app.run_return(|_, _| {});
+    let started = AtomicBool::new(false);
+    let _exit_code = app.run_return(move |handle, event| {
+        if matches!(event, RunEvent::Ready) && !started.swap(true, Ordering::AcqRel) {
+            let worker_handle = handle.clone();
+            let result_flag = Arc::clone(&worker_passed);
+            let worker_fixture = fixture.clone();
+            let worker_presses = Arc::clone(&island_presses);
+            thread::spawn(move || {
+                let ok = run_worker(
+                    &worker_handle,
+                    &worker_fixture,
+                    &worker_presses,
+                    &result_flag,
+                );
+                worker_handle.exit(i32::from(!ok));
+            });
+        }
+    });
     passed.load(Ordering::Acquire)
 }
 
@@ -81,7 +90,7 @@ fn run_worker(
         eprintln!("overlay: no displays returned by platform");
         return false;
     };
-    let fixture_window = match window::open_fixture(handle, &primary) {
+    let fixture_window = match window::open_fixture(handle, fixture, &primary) {
         Ok(window) => window,
         Err(error) => {
             eprintln!("overlay: {error}");
@@ -109,7 +118,10 @@ fn verify(
     island_presses: &AtomicUsize,
 ) -> Result<(), String> {
     if !fixture.wait_ready(Duration::from_secs(20)) {
-        return Err("fixture window did not report ready within 20s".to_owned());
+        return Err(format!(
+            "fixture window did not report ready within 20s ({})",
+            fixture.diagnostics()
+        ));
     }
     thread::sleep(Duration::from_millis(250));
 

@@ -6,15 +6,31 @@ use std::sync::Arc;
 
 use crate::account;
 use crate::agent;
+use crate::agent_bridge;
+use crate::audio_selftest;
+use crate::calendar;
+use crate::capture;
+use crate::chat;
+use crate::cloud_context;
 use crate::files;
+use crate::github;
 use crate::guide;
 use crate::home::FridayHome;
+use crate::issue;
+use crate::keyboard;
 use crate::log::Log;
+use crate::mcp;
+use crate::meeting;
 use crate::memory;
+use crate::permissions;
 use crate::plugins;
+use crate::proactive;
 use crate::provider;
 use crate::secrets;
 use crate::settings::{Settings, parse_cli_overrides};
+use crate::skills;
+use crate::voice_preview;
+use crate::writer;
 
 pub type SelftestFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
 pub type SelftestFn = fn(SelftestContext) -> SelftestFuture;
@@ -53,11 +69,49 @@ impl Registry {
 
     pub fn with_builtins() -> Self {
         let mut registry = Self::new();
+        register_connected_services(&mut registry);
+        register_voice_and_settings(&mut registry);
+        registry.register("capture", |ctx| {
+            Box::pin(async move { capture::selftest(&ctx.home, &ctx.settings, &ctx.args).await })
+        });
+        registry.register("capture-live", |ctx| {
+            Box::pin(async move { capture::live_selftest(&ctx.home).await })
+        });
+        registry.register("chat", |ctx| {
+            Box::pin(async move { chat::selftest(&ctx.home, &ctx.settings, &ctx.args).await })
+        });
+        registry.register("dictation", |ctx| {
+            Box::pin(async move { writer::dictation_selftest(&ctx.args).await })
+        });
+        registry.register("end-mid-turn", |ctx| {
+            Box::pin(agent::selftest::end_mid_turn(ctx.home))
+        });
         registry.register("files", |_| Box::pin(async { files::selftest() }));
         registry.register("guide", |_| Box::pin(async { guide::selftest() }));
+        registry.register("idle", |ctx| Box::pin(agent::selftest::idle(ctx.home)));
+        registry.register("live", |ctx| Box::pin(crate::voice::selftest(ctx.home)));
+        registry.register("mcp", |ctx| {
+            Box::pin(async move { mcp::selftest(&ctx.home, &ctx.args).await })
+        });
+        registry.register("meeting", |ctx| {
+            Box::pin(async move { meeting::selftest(&ctx.home).await })
+        });
         registry.register("memory", |_| Box::pin(memory::selftest()));
         registry.register("memory-dream", |ctx| {
             Box::pin(async move { memory::dream_selftest(ctx.home.path()).await })
+        });
+        registry.register("noise", |ctx| Box::pin(agent::selftest::noise(ctx.home)));
+        registry.register("open-talk", |ctx| {
+            Box::pin(agent::selftest::open_talk(ctx.home))
+        });
+        registry.register("push-to-talk", |ctx| {
+            Box::pin(agent::selftest::push_to_talk(ctx.home))
+        });
+        registry.register("refusal", |_| {
+            Box::pin(async { agent::selftest::refusal() })
+        });
+        registry.register("reminders", |ctx| {
+            Box::pin(async move { proactive::selftest(&ctx.home).await })
         });
         registry.register("sealed", |_| Box::pin(account::sealed_selftest()));
         registry.register("secrets", |ctx| {
@@ -69,26 +123,9 @@ impl Registry {
         registry.register("local-routing", |ctx| {
             Box::pin(async move { provider::local_routing_selftest(&ctx.home).await })
         });
-        registry.register("plugins", |ctx| {
-            Box::pin(async move { plugins::plugins_selftest(&ctx.home, &ctx.settings).await })
-        });
-        registry.register("plugins-store", |ctx| {
-            Box::pin(async move { plugins::plugins_store_selftest(&ctx.home, &ctx.settings).await })
-        });
-        registry.register("live", |ctx| Box::pin(crate::voice::selftest(ctx.home)));
-        registry.register("end-mid-turn", |ctx| {
-            Box::pin(agent::selftest::end_mid_turn(ctx.home))
-        });
-        registry.register("idle", |ctx| Box::pin(agent::selftest::idle(ctx.home)));
-        registry.register("noise", |ctx| Box::pin(agent::selftest::noise(ctx.home)));
-        registry.register("open-talk", |ctx| {
-            Box::pin(agent::selftest::open_talk(ctx.home))
-        });
-        registry.register("push-to-talk", |ctx| {
-            Box::pin(agent::selftest::push_to_talk(ctx.home))
-        });
-        registry.register("refusal", |_| {
-            Box::pin(async { agent::selftest::refusal() })
+        plugins::register_selftests(&mut registry);
+        registry.register("talk-gestures", |_| {
+            Box::pin(crate::talk::selftest::gestures())
         });
         registry.register("talk-over", |ctx| {
             Box::pin(agent::selftest::talk_over(ctx.home))
@@ -97,11 +134,13 @@ impl Registry {
             Box::pin(friday_updater::selftest::run_selftest())
         });
         registry.register("voice", |ctx| Box::pin(agent::selftest::voice(ctx.home)));
-        registry.register("talk-gestures", |_| {
-            Box::pin(crate::talk::selftest::gestures())
-        });
         registry.register("wake", |ctx| {
             Box::pin(async move { crate::talk::selftest::wake(&ctx.settings, &ctx.args).await })
+        });
+        registry.register("writer", |ctx| {
+            Box::pin(async move {
+                writer::selftest::selftest(&ctx.home, &ctx.settings, &ctx.args).await
+            })
         });
         registry
     }
@@ -170,6 +209,78 @@ impl Registry {
         self.run_to_writer(name, args, env_home.as_deref(), &mut stdout)
             .await
     }
+}
+
+fn register_connected_services(registry: &mut Registry) {
+    registry.register("agent-bridge", |ctx| {
+        Box::pin(async move { agent_bridge::agent_bridge_selftest(&ctx.home, &ctx.settings).await })
+    });
+    registry.register("calendar", |_| {
+        Box::pin(async { calendar::calendar_selftest() })
+    });
+    registry.register("calendar-accounts", |ctx| {
+        Box::pin(async move { calendar::calendar_accounts_selftest(&ctx.home).await })
+    });
+    registry.register("calendar-book", |ctx| {
+        Box::pin(async move { calendar::calendar_book_selftest(&ctx.home).await })
+    });
+    registry.register("github", |ctx| {
+        Box::pin(async move { github::github_selftest(&ctx.home).await })
+    });
+    registry.register("google-calendar", |ctx| {
+        Box::pin(async move { calendar::google_calendar_selftest(&ctx.home).await })
+    });
+    registry.register("google-calendar-live", |ctx| {
+        Box::pin(async move { calendar::google_calendar_live_selftest(&ctx.home).await })
+    });
+}
+
+fn register_voice_and_settings(registry: &mut Registry) {
+    registry.register("audio", |ctx| {
+        Box::pin(async move { audio_selftest::selftest(&ctx.args) })
+    });
+    registry.register("cloud-context", |ctx| {
+        Box::pin(async move { cloud_context::selftest(&ctx.home).await })
+    });
+    registry.register("draw-aloud", |ctx| {
+        Box::pin(agent::selftest::draw_aloud(ctx.home))
+    });
+    registry.register("issue", |ctx| {
+        Box::pin(async move { issue::selftest(&ctx.home).await })
+    });
+    registry.register("keyboard", |_| Box::pin(async { keyboard::selftest() }));
+    registry.register("lasso-live", |ctx| {
+        Box::pin(agent::selftest::lasso_live(ctx.home))
+    });
+    registry.register("meeting-tap", |ctx| {
+        Box::pin(async move { meeting::tap_selftest(&ctx.home, &ctx.args).await })
+    });
+    registry.register("memory-read", |ctx| {
+        Box::pin(agent::selftest::memory_read(ctx.home))
+    });
+    registry.register("memory-write", |ctx| {
+        Box::pin(agent::selftest::memory_write(ctx.home))
+    });
+    registry.register("omo-subscriptions", |ctx| {
+        Box::pin(async move {
+            provider::omo_subscriptions_selftest(&ctx.home, &ctx.settings, &ctx.args).await
+        })
+    });
+    registry.register("permissions", |ctx| {
+        Box::pin(async move { permissions::selftest(&ctx.home) })
+    });
+    registry.register("skills", |ctx| {
+        Box::pin(async move { skills::selftest(&ctx.home) })
+    });
+    registry.register("soak", |ctx| {
+        Box::pin(agent::selftest::soak(ctx.home, ctx.args))
+    });
+    registry.register("voice-preview", |_| {
+        Box::pin(async { voice_preview::selftest() })
+    });
+    registry.register("web-search", |ctx| {
+        Box::pin(agent::selftest::web_search(ctx.home))
+    });
 }
 
 fn write_line<W: Write>(out: &mut W, line: &str) {

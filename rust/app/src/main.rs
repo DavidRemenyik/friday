@@ -1,11 +1,32 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_state;
+mod bridge;
+mod chat_bridge;
+mod chat_commands;
 mod console;
+mod ink_events;
+mod ink_overlay;
 mod island;
+mod lasso_overlay;
+mod launch_at_login;
+mod links;
+mod overlay_window;
 mod platform;
 mod selftest;
+mod signin;
+mod tray;
+mod writer_bridge;
+mod writer_overlay;
 
-use tauri::Listener;
+use std::sync::Arc;
+
+use friday_core::account::Account;
+use friday_core::home::FridayHome;
+use friday_core::log::Log;
+use friday_core::settings::{Settings, parse_cli_overrides};
+use tauri::Manager;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 /// NVIDIA's EGL turns on explicit sync for the window's surface; GTK then
 /// commits a buffer without an acquire point and the compositor ends the
@@ -17,6 +38,20 @@ fn disable_nvidia_explicit_sync() {
         // SAFETY: called first in `main`, before any other thread can read the environment.
         unsafe { std::env::set_var(SWITCH, "1") };
     }
+}
+
+fn maybe_run_mcp() -> Option<i32> {
+    if std::env::args().nth(1).as_deref() != Some("--mcp") {
+        return None;
+    }
+    let home = match FridayHome::resolve() {
+        Ok(home) => home,
+        Err(err) => {
+            eprintln!("mcp: failed to resolve FRIDAY_HOME: {err}");
+            return Some(1);
+        }
+    };
+    Some(friday_core::mcp::run_cli(home))
 }
 
 fn maybe_run_selftest() -> Option<i32> {
@@ -49,14 +84,77 @@ fn maybe_run_selftest() -> Option<i32> {
 fn main() -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     disable_nvidia_explicit_sync();
+    if let Some(code) = maybe_run_mcp() {
+        std::process::exit(code);
+    }
     if let Some(code) = maybe_run_selftest() {
         std::process::exit(code);
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![island::set_interactive])
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            links::handle_argv(app, &args);
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .invoke_handler(tauri::generate_handler![
+            island::set_interactive,
+            chat_commands::chat_turn_start,
+            chat_commands::chat_turn_cancel,
+            chat_commands::chat_tool_declarations,
+            chat_commands::chat_tool_label,
+            chat_commands::chat_tool_run,
+            chat_commands::chat_context,
+            chat_commands::chat_store_load,
+            chat_commands::chat_store_write,
+            chat_commands::chat_store_delete,
+            chat_commands::chat_sync_island,
+            chat_commands::chat_learn,
+            chat_commands::chat_consolidate,
+            writer_bridge::writer_state,
+            writer_bridge::writer_submit,
+            writer_bridge::writer_cancel,
+            writer_bridge::writer_dictate_cancel,
+            writer_bridge::writer_draft_changed,
+        ])
         .setup(|app| {
+            let home = FridayHome::resolve().map_err(std::io::Error::other)?;
+            Log::init(&home);
+            let cli_args: Vec<String> = std::env::args().skip(1).collect();
+            let overrides = parse_cli_overrides(&cli_args);
+            let settings =
+                Arc::new(Settings::load(&home, overrides).map_err(std::io::Error::other)?);
+            let account = Arc::new(
+                Account::from_home_and_settings(&home, Arc::clone(&settings))
+                    .map_err(std::io::Error::other)?,
+            );
+            let initial_state = app_state::AppState::from_settings(&settings);
+            chat_bridge::init(app.handle(), &home, &settings, &account)?;
+            writer_bridge::init(app.handle(), &home, &settings, &account)?;
+            app.manage(home);
+            app.manage(settings);
+            app.manage(Arc::clone(&account));
+            app.manage(app_state::AppStateStore::new(initial_state));
+
+            bridge::install_listeners(app.handle());
+            tray::install(app.handle(), &account.state());
+
+            let mut account_rx = account.subscribe_state();
+            let tray_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while account_rx.changed().await.is_ok() {
+                    let next = account_rx.borrow_and_update().clone();
+                    tray::update_menu(&tray_app, &next);
+                }
+            });
+
+            let deep_link_app = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                links::handle_urls(&deep_link_app, &event.urls());
+            });
+
             island::open(app.handle())?;
-            app.listen("island-pressed", |_| println!("ISLAND PRESSED"));
+            links::handle_startup_args(app.handle());
+            Log::write("app: launched (inactive)");
             Ok(())
         })
         .run(tauri::generate_context!())

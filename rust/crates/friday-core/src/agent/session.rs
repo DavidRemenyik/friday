@@ -153,6 +153,9 @@ impl AgentActor {
     }
 
     pub(super) fn say(&mut self, text: &str) {
+        if let Some(svc) = &self.deps.services {
+            svc.note_user_turn();
+        }
         self.rt.heard.push_str(text);
         let now = Instant::now();
         self.rt.last_input_at = Some(now);

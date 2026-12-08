@@ -18,6 +18,7 @@ export interface DropBubbleStackProps {
   readonly promptIndex: number;
   readonly promptDraft: PromptDraftState;
   readonly isReplying: boolean;
+  readonly streaming?: boolean;
   readonly actionText: string;
   readonly isNudgeOnly: boolean;
   readonly visible: boolean;
@@ -51,6 +52,7 @@ export function DropBubbleStack({
   promptIndex,
   promptDraft,
   isReplying,
+  streaming = false,
   actionText,
   isNudgeOnly,
   visible,
@@ -174,6 +176,7 @@ export function DropBubbleStack({
                 <DropBubbleRow
                   key={item.id}
                   item={item}
+                  streaming={streaming && index === items.length - 1}
                   maxBubbleWidth={bubbleWidth}
                   staggerIndex={index}
                   visible={visible}

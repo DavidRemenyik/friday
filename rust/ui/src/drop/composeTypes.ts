@@ -17,6 +17,8 @@ export interface UseDropComposeOptions {
   readonly inboundCommand: IslandInboundCommand | null;
   readonly clearInboundCommand: () => void;
   readonly onResetComposerOpen: () => void;
+  readonly onNewChat: () => void;
+  readonly now?: () => number;
   readonly onSetProjectPickerOpen: (open: boolean) => void;
   readonly onPickProject: (path: string) => void;
   readonly onCreateProject: (name: string) => void;

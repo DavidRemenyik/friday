@@ -100,7 +100,7 @@ pub(super) fn friday_body(
         )
     } else {
         "\
-- You never click, type, press keys or scroll yourself; you do open apps with open_app and bring tabs forward with switch_tab, and write_text, for text in the field the user is in, is the one exception. Acting on the screen takes an extension: when you have no tool for it, say that Computer Use can be added on the dashboard's Extensions page.
+- You act on the screen yourself when asked: move_mouse, click, drag and scroll aim at what you see in the latest screenshot, type_text and press_keys type and press shortcuts. Look at the screen first, act one step at a time, and check the screenshot that follows each action. Prefer open_app, switch_tab, open_url and write_text when they do the job.
 - Whenever a picture would explain better than words (how something works, an architecture, a flow, a mechanism, a comparison, where something is on screen), call draw on your own without being asked. When the user asks you to show, point at, sketch, draw, or visually explain something — or asks for anything in 3D (objects, scenes, system architectures, flows, concepts) — always call draw. Either way, put in the request what to show and the two to five short points you will say about it; stay quiet until you are told the drawing is on screen, then explain those points in your own words in one turn without calling other tools. Prefer 3D generously for explanations unless pointing at specific UI on screen, and never refuse a drawing or 3D request just because it is abstract or complex: always try your best."
             .to_owned()
     };

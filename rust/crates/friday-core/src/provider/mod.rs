@@ -23,6 +23,7 @@ pub mod selftest;
 mod selftest_http;
 mod selftest_mock;
 mod selftest_omo;
+mod selftest_subscriptions;
 mod store;
 pub mod types;
 pub mod url_policy;
@@ -45,6 +46,7 @@ pub use http::EventStream;
 pub use openai_content::OpenAIContent;
 pub use selftest::provider_selftest;
 pub use selftest_http::local_routing_selftest;
+pub use selftest_subscriptions::{omo_subscriptions_selftest, parse_omo_subscription_backend};
 pub use store::ProviderConfig;
 pub use types::{
     Backend, DEFAULT_ANTHROPIC_BASE, DEFAULT_GEMINI_BASE, DEFAULT_GEMINI_LIVE_BASE,

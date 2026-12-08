@@ -1,0 +1,34 @@
+{
+  "phase": "idle",
+  "micLevel": 0.0,
+  "outLevel": 0.0,
+  "caption": "",
+  "actionText": "",
+  "errorText": "",
+  "micClosed": false,
+  "wakePhrase": "Hey Friday",
+  "nudge": "",
+  "prompts": [],
+  "localAgentPrompts": [],
+  "runningAgents": [],
+  "fullScreenVideo": false,
+  "chat": [],
+  "dropChatKind": null,
+  "projects": [],
+  "dropProjectPath": null,
+  "projectPickerOpen": false,
+  "chatReplying": false,
+  "chatStreaming": false,
+  "chatAction": "",
+  "canLeavePromptUnread": false,
+  "face": {
+    "avatar": "classic",
+    "color": "white",
+    "mood": "happy"
+  },
+  "glass": {
+    "style": "tinted",
+    "clarity": 0.55
+  },
+  "appearance": "dark"
+}

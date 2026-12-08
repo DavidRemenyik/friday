@@ -6,8 +6,8 @@ use crate::platform::Platform;
 
 pub use declarations::{
     agent_sessions, agent_sessions_chat, calendar_day, calendar_event, chat_only, github,
-    google_calendar, guide, hand_off, list_projects, list_threads, live_only, open_thread,
-    reminders, report_issue, seeing, shared, web_search, writer,
+    google_calendar, guide, hand_off, keyboard, list_projects, list_threads, live_only, mouse,
+    open_thread, reminders, report_issue, seeing, shared, web_search, writer,
 };
 
 pub const SHOWS_SCREEN: &[&str] = &[
@@ -19,6 +19,12 @@ pub const SHOWS_SCREEN: &[&str] = &[
     "open_url",
     "switch_tab",
     "open_agent_thread",
+    "move_mouse",
+    "click",
+    "drag",
+    "scroll",
+    "type_text",
+    "press_keys",
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -56,8 +62,10 @@ impl DeclarationOptions<'_> {
 }
 
 pub fn all_builtin(platform: Platform) -> Vec<Value> {
-    let mut out = Vec::with_capacity(52);
+    let mut out = Vec::with_capacity(56);
     out.extend(shared(platform));
+    out.extend(keyboard(platform));
+    out.extend(mouse());
     out.extend(chat_only(platform));
     out.extend(seeing());
     out.extend(live_only());
@@ -87,9 +95,10 @@ pub fn declarations(options: &DeclarationOptions<'_>) -> Vec<Value> {
         agent_sessions_chat(platform)
     };
 
-    let mut list = Vec::with_capacity(52 + options.extra_tools.len());
+    let mut list = Vec::with_capacity(56 + options.extra_tools.len());
     list.extend(shared(platform));
     list.extend(seeing());
+    list.extend(keyboard(platform));
     list.push(guide());
     if options.omo_installed {
         list.push(list_projects());
@@ -111,6 +120,7 @@ pub fn declarations(options: &DeclarationOptions<'_>) -> Vec<Value> {
         return list;
     }
 
+    list.extend(mouse());
     list.extend(live_only());
     list.into_iter()
         .map(|mut tool| {
@@ -205,6 +215,10 @@ pub(crate) fn typed(description: &str, field_type: &str) -> Value {
 
 pub(crate) fn string(description: &str) -> Value {
     typed(description, "STRING")
+}
+
+pub(crate) fn coordinate(description: &str) -> Value {
+    typed(description, "NUMBER")
 }
 
 pub(crate) fn props(entries: &[(&str, Value)]) -> Map<String, Value> {

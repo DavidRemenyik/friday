@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DropIcon } from "../island/DropIcon";
 import type { Appearance, GlassPreferences } from "../state/appState";
 import { ISLAND_COLORS, ISLAND_MOTION } from "../theme/tokens";
@@ -8,10 +8,12 @@ import {
   resolveUserBubbleShadow,
 } from "./glassStyle";
 import { renderInlineMarkdown } from "./inlineMarkdown";
+import { MarkdownView } from "./MarkdownView";
 import { useShrinkWrapText } from "./useShrinkWrapText";
 
 export interface DropBubbleRowProps {
   readonly item: DropBubbleItem;
+  readonly streaming?: boolean;
   readonly maxBubbleWidth: number;
   readonly staggerIndex: number;
   readonly visible: boolean;
@@ -26,6 +28,7 @@ export interface DropBubbleRowProps {
 
 export function DropBubbleRow({
   item,
+  streaming = false,
   maxBubbleWidth,
   staggerIndex,
   visible,
@@ -38,10 +41,34 @@ export function DropBubbleRow({
   onLayoutChange,
 }: DropBubbleRowProps) {
   const textRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [copied, setCopied] = useState(false);
   const isDark = appearance === "dark";
+  const isReply = !item.fromUser && !item.isNudge;
+  const showsCopy = isReply && (hovered || copied) && !streaming;
   const surface = resolveDropGlassSurface(glass, appearance);
 
-  useShrinkWrapText(textRef, item.text, maxBubbleWidth, onLayoutChange);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  useShrinkWrapText(textRef, isReply ? "" : item.text, maxBubbleWidth, onLayoutChange);
+
+  const handleCopy = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(item.text);
+    }
+    setCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 2000);
+  };
 
   const clampedIndex = Math.min(staggerIndex, 8);
   const delayMs = reduceMotion
@@ -104,6 +131,8 @@ export function DropBubbleRow({
           : "drop-bubble-row drop-bubble-row--assistant"
       }
       style={rowStyle}
+      onPointerEnter={isReply ? () => setHovered(true) : undefined}
+      onPointerLeave={isReply ? () => setHovered(false) : undefined}
       onTransitionEnd={onLayoutChange}
     >
       <div
@@ -126,6 +155,10 @@ export function DropBubbleRow({
               {renderInlineMarkdown(item.text)}
             </div>
           </button>
+        ) : isReply ? (
+          <div className="drop-bubble-text">
+            <MarkdownView text={item.text} compact streaming={streaming} />
+          </div>
         ) : (
           <div ref={textRef} className="drop-bubble-text">
             {renderInlineMarkdown(item.text)}
@@ -148,6 +181,34 @@ export function DropBubbleRow({
           </button>
         ) : null}
       </div>
+
+      {isReply ? (
+        <button
+          type="button"
+          data-hit-rect={showsCopy ? "true" : undefined}
+          className={
+            showsCopy
+              ? surface.useBlur
+                ? "drop-bubble-copy drop-bubble--glass"
+                : "drop-bubble-copy"
+              : "drop-bubble-copy drop-bubble-copy--hidden"
+          }
+          style={{
+            backgroundColor: surface.backgroundColor,
+            boxShadow: surface.boxShadow,
+            color: surface.textColor,
+          }}
+          aria-label={copied ? "Copied" : "Copy"}
+          title={copied ? "Copied" : "Copy"}
+          tabIndex={showsCopy ? 0 : -1}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleCopy();
+          }}
+        >
+          <DropIcon kind={copied ? "checkmark" : "copy"} size={11} lineWidth={1.6} />
+        </button>
+      ) : null}
     </div>
   );
 }

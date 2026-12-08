@@ -1,0 +1,103 @@
+{
+  "phase": "acting",
+  "micLevel": 0.42,
+  "outLevel": 0.78,
+  "caption": "Checking build logs",
+  "actionText": "Running tests",
+  "errorText": "Lost connection",
+  "micClosed": true,
+  "wakePhrase": "Hey Friday",
+  "nudge": "Gate changed to B14",
+  "prompts": [
+    {
+      "id": "prompt-1",
+      "kind": "agentQuestion",
+      "agent": "Complex",
+      "sessionID": "sess-42",
+      "sessionTitle": "Wire app shell",
+      "cwd": "/home/user/FRIDAY",
+      "surface": "island",
+      "preview": "Pick one",
+      "summary": "Need a choice",
+      "questions": [
+        {
+          "id": "q-1",
+          "header": "Target",
+          "question": "Which target first?",
+          "options": [
+            {
+              "label": "Windows",
+              "description": "Run on Windows first"
+            }
+          ],
+          "multiSelect": true
+        }
+      ],
+      "createdAt": "2026-12-07T12:00:00Z"
+    }
+  ],
+  "localAgentPrompts": [
+    {
+      "id": "local-1",
+      "kind": "agentFinished",
+      "agent": "Casual",
+      "sessionID": "sess-99",
+      "sessionTitle": "Cleanup",
+      "cwd": "/home/user/notes",
+      "surface": "island",
+      "preview": "Done",
+      "summary": "All clean",
+      "questions": [],
+      "createdAt": "2026-12-07T12:01:00Z"
+    }
+  ],
+  "runningAgents": [
+    {
+      "id": "job-1",
+      "name": "Build",
+      "agent": "Complex",
+      "step": "Compiling",
+      "latestOutput": "Finished dev",
+      "canSteer": true,
+      "stepIndex": 2,
+      "totalSteps": 4,
+      "progress": 0.5,
+      "startedAt": "2026-12-07T11:59:00Z"
+    }
+  ],
+  "fullScreenVideo": true,
+  "chat": [
+    {
+      "id": "line-1",
+      "fromUser": true,
+      "text": "Status?"
+    }
+  ],
+  "dropChatKind": "complex",
+  "projects": [
+    {
+      "title": "FRIDAY",
+      "path": "/home/user/FRIDAY",
+      "iconPath": "/icons/friday.png",
+      "emoji": "F",
+      "letters": "FR",
+      "color": "sky"
+    }
+  ],
+  "dropProjectPath": "/home/user/FRIDAY",
+  "projectPickerOpen": true,
+  "chatReplying": true,
+  "chatStreaming": true,
+  "chatAction": "Searching",
+  "canLeavePromptUnread": true,
+  "face": {
+    "avatar": "sparkle",
+    "color": "mint",
+    "mood": "playful"
+  },
+  "glass": {
+    "style": "clear",
+    "clarity": 0.8
+  },
+  "appearance": "light"
+}

@@ -3,7 +3,9 @@ use std::fs::File;
 use std::io::Read;
 use std::time::Duration;
 
-use friday_platform::{CaptureRequest, Display, Frame, PlatformError, Screen};
+use friday_platform::{
+    CaptureOptions, Display, DisplayId, Frame, OwnWindows, PlatformError, Screen,
+};
 use rustix::pipe::{PipeFlags, pipe_with};
 use zbus::blocking::{Proxy, connection::Builder};
 use zbus::zvariant::{Fd, OwnedValue, Value};
@@ -28,7 +30,7 @@ impl Screen for Kde {
         Ok(Outputs::connect()?.displays())
     }
 
-    fn capture(&self, request: CaptureRequest) -> Result<Frame, PlatformError> {
+    fn capture_with(&self, options: CaptureOptions) -> Result<Frame, PlatformError> {
         let outputs = Outputs::connect()?;
         let bus = Builder::session()
             .map_err(screenshot_error)?
@@ -44,21 +46,21 @@ impl Screen for Kde {
         .map_err(screenshot_error)?;
         let (read_end, write_end) = pipe_with(PipeFlags::CLOEXEC)
             .map_err(|error| PlatformError::failed(frame::WHAT, error))?;
-        let options = capture_options(request.cursor);
+        let shot_options = capture_options(options.cursor, options.own_windows);
 
         let (selected, results): (Option<&Display>, HashMap<String, OwnedValue>) =
-            if let Some(id) = request.display {
+            if let Some(id) = options.display {
                 let display = &outputs.get(id)?.display;
                 let reply = proxy
                     .call(
                         "CaptureScreen",
-                        &(display.name.as_str(), options, Fd::from(&write_end)),
+                        &(display.name.as_str(), shot_options, Fd::from(&write_end)),
                     )
                     .map_err(screenshot_error)?;
                 (Some(display), reply)
             } else {
                 let reply = proxy
-                    .call("CaptureActiveScreen", &(options, Fd::from(&write_end)))
+                    .call("CaptureActiveScreen", &(shot_options, Fd::from(&write_end)))
                     .map_err(screenshot_error)?;
                 (None, reply)
             };
@@ -75,14 +77,26 @@ impl Screen for Kde {
         let meta = parse_metadata(&results)?;
         frame::qimage_raw(&raw, &meta, display)
     }
+
+    fn pointer_display(&self) -> Result<Option<DisplayId>, PlatformError> {
+        let displays = Outputs::connect()?.displays();
+        Ok((displays.len() == 1)
+            .then(|| displays.first().map(|d| d.id))
+            .flatten())
+    }
 }
 
-fn capture_options(include_cursor: bool) -> HashMap<&'static str, Value<'static>> {
+fn capture_options(
+    include_cursor: bool,
+    own_windows: OwnWindows,
+) -> HashMap<&'static str, Value<'static>> {
     let mut options = HashMap::new();
     options.insert("include-cursor", Value::from(include_cursor));
     options.insert("native-resolution", Value::from(true));
-    // KWin 6.7+ defaults `hide-caller-windows` to true, hiding Friday's own windows.
-    options.insert("hide-caller-windows", Value::from(false));
+    options.insert(
+        "hide-caller-windows",
+        Value::from(own_windows == OwnWindows::Exclude),
+    );
     options
 }
 
@@ -151,16 +165,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capture_options_includes_caller_windows() {
-        let options = capture_options(false);
-        assert_eq!(options.get("include-cursor"), Some(&Value::from(false)));
-        assert_eq!(options.get("native-resolution"), Some(&Value::from(true)));
+    fn capture_options_honors_own_windows_switch() {
+        let included = capture_options(false, OwnWindows::Include);
+        assert_eq!(included.get("include-cursor"), Some(&Value::from(false)));
+        assert_eq!(included.get("native-resolution"), Some(&Value::from(true)));
         assert_eq!(
-            options.get("hide-caller-windows"),
+            included.get("hide-caller-windows"),
             Some(&Value::from(false))
         );
 
-        let with_cursor = capture_options(true);
-        assert_eq!(with_cursor.get("include-cursor"), Some(&Value::from(true)));
+        let excluded = capture_options(true, OwnWindows::Exclude);
+        assert_eq!(excluded.get("include-cursor"), Some(&Value::from(true)));
+        assert_eq!(
+            excluded.get("hide-caller-windows"),
+            Some(&Value::from(true))
+        );
     }
 }

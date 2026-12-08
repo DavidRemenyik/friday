@@ -21,13 +21,21 @@ fn voice_and_chat_sets_enforce_live_vs_chat_rules() {
     assert!(voice_names.contains(&"end_conversation"));
     assert!(voice_names.contains(&"ignore_audio"));
     assert!(voice_names.contains(&"ask_question"));
-    assert!(!voice_names.contains(&"type_text"));
-    assert!(!voice_names.contains(&"press_keys"));
+    assert!(voice_names.contains(&"type_text"));
+    assert!(voice_names.contains(&"press_keys"));
+    assert!(voice_names.contains(&"move_mouse"));
+    assert!(voice_names.contains(&"click"));
+    assert!(voice_names.contains(&"drag"));
+    assert!(voice_names.contains(&"scroll"));
     assert!(!voice_names.contains(&"run_shell"));
 
     assert!(chat_names.contains(&"type_text"));
     assert!(chat_names.contains(&"press_keys"));
     assert!(chat_names.contains(&"run_shell"));
+    assert!(!chat_names.contains(&"move_mouse"));
+    assert!(!chat_names.contains(&"click"));
+    assert!(!chat_names.contains(&"drag"));
+    assert!(!chat_names.contains(&"scroll"));
     assert!(!chat_names.contains(&"end_conversation"));
     assert!(!chat_names.contains(&"ignore_audio"));
     assert!(!chat_names.contains(&"ask_question"));

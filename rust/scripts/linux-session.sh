@@ -210,6 +210,7 @@ namespace=(
     --tmpfs /tmp
     --bind "$work" "$work"
     --bind "$scratch" "$scratch"
+    --ro-bind-try "$HOME/friday-qa/models" "$scratch/home/friday-qa/models"
     --bind "$scratch/runtime" /run/fs
     --chdir "$work"
     --clearenv

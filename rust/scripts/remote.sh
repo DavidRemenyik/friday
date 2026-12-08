@@ -5,7 +5,8 @@
 #   FRIDAY_WINDOWS_HOST=<user@host>   scripts/remote.sh windows <work folder> '<command>'
 # Linux works in ~/friday-qa/<work folder>, Windows in C:\friday\<work folder> (cmd syntax).
 # Windows commands run one at a time (C:\friday\build.lock) with line-table debug info: parallel
-# full-debug links on the small VM stall on its disk.
+# full-debug links on the small VM stall on its disk. Copies never keep modification times: a
+# changed file arriving with an older time than the last build is skipped by cargo.
 set -euo pipefail
 
 target=${1:?linux or windows}
@@ -18,7 +19,7 @@ case $target in
 linux)
   host=${FRIDAY_LINUX_HOST:?set FRIDAY_LINUX_HOST}
   ssh "$host" "mkdir -p friday-qa/$workdir/Vendor friday-qa/$workdir/$released"
-  rsync -a --delete --exclude target --exclude node_modules \
+  rsync -rlpDc --delete --exclude target --exclude node_modules \
     "$repo/rust" "$host:friday-qa/$workdir/"
   rsync -a --delete "$repo/Vendor/WebRTCAEC3" "$host:friday-qa/$workdir/Vendor/"
   rsync -a --delete "$repo/$released/" "$host:friday-qa/$workdir/$released/"
@@ -29,7 +30,7 @@ windows)
   ssh() { command ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$@"; }
   COPYFILE_DISABLE=1 tar -C "$repo" --exclude rust/target --exclude node_modules \
     -cf - rust Vendor/WebRTCAEC3 "$released" |
-    ssh "$host" "(if exist C:\\friday\\$workdir\\.incoming rmdir /s /q C:\\friday\\$workdir\\.incoming) & mkdir C:\\friday\\$workdir\\.incoming && tar -xf - -C C:\\friday\\$workdir\\.incoming"
+    ssh "$host" "(if exist C:\\friday\\$workdir\\.incoming rmdir /s /q C:\\friday\\$workdir\\.incoming) & mkdir C:\\friday\\$workdir\\.incoming && tar -xmf - -C C:\\friday\\$workdir\\.incoming"
   for part in rust Vendor\\WebRTCAEC3 FridayChat\\Sources\\FridayChat\\Released; do
     ssh "$host" "robocopy C:\\friday\\$workdir\\.incoming\\$part C:\\friday\\$workdir\\$part /MIR /XD target node_modules /NFL /NDL /NJH /NJS /NP >nul & if errorlevel 8 (exit 1) else (exit 0)"
   done

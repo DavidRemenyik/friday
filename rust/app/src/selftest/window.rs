@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,104 +35,79 @@ pub(super) fn wait_for_hit_rects(
     ))
 }
 
-pub(super) fn open_fixture(handle: &AppHandle, display: &Display) -> Result<WebviewWindow, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let (tx, rx) = mpsc::channel();
-        let app = handle.clone();
-        let target_display = display.clone();
-        handle
-            .run_on_main_thread(move || {
-                let _sent = tx.send(Fixture::open_window(&app, &target_display));
-            })
-            .map_err(|error| format!("schedule open fixture: {error}"))?;
-        rx.recv()
-            .map_err(|error| format!("receive fixture window: {error}"))?
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Fixture::open_window(handle, display)
-    }
+pub(super) fn open_fixture(
+    handle: &AppHandle,
+    fixture: &Fixture,
+    display: &Display,
+) -> Result<WebviewWindow, String> {
+    let (tx, rx) = mpsc::channel();
+    let app = handle.clone();
+    let target_fixture = fixture.clone();
+    let target_display = display.clone();
+    handle
+        .run_on_main_thread(move || {
+            let _sent = tx.send(target_fixture.open_window(&app, &target_display));
+        })
+        .map_err(|error| format!("schedule open fixture: {error}"))?;
+    rx.recv()
+        .map_err(|error| format!("receive fixture window: {error}"))?
 }
 
 pub(super) fn open_island(handle: &AppHandle) -> Result<WebviewWindow, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let (tx, rx) = mpsc::channel();
-        let app = handle.clone();
-        handle
-            .run_on_main_thread(move || {
-                let _sent =
-                    tx.send(island::open(&app).map_err(|error| format!("open island: {error}")));
-            })
-            .map_err(|error| format!("schedule open island: {error}"))?;
-        rx.recv()
-            .map_err(|error| format!("receive island window: {error}"))?
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        island::open(handle).map_err(|error| format!("open island: {error}"))
-    }
+    let (tx, rx) = mpsc::channel();
+    let app = handle.clone();
+    handle
+        .run_on_main_thread(move || {
+            let _sent =
+                tx.send(island::open(&app).map_err(|error| format!("open island: {error}")));
+        })
+        .map_err(|error| format!("schedule open island: {error}"))?;
+    rx.recv()
+        .map_err(|error| format!("receive island window: {error}"))?
 }
 
 pub(super) fn read_metrics(
     handle: &AppHandle,
     window: &WebviewWindow,
 ) -> Result<WindowMetrics, String> {
-    let read = |target: &WebviewWindow| {
-        let origin = target
-            .outer_position()
-            .map_err(|error| format!("island position: {error}"))?;
-        let size = target
-            .inner_size()
-            .map_err(|error| format!("island size: {error}"))?;
-        let scale = target
-            .scale_factor()
-            .map_err(|error| format!("island scale: {error}"))?;
-        Ok(WindowMetrics {
-            origin,
-            size,
-            scale,
+    let (tx, rx) = mpsc::channel();
+    let target = window.clone();
+    handle
+        .run_on_main_thread(move || {
+            let result = (|| {
+                let origin = target
+                    .outer_position()
+                    .map_err(|error| format!("island position: {error}"))?;
+                let size = target
+                    .inner_size()
+                    .map_err(|error| format!("island size: {error}"))?;
+                let scale = target
+                    .scale_factor()
+                    .map_err(|error| format!("island scale: {error}"))?;
+                Ok(WindowMetrics {
+                    origin,
+                    size,
+                    scale,
+                })
+            })();
+            let _sent = tx.send(result);
         })
-    };
-    #[cfg(target_os = "linux")]
-    {
-        let (tx, rx) = mpsc::channel();
-        let target = window.clone();
-        handle
-            .run_on_main_thread(move || {
-                let _sent = tx.send(read(&target));
-            })
-            .map_err(|error| format!("schedule island metrics: {error}"))?;
-        rx.recv()
-            .map_err(|error| format!("receive island metrics: {error}"))?
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = handle;
-        read(window)
-    }
+        .map_err(|error| format!("schedule island metrics: {error}"))?;
+    rx.recv()
+        .map_err(|error| format!("receive island metrics: {error}"))?
 }
 
 pub(super) fn close(handle: &AppHandle, window: &WebviewWindow) {
-    #[cfg(target_os = "linux")]
+    let (tx, rx) = mpsc::channel();
+    let target = window.clone();
+    if handle
+        .run_on_main_thread(move || {
+            let _closed = target.close();
+            let _sent = tx.send(());
+        })
+        .is_ok()
     {
-        let (tx, rx) = mpsc::channel();
-        let target = window.clone();
-        if handle
-            .run_on_main_thread(move || {
-                let _closed = target.close();
-                let _sent = tx.send(());
-            })
-            .is_ok()
-        {
-            let _done = rx.recv_timeout(Duration::from_secs(2));
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = handle;
-        let _closed = window.close();
+        let _done = rx.recv_timeout(Duration::from_secs(2));
     }
 }
 

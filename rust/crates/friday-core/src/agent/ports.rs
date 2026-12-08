@@ -6,6 +6,7 @@ use std::sync::Arc;
 use friday_setup::config::LIVE_MODEL;
 
 use crate::account::Account;
+use crate::input_tools::ScreenTarget;
 use crate::provider::Provider;
 use crate::voice::{LiveOptions, LiveSession, VoiceSession};
 
@@ -88,6 +89,9 @@ impl AudioDevice for NullAudioDevice {
 pub trait ScreenCapture: Send + Sync + fmt::Debug {
     fn capture(&self, max_width: u32, quality: f32) -> AgentFuture<'_, Option<Vec<u8>>>;
     fn front_window_cue(&self) -> Option<String> {
+        None
+    }
+    fn latest_screen(&self) -> Option<ScreenTarget> {
         None
     }
 }

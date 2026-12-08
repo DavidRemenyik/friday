@@ -568,6 +568,9 @@ function evalToolHelper(name: string, args: CallArg[]): JsonValue {
       parameters: { type: "OBJECT", properties, required },
     };
   }
+  if (name === "coordinate") {
+    return { type: "NUMBER", description: args[0]!.value };
+  }
   throw new Error(`Unsupported Swift helper call '${name}'`);
 }
 
@@ -700,7 +703,16 @@ function parseToolSets(
   const baseVoice = parts.flatMap((p) => resolveToken(p, true));
   const baseChat = parts.flatMap((p) => resolveToken(p, false));
 
-  const voiceList = [...baseVoice, ...(groups.liveOnly ?? [])].map((t) => {
+  const voiceReturnMatch = /return\s+\(([^)]+)\)\.map/.exec(toolsSrc);
+  const voiceTailTokens = voiceReturnMatch
+    ? voiceReturnMatch[1]!
+        .split("+")
+        .map((t) => t.trim())
+        .filter((t) => t && t !== "list")
+    : ["liveOnly"];
+  const voiceTail = voiceTailTokens.flatMap((t) => resolveToken(t, true));
+
+  const voiceList = [...baseVoice, ...voiceTail].map((t) => {
     const name = (t as Record<string, JsonValue>).name as string;
     return { name, behavior: name === "draw" ? "NON_BLOCKING" : "BLOCKING" };
   });
