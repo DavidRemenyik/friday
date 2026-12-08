@@ -116,11 +116,35 @@ export function applyLocalAction(state: OnboardingState, action: OnboardingActio
   switch (action.type) {
     case "advancePreSignIn": {
       if (state.stage.kind !== "preSignIn") return state;
+      const optedOut =
+        state.stage.step === "subagents" ? false : state.fridayChatOptedOut;
       const next = PRE_SIGN_IN_STEPS[PRE_SIGN_IN_STEPS.indexOf(state.stage.step) + 1];
       if (!next) {
-        return { ...state, isSignedIn: true, waitingForModel: null, stage: { kind: "notchPermissions" }, notchCardPhase: "permissionIntro" };
+        return {
+          ...state,
+          fridayChatOptedOut: optedOut,
+          isSignedIn: true,
+          waitingForModel: null,
+          stage: { kind: "notchPermissions" },
+          notchCardPhase: "permissionIntro",
+        };
       }
-      return { ...state, hatchCompleted: next === "hatched" ? true : state.hatchCompleted, stage: { kind: "preSignIn", step: next } };
+      return {
+        ...state,
+        fridayChatOptedOut: optedOut,
+        hatchCompleted: next === "hatched" ? true : state.hatchCompleted,
+        stage: { kind: "preSignIn", step: next },
+      };
+    }
+    case "optOutSubagents": {
+      if (state.stage.kind !== "preSignIn") return state;
+      const next = PRE_SIGN_IN_STEPS[PRE_SIGN_IN_STEPS.indexOf(state.stage.step) + 1];
+      if (!next) return { ...state, fridayChatOptedOut: true };
+      return {
+        ...state,
+        fridayChatOptedOut: true,
+        stage: { kind: "preSignIn", step: next },
+      };
     }
     case "backPreSignIn": {
       if (state.stage.kind !== "preSignIn") return state;

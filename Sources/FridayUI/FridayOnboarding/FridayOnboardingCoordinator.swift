@@ -278,8 +278,8 @@ public final class FridayOnboardingCoordinator {
             let h: CGFloat
             switch step {
             case .whatIsFriday: h = 420
-            case .whereFridayLives, .fridayGetsLost, .subagents: h = 440
-            case .whereHeardAbout, .openFriday, .hatched, .readyToStart: h = 500
+            case .whereFridayLives, .fridayGetsLost: h = 440
+            case .whereHeardAbout, .openFriday, .hatched, .subagents, .readyToStart: h = 500
             case .pickLanguage, .pickVoiceLanguage, .skillSelection: h = 560
             }
             return NSSize(width: 440 + apron, height: h + apron + extraH)

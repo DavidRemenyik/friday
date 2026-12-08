@@ -168,7 +168,7 @@ public enum FridayJumpStep: String, CaseIterable, Identifiable, Sendable {
         case .openFriday: return "A7 Color"
         case .hatched: return "A8 Hatch+Voice"
         case .skillSelection: return "A9 Skills"
-        case .subagents: return "A10 Sub-agents"
+        case .subagents: return "A10 Friday Chat"
         case .readyToStart: return "A11 Sign In"
         case .notchPermissions: return "B Permissions"
         case .tourInvite: return "D Tour Invite"

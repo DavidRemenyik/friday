@@ -105,4 +105,21 @@ describe("onboarding state reducer", () => {
       expect(currentJumpStep(state)).toBe(step);
     }
   });
+
+  test("subagents step opts out cleanly and resets opt-out on default Continue", () => {
+    let state = applyLocalAction(createDefaultOnboardingState(), {
+      type: "jump",
+      step: "subagents",
+    });
+    expect(state.fridayChatOptedOut).toBe(false);
+
+    state = applyLocalAction(state, { type: "optOutSubagents" });
+    expect(state.fridayChatOptedOut).toBe(true);
+    expect(state.stage).toEqual({ kind: "preSignIn", step: "readyToStart" });
+
+    state = applyLocalAction(state, { type: "backPreSignIn" });
+    state = applyLocalAction(state, { type: "advancePreSignIn" });
+    expect(state.fridayChatOptedOut).toBe(false);
+    expect(state.stage).toEqual({ kind: "preSignIn", step: "readyToStart" });
+  });
 });

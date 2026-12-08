@@ -33,7 +33,7 @@ pub(crate) fn build_agents_snapshot(dash: &DashboardState) -> AgentsSnapshot {
     }
 }
 
-fn find_on_path(bin: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(bin: &str) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&paths) {
         let candidate = dir.join(bin);

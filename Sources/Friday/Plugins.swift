@@ -4,6 +4,7 @@ import CryptoKit
 @MainActor
 final class Plugins: ObservableObject {
     nonisolated static let shared = Plugins()
+    nonisolated static let fridayChatID = "friday-agents"
 
     nonisolated init() {}
 
@@ -80,6 +81,9 @@ final class Plugins: ObservableObject {
         return Bundle(url: appsFolder.appendingPathComponent(app))?.infoDictionary?["CFBundleShortVersionString"] as? String
     }
 
+    var fridayChatListing: Listing? { store.first { $0.id == Self.fridayChatID } }
+    var communityStore: [Listing] { store.filter { $0.id != Self.fridayChatID } }
+
     func open(_ listing: Listing) {
         guard let app = listing.app else { return }
         NSWorkspace.shared.open(Self.appsFolder.appendingPathComponent(app))
@@ -87,7 +91,13 @@ final class Plugins: ObservableObject {
 
     func start(deliver: @escaping (String) -> Void) {
         self.deliver = deliver
-        installed = Self.readSaved()
+        let saved = Self.readSaved()
+        let legacy = saved.filter { $0.listing.id == Self.fridayChatID && $0.listing.app != nil }
+        installed = saved.filter { !($0.listing.id == Self.fridayChatID && $0.listing.app != nil) }
+        if !legacy.isEmpty {
+            for item in legacy { try? FileManager.default.removeItem(at: Self.library(item.listing)) }
+            save()
+        }
         reload()
     }
 
@@ -134,6 +144,17 @@ final class Plugins: ObservableObject {
         }
     }
 
+    @discardableResult
+    func installFridayChat(open: Bool = false) async -> Bool {
+        if fridayChatListing == nil { await refreshStore() }
+        guard let listing = fridayChatListing else {
+            problems[Self.fridayChatID] = storeProblem ?? "Friday Chat is not in the extensions index."
+            return false
+        }
+        await install(listing, open: open)
+        return problems[Self.fridayChatID] == nil && FridayAgents.installed
+    }
+
     func install(_ listing: Listing, open: Bool = true) async {
         busy.insert(listing.id)
         defer { busy.remove(listing.id) }
@@ -142,7 +163,7 @@ final class Plugins: ObservableObject {
             if let app = listing.app {
                 try await installApp(listing, app, data, open: open)
                 problems[listing.id] = nil
-                guard let plugin = listing.plugin else { return }
+                guard listing.id != Self.fridayChatID, let plugin = listing.plugin else { return }
                 try saveLibrary(listing, try await Self.download(plugin, listing.pluginSha256 ?? ""))
                 return
             }

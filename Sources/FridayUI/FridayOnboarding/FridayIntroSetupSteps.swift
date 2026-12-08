@@ -156,65 +156,112 @@ struct SubagentsInstallStepView: View {
     @ObservedObject var state: FridayOnboardingState
     let onContinue: () -> Void
 
+    private var bothInstalled: Bool {
+        state.fridayChatInstalled && state.omoInstalled
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             FridayBrandMark(color: state.pickedCursorColor.color, size: 46, asCursor: true, glowing: true)
                 .padding(.bottom, 14)
 
             IntroHeaderBlock(
-                title: "Install omo sub-agents?",
-                subtitle: "Sub-agents work for you while Friday monitors them."
+                title: "Friday Chat & sub-agents",
+                subtitle: bothInstalled
+                    ? "Installed and ready for Friday to hand off coding jobs."
+                    : "Included by default so Friday can hand off jobs and monitor sub-agents. Installs in the background."
             )
+
+            VStack(spacing: 8) {
+                componentRow(
+                    title: "Friday Chat",
+                    subtitle: "Coding agent app for Casual & Complex jobs",
+                    installed: state.fridayChatInstalled
+                )
+                componentRow(
+                    title: "omo sub-agents",
+                    subtitle: "Runs tasks while Friday monitors them",
+                    installed: state.omoInstalled
+                )
+            }
+            .padding(.top, 16)
+
+            if !state.subagentsStatus.isEmpty {
+                Text(state.subagentsStatus)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.65))
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 10)
+            }
 
             Spacer(minLength: 16)
 
-            if state.omoInstalling {
-                VStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
-                    Text(state.omoStatus.isEmpty ? "Downloading omo…" : state.omoStatus)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.75))
-                        .multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Button("Continue") {
+                    state.fridayChatOptedOut = false
+                    onContinue()
                 }
-                .padding(.bottom, 14)
-            } else if !state.omoStatus.isEmpty && !state.omoInstalled {
-                Text(state.omoStatus)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(red: 1, green: 0.48, blue: 0.48))
-                    .multilineTextAlignment(.center)
-                    .padding(.bottom, 12)
-            }
+                .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
 
-            if state.omoInstalled {
-                Button("Continue", action: onContinue)
-                    .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
-            } else {
-                VStack(spacing: 8) {
-                    Button("Install") {
-                        Task {
-                            state.omoInstalling = true
-                            state.omoStatus = "Downloading omo…"
-                            let ok = await state.onInstallOmo?({ status in
-                                state.omoStatus = status
-                            }) ?? false
-                            state.omoInstalling = false
-                            state.omoInstalled = ok
-                            if ok { onContinue() }
+                if !bothInstalled && !state.subagentsInstalling {
+                    Button("Don't install") {
+                        withAnimation(.spring(duration: 0.32, bounce: 0.14)) {
+                            state.optOutSubagents()
                         }
                     }
-                    .buttonStyle(FridayGelButtonStyle(fill: .white, foreground: .black))
-                    .disabled(state.omoInstalling)
-
-                    Button("Skip", action: onContinue)
-                        .buttonStyle(FridayGelButtonStyle(fill: Color.white.opacity(0.12), foreground: .white))
-                        .disabled(state.omoInstalling)
+                    .buttonStyle(FridaySecondaryButtonStyle())
                 }
             }
         }
+    }
+
+    private func componentRow(title: String, subtitle: String, installed: Bool) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                Text(subtitle)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(Color.white.opacity(0.55))
+            }
+            Spacer(minLength: 8)
+            if installed {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(state.pickedCursorColor.color)
+                    Text("Installed")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.82))
+                }
+            } else if state.subagentsInstalling {
+                HStack(spacing: 5) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                    Text("Installing…")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+            } else {
+                Text("Included")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(state.pickedCursorColor.color)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.7)
+                )
+        )
     }
 }
 

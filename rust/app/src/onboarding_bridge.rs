@@ -45,6 +45,7 @@ pub(crate) enum OnboardingAction {
     ToggleSkill {
         skill_id: String,
     },
+    OptOutSubagents,
     ChooseModelPath {
         path: ModelPath,
     },
@@ -119,6 +120,9 @@ pub(crate) fn init(
         .into_iter()
         .map(str::to_owned)
         .collect();
+    state.friday_chat_installed =
+        friday_core::subagents::desk_locate::installed_location().is_some();
+    state.omo_installed = crate::dashboard::commands_agents::find_on_path("omo").is_some();
 
     app.manage(OnboardingBridge {
         persistence: Mutex::new(persistence),

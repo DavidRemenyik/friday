@@ -28,7 +28,11 @@ pub struct OnboardingState {
     pub picked_voice_id: String,
     pub selected_skill_ids: BTreeSet<String>,
     pub unavailable_skill_ids: BTreeSet<String>,
+    pub friday_chat_installed: bool,
+    pub friday_chat_opted_out: bool,
     pub omo_installed: bool,
+    pub subagents_installing: bool,
+    pub subagents_status: String,
     pub is_signed_in: bool,
     pub signed_in_first_name: String,
     pub sign_in_error: Option<String>,
@@ -101,7 +105,11 @@ impl OnboardingState {
             picked_voice_id: "Aoede".to_owned(),
             selected_skill_ids: default_preselected_skills(),
             unavailable_skill_ids: BTreeSet::new(),
+            friday_chat_installed: false,
+            friday_chat_opted_out: false,
             omo_installed: false,
+            subagents_installing: false,
+            subagents_status: String::new(),
             is_signed_in: false,
             signed_in_first_name: "friend".to_owned(),
             sign_in_error: None,
@@ -201,6 +209,7 @@ pub enum PreSignInAdvance {
         detail: Option<String>,
     },
     SkillsChosen(Vec<String>),
+    InstallSubagents,
 }
 
 pub fn default_preselected_skills() -> BTreeSet<String> {

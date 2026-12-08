@@ -121,7 +121,11 @@ export interface OnboardingState {
   readonly pickedVoiceId: string;
   readonly selectedSkillIds: readonly string[];
   readonly unavailableSkillIds: readonly string[];
+  readonly fridayChatInstalled: boolean;
+  readonly fridayChatOptedOut: boolean;
   readonly omoInstalled: boolean;
+  readonly subagentsInstalling: boolean;
+  readonly subagentsStatus: string;
   readonly isSignedIn: boolean;
   readonly signedInFirstName: string;
   readonly signInError: string | null;
@@ -182,6 +186,7 @@ export type OnboardingAction =
     }
   | { readonly type: "pickVoice"; readonly voiceId: string }
   | { readonly type: "toggleSkill"; readonly skillId: string }
+  | { readonly type: "optOutSubagents" }
   | { readonly type: "chooseModelPath"; readonly path: ModelPath }
   | { readonly type: "advancePermission"; readonly simulateGrant: boolean }
   | { readonly type: "startTour" }

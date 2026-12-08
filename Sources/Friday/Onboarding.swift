@@ -25,6 +25,7 @@ final class Onboarding {
     private var previewPlayer: AVAudioPlayer?
     private var modelWait: Timer?
     private var discovery: (channel: String, detail: String?)?
+    private var subagentsInstallTask: Task<Void, Never>?
 
     init(file: URL, presents: Bool = true) {
         self.file = file
@@ -109,9 +110,10 @@ final class Onboarding {
         coordinator.state.onSkillsChosen = { ids in
             Skills.shared.setEnabled(ids)
         }
+        coordinator.state.fridayChatInstalled = FridayAgents.installed
         coordinator.state.omoInstalled = FridayAgents.omoInstalled
-        coordinator.state.onInstallOmo = { onProgress in
-            await OmoInstaller.shared.install(onProgress: onProgress)
+        coordinator.state.onInstallSubagentsBackground = { [weak self] in
+            self?.startBackgroundSubagentsInstall()
         }
         coordinator.state.onDiscoveryPicked = { [weak self] channel, detail in
             self?.discovery = (channel, detail)
@@ -154,6 +156,37 @@ final class Onboarding {
             let picked = ((answer["answers"] as? JSON)?["model"] as? JSON)?["selected"] as? [String]
             if picked == ["Sign in"] { signIn() }
             if picked == ["Local models"] { DashboardWindow.shared.show(page: .store) }
+        }
+    }
+
+    private func startBackgroundSubagentsInstall() {
+        guard subagentsInstallTask == nil else { return }
+        let needChat = !FridayAgents.installed
+        let needOmo = !FridayAgents.omoInstalled
+        guard needChat || needOmo else { return }
+        let state = FridayOnboardingCoordinator.shared.state
+        state.subagentsInstalling = true
+        state.subagentsStatus = "Installing in the background…"
+        subagentsInstallTask = Task { @MainActor [weak self] in
+            defer {
+                self?.subagentsInstallTask = nil
+                state.subagentsInstalling = false
+            }
+            async let chatOK: Bool = needChat ? Plugins.shared.installFridayChat(open: false) : true
+            async let omoOK: Bool = needOmo ? OmoInstaller.shared.install() : true
+            let (chatDone, omoDone) = await (chatOK, omoOK)
+            state.fridayChatInstalled = FridayAgents.installed
+            state.omoInstalled = FridayAgents.omoInstalled
+            if chatDone && omoDone {
+                state.subagentsStatus = ""
+                Log.write("onboarding: background install finished (Friday Chat + omo)")
+            } else {
+                var failed: [String] = []
+                if !chatDone { failed.append("Friday Chat") }
+                if !omoDone { failed.append("omo") }
+                state.subagentsStatus = "Could not finish installing \(failed.joined(separator: " and ")). You can install from Extensions later."
+                Log.write("onboarding: background install incomplete: \(failed.joined(separator: ", "))")
+            }
         }
     }
 

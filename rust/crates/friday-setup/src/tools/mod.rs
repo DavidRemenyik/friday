@@ -6,8 +6,8 @@ use crate::platform::Platform;
 
 pub use declarations::{
     agent_sessions, agent_sessions_chat, calendar_day, calendar_event, chat_only, github,
-    google_calendar, guide, hand_off, keyboard, list_projects, list_threads, live_only, mouse,
-    open_thread, reminders, report_issue, seeing, shared, web_search, writer,
+    google_calendar, guide, hand_off, handoff_voice, keyboard, list_projects, list_threads,
+    live_only, mouse, open_thread, reminders, report_issue, seeing, shared, web_search, writer,
 };
 
 pub const SHOWS_SCREEN: &[&str] = &[
@@ -75,6 +75,7 @@ pub fn all_builtin(platform: Platform) -> Vec<Value> {
     out.push(hand_off(platform));
     out.push(list_threads());
     out.push(open_thread());
+    out.extend(handoff_voice());
     out.extend(agent_sessions(platform));
     out.extend(reminders());
     out.push(calendar_event(platform));
@@ -105,6 +106,9 @@ pub fn declarations(options: &DeclarationOptions<'_>) -> Vec<Value> {
         list.push(hand_off(platform));
         list.push(list_threads());
         list.push(open_thread());
+        if options.live {
+            list.extend(handoff_voice());
+        }
     }
     list.push(report_issue(platform));
     list.extend(reminders());

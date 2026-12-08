@@ -104,6 +104,31 @@ export function SkillSelectionStep({ state, onAction }: StepProps) {
 }
 
 export function SubagentsStep({ state, onAction }: StepProps) {
+  const accent = EYE_COLOR_HEX[state.pickedEyeColor];
+  const bothInstalled = state.fridayChatInstalled && state.omoInstalled;
+
+  const badge = (installed: boolean) => {
+    if (installed) {
+      return (
+        <span style={{ color: accent, fontSize: 11, fontWeight: 600 }}>
+          ✓ Installed
+        </span>
+      );
+    }
+    if (state.subagentsInstalling) {
+      return (
+        <span style={{ color: "rgba(255,255,255,0.7)", fontSize: 11 }}>
+          Installing…
+        </span>
+      );
+    }
+    return (
+      <span style={{ color: accent, fontSize: 11, fontWeight: 600 }}>
+        Included
+      </span>
+    );
+  };
+
   return (
     <div className="onb-step-col onb-center">
       <div className="onb-spacer" />
@@ -115,9 +140,45 @@ export function SubagentsStep({ state, onAction }: StepProps) {
         blinking={!state.cleanCaptureMode}
       />
       <IntroHeader
-        title="Install omo sub-agents?"
-        subtitle="Sub-agents work for you while Friday monitors them."
+        title="Friday Chat & sub-agents"
+        subtitle={
+          bothInstalled
+            ? "Installed and ready for Friday to hand off coding jobs."
+            : "Included by default so Friday can hand off jobs and monitor sub-agents. Installs in the background."
+        }
       />
+      <div
+        className="onb-btn-stack"
+        style={{ marginTop: 14, width: "100%", gap: 8 }}
+      >
+        <div className="onb-card onb-row-between" style={{ padding: "10px 12px" }}>
+          <div style={{ textAlign: "left" }}>
+            <div className="onb-card-title" style={{ fontSize: 12.5 }}>
+              Friday Chat
+            </div>
+            <p className="onb-card-body" style={{ fontSize: 11 }}>
+              Coding agent app for Casual &amp; Complex jobs
+            </p>
+          </div>
+          {badge(state.fridayChatInstalled)}
+        </div>
+        <div className="onb-card onb-row-between" style={{ padding: "10px 12px" }}>
+          <div style={{ textAlign: "left" }}>
+            <div className="onb-card-title" style={{ fontSize: 12.5 }}>
+              omo sub-agents
+            </div>
+            <p className="onb-card-body" style={{ fontSize: 11 }}>
+              Runs tasks while Friday monitors them
+            </p>
+          </div>
+          {badge(state.omoInstalled)}
+        </div>
+      </div>
+      {state.subagentsStatus ? (
+        <p className="onb-card-body" style={{ marginTop: 10, fontSize: 11.5 }}>
+          {state.subagentsStatus}
+        </p>
+      ) : null}
       <div className="onb-spacer" />
       <div className="onb-btn-stack">
         <button
@@ -125,8 +186,17 @@ export function SubagentsStep({ state, onAction }: StepProps) {
           className="onb-btn-gel onb-btn-wide"
           onClick={() => onAction({ type: "advancePreSignIn" })}
         >
-          {state.omoInstalled ? "Continue" : "Skip"}
+          Continue
         </button>
+        {!bothInstalled && !state.subagentsInstalling ? (
+          <button
+            type="button"
+            className="onb-btn-secondary onb-btn-wide"
+            onClick={() => onAction({ type: "optOutSubagents" })}
+          >
+            Don&apos;t install
+          </button>
+        ) : null}
       </div>
     </div>
   );

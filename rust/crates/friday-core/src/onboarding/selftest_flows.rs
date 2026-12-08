@@ -39,6 +39,18 @@ pub(crate) fn hooks_and_interview_selftest(home: &FridayHome) -> bool {
         return false;
     }
 
+    state.jump(JumpStep::Subagents);
+    if state.opt_out_subagents() != PreSignInAdvance::None || !state.friday_chat_opted_out {
+        eprintln!("friday-onboarding: subagents opt-out mismatch");
+        return false;
+    }
+    state.back_pre_sign_in();
+    state.friday_chat_opted_out = false;
+    if state.advance_pre_sign_in() != PreSignInAdvance::InstallSubagents {
+        eprintln!("friday-onboarding: subagents default install mismatch");
+        return false;
+    }
+
     let memory = Memory::new(home.path());
     let mut interview = OnboardingState::new();
     interview.jump(JumpStep::FridayInterview);

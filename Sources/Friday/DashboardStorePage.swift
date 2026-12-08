@@ -40,6 +40,8 @@ struct StorePage: View {
                     if idx > 0 { DashboardDivider() }
                     AddonRow(addon: addon)
                 }
+                DashboardDivider()
+                fridayChatRow
             }
 
             DashboardSection("Installed") {
@@ -77,7 +79,7 @@ struct StorePage: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(Array(plugins.store.enumerated()), id: \.element.id) { idx, listing in
+                ForEach(Array(plugins.communityStore.enumerated()), id: \.element.id) { idx, listing in
                     if idx > 0 { DashboardDivider() }
                     storeRow(listing)
                 }
@@ -105,6 +107,52 @@ struct StorePage: View {
             lines.append("It can " + uses.map { plain[$0] ?? $0 }.joined(separator: ", ") + ".")
         }
         return lines.joined(separator: "\n\n")
+    }
+
+    private var fridayChatRow: some View {
+        let listing = plugins.fridayChatListing
+        let installed = FridayAgents.installed
+        let installedVersion = Bundle(path: FridayAgents.app)?.infoDictionary?["CFBundleShortVersionString"] as? String
+        let problem = plugins.problems[Plugins.fridayChatID]
+        let isBusy = plugins.busy.contains(Plugins.fridayChatID)
+        let hasUpdate = installed && listing != nil && installedVersion != listing?.version
+        let color = problem != nil ? FridayStyle.statusError : installed ? FridayStyle.statusOK : FridayStyle.statusMuted
+        return HStack(spacing: FridayStyle.Space.md) {
+            StatusDot(color: color)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: FridayStyle.Space.sm) {
+                    Text("Friday Chat").font(.body.weight(.medium))
+                    if let version = installedVersion ?? listing?.version {
+                        Text(version).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text(problem ?? listing?.summary ?? "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.")
+                    .font(.caption)
+                    .foregroundStyle(problem != nil ? FridayStyle.statusError : .secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            if isBusy {
+                ProgressView().controlSize(.small)
+            } else if installed {
+                Button(hasUpdate ? "Update" : "Open") {
+                    if hasUpdate, let listing {
+                        Task { await plugins.install(listing, open: false) }
+                    } else {
+                        FridayAgents.openApp()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else {
+                Button("Install") {
+                    Task { _ = await plugins.installFridayChat(open: false) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 1)
     }
 
     private func installedRow(_ item: Plugins.Installed) -> some View {

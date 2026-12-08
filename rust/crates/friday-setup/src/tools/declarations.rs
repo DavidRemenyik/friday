@@ -489,6 +489,77 @@ pub fn open_thread() -> Value {
     })
 }
 
+pub fn handoff_voice() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "friday_agents_tasks",
+            "description": "The jobs handed off to Friday Chat: title, project, stage (working, question, result, problem), what was last asked, the summary of what it turned in, and open questions with their options. Give an id to also read that job's latest messages.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {
+                        "type": "STRING",
+                        "description": "A job id from the list, to read its latest messages"
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "friday_agents_reply",
+            "description": "Send the user's follow-up to a handed-off job: it steers a job that is working, or starts the next turn after a result or a problem.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {
+                        "type": "STRING",
+                        "description": "Job id from friday_agents_tasks"
+                    },
+                    "text": {
+                        "type": "STRING",
+                        "description": "The follow-up in the user's words"
+                    }
+                },
+                "required": ["id", "text"]
+            }
+        }),
+        json!({
+            "name": "friday_agents_answer",
+            "description": "Answer a handed-off job's open question with what the user said: picked option labels, or their own words.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {
+                        "type": "STRING",
+                        "description": "Job id from friday_agents_tasks"
+                    },
+                    "answers": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "question_id": {
+                                    "type": "STRING",
+                                    "description": "Question id; leave empty when there is one question"
+                                },
+                                "selected": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "STRING" },
+                                    "description": "Option labels the user picked"
+                                },
+                                "text": {
+                                    "type": "STRING",
+                                    "description": "The user's own words, when no option fits"
+                                }
+                            }
+                        }
+                    }
+                },
+                "required": ["id", "answers"]
+            }
+        }),
+    ]
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "pure data table mirroring Setup.swift Tools.agentSessions"

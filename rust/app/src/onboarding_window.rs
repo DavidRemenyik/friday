@@ -11,12 +11,11 @@ pub(crate) fn preferred_size(stage: OnboardingStage, show_jumper: bool) -> (f64,
         OnboardingStage::PreSignIn(step) => {
             let h = match step {
                 PreSignInStep::WhatIsFriday => 420.0,
-                PreSignInStep::WhereFridayLives
-                | PreSignInStep::FridayGetsLost
-                | PreSignInStep::Subagents => 440.0,
+                PreSignInStep::WhereFridayLives | PreSignInStep::FridayGetsLost => 440.0,
                 PreSignInStep::WhereHeardAbout
                 | PreSignInStep::OpenFriday
                 | PreSignInStep::Hatched
+                | PreSignInStep::Subagents
                 | PreSignInStep::ReadyToStart => 500.0,
                 PreSignInStep::PickLanguage
                 | PreSignInStep::PickVoiceLanguage

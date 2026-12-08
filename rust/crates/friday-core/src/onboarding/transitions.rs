@@ -79,6 +79,11 @@ impl OnboardingState {
         outcome
     }
 
+    pub fn opt_out_subagents(&mut self) -> PreSignInAdvance {
+        self.friday_chat_opted_out = true;
+        self.advance_pre_sign_in()
+    }
+
     fn pre_sign_in_outcome(&self, current: PreSignInStep) -> PreSignInAdvance {
         if current == PreSignInStep::WhereHeardAbout
             && let Some(channel) = self.picked_discovery_channel.clone()
@@ -94,6 +99,13 @@ impl OnboardingState {
                 .cloned()
                 .collect();
             return PreSignInAdvance::SkillsChosen(chosen);
+        }
+        if current == PreSignInStep::Subagents
+            && !self.friday_chat_opted_out
+            && (!self.friday_chat_installed || !self.omo_installed)
+            && !self.subagents_installing
+        {
+            return PreSignInAdvance::InstallSubagents;
         }
         PreSignInAdvance::None
     }

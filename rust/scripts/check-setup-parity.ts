@@ -679,6 +679,7 @@ function parseToolSets(
         ...(groups.handOff ?? []),
         ...(groups.listThreads ?? []),
         ...(groups.openThread ?? []),
+        ...(live ? (groups.handoffVoice ?? []) : []),
       ];
     }
     if (t === "agentTools") {

@@ -1,19 +1,31 @@
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
+use friday_core::log::Log;
 use friday_core::onboarding::{
-    InterviewPair, ModelPath, OnboardingStage, OnboardingState, PreSignInAdvance, TutorialStep,
-    save_interview_to_memory,
+    InterviewPair, ModelPath, OnboardingStage, OnboardingState, PreSignInAdvance, PreSignInStep,
+    TutorialStep, save_interview_to_memory,
 };
-use tauri::AppHandle;
+use friday_core::plugins::{FRIDAY_CHAT_ID, PluginError};
+use tauri::{AppHandle, Manager};
 
+use crate::dashboard::DashboardState;
+use crate::dashboard::commands_agents::find_on_path;
 use crate::onboarding_bridge::{OnboardingAction, OnboardingBridge, emit_state};
 use crate::{onboarding_window, signin};
+
+#[derive(Default)]
+enum AsyncEffect {
+    #[default]
+    None,
+    StartSignIn,
+    InstallSubagents,
+}
 
 #[derive(Default)]
 struct ApplyEffects {
     mark_done: bool,
     close: bool,
-    start_signin: bool,
+    async_effect: AsyncEffect,
 }
 
 pub(crate) fn apply(
@@ -34,8 +46,10 @@ pub(crate) fn apply(
             .unwrap_or_else(PoisonError::into_inner);
         let _saved = p.mark_completed(&bridge.settings, &bridge.memory);
     }
-    if effects.start_signin {
-        signin::start_sign_in(app);
+    match effects.async_effect {
+        AsyncEffect::None => {}
+        AsyncEffect::StartSignIn => signin::start_sign_in(app),
+        AsyncEffect::InstallSubagents => spawn_background_subagents_install(app.clone()),
     }
     if snapshot.stage != prev_stage && !effects.close {
         onboarding_window::resize_for_stage(app, snapshot.stage, snapshot.show_step_jumper);
@@ -55,7 +69,11 @@ fn dispatch_action(
     use OnboardingAction as A;
     let mut effects = ApplyEffects::default();
     match action {
-        A::AdvancePreSignIn => apply_advance_pre_sign_in(bridge, state),
+        A::AdvancePreSignIn => {
+            if apply_advance_pre_sign_in(bridge, state) {
+                effects.async_effect = AsyncEffect::InstallSubagents;
+            }
+        }
         A::BackPreSignIn => state.back_pre_sign_in(),
         A::Jump { step } => state.jump(step),
         A::SetDock { in_dock } => {
@@ -88,8 +106,13 @@ fn dispatch_action(
             state.picked_voice_id = voice_id;
         }
         A::ToggleSkill { skill_id } => toggle_skill(state, skill_id),
+        A::OptOutSubagents => {
+            let _outcome = state.opt_out_subagents();
+        }
         A::ChooseModelPath { path } => {
-            effects.start_signin = apply_model_path(bridge, state, path);
+            if apply_model_path(bridge, state, path) {
+                effects.async_effect = AsyncEffect::StartSignIn;
+            }
         }
         A::AdvancePermission { simulate_grant } => state.advance_permission_flow(simulate_grant),
         A::StartTour => state.start_welcome_tour(),
@@ -142,15 +165,80 @@ fn dispatch_action(
     effects
 }
 
-fn apply_advance_pre_sign_in(bridge: &OnboardingBridge, state: &mut OnboardingState) {
-    if let PreSignInAdvance::SkillsChosen(chosen) = state.advance_pre_sign_in() {
-        let refs: Vec<&str> = chosen.iter().map(String::as_str).collect();
-        let _saved = bridge
-            .skills
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_enabled(&refs);
+fn apply_advance_pre_sign_in(bridge: &OnboardingBridge, state: &mut OnboardingState) -> bool {
+    if state.stage == OnboardingStage::PreSignIn(PreSignInStep::Subagents) {
+        state.friday_chat_opted_out = false;
     }
+    match state.advance_pre_sign_in() {
+        PreSignInAdvance::SkillsChosen(chosen) => {
+            let refs: Vec<&str> = chosen.iter().map(String::as_str).collect();
+            let _saved = bridge
+                .skills
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .set_enabled(&refs);
+            false
+        }
+        PreSignInAdvance::InstallSubagents => {
+            state.subagents_installing = true;
+            "Installing in the background…".clone_into(&mut state.subagents_status);
+            true
+        }
+        PreSignInAdvance::None | PreSignInAdvance::DiscoveryPicked { .. } => false,
+    }
+}
+
+fn spawn_background_subagents_install(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut status_note = String::new();
+        if friday_core::subagents::desk_locate::installed_location().is_none()
+            && let Some(dash) = app.try_state::<Arc<DashboardState>>()
+        {
+            if dash
+                .plugins
+                .store()
+                .iter()
+                .all(|item| item.id != FRIDAY_CHAT_ID)
+            {
+                let _refreshed = dash.plugins.refresh_store().await;
+            }
+            if let Some(listing) = dash
+                .plugins
+                .store()
+                .into_iter()
+                .find(|item| item.id == FRIDAY_CHAT_ID)
+            {
+                match dash.plugins.install(&listing).await {
+                    Ok(()) => Log::write("onboarding: background Friday Chat install finished"),
+                    Err(PluginError::UnsupportedPlatform { target, .. }) => {
+                        Log::write(&format!(
+                            "onboarding: Friday Chat app not yet published for {target}"
+                        ));
+                    }
+                    Err(err) => {
+                        Log::write(&format!(
+                            "onboarding: background Friday Chat install failed: {err}"
+                        ));
+                        "Could not finish installing Friday Chat. You can install from Extensions later."
+                            .clone_into(&mut status_note);
+                    }
+                }
+            }
+        }
+        let chat_installed = friday_core::subagents::desk_locate::installed_location().is_some();
+        let omo_installed = find_on_path("omo").is_some();
+        if let Some(bridge) = app.try_state::<OnboardingBridge>() {
+            let snapshot = {
+                let mut state = bridge.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.friday_chat_installed = chat_installed;
+                state.omo_installed = omo_installed;
+                state.subagents_installing = false;
+                state.subagents_status = status_note;
+                state.clone()
+            };
+            emit_state(&app, &snapshot);
+        }
+    });
 }
 
 fn toggle_skill(state: &mut OnboardingState, skill_id: String) {

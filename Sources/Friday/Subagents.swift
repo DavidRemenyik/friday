@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import FridayChat
 import FridayUI
+import SQLite3
 
 struct FridayAgents: Sendable {
     var command: [String]
@@ -443,10 +444,15 @@ final class Subagents {
 
     func projects() async -> Result<[DropProject], FridayError> {
         guard desk != nil || FridayAgents.available else { return .failure(FridayError("Friday Chat is not installed.")) }
+        if desk == nil, let cached = FridayAgents.readProjectsFast() { return .success(cached) }
         return await (desk ?? .configured).projects()
     }
 
     func agentThreads(kind: String) async -> JSON {
+        if desk == nil, let fast = FridayAgents.readThreadsFast(kind: kind) {
+            for (id, link) in fast.links { threadLinks[id] = link }
+            return fast.threads.isEmpty ? ["threads": [JSON](), "message": "No threads in Friday Chat yet."] : ["threads": fast.threads]
+        }
         let desk = desk ?? .configured
         let projects: [DropProject]
         switch await self.projects() {

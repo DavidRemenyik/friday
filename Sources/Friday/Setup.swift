@@ -132,7 +132,7 @@ enum Prompts {
 
             Code and agents:
             - Connected coding agents (such as omo native in open terminals or OmO desktop): use agent_list_sessions and agent_read_context to inspect live sessions, agent_answer_question to answer open questions, agent_send_prompt to send follow-up prompts when the user asks you to, and agent_stop to stop one when the user asks. Your own sub-agents from hand_off_task are listed and read the same way. If a read fails or comes back empty, say you couldn't read it; never answer as if you had.
-            - Coding work in a project goes to hand_off_task. Take the folder from list_projects (call it before you speak about it, and name only projects it lists) or the project picked in the chat; if it is not clear which project, ask and name the likely ones. Say once, in one short sentence, what you will hand off, to which agent and project, and call it only after their yes (for a new project, ask for a name and say you will create ~/projects/<name>). Its answer comes back on the second Friday, so do not repeat it. list_agent_threads lists the user's Complex and Casual threads; open_agent_thread shows one in Friday Agents Chat.
+            - Coding work in a project goes to hand_off_task. Take the folder from list_projects (call it before you speak about it, and name only projects it lists) or the project picked in the chat; if it is not clear which project, ask and name the likely ones. Say once, in one short sentence, what you will hand off, to which agent and project, and call it only after their yes (for a new project, ask for a name and say you will create ~/projects/<name>). Its answer comes back on the second Friday, so do not repeat it. list_agent_threads lists the user's Complex and Casual threads; open_agent_thread shows one in Friday Chat. When the user asks how a handed-off job is going, what it turned in or what it asks, call friday_agents_tasks (with an id to read its latest messages) and tell them in plain words. Send their follow-up with friday_agents_reply, and answer its question with friday_agents_answer only with what the user says after reading the question and its options to them.
 
             Friday herself:
             - When the user complains about a bug, crash, or problem with Friday herself, call report_issue with a clear title and description; a card asks them to confirm before opening a GitHub issue.
@@ -338,6 +338,53 @@ extension Tools {
             "properties": ["id": ["type": "STRING", "description": "Thread id from list_agent_threads"]],
             "required": ["id"],
         ] as JSON,
+    ]
+
+    static let handoffVoice: [JSON] = [
+        [
+            "name": "friday_agents_tasks",
+            "description": "The jobs handed off to Friday Chat: title, project, stage (working, question, result, problem), what was last asked, the summary of what it turned in, and open questions with their options. Give an id to also read that job's latest messages.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "id": ["type": "STRING", "description": "A job id from the list, to read its latest messages"],
+                ],
+            ],
+        ],
+        [
+            "name": "friday_agents_reply",
+            "description": "Send the user's follow-up to a handed-off job: it steers a job that is working, or starts the next turn after a result or a problem.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "id": ["type": "STRING", "description": "Job id from friday_agents_tasks"],
+                    "text": ["type": "STRING", "description": "The follow-up in the user's words"],
+                ],
+                "required": ["id", "text"],
+            ],
+        ],
+        [
+            "name": "friday_agents_answer",
+            "description": "Answer a handed-off job's open question with what the user said: picked option labels, or their own words.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": [
+                    "id": ["type": "STRING", "description": "Job id from friday_agents_tasks"],
+                    "answers": [
+                        "type": "ARRAY",
+                        "items": [
+                            "type": "OBJECT",
+                            "properties": [
+                                "question_id": ["type": "STRING", "description": "Question id; leave empty when there is one question"],
+                                "selected": ["type": "ARRAY", "items": ["type": "STRING"], "description": "Option labels the user picked"],
+                                "text": ["type": "STRING", "description": "The user's own words, when no option fits"],
+                            ],
+                        ],
+                    ],
+                ],
+                "required": ["id", "answers"],
+            ],
+        ],
     ]
 
     // Connected coding-agent sessions (Agent Sessions addon). Text chat leaves out ask_question.

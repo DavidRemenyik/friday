@@ -5,14 +5,14 @@ enum Tools {
         let agentTools: [JSON]
         if !Addon.agents.added { agentTools = [] }
         else { agentTools = live ? agentSessions : agentSessionsChat }
-        let handoff = FridayAgents.omoInstalled ? [listProjects, handOff, listThreads, openThread] : []
+        let handoff = FridayAgents.omoInstalled ? [listProjects, handOff, listThreads, openThread] + (live ? handoffVoice : []) : []
         let list = shared + seeing + keyboard + [guide] + handoff + [reportIssue] + reminders + [calendarEvent, calendarDay] + googleCalendar + github + agentTools + Connections.shared.declarations() + Plugins.shared.declarations(live: live)
         guard live else { return list + chatOnly }
         let deferred = Plugins.shared.narrated.union(["draw"])
         return (list + mouse + liveOnly).map { $0.merging(["behavior": deferred.contains(($0["name"] as? String) ?? "") ? "NON_BLOCKING" : "BLOCKING"]) { $1 } }
     }
 
-    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "open_agent_thread", "move_mouse", "click", "drag", "scroll", "type_text", "press_keys"]
+    static let showsScreen: Set<String> = ["look_at_screen", "show_screen", "calendar_event", "calendar_day", "open_app", "open_url", "switch_tab", "move_mouse", "click", "drag", "scroll", "type_text", "press_keys"]
 
     static func describe(_ name: String, _ arguments: JSON) -> String {
         let text = { (key: String) in String(((arguments[key] as? String) ?? "").prefix(40)) }
@@ -71,6 +71,9 @@ enum Tools {
         case "list_projects": return "Checking your projects"
         case "list_agent_threads": return "Checking your agent threads"
         case "open_agent_thread": return "Opening the thread"
+        case "friday_agents_tasks": return "Checking your handed-off jobs"
+        case "friday_agents_reply": return "Sending follow-up to agent"
+        case "friday_agents_answer": return "Answering your agent"
         case IssueReporter.name: return "Opening a GitHub issue"
         default: return name
         }
@@ -140,6 +143,13 @@ enum Tools {
             }
         case "list_agent_threads": return await Subagents.shared.agentThreads(kind: text("kind"))
         case "open_agent_thread": return await Subagents.shared.openAgentThread(text("id"))
+        case "friday_agents_tasks":
+            let id = text("id")
+            return await Subagents.shared.serve(id.isEmpty ? ["op": "tasks"] : ["op": "read", "id": id, "limit": 8])
+        case "friday_agents_reply":
+            return await Subagents.shared.serve(["op": "reply", "id": text("id"), "text": text("text")])
+        case "friday_agents_answer":
+            return await Subagents.shared.serve(["op": "answer", "id": text("id"), "answers": arguments["answers"] as? [JSON] ?? []])
         case "replay_lesson": return await Lessons.shared.replay(text("name"))
         case "remember":
             if !text("url").isEmpty { return await Saved.save(text("url"), note: text("text")) }

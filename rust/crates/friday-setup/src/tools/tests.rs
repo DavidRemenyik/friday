@@ -27,11 +27,17 @@ fn voice_and_chat_sets_enforce_live_vs_chat_rules() {
     assert!(voice_names.contains(&"click"));
     assert!(voice_names.contains(&"drag"));
     assert!(voice_names.contains(&"scroll"));
+    assert!(voice_names.contains(&"friday_agents_tasks"));
+    assert!(voice_names.contains(&"friday_agents_reply"));
+    assert!(voice_names.contains(&"friday_agents_answer"));
     assert!(!voice_names.contains(&"run_shell"));
 
     assert!(chat_names.contains(&"type_text"));
     assert!(chat_names.contains(&"press_keys"));
     assert!(chat_names.contains(&"run_shell"));
+    assert!(!chat_names.contains(&"friday_agents_tasks"));
+    assert!(!chat_names.contains(&"friday_agents_reply"));
+    assert!(!chat_names.contains(&"friday_agents_answer"));
     assert!(!chat_names.contains(&"move_mouse"));
     assert!(!chat_names.contains(&"click"));
     assert!(!chat_names.contains(&"drag"));
@@ -72,6 +78,7 @@ fn optional_groups_and_narrated_plugins_toggle_cleanly() {
     assert!(!names.contains(&"ask_question"));
     assert!(!names.contains(&"hand_off_task"));
     assert!(!names.contains(&"list_projects"));
+    assert!(!names.contains(&"friday_agents_tasks"));
     assert!(names.contains(&"computer_use_drive"));
 
     let drive = list

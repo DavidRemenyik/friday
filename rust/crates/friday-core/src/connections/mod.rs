@@ -143,6 +143,33 @@ impl ConnectedServices {
                 let id = args.get("id").and_then(Value::as_str).unwrap_or("");
                 Some(sa.open_agent_thread(id))
             }
+            "friday_agents_tasks" => {
+                let sa = self.subagents.as_ref()?;
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                let input = if id.is_empty() {
+                    serde_json::json!({ "op": "tasks" })
+                } else {
+                    serde_json::json!({ "op": "read", "id": id, "limit": 8 })
+                };
+                Some(sa.serve(&input).await)
+            }
+            "friday_agents_reply" => {
+                let sa = self.subagents.as_ref()?;
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+                let input = serde_json::json!({ "op": "reply", "id": id, "text": text });
+                Some(sa.serve(&input).await)
+            }
+            "friday_agents_answer" => {
+                let sa = self.subagents.as_ref()?;
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                let answers = args
+                    .get("answers")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new()));
+                let input = serde_json::json!({ "op": "answer", "id": id, "answers": answers });
+                Some(sa.serve(&input).await)
+            }
             _ => None,
         }
     }
