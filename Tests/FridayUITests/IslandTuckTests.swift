@@ -209,4 +209,54 @@ final class IslandTuckTests: XCTestCase {
         state.fullScreenVideo = true
         XCTAssertTrue(state.isFullScreen(on: "display-1"))
     }
+
+    func testPointerHoverGuardBlocksScreenSwitchAndPostFlightOpens() {
+        var guardState = PointerHoverGuard()
+        XCTAssertFalse(guardState.recordScreen("display-1", at: 10.0))
+        XCTAssertTrue(guardState.allowsHoverOpen(pointerScreenID: "display-1", headScreenID: "display-1", at: 10.0))
+        XCTAssertFalse(guardState.allowsHoverOpen(pointerScreenID: "display-2", headScreenID: "display-1", at: 10.0))
+
+        XCTAssertTrue(guardState.recordScreen("display-2", at: 10.1))
+        XCTAssertFalse(guardState.allowsHoverOpen(pointerScreenID: "display-2", headScreenID: "display-2", at: 10.2))
+        XCTAssertTrue(guardState.allowsHoverOpen(pointerScreenID: "display-2", headScreenID: "display-2", at: 10.6))
+
+        guardState.noteHeadArrived(at: 20.0)
+        XCTAssertFalse(guardState.allowsHoverOpen(pointerScreenID: "display-2", headScreenID: "display-2", at: 20.3))
+        XCTAssertTrue(guardState.allowsHoverOpen(pointerScreenID: "display-2", headScreenID: "display-2", at: 20.6))
+    }
+
+    func testHoverOpenedCardAutoClosesOnOtherScreenButClickedOrPinnedStaysOpen() {
+        XCTAssertTrue(PointerHoverGuard.shouldAutoCloseHoverCard(
+            isComposing: true,
+            openedByHover: true,
+            cardPinned: false,
+            forcedCompose: false,
+            pointerScreenID: "display-2",
+            headScreenID: "display-1"
+        ))
+        XCTAssertFalse(PointerHoverGuard.shouldAutoCloseHoverCard(
+            isComposing: true,
+            openedByHover: true,
+            cardPinned: false,
+            forcedCompose: false,
+            pointerScreenID: "display-1",
+            headScreenID: "display-1"
+        ))
+        XCTAssertFalse(PointerHoverGuard.shouldAutoCloseHoverCard(
+            isComposing: true,
+            openedByHover: false,
+            cardPinned: false,
+            forcedCompose: false,
+            pointerScreenID: "display-2",
+            headScreenID: "display-1"
+        ))
+        XCTAssertFalse(PointerHoverGuard.shouldAutoCloseHoverCard(
+            isComposing: true,
+            openedByHover: true,
+            cardPinned: true,
+            forcedCompose: false,
+            pointerScreenID: "display-2",
+            headScreenID: "display-1"
+        ))
+    }
 }

@@ -196,6 +196,18 @@ public final class AgentZooController {
     }
 
     private func handleMouseMoved(to point: CGPoint) {
+        if let model, model.isHovered, !forcedHover,
+           !ScreenMetrics.resolve(screenID: model.placement.screenID).screenFrame.contains(point),
+           NSScreen.screens.contains(where: { $0.frame.contains(point) }) {
+            hoverCloseTimer?.invalidate()
+            hoverCloseTimer = nil
+            model.hoveredAgentID = nil
+            model.pointer = nil
+            model.isHovered = false
+            tooltipWindow?.hide()
+            layoutZoo(animated: true)
+            updateVisibility(immediate: true)
+        }
         followPointer(to: point)
         guard let model, let zooPanel, zooPanel.isVisible, !model.jobs.isEmpty, !model.isLifted, travelTimer == nil else {
             if isPointerOver {

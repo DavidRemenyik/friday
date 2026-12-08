@@ -546,6 +546,8 @@ public final class IslandController {
     private var hoverCloseTimer: Timer?
     private var promptHoverExpandTimer: Timer?
     private var suppressPromptHoverUntilExit = false
+    private var composeOpenedByHover = false
+    private var hoverGuard = PointerHoverGuard()
     private var restingHead: CGRect = .zero
     private var seenPromptIDs: Set<String> = []
     private var noticeGlanceTask: Task<Void, Never>?
@@ -1176,10 +1178,17 @@ public final class IslandController {
     }
 
     public func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil) {
+        openCompose(animated: animated, focus: focus, forPrompt: forPrompt, promptID: promptID, openedByHover: false)
+    }
+
+    private func openCompose(animated: Bool = true, focus: Bool = true, forPrompt: Bool = false, promptID: String? = nil, openedByHover: Bool) {
         guard let panel, let model, let state, !model.isOrb, claimHeadCard(explicit: focus) else { return }
         if !model.isComposing {
             restingHead = currentFrame
             composeOpenedAt = Date()
+            composeOpenedByHover = openedByHover
+        } else if !openedByHover {
+            composeOpenedByHover = false
         }
         hoop.hide(animated: true)
         cancelTimers()
@@ -1280,6 +1289,7 @@ public final class IslandController {
         guard let panel, let model, model.isComposing else { return }
         guard !forcedCompose else { return }
         composeClosedAt = Date()
+        composeOpenedByHover = false
         composeRevealTimer?.invalidate()
         composeRevealTimer = nil
         canvasShrinkTimer?.invalidate()
@@ -1322,6 +1332,7 @@ public final class IslandController {
                 model.isPointerOver = false
                 model.canvasMode = self.desiredRestCanvasMode()
                 self.relayout(animated: false)
+                self.followPointerScreen(NSEvent.mouseLocation)
             }
         }
     }
@@ -1374,6 +1385,7 @@ public final class IslandController {
 
     private func focusComposePanel() {
         guard let panel, let model, model.isComposing else { return }
+        composeOpenedByHover = false
         if !panel.allowsKeyFocus || !panel.isKeyWindow {
             panel.allowsKeyFocus = true
             NSApp.activate(ignoringOtherApps: true)
@@ -1495,6 +1507,7 @@ public final class IslandController {
         let clamped = min(max(0, index), items.count - 1)
         let item = items[clamped]
         guard clamped != model.selectedPromptIndex || model.activePromptID != item.id else { return }
+        composeOpenedByHover = false
         IslandHaptics.play(.optionSelected)
         model.selectedPromptIndex = clamped
         model.activePromptID = item.id
@@ -1730,7 +1743,12 @@ public final class IslandController {
     private func handleGlobalClick() {
         guard let panel, let model else { return }
         let mouse = NSEvent.mouseLocation
-        guard !panel.frame.contains(mouse) else { return }
+        if panel.frame.contains(mouse) {
+            if model.isComposing {
+                composeOpenedByHover = false
+            }
+            return
+        }
         guard !AgentEyesController.shared.contains(screenPoint: mouse) else { return }
         if model.isAgentHome && !forcedAgentHome {
             closeAgentHome()
@@ -1769,7 +1787,7 @@ public final class IslandController {
     }
 
     private func followPointerScreen(_ mouse: CGPoint) {
-        guard let panel, let state, let model, persistPlacement || (self !== Self.shared && AgentZooLayout.followsScreen), !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !model.isAgentHome, !hoop.isActive,
+        guard let panel, let state, let model, persistPlacement || (self !== Self.shared && AgentZooLayout.followsScreen), !model.isOrb, model.travel == nil, !model.isHovered, !model.isComposing, !model.bubblesExiting, !model.isAgentHome, !hoop.isActive,
               !model.screen.screenFrame.contains(mouse),
               let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return }
         stopSpring()
@@ -1781,6 +1799,7 @@ public final class IslandController {
         model.placement = BallPhysics.normalizePlacement(model.placement, on: targetScreen)
         panel.orderFrontRegardless()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            hoverGuard.noteHeadArrived(at: ProcessInfo.processInfo.systemUptime)
             relayout(animated: false)
         } else {
             fly(panel, from: CGPoint(x: from.midX, y: from.midY), fromScreen: fromScreen)
@@ -1864,6 +1883,10 @@ public final class IslandController {
                     panel.invalidateShadow()
                 } else {
                     self.animatePanel(panel, to: target)
+                }
+                self.hoverGuard.noteHeadArrived(at: ProcessInfo.processInfo.systemUptime)
+                if self.dropScreenRect(panelFrame: target, layout: layout).contains(NSEvent.mouseLocation) {
+                    self.suppressPromptHoverUntilExit = true
                 }
                 self.updateVisibility()
             }
@@ -2003,11 +2026,38 @@ public final class IslandController {
 
     private func handlePointerMoved() {
         let mouse = NSEvent.mouseLocation
+        let now = ProcessInfo.processInfo.systemUptime
+        let pointerScreenID = NSScreen.screens.first(where: { $0.frame.contains(mouse) }).map(ScreenMetrics.identifier(for:)) ?? ""
+        hoverGuard.recordScreen(pointerScreenID, at: now)
+
+        if let model {
+            let headScreenID = model.screen.screenID
+            if !pointerScreenID.isEmpty && !headScreenID.isEmpty && pointerScreenID != headScreenID {
+                promptHoverExpandTimer?.invalidate()
+                promptHoverExpandTimer = nil
+                hoverOpenTimer?.invalidate()
+                hoverOpenTimer = nil
+                if model.isHovered && !forcedHover {
+                    closeHover()
+                }
+                if PointerHoverGuard.shouldAutoCloseHoverCard(
+                    isComposing: model.isComposing,
+                    openedByHover: composeOpenedByHover,
+                    cardPinned: cardPinned,
+                    forcedCompose: forcedCompose,
+                    pointerScreenID: pointerScreenID,
+                    headScreenID: headScreenID
+                ) {
+                    closeCompose(dismissViewedFinished: false)
+                }
+            }
+        }
+
         followPointerScreen(mouse)
         if let model, model.placement.edge == .bottom,
            mouse.y <= model.screen.screenFrame.minY + 120,
            mouse.x >= model.screen.screenFrame.minX && mouse.x <= model.screen.screenFrame.maxX {
-            dockActiveUntil = max(dockActiveUntil, ProcessInfo.processInfo.systemUptime + 1.2)
+            dockActiveUntil = max(dockActiveUntil, now + 1.2)
             refreshDockFloor()
         }
         guard let panel, let model, let state, !model.isOrb, model.travel == nil, !model.isComposing, !model.isAgentHome, !forcedHover else { return }
@@ -2017,7 +2067,8 @@ public final class IslandController {
             : panel.frame
         let dropRect = dropScreenRect(panelFrame: baseFrame, layout: layout)
         let hitRect = model.isHovered ? dropRect.insetBy(dx: -8, dy: -8) : dropRect
-        let inside = hitRect.contains(mouse)
+        let onSameScreen = model.screen.screenFrame.contains(mouse)
+        let inside = onSameScreen && hitRect.contains(mouse)
 
         if model.isPointerOver != inside {
             model.isPointerOver = inside
@@ -2027,22 +2078,35 @@ public final class IslandController {
         if inside {
             hoverCloseTimer?.invalidate()
             hoverCloseTimer = nil
+            let canOpenHover = hoverGuard.allowsHoverOpen(pointerScreenID: pointerScreenID, headScreenID: model.screen.screenID, at: now)
             let opensPromptOnHover = self === Self.shared ? !state.fridayPrompts.isEmpty : !state.prompts.isEmpty
             if opensPromptOnHover && !model.isHovered {
-                if !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil && !anotherHeadPinned {
+                if canOpenHover && !suppressPromptHoverUntilExit && promptHoverExpandTimer == nil && !anotherHeadPinned {
                     promptHoverExpandTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                         Task { @MainActor [weak self] in
                             guard let self else { return }
                             self.promptHoverExpandTimer = nil
-                            if self.state?.prompts.isEmpty == false {
-                                self.openCompose(animated: true, focus: false, forPrompt: true)
+                            let currentMouse = NSEvent.mouseLocation
+                            let fireNow = ProcessInfo.processInfo.systemUptime
+                            let currentScreenID = NSScreen.screens.first(where: { $0.frame.contains(currentMouse) }).map(ScreenMetrics.identifier(for:)) ?? ""
+                            guard let panel = self.panel, let model = self.model, let state = self.state,
+                                  !model.isOrb, model.travel == nil, !model.isComposing, !model.isAgentHome,
+                                  self.hoverGuard.allowsHoverOpen(pointerScreenID: currentScreenID, headScreenID: model.screen.screenID, at: fireNow) else { return }
+                            let liveLayout = IslandSurfaceLayout.resolve(state: state, model: model)
+                            let liveBase = model.isTuckAnimating
+                                ? self.computeFrame(layout: liveLayout, placement: model.placement, screen: model.screen)
+                                : panel.frame
+                            let liveDrop = self.dropScreenRect(panelFrame: liveBase, layout: liveLayout)
+                            guard liveDrop.insetBy(dx: -4, dy: -4).contains(currentMouse) else { return }
+                            if !state.prompts.isEmpty {
+                                self.openCompose(animated: true, focus: false, forPrompt: true, openedByHover: true)
                             } else {
                                 self.openHover()
                             }
                         }
                     }
                 }
-            } else if !model.isHovered && hoverOpenTimer == nil {
+            } else if canOpenHover && !model.isHovered && hoverOpenTimer == nil {
                 hoverOpenTimer = Timer.scheduledTimer(withTimeInterval: IslandTheme.Motion.hoverOpenDelay, repeats: false) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         self?.openHover()
@@ -2091,9 +2155,12 @@ public final class IslandController {
     private func openHover() {
         hoverOpenTimer = nil
         guard let panel, let model, let state, !model.isOrb, !model.isComposing, !model.isAgentHome else { return }
+        let mouse = NSEvent.mouseLocation
+        let pointerScreenID = NSScreen.screens.first(where: { $0.frame.contains(mouse) }).map(ScreenMetrics.identifier(for:)) ?? ""
+        guard hoverGuard.allowsHoverOpen(pointerScreenID: pointerScreenID, headScreenID: model.screen.screenID, at: ProcessInfo.processInfo.systemUptime) else { return }
         let layout = IslandSurfaceLayout.resolve(state: state, model: model)
         let dropRect = dropScreenRect(panelFrame: panel.frame, layout: layout)
-        guard dropRect.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        guard dropRect.insetBy(dx: -4, dy: -4).contains(mouse) else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         canvasShrinkTimer?.invalidate()
         canvasShrinkTimer = nil

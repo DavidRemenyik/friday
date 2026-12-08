@@ -1,5 +1,48 @@
 import AppKit
 
+struct PointerHoverGuard {
+    static let screenSwitchCooldown: TimeInterval = 0.45
+    static let arrivalCooldown: TimeInterval = 0.55
+
+    private(set) var lastScreenID: String?
+    private(set) var suppressHoverUntil: TimeInterval = 0
+
+    @discardableResult
+    mutating func recordScreen(_ screenID: String, at now: TimeInterval) -> Bool {
+        var switched = false
+        if let prev = lastScreenID, !prev.isEmpty, !screenID.isEmpty, prev != screenID {
+            switched = true
+            suppressHoverUntil = max(suppressHoverUntil, now + Self.screenSwitchCooldown)
+        }
+        if !screenID.isEmpty {
+            lastScreenID = screenID
+        }
+        return switched
+    }
+
+    mutating func noteHeadArrived(at now: TimeInterval) {
+        suppressHoverUntil = max(suppressHoverUntil, now + Self.arrivalCooldown)
+    }
+
+    func allowsHoverOpen(pointerScreenID: String, headScreenID: String, at now: TimeInterval) -> Bool {
+        guard !headScreenID.isEmpty, pointerScreenID == headScreenID else { return false }
+        return now >= suppressHoverUntil
+    }
+
+    static func shouldAutoCloseHoverCard(
+        isComposing: Bool,
+        openedByHover: Bool,
+        cardPinned: Bool,
+        forcedCompose: Bool,
+        pointerScreenID: String,
+        headScreenID: String
+    ) -> Bool {
+        guard isComposing, openedByHover, !cardPinned, !forcedCompose else { return false }
+        guard !pointerScreenID.isEmpty, !headScreenID.isEmpty else { return false }
+        return pointerScreenID != headScreenID
+    }
+}
+
 extension IslandController {
     private static var heads: [IslandController] = []
     private static let headGap: CGFloat = 8
