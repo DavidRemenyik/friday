@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   applyLocalAction,
+  currentJumpStep,
   dispatchOnboardingAction,
+  emitOnboardingReady,
   loadOnboardingState,
   subscribeOnboardingState,
+  waitForOnboardingPainted,
 } from "./bridge";
 import { createDefaultOnboardingState } from "./catalog";
 import { CompletedView, HomeTourNotchView } from "./CompletedAndHomeTour";
@@ -35,27 +38,80 @@ function parseInitialParams(base: OnboardingState): OnboardingState {
   return next;
 }
 
+function isStepCompleted(state: OnboardingState): boolean {
+  if (state.showSkipWinBack) return false;
+  if (state.stage.kind !== "tutorial") return false;
+  if (state.stage.step === "finale") {
+    return (
+      state.finaleDrawingShown ||
+      state.completedTutorialSteps.includes("finale")
+    );
+  }
+  return state.completedTutorialSteps.includes(state.stage.step);
+}
+
 export function OnboardingWindow() {
   const [state, setState] = useState<OnboardingState>(() =>
     parseInitialParams(createDefaultOnboardingState()),
   );
+  const [bridgeReady, setBridgeReady] = useState(false);
+  const [renderSeq, setRenderSeq] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void loadOnboardingState().then((loaded) => {
-      if (active) setState(parseInitialParams(loaded));
-    });
+    let receivedEvent = false;
     let unlisten: (() => void) | null = null;
-    void subscribeOnboardingState((next) => {
-      if (active) setState(next);
-    }).then((fn) => {
+    void (async () => {
+      const fn = await subscribeOnboardingState((next) => {
+        receivedEvent = true;
+        if (active) {
+          setState(next);
+          setRenderSeq((n) => n + 1);
+        }
+      });
+      if (!active) {
+        fn();
+        return;
+      }
       unlisten = fn;
+      const loaded = await loadOnboardingState();
+      if (active && !receivedEvent) {
+        setState(parseInitialParams(loaded));
+      }
+      if (active) {
+        setBridgeReady(true);
+      }
+    })().catch((err: unknown) => {
+      if (active) {
+        console.error("onboarding init failed:", err);
+      }
     });
     return () => {
       active = false;
       if (unlisten) unlisten();
     };
   }, []);
+
+  const renderedStep = currentJumpStep(state);
+  const renderedCompleted = isStepCompleted(state);
+
+  useEffect(() => {
+    if (!bridgeReady) return;
+    let cancelled = false;
+    void (async () => {
+      await waitForOnboardingPainted();
+      if (!cancelled) {
+        await emitOnboardingReady(renderedStep, renderedCompleted);
+      }
+    })().catch((err: unknown) => {
+      if (!cancelled) {
+        console.error("emitOnboardingReady failed:", err);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridgeReady, renderedStep, renderedCompleted, renderSeq]);
 
   const handleAction = useCallback((action: OnboardingAction) => {
     setState((prev) => {

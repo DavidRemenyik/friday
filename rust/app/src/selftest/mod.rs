@@ -9,6 +9,7 @@ mod geometry;
 mod lasso;
 mod lessons;
 mod lessons_verify;
+mod onboarding_seed;
 mod onboarding_shots;
 mod overlay;
 mod png;

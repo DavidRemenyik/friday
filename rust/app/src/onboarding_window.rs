@@ -124,6 +124,25 @@ pub(crate) fn resize_for_stage(app: &AppHandle, stage: OnboardingStage, show_jum
     }
 }
 
+pub(crate) fn resize_for_stage_sync(
+    app: &AppHandle,
+    win: &WebviewWindow,
+    stage: OnboardingStage,
+    show_jumper: bool,
+) -> Result<(), String> {
+    let (w, h) = preferred_size(stage, show_jumper);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let target = win.clone();
+    app.run_on_main_thread(move || {
+        let _resized = target.set_size(LogicalSize::new(w, h));
+        let _centered = target.center();
+        let _sent = tx.send(());
+    })
+    .map_err(|err| format!("schedule onboarding resize: {err}"))?;
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|err| format!("wait onboarding resize: {err}"))
+}
+
 pub(crate) fn close(app: &AppHandle) {
     let handle = app.clone();
     if let Err(err) = app.run_on_main_thread(move || {

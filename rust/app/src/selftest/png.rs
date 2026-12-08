@@ -140,3 +140,17 @@ pub(super) fn crop_rgba(
     }
     (cw, ch, out)
 }
+
+pub(super) fn fnv1a_rgba(width: u32, height: u32, rgba: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in width
+        .to_le_bytes()
+        .into_iter()
+        .chain(height.to_le_bytes())
+        .chain(rgba.iter().copied())
+    {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}

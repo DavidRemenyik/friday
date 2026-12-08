@@ -1,13 +1,39 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { createDefaultOnboardingState } from "./catalog";
 import { applyLocalAction } from "./reducer";
-import type { OnboardingAction, OnboardingState } from "./types";
+import type { JumpStep, OnboardingAction, OnboardingState } from "./types";
 
 export { applyLocalAction, currentJumpStep, expectedGestureForStep } from "./reducer";
 
 function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return (
+    typeof window !== "undefined" &&
+    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
+  );
+}
+
+function nextFrame(): Promise<void> {
+  if (typeof requestAnimationFrame !== "function") {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+}
+
+export async function waitForOnboardingPainted(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await nextFrame();
+  await nextFrame();
+}
+
+export async function emitOnboardingReady(
+  step: JumpStep,
+  completed: boolean,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await emit("onboarding-ready", { step, completed });
 }
 
 export async function loadOnboardingState(): Promise<OnboardingState> {

@@ -141,7 +141,12 @@ export function WelcomeTourView({ state, step, onAction }: Props) {
           <RealGestureStep step={step} state={state} isCompleted={isCompleted} />
         ) : null}
         {isPracticeStep(step) ? (
-          <PracticeFieldStep step={step} state={state} isCompleted={isCompleted} />
+          <PracticeFieldStep
+            key={step}
+            step={step}
+            state={state}
+            isCompleted={isCompleted}
+          />
         ) : null}
         {step === "finale" ? <FinaleStep state={state} onAction={onAction} /> : null}
       </div>
