@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FridayChat
 import FridayUI
 
 struct FridayAgents: Sendable {
@@ -118,7 +119,7 @@ struct FridayAgents: Sendable {
             return
         }
         guard available else {
-            DashboardWindow.shared.show(page: .connections)
+            DashboardWindow.shared.show(page: .store)
             return
         }
         spawn(configured.launch)
@@ -427,13 +428,13 @@ final class Subagents {
         heads[id]?.state
     }
 
-    func direct(_ text: String, casual: Bool, folder: String?, fromPhone: Bool = false) {
+    func direct(_ text: String, casual: Bool, folder: String?, images: [Data] = [], files: [ChatFile] = [], fromPhone: Bool = false) {
         work.append(Task { [weak self] in
             guard let self else { return }
             if fromPhone, !Config.relayAutomatic {
                 guard await consent("Your iPhone asks:\n\(text)", "Runs as a Casual thread in Friday Chat.") else { return }
             }
-            let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "")
+            let result = await handOff(goal: text, folder: folder ?? NSHomeDirectory(), agent: casual ? "casual" : "", images: images, files: files)
             guard let error = result["error"] as? String else { return }
             Log.write("subagents: direct message not started: \(error)")
             AppState.shared.nudge = error
@@ -522,12 +523,15 @@ final class Subagents {
         return .success(folder)
     }
 
-    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, runner: String? = nil, newProject: String = "", screenshot: Bool = false) async -> JSON {
-        let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+    func handOff(goal: String, folder: String, agent: String, casual: Bool = false, runner: String? = nil, newProject: String = "", screenshot: Bool = false, images: [Data] = [], files: [ChatFile] = []) async -> JSON {
+        var goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         var folder = (folder.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         let named = agent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let agent = casual || named == "casual" ? "casual" : named == "complex" ? "" : named
         let newProject = newProject.trimmingCharacters(in: .whitespacesAndNewlines)
+        if goal.isEmpty, (!images.isEmpty || !files.isEmpty) {
+            goal = images.isEmpty ? "See the attached file(s)." : "See the attached image(s)."
+        }
         guard !goal.isEmpty else { return ["error": "Say what the job is."] }
         if !newProject.isEmpty {
             guard runner == nil else { return ["error": "A new project can only be started in Friday Chat."] }
@@ -565,17 +569,23 @@ final class Subagents {
             }
         }
         let job = Job(title: Self.title(goal), agent: agent.isEmpty ? (runner ?? "Friday Chat") : agent, goal: goal, folder: folder, lastAsk: goal, runner: runner)
+        let savedFiles = Self.writeAttachedFiles(files, jobID: job.id)
+        let launchGoal = savedFiles.isEmpty
+            ? goal
+            : ([goal] + savedFiles.map { "[Attached file: \($0.path)]" }).joined(separator: "\n")
         jobs.append(job)
         save()
         show(job)
-        var arguments = ["start", folder, goal, "--title", job.title, "--generate-title"] + choice
+        var arguments = ["start", folder, launchGoal, "--title", job.title, "--generate-title"] + choice
         if runner != nil {
             run(job.id, arguments)
         } else {
             let shot = screenshot ? await Self.screenshotFile(job.id) : nil
-            if let shot { arguments += ["--image", shot.path] }
+            let pastedImageFiles = Self.writeAttachedImages(images, jobID: job.id)
+            let tempImages = (shot.map { [$0] } ?? []) + pastedImageFiles
+            for imageURL in tempImages { arguments += ["--image", imageURL.path] }
             let launched = await desk.launch(arguments)
-            if let shot { try? FileManager.default.removeItem(at: shot) }
+            for imageURL in tempImages { try? FileManager.default.removeItem(at: imageURL) }
             guard adopt(job.id, launched) else {
                 dismiss(job.id)
                 return ["error": "Friday Chat did not start the thread: \(launched.error)"]
@@ -585,6 +595,37 @@ final class Subagents {
         return ["started": true, "message": runner != nil
             ? "Running. A second Friday on the screen edge brings its questions and results."
             : "Running in Friday Chat. A second Friday on the screen edge brings its questions and results."]
+    }
+
+    private static func writeAttachedImages(_ images: [Data], jobID: String) -> [URL] {
+        images.enumerated().compactMap { index, data in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("friday-handoff-\(jobID)-img-\(index).jpg")
+            do {
+                try data.write(to: url)
+                return url
+            } catch {
+                Log.write("subagents: attached image write failed: \(error.localizedDescription)")
+                return nil
+            }
+        }
+    }
+
+    private static func writeAttachedFiles(_ files: [ChatFile], jobID: String) -> [URL] {
+        guard !files.isEmpty else { return [] }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-handoff-\(jobID)-files", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return files.compactMap { file in
+            guard let data = Data(base64Encoded: file.data) else { return nil }
+            let safeName = (file.name as NSString).lastPathComponent
+            let url = dir.appendingPathComponent(safeName.isEmpty ? file.id : safeName)
+            do {
+                try data.write(to: url)
+                return url
+            } catch {
+                Log.write("subagents: attached file write failed: \(error.localizedDescription)")
+                return nil
+            }
+        }
     }
 
     private static func screenshotFile(_ id: String) async -> URL? {

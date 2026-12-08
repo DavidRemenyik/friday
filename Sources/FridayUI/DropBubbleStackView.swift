@@ -1,3 +1,4 @@
+import AppKit
 import FridayChat
 import SwiftUI
 
@@ -252,43 +253,18 @@ private struct DropGlassBubbleRow: View {
         HStack(alignment: .bottom, spacing: IslandTheme.Spacing.bubbleGap) {
             if item.fromUser { Spacer(minLength: 0) }
 
-            HStack(alignment: .top, spacing: 6) {
-                Group {
-                    if isReply {
-                        MarkdownView(item.text, streaming: streaming, compact: true)
-                    } else {
-                        renderedText
-                            .lineSpacing(3)
-                            .foregroundStyle(foregroundColor)
-                            .textSelection(.enabled)
-                    }
+            VStack(alignment: item.fromUser ? .trailing : .leading, spacing: 6) {
+                if !item.images.isEmpty || !item.files.isEmpty {
+                    bubbleAttachments
                 }
-                .font(IslandTheme.Typography.bubbleText)
-                .fixedSize(horizontal: false, vertical: true)
 
-                if item.isNudge, let onDismissNudge {
-                    Button(action: onDismissNudge) {
-                        DropIcon(kind: .close, size: 10, lineWidth: 1.6)
-                            .foregroundStyle(foregroundColor.opacity(0.60))
-                            .frame(width: 18, height: 18)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Dismiss")
+                if !item.text.isEmpty || item.isNudge {
+                    bubbleTextContainer
                 }
             }
-            .padding(.top, 8)
-            .padding(.bottom, 9)
-            .padding(.horizontal, 13)
-            .background(bubbleBackground)
             .frame(maxWidth: maxBubbleWidth, alignment: item.fromUser ? .trailing : .leading)
-            .contentShape(shape)
-            .onTapGesture {
-                if item.isNudge {
-                    onTapNudge?()
-                }
-            }
 
-            if isReply {
+            if isReply && !item.text.isEmpty {
                 Button {
                     copyToClipboard(item.text)
                     copied = true
@@ -319,6 +295,87 @@ private struct DropGlassBubbleRow: View {
         .opacity(opacity)
         .animation(bubbleAnimation, value: visible)
         .animation(bubbleAnimation, value: exiting)
+    }
+
+    @ViewBuilder
+    private var bubbleTextContainer: some View {
+        let base = HStack(alignment: .top, spacing: 6) {
+            Group {
+                if isReply {
+                    MarkdownView(item.text, streaming: streaming, compact: true)
+                } else {
+                    renderedText
+                        .lineSpacing(3)
+                        .foregroundStyle(foregroundColor)
+                        .textSelection(.enabled)
+                }
+            }
+            .font(IslandTheme.Typography.bubbleText)
+            .fixedSize(horizontal: false, vertical: true)
+
+            if item.isNudge, let onDismissNudge {
+                Button(action: onDismissNudge) {
+                    DropIcon(kind: .close, size: 10, lineWidth: 1.6)
+                        .foregroundStyle(foregroundColor.opacity(0.60))
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss")
+            }
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 9)
+        .padding(.horizontal, 13)
+        .background(bubbleBackground)
+        .contentShape(shape)
+
+        if item.isNudge, let onTapNudge {
+            base.onTapGesture(perform: onTapNudge)
+        } else {
+            base
+        }
+    }
+
+    private var bubbleAttachments: some View {
+        VStack(alignment: item.fromUser ? .trailing : .leading, spacing: 5) {
+            if !item.images.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(item.images.enumerated()), id: \.offset) { _, base64 in
+                        if let data = Data(base64Encoded: base64), let nsImage = NSImage(data: data) {
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: min(maxBubbleWidth, 180), maxHeight: 140)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.35), lineWidth: 0.75)
+                                )
+                        }
+                    }
+                }
+            }
+            ForEach(item.files) { file in
+                let pillShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                HStack(spacing: 6) {
+                    Image(systemName: file.mime == "application/pdf" ? "doc.richtext" : "doc.text")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isDark ? IslandTheme.Colors.accentSystem : IslandPalette.light.accentSystem)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(file.name)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(isDark ? IslandTheme.Colors.bubbleGlassDarkText : IslandTheme.Colors.bubbleGlassLightText)
+                            .lineLimit(1)
+                        Text(DropClipboard.formattedFileSize(file.size))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle((isDark ? IslandTheme.Colors.bubbleGlassDarkText : IslandTheme.Colors.bubbleGlassLightText).opacity(0.65))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(DropGlassFill(shape: pillShape, style: effectiveGlass, clarity: glassClarity, isDark: isDark))
+            }
+        }
     }
 
     private var foregroundColor: Color {

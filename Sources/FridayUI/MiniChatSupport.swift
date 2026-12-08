@@ -1,5 +1,8 @@
 import AppKit
+import FridayChat
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum IslandHaptics {
     enum Kind: Equatable, Sendable {
@@ -139,5 +142,121 @@ enum MiniChatSizing {
             return medium
         }
         return wide
+    }
+}
+
+enum DropEditCommand: Equatable {
+    case cut
+    case copy
+    case paste
+    case selectAll
+    case undo
+    case redo
+
+    var selector: Selector {
+        switch self {
+        case .cut: return #selector(NSText.cut(_:))
+        case .copy: return #selector(NSText.copy(_:))
+        case .paste: return #selector(NSText.paste(_:))
+        case .selectAll: return #selector(NSText.selectAll(_:))
+        case .undo: return Selector(("undo:"))
+        case .redo: return Selector(("redo:"))
+        }
+    }
+
+    static func match(key: String, modifiers: NSEvent.ModifierFlags) -> DropEditCommand? {
+        let mods = modifiers.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let lower = key.lowercased()
+        if mods == .command {
+            switch lower {
+            case "x": return .cut
+            case "c": return .copy
+            case "v": return .paste
+            case "a": return .selectAll
+            case "z": return .undo
+            default: return nil
+            }
+        }
+        if mods == [.command, .shift], lower == "z" {
+            return .redo
+        }
+        return nil
+    }
+}
+
+enum DropClipboard {
+    static let maxAttachments = 8
+    static let maxFileBytes = 15_000_000
+    static let maxImageDimension = 2048
+
+    struct Payload: Equatable {
+        var images: [Data]
+        var files: [ChatFile]
+
+        var isEmpty: Bool { images.isEmpty && files.isEmpty }
+    }
+
+    static func readAttachments(from pasteboard: NSPasteboard = .general, limit: Int = maxAttachments) -> Payload? {
+        guard limit > 0 else { return nil }
+
+        let urls = (pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+
+        if !urls.isEmpty {
+            var images: [Data] = []
+            var files: [ChatFile] = []
+            for url in urls where images.count + files.count < limit {
+                guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .fileSizeKey]),
+                      values.isDirectory != true else { continue }
+                let type = UTType(filenameExtension: url.pathExtension)
+                if type?.conforms(to: .image) == true {
+                    if let raw = try? Data(contentsOf: url), let jpeg = jpegData(fromImageData: raw) {
+                        images.append(jpeg)
+                    }
+                    continue
+                }
+                if let size = values.fileSize, size > maxFileBytes { continue }
+                guard let data = try? Data(contentsOf: url), data.count <= maxFileBytes else { continue }
+                let mime = type?.preferredMIMEType ?? (String(data: data, encoding: .utf8) != nil ? "text/plain" : "application/octet-stream")
+                files.append(ChatFile(name: url.lastPathComponent, mime: mime, data: data))
+            }
+            let payload = Payload(images: images, files: files)
+            return payload.isEmpty ? nil : payload
+        }
+
+        let plainText = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard plainText.isEmpty else { return nil }
+
+        let imageTypes: [NSPasteboard.PasteboardType] = [
+            .png,
+            .tiff,
+            NSPasteboard.PasteboardType("public.jpeg"),
+            NSPasteboard.PasteboardType("public.heic"),
+        ]
+        for type in imageTypes {
+            if let raw = pasteboard.data(forType: type), let jpeg = jpegData(fromImageData: raw) {
+                return Payload(images: [jpeg], files: [])
+            }
+        }
+        return nil
+    }
+
+    static func jpegData(fromImageData data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxImageDimension,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            ?? CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+    }
+
+    static func formattedFileSize(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 }

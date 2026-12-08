@@ -17,6 +17,7 @@ if CommandLine.arguments.contains("--friday-onboarding"), CommandLine.arguments.
         idx + 1 < CommandLine.arguments.count ? FridayJumpStep(rawValue: CommandLine.arguments[idx + 1]) : nil
     }
     MainActor.assumeIsolated {
+        AppDelegate.installMainMenu()
         FridayOnboardingCoordinator.shared.show(
             initialStep: stepArg,
             clean: true

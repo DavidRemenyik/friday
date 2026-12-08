@@ -7,6 +7,8 @@ struct DropBubbleItem: Identifiable, Equatable {
     let fromUser: Bool
     let text: String
     let isNudge: Bool
+    var images: [String] = []
+    var files: [ChatFile] = []
 }
 
 struct DropComposerBar: View {
@@ -14,7 +16,7 @@ struct DropComposerBar: View {
     @ObservedObject var model: IslandModel
     let faceInputs: FaceInputs
     let reduceMotion: Bool
-    let onSend: (String) -> Void
+    let onSend: (String, [Data], [ChatFile]) -> Void
     let onClose: () -> Void
     let onOpenChatWindow: () -> Void
     let onNewChat: () -> Void
@@ -98,8 +100,12 @@ struct DropComposerBar: View {
         return state.chatReplying ? "Friday is replying…" : "Ask \(state.dropChatKind?.title ?? "Friday")"
     }
 
+    private var hasComposeAttachments: Bool {
+        activePrompt == nil && (!model.composeImages.isEmpty || !model.composeFiles.isEmpty)
+    }
+
     private var canSendChat: Bool {
-        !model.composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !model.composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasComposeAttachments
     }
 
     private var canSubmitPrompt: Bool {
@@ -113,6 +119,12 @@ struct DropComposerBar: View {
 
     var body: some View {
         VStack(spacing: 4) {
+            if hasComposeAttachments {
+                attachmentStrip
+                    .padding(.leading, 34)
+                    .padding(.top, 2)
+            }
+
             HStack(alignment: .bottom, spacing: 6) {
                 Group {
                     if let prompt = activePrompt, prompt.isAgentPrompt {
@@ -201,7 +213,7 @@ struct DropComposerBar: View {
         .onAppear {
             state.dropChatKind = nil
             state.projectPickerOpen = false
-            state.pendingProjectMessage = nil
+            state.clearPendingProjectMessage()
             state.refreshProjects()
             if model.shouldFocusComposeInput {
                 DispatchQueue.main.async {
@@ -403,9 +415,82 @@ struct DropComposerBar: View {
         .help(state.dropProject.map { "Project: \($0.title)" } ?? "Pick a project")
     }
 
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(model.composeImages.enumerated()), id: \.offset) { index, data in
+                    ZStack(alignment: .topTrailing) {
+                        if let nsImage = NSImage(data: data) {
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 40, height: 40)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
+                                )
+                        }
+                        Button {
+                            guard model.composeImages.indices.contains(index) else { return }
+                            model.composeImages.remove(at: index)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.black.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 3, y: -3)
+                        .help("Remove image")
+                    }
+                    .padding(.top, 3)
+                    .padding(.trailing, 3)
+                }
+
+                ForEach(model.composeFiles) { file in
+                    HStack(spacing: 5) {
+                        Image(systemName: file.mime == "application/pdf" ? "doc.richtext" : "doc.text")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(IslandTheme.Colors.accentSystem)
+                        VStack(alignment: .leading, spacing: 0.5) {
+                            Text(file.name)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(IslandTheme.Colors.textPrimary)
+                                .lineLimit(1)
+                            Text(DropClipboard.formattedFileSize(file.size))
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(IslandTheme.Colors.textMuted)
+                        }
+                        .frame(maxWidth: 120, alignment: .leading)
+                        Button {
+                            model.composeFiles.removeAll { $0.id == file.id }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(IslandTheme.Colors.textMuted)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove \(file.name)")
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(IslandTheme.Colors.surfaceRow)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(IslandTheme.Colors.rimSubtle, lineWidth: 0.75)
+                            )
+                    )
+                }
+            }
+        }
+    }
+
     private func closeProjectPicker() {
         model.composeDraft = ""
-        state.pendingProjectMessage = nil
+        state.clearPendingProjectMessage()
         withAnimation(reduceMotion ? .easeOut(duration: 0.14) : IslandTheme.Motion.hoverSpring) {
             state.projectPickerOpen = false
         }
@@ -500,8 +585,12 @@ struct DropComposerBar: View {
             return
         }
         let trimmed = model.composeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        let images = model.composeImages
+        let files = model.composeFiles
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         model.composeDraft = ""
-        onSend(trimmed)
+        model.composeImages = []
+        model.composeFiles = []
+        onSend(trimmed, images, files)
     }
 }

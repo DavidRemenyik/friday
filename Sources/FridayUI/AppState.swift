@@ -1,4 +1,5 @@
 import AppKit
+import FridayChat
 import SwiftUI
 
 @MainActor
@@ -66,11 +67,15 @@ public struct ChatLine: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var fromUser: Bool
     public var text: String
+    public var images: [String]
+    public var files: [ChatFile]
 
-    public init(id: UUID = UUID(), fromUser: Bool, text: String) {
+    public init(id: UUID = UUID(), fromUser: Bool, text: String, images: [String] = [], files: [ChatFile] = []) {
         self.id = id
         self.fromUser = fromUser
         self.text = text
+        self.images = images
+        self.files = files
     }
 }
 
@@ -334,6 +339,8 @@ public final class AppState: ObservableObject {
     }
     @Published public var projectPickerOpen = false
     public var pendingProjectMessage: String?
+    public var pendingProjectImages: [Data] = []
+    public var pendingProjectFiles: [ChatFile] = []
     private static let dropProjectKey = "friday.drop.project"
 
     public var dropProject: DropProject? {
@@ -347,22 +354,42 @@ public final class AppState: ObservableObject {
         return projects.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.path.localizedCaseInsensitiveContains(query) }
     }
 
-    public func sendFromDrop(_ text: String) {
+    public func sendFromDrop(_ text: String, images: [Data] = [], files: [ChatFile] = []) {
         if dropChatKind != nil, dropProjectPath == nil {
             pendingProjectMessage = text
+            pendingProjectImages = images
+            pendingProjectFiles = files
             projectPickerOpen = true
             refreshProjects()
             return
         }
-        sendChat(text)
+        deliverDropChat(text, images: images, files: files)
     }
 
     public func pickProject(_ path: String) {
         dropProjectPath = path
         projectPickerOpen = false
+        let pendingImages = pendingProjectImages
+        let pendingFiles = pendingProjectFiles
         guard let pending = pendingProjectMessage else { return }
         pendingProjectMessage = nil
-        sendChat(pending)
+        pendingProjectImages = []
+        pendingProjectFiles = []
+        deliverDropChat(pending, images: pendingImages, files: pendingFiles)
+    }
+
+    public func clearPendingProjectMessage() {
+        pendingProjectMessage = nil
+        pendingProjectImages = []
+        pendingProjectFiles = []
+    }
+
+    private func deliverDropChat(_ text: String, images: [Data], files: [ChatFile]) {
+        if let sendChatMessage {
+            sendChatMessage(text, images, files)
+        } else {
+            sendChat(text)
+        }
     }
     @Published public var chatReplying: Bool = false
     /// Reply text is arriving, so the drop hides its working pill.
@@ -370,6 +397,7 @@ public final class AppState: ObservableObject {
     @Published public var chatAction: String = ""
     public var perform: (DropAction) -> Void = { _ in }
     public var sendChat: (String) -> Void = { _ in }
+    public var sendChatMessage: ((String, [Data], [ChatFile]) -> Void)?
     public var saveDropped: (URL) -> Void = { _ in }
     public var refreshProjects: () -> Void = {}
     public var createProject: (String) -> Void = { _ in }

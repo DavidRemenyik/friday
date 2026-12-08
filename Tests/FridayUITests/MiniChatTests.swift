@@ -1,3 +1,5 @@
+import AppKit
+import FridayChat
 import XCTest
 @testable import FridayUI
 
@@ -248,5 +250,181 @@ final class MiniChatTests: XCTestCase {
         XCTAssertEqual(dismissed, ["issue-1", "issue-2"])
         XCTAssertTrue(state.prompts.isEmpty)
         XCTAssertTrue(state.localAgentPrompts.isEmpty)
+    }
+
+    func testDropEditCommandMatching() {
+        XCTAssertEqual(DropEditCommand.match(key: "c", modifiers: .command), .copy)
+        XCTAssertEqual(DropEditCommand.match(key: "C", modifiers: [.command, .capsLock]), .copy)
+        XCTAssertEqual(DropEditCommand.match(key: "v", modifiers: .command), .paste)
+        XCTAssertEqual(DropEditCommand.match(key: "x", modifiers: .command), .cut)
+        XCTAssertEqual(DropEditCommand.match(key: "a", modifiers: .command), .selectAll)
+        XCTAssertEqual(DropEditCommand.match(key: "z", modifiers: .command), .undo)
+        XCTAssertEqual(DropEditCommand.match(key: "Z", modifiers: [.command, .shift]), .redo)
+        XCTAssertNil(DropEditCommand.match(key: "c", modifiers: []))
+        XCTAssertNil(DropEditCommand.match(key: "v", modifiers: [.command, .option]))
+        XCTAssertNil(DropEditCommand.match(key: "q", modifiers: .command))
+    }
+
+    func testDropClipboardPrefersFilesThenImageOnlyWhenNoPlainText() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("friday.test.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+
+        let pngData = try makeTestPNGData()
+
+        // 1. Plain text only -> nil (falls through to standard text paste)
+        pasteboard.clearContents()
+        pasteboard.setString("hello friday", forType: .string)
+        XCTAssertNil(DropClipboard.readAttachments(from: pasteboard))
+
+        // 2. Plain text + TIFF (e.g. copied table cell / rich text preview) -> nil (keeps text paste)
+        pasteboard.clearContents()
+        pasteboard.setString("cell value", forType: .string)
+        pasteboard.setData(pngData, forType: .tiff)
+        XCTAssertNil(DropClipboard.readAttachments(from: pasteboard))
+
+        // 3. Raw PNG image with no plain text -> converted JPEG attachment
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        let rawPayload = try XCTUnwrap(DropClipboard.readAttachments(from: pasteboard))
+        XCTAssertEqual(rawPayload.images.count, 1)
+        XCTAssertTrue(rawPayload.files.isEmpty)
+        XCTAssertEqual(Array(rawPayload.images[0].prefix(2)), [0xFF, 0xD8])
+
+        // 4. Finder-style file URLs (plus filename string & icon tiff) -> attaches image + file, skips directory
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("friday-clip-\(UUID().uuidString)", isDirectory: true)
+        let subDir = tempDir.appendingPathComponent("folder", isDirectory: true)
+        let imgURL = tempDir.appendingPathComponent("shot.png")
+        let txtURL = tempDir.appendingPathComponent("notes.txt")
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try pngData.write(to: imgURL)
+        try Data("sample content".utf8).write(to: txtURL)
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects([imgURL as NSURL, txtURL as NSURL, subDir as NSURL])
+        pasteboard.setString("shot.png", forType: .string)
+        pasteboard.setData(pngData, forType: .tiff)
+
+        let filePayload = try XCTUnwrap(DropClipboard.readAttachments(from: pasteboard))
+        XCTAssertEqual(filePayload.images.count, 1)
+        XCTAssertEqual(filePayload.files.count, 1)
+        XCTAssertEqual(filePayload.files[0].name, "notes.txt")
+        XCTAssertEqual(filePayload.files[0].mime, "text/plain")
+        XCTAssertEqual(Data(base64Encoded: filePayload.files[0].data), Data("sample content".utf8))
+    }
+
+    func testDropPanelPerformKeyEquivalentHandlesEditActionsAndInterceptsPaste() throws {
+        let panel = DropPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 120),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
+        textView.allowsUndo = true
+        textView.string = "Hello Friday"
+        panel.contentView = textView
+        panel.allowsKeyFocus = true
+        XCTAssertTrue(panel.makeFirstResponder(textView))
+
+        let savedItems: [NSPasteboardItem] = (NSPasteboard.general.pasteboardItems ?? []).map { original in
+            let copy = NSPasteboardItem()
+            for type in original.types {
+                if let data = original.data(forType: type) {
+                    copy.setData(data, forType: type)
+                }
+            }
+            return copy
+        }
+        defer {
+            NSPasteboard.general.clearContents()
+            if !savedItems.isEmpty { NSPasteboard.general.writeObjects(savedItems) }
+        }
+
+        // Select All + Copy
+        XCTAssertTrue(panel.performKeyEquivalent(with: try makeCommandKeyEvent("a")))
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 12))
+        XCTAssertTrue(panel.performKeyEquivalent(with: try makeCommandKeyEvent("c")))
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "Hello Friday")
+
+        // Cut
+        XCTAssertTrue(panel.performKeyEquivalent(with: try makeCommandKeyEvent("x")))
+        XCTAssertEqual(textView.string, "")
+
+        // Intercepted paste (e.g. image/file attachment) does not insert text
+        var intercepted = 0
+        panel.onPaste = {
+            intercepted += 1
+            return true
+        }
+        XCTAssertTrue(panel.performKeyEquivalent(with: try makeCommandKeyEvent("v")))
+        XCTAssertEqual(intercepted, 1)
+        XCTAssertEqual(textView.string, "")
+
+        // Non-intercepted paste falls through to text paste
+        panel.onPaste = { false }
+        XCTAssertTrue(panel.performKeyEquivalent(with: try makeCommandKeyEvent("v")))
+        XCTAssertEqual(textView.string, "Hello Friday")
+    }
+
+    func testAppStateSendFromDropPreservesAttachmentsAcrossProjectPicker() {
+        let state = AppState()
+        state.dropChatKind = .casual
+        state.dropProjectPath = nil
+
+        var received: [(String, [Data], [ChatFile])] = []
+        state.sendChatMessage = { text, images, files in
+            received.append((text, images, files))
+        }
+
+        let img = Data([0xFF, 0xD8, 0xFF])
+        let file = ChatFile(name: "spec.md", mime: "text/markdown", data: Data("hi".utf8))
+        state.sendFromDrop("Check these", images: [img], files: [file])
+
+        XCTAssertTrue(state.projectPickerOpen)
+        XCTAssertTrue(received.isEmpty)
+
+        state.pickProject("/tmp/demo-project")
+        XCTAssertFalse(state.projectPickerOpen)
+        XCTAssertEqual(received.count, 1)
+        XCTAssertEqual(received[0].0, "Check these")
+        XCTAssertEqual(received[0].1, [img])
+        XCTAssertEqual(received[0].2, [file])
+    }
+
+    private func makeTestPNGData() throws -> Data {
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 4,
+            pixelsHigh: 4,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
+
+    private func makeCommandKeyEvent(_ key: String, extra: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: extra.union(.command),
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: key,
+            charactersIgnoringModifiers: key,
+            isARepeat: false,
+            keyCode: 0
+        ))
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Combine
+import FridayChat
 import FridayUI
 
 @MainActor
@@ -65,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.installMainMenu(quitTarget: self)
         IslandController.shared.install(state: agent.state)
         AgentZooController.shared.install(state: agent.state)
         DispatchQueue.main.async { InkOverlay.shared.prewarm() }
@@ -160,6 +162,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Chat.shared.send(text, fromIsland: true)
             }
         }
+        state.sendChatMessage = { [weak state] text, images, files in
+            if let kind = state?.dropChatKind {
+                Subagents.shared.direct(text, casual: kind == .casual, folder: state?.dropProjectPath, images: images, files: files)
+            } else {
+                Chat.shared.send(text, images: images, files: files, fromIsland: true)
+            }
+        }
         state.refreshProjects = { [weak state] in
             Task { @MainActor in state?.projects = (try? await Subagents.shared.projects().get()) ?? [] }
         }
@@ -193,8 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .store(in: &watches)
         engine.objectWillChange.receive(on: RunLoop.main).sink {
             let lines: [ChatLine] = engine.chat.messages.compactMap { message in
-                guard !message.text.isEmpty, let id = UUID(uuidString: message.id) else { return nil }
-                return ChatLine(id: id, fromUser: message.role == .user, text: message.text)
+                guard !message.text.isEmpty || !message.images.isEmpty || !message.files.isEmpty,
+                      let id = UUID(uuidString: message.id) else { return nil }
+                return ChatLine(id: id, fromUser: message.role == .user, text: message.text, images: message.images, files: message.files)
             }
             if state.chat != lines { state.chat = lines }
             let writing = engine.chat.messages.last { $0.id == engine.replyID }?.text.isEmpty == false
@@ -483,6 +493,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(updateItem)
         menu.addItem(item("Restart Friday", symbol: "arrow.clockwise", #selector(restartFromMenu)))
         if !dock { menu.addItem(item("Quit", symbol: "power", #selector(quit), key: "q", modifiers: [.command])) }
+    }
+
+    static func installMainMenu(quitTarget: AppDelegate? = nil) {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Friday")
+        let quitItem = NSMenuItem(
+            title: "Quit Friday",
+            action: quitTarget != nil ? #selector(quit) : #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = quitTarget
+        appMenu.addItem(quitItem)
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        NSApp.mainMenu = mainMenu
     }
 
     private func item(_ title: String, symbol: String, _ action: Selector?, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {

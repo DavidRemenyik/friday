@@ -107,9 +107,11 @@ struct DropPromptBubbleRow: View {
             )
         )
         .contentShape(shape)
-        .onTapGesture {
-            onFocus()
-        }
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                onFocus()
+            }
+        )
         .offset(y: yOffset)
         .scaleEffect(scale, anchor: .bottomLeading)
         .opacity(opacity)

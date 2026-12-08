@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import FridayChat
 import SwiftUI
 
 enum DropCanvasMode: Equatable {
@@ -38,6 +39,8 @@ final class IslandModel: ObservableObject {
     @Published var bubblesVisible: Bool = false
     @Published var bubblesExiting: Bool = false
     @Published var composeDraft: String = ""
+    @Published var composeImages: [Data] = []
+    @Published var composeFiles: [ChatFile] = []
     @Published var shouldFocusComposeInput: Bool = true
     @Published var composeFocusTick: Int = 0
     @Published var selectedPromptIndex: Int = 0
@@ -99,6 +102,8 @@ final class IslandModel: ObservableObject {
         promptAnswers = [:]
         promptNoteDraft = ""
         composeDraft = ""
+        composeImages = []
+        composeFiles = []
         promptReplyMode = .direct
         promptHighlightedOption = 0
         promptKeyboardNavigating = false
@@ -227,7 +232,7 @@ struct IslandSurfaceLayout: Equatable {
         }
 
         let notchH = max(screen.notchHeight, 32)
-        let composerH = max(IslandTheme.Size.composerMinHeight, min(168, model.measuredComposerHeight))
+        let composerH = max(IslandTheme.Size.composerMinHeight, min(184, model.measuredComposerHeight))
         let homeMaxBodyH = min(
             IslandTheme.Size.agentHomeMaxBodyHeight,
             max(180, floor(screen.visibleFrame.height * 0.56))
@@ -436,7 +441,7 @@ struct IslandSurfaceLayout: Equatable {
     }
 }
 
-private final class DropPanel: NSPanel {
+final class DropPanel: NSPanel {
     var onDragStart: ((CGPoint) -> Void)?
     var onDragMove: ((CGPoint) -> Void)?
     var onDragEnd: ((CGPoint) -> Void)?
@@ -445,6 +450,7 @@ private final class DropPanel: NSPanel {
     var canHandleCompactClick: (() -> Bool)?
     var onCompactClick: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onPaste: (() -> Bool)?
     var canStartDrag: (() -> Bool)?
     var allowsKeyFocus: Bool = false
 
@@ -467,7 +473,26 @@ private final class DropPanel: NSPanel {
             onEscape?()
             return true
         }
+        if allowsKeyFocus,
+           let command = DropEditCommand.match(
+               key: event.charactersIgnoringModifiers ?? "",
+               modifiers: event.modifierFlags
+           ) {
+            if command == .paste, onPaste?() == true {
+                return true
+            }
+            if dispatchEditAction(command.selector) {
+                return true
+            }
+        }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private func dispatchEditAction(_ action: Selector) -> Bool {
+        if let responder = firstResponder, responder.tryToPerform(action, with: self) {
+            return true
+        }
+        return NSApp.sendAction(action, to: nil, from: self)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -587,7 +612,11 @@ public final class IslandController {
 
     var cardPinned: Bool {
         guard let model else { return false }
-        return !model.composeDraft.isEmpty || !model.promptNoteDraft.isEmpty || !model.promptAnswers.isEmpty
+        return !model.composeDraft.isEmpty
+            || !model.composeImages.isEmpty
+            || !model.composeFiles.isEmpty
+            || !model.promptNoteDraft.isEmpty
+            || !model.promptAnswers.isEmpty
     }
 
     public var isAgentHomeOpen: Bool {
@@ -685,6 +714,9 @@ public final class IslandController {
         }
         panel.onEscape = { [weak self] in
             self?.handleEscape()
+        }
+        panel.onPaste = { [weak self] in
+            self?.handleComposePaste() ?? false
         }
 
         let rootView = IslandRootView(
@@ -1369,13 +1401,27 @@ public final class IslandController {
         }
         if let state, state.projectPickerOpen {
             state.projectPickerOpen = false
-            state.pendingProjectMessage = nil
+            state.clearPendingProjectMessage()
             model.composeDraft = ""
             return
         }
         if model.isComposing && !forcedCompose {
             closeCompose(dismissViewedFinished: false)
         }
+    }
+
+    private func handleComposePaste() -> Bool {
+        guard let model, let state,
+              model.isComposing, !model.composeShowsPrompt, !state.projectPickerOpen else {
+            return false
+        }
+        let remaining = DropClipboard.maxAttachments - (model.composeImages.count + model.composeFiles.count)
+        guard remaining > 0, let payload = DropClipboard.readAttachments(from: .general, limit: remaining) else {
+            return false
+        }
+        model.composeImages.append(contentsOf: payload.images)
+        model.composeFiles.append(contentsOf: payload.files)
+        return true
     }
 
     private func activePromptItem() -> IslandPromptItem? {

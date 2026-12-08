@@ -172,7 +172,14 @@ struct IslandRootView: View {
 
     private var bubbleItems: [DropBubbleItem] {
         var rows = state.chat.map {
-            DropBubbleItem(id: $0.id.uuidString, fromUser: $0.fromUser, text: $0.text, isNudge: false)
+            DropBubbleItem(
+                id: $0.id.uuidString,
+                fromUser: $0.fromUser,
+                text: $0.text,
+                isNudge: false,
+                images: $0.images,
+                files: $0.files
+            )
         }
         let nudge = trimmedNudge
         if !nudge.isEmpty && !rows.contains(where: { !$0.fromUser && $0.text == nudge }) {
@@ -517,8 +524,8 @@ struct IslandRootView: View {
                 model: model,
                 faceInputs: faceInputs,
                 reduceMotion: reduceMotion,
-                onSend: { text in
-                    state.sendFromDrop(text)
+                onSend: { text, images, files in
+                    state.sendFromDrop(text, images: images, files: files)
                 },
                 onClose: onCloseCompose,
                 onOpenChatWindow: {
@@ -539,7 +546,7 @@ struct IslandRootView: View {
                 }
             )
             .onPreferenceChange(ComposerHeightKey.self) { height in
-                let clamped = max(IslandTheme.Size.composerMinHeight, min(140, ceil(height)))
+                let clamped = max(IslandTheme.Size.composerMinHeight, min(184, ceil(height)))
                 if abs(model.measuredComposerHeight - clamped) > 1 {
                     model.measuredComposerHeight = clamped
                     onLayoutNeeded()

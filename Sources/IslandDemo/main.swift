@@ -45,6 +45,25 @@ MainActor.assumeIsolated {
         }
     }
 
+    state.sendChatMessage = { text, images, files in
+        print("DEMO_CHAT_SEND \(text) images=\(images.count) files=\(files.count)")
+        state.chat.append(ChatLine(
+            fromUser: true,
+            text: text,
+            images: images.map { $0.base64EncodedString() },
+            files: files
+        ))
+        state.chatReplying = true
+        state.chatAction = "Checking open windows…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            MainActor.assumeIsolated {
+                state.chatReplying = false
+                state.chatAction = ""
+                state.chat.append(ChatLine(fromUser: false, text: "Got it — I checked your open windows and updated your notes."))
+            }
+        }
+    }
+
     state.newChat = {
         print("DEMO_NEW_CHAT")
         state.chat = []

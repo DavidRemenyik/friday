@@ -157,13 +157,13 @@ final class Chat {
         return parts
     }
 
-    func send(_ text: String, fromIsland: Bool = false) {
+    func send(_ text: String, images: [Data] = [], files: [ChatFile] = [], fromIsland: Bool = false) {
         UserTurns.heard()
         if fromIsland, !engine.replying, Date().timeIntervalSince(lastUsed) > Chat.freshAfter {
             newChat()
         }
         lastUsed = Date()
-        engine.send(text)
+        engine.send(text, images: images, files: files)
     }
 
     func newChat() {
